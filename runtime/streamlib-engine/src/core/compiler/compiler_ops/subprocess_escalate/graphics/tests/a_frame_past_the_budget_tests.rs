@@ -789,3 +789,142 @@ fn ticks_deciding_at_once_never_take_more_than_the_budgets_places() {
         assert_eq!(ran, budget.frames_each_node_may_have_in_flight());
     }
 }
+
+/// How long the helper's wait for room for another frame took to answer.
+fn waited_for_room(
+    sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
+) -> Duration {
+    let request = serde_json::from_value(serde_json::json!({
+        "op": "wait_for_room_for_another_frame",
+        "request_id": "r-room",
+    }))
+    .expect("the wait is a request the wire names");
+    let asked_at = Instant::now();
+    match handle_escalate_op(
+        sandbox,
+        registry,
+        &WhatAHelperPlacedNodeReaches::default(),
+        request,
+    )
+    .expect("the wait is answered")
+    {
+        EscalateResponse::Ok(_) => asked_at.elapsed(),
+        refused @ EscalateResponse::Err(_) => panic!("the wait was refused: {refused:?}"),
+    }
+}
+
+/// A node at its budget that asks for room before its next frame is answered
+/// as the GPU completes one, and that frame is not dropped. With room it is
+/// answered at once, as it is before its first frame; held back past the
+/// longest wait it is answered with none, so a hung GPU holds no helper.
+///
+/// Fail-without-fix: answer without a wait, and the frame after is dropped.
+#[test]
+fn a_node_that_waits_for_room_before_its_next_frame_has_it_drawn() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let budget = sandbox.host_inner().graphics_frames_in_flight_budget();
+    let (_picture, _) = picture_whose_writes_signal(&sandbox, "drawn-once-there-is-room");
+    let registry = EscalateHandleRegistry::new();
+    let frames = kernels_drawing_frames_through_every_slot(&sandbox, &registry, &[1]);
+    let drawn = |frame_number| {
+        drawn_in_frame(
+            &sandbox,
+            &registry,
+            &frames[0],
+            "drawn-once-there-is-room",
+            frame_number,
+        )
+        .dropped_at_the_frames_in_flight_budget
+    };
+    let at_once = Duration::from_millis(50);
+    assert!(waited_for_room(&sandbox, &registry) < at_once);
+
+    let held_back = GpuHeldBackFromTheNextBatch::holding(&sandbox);
+    let gpu = held_back.let_go_on_drop();
+    let frames_named = budget.frames_each_node_may_have_in_flight() as u64;
+    assert_eq!(drawn(0), None);
+    assert!(waited_for_room(&sandbox, &registry) < at_once);
+    for frame_number in 1..frames_named {
+        assert_eq!(drawn(frame_number), None);
+    }
+    let waited_on_a_held_gpu = waited_for_room(&sandbox, &registry);
+    assert!(
+        (Duration::from_millis(100)..Duration::from_secs(1)).contains(&waited_on_a_held_gpu),
+        "the wait on a held GPU ended after {waited_on_a_held_gpu:?}"
+    );
+
+    let dropped_before = budget.frames_dropped();
+    let waited = std::thread::scope(|scope| {
+        let (asks, asked) = std::sync::mpsc::channel();
+        let (sandbox, registry) = (&sandbox, &registry);
+        let waiting = scope.spawn(move || {
+            asks.send(()).expect("the test listens");
+            waited_for_room(sandbox, registry)
+        });
+        asked.recv().expect("the waiting thread asks");
+        std::thread::sleep(Duration::from_millis(20));
+        gpu.let_go();
+        waiting.join().expect("the waiting thread")
+    });
+    assert!(
+        waited >= Duration::from_millis(15),
+        "answered {waited:?} after it was asked, while the GPU was still held"
+    );
+    assert_eq!(drawn(frames_named), None, "there was room for it");
+    assert_eq!(budget.frames_dropped(), dropped_before);
+    wait_until_no_frame_runs(&sandbox, &registry);
+}
+
+/// A node that waits for room is held to the ticks still running at its depth
+/// and deeper, as its next tick is; not in a project naming one frame in
+/// flight, nor behind the step barrier.
+///
+/// Fail-without-fix: read the node's own frames alone, and it prepares a frame
+/// of a tick skipped for its deeper members.
+#[test]
+fn a_node_waits_for_room_among_the_ticks_its_deeper_members_still_run() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let gpu = sandbox.host_inner();
+    let budget = gpu.graphics_frames_in_flight_budget();
+    let node = budget.count_the_frames_of_a_new_node(Box::new(|_| {}));
+    let _of_the_followers = [0, 1].map(|number| {
+        budget
+            .admit_a_member_of(gpu, &TickOfTheBeatAtOneDepth::numbered(1, number), false)
+            .expect("the ticks running are read")
+    });
+    let longest_wait = Duration::from_millis(30);
+    let waits_it_out_as = |node, depth| {
+        let asked_at = Instant::now();
+        budget
+            .wait_until_another_frame_may_run(gpu, node, depth, longest_wait)
+            .expect("the ticks running are read");
+        asked_at.elapsed() >= longest_wait
+    };
+    assert!(
+        waits_it_out_as(None, Some(0)),
+        "a node whose first frame was dropped waits for its tick too"
+    );
+    let waits_it_out = |depth| waits_it_out_as(Some(&node), depth);
+    assert!(waits_it_out(Some(0)), "its followers are two ticks behind");
+    assert!(!waits_it_out(Some(2)), "nothing as deep as it runs");
+    assert!(!waits_it_out(None), "it has no frame of its own running");
+
+    budget.let_each_node_have_in_flight(GraphicsFramesInFlight::of(1).expect("one frame"));
+    assert!(
+        !waits_it_out(Some(0)),
+        "one frame in flight is waited on by none"
+    );
+    budget.let_each_node_have_in_flight(GraphicsFramesInFlight::DEFAULT);
+    budget.follow_the_project_clock(a_stepped_clock_with_its_first_step_open());
+    assert!(
+        !waits_it_out(Some(0)),
+        "the next step waits for the GPU itself"
+    );
+}

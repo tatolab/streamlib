@@ -59,6 +59,12 @@ def rows_read_by(draw: "dict[str, Any]") -> "numpy.ndarray":
     return rows[draw["first_instance"] : draw["first_instance"] + draw["instance_count"]]
 
 
+def corners_drawn_by(draw: "dict[str, Any]") -> "list[int]":
+    """The vertices `draw` draws through its index buffer, in order."""
+    indices = numpy.frombuffer(bytes(draw["index_buffer"].data), dtype="<u4")
+    return indices[draw["first_index"] : draw["first_index"] + draw["index_count"]].tolist()
+
+
 def keeps_what_the_scene_drew(copies: "dict[str, Any]", scene: "dict[str, Any]") -> bool:
     """Whether the draw of the copies keeps every target the draw of the scene before it drew
     into: a target a draw does not keep is cleared before it, wiping the scene."""
@@ -76,9 +82,9 @@ def test_each_pass_drawing_the_scene_draws_the_copies_after_it_in_one_instanced_
         kernel = kernel_labeled(ctx, label)
         scene, copies = kernel.draws
         assert "index_buffer" in scene and "first_instance" not in scene
-        assert "index_buffer" not in copies and "index_count" not in copies
+        assert copies["index_buffer"] is not scene["index_buffer"] and "index_ranges" not in copies
         # The floor's two triangles first, then the shard's one.
-        assert (copies["first_vertex"], copies["vertex_count"], copies["instance_count"]) == (6, 3, 3)
+        assert corners_drawn_by(copies) == [6, 7, 8] and copies["instance_count"] == 3
         assert copies["vertex_buffers"] == scene["vertex_buffers"], "the scene's corners, then the instances' rows"
         rows = rows_read_by(copies)
         assert rows[:, 0].tolist() == [0, 1, 2], "each copy where it is"
@@ -279,6 +285,6 @@ def test_the_copies_are_timed_with_the_pass_they_add_to():
     from tatolab.scene.scene_render_instances import CopiesDrawn, CopiesOfAnObject, CopiesOfTheCorners
 
     drawn = CopiesDrawn()
-    drawn.each_object = [CopiesOfTheCorners(0, 3, CopiesOfAnObject(2, 16))]
+    drawn.each_object = [CopiesOfTheCorners(0, 3, CopiesOfAnObject(2, 16), 0)]
     scene = FramePass("color", object(), {"color_targets": [], "vertex_buffers": []})
     assert [each.name for each in drawn.with_the_copies(scene)] == ["color", "color"]

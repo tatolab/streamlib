@@ -16,6 +16,8 @@ fn times(median_lasted_ns: u64) -> TimesOfRecordedBlocks {
         ninety_ninth_lasted_ns: 6_000_000,
         longest_lasted_ns: 9_000_000,
         median_graphics_work: None,
+        graphics_work_in_all: None,
+        median_pixel_shader_runs_for_each_million_pixels: None,
     }
 }
 

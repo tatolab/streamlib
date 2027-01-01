@@ -12,6 +12,7 @@ from tatolab.sdk import log
 
 from .scene_render_bent_meshes_posed import BentMeshesPosed
 from .scene_render_frame_passes import FramePass
+from .scene_render_particles_covered import covered_kernel
 from .scene_render_traced_bounce import TracedBounce
 from .scene_render_traced_reflections import TracedReflections
 from .scene_render_traced_scene import TRACED_USAGE, TracedScene
@@ -29,6 +30,8 @@ class TracedLight:
         self.shadows = TracedShadows(gpu, frame_gpu, self._scene)
         self.bounce = TracedBounce(gpu, frame_gpu)
         self.reflections = TracedReflections(gpu, frame_gpu)
+        #: The kernel finding what something stands over of the particles that fall; `None` where no rays are traced.
+        self.covering_particles = covered_kernel(frame_gpu) if self.shadows.served else None
         self._surfaces = TracedSurfaces()
         self._bent = BentMeshesPosed(frame_gpu) if self.shadows.served else None
         self._warned = False
@@ -42,13 +45,13 @@ class TracedLight:
 
     def follow(
         self, gpu: Any, textures: Any, vertices: Any, copies: Any,
-        casting: bool, shadows_traced: bool, bouncing: bool, reflecting: bool,
+        casting: bool, shadows_traced: bool, bouncing: bool, reflecting: bool, sheltering: bool = False,
     ) -> "set[str]":
         """Have this frame's rays meet what `textures` draws, from the geometry buffer `vertices`,
         and its `copies`, for the lights' shadows while they are `casting` them and
         the surfaces read the `shadows_traced`, for the bounced light
-        while the picture is `bouncing` it and for the reflections while it is `reflecting`; the part of
-        the frame tracing the shadows draws, where there are any to trace. A GPU without room for the
+        while the picture is `bouncing` it and for the reflections while it is `reflecting`, and for what keeps the rain off while it is
+        `sheltering`; the part of the frame tracing the shadows draws, where there are any to trace. A GPU without room for the
         scene leaves the lights the shadows of the atlas, and the bounced light and the reflections to
         what the picture shows, warning once."""
         self.bounce.follow(None)
@@ -61,7 +64,7 @@ class TracedLight:
         every_mesh = self._scene.casters_of(textures).are_every_mesh
         bouncing = bouncing and self.bounce.served and every_mesh
         reflecting = reflecting and self.reflections.served and every_mesh
-        if not casting and not bouncing and not reflecting:
+        if not casting and not bouncing and not reflecting and not sheltering:
             self._hold_nothing()
             return set()
         try:
@@ -81,6 +84,11 @@ class TracedLight:
         self.shadows.follow(moved)
         self.finds_every_shadow = self._scene.holds_every_caster
         return {TracedShadows.PART}
+
+    @property
+    def structure(self) -> Any:
+        """The scene this frame's rays are traced through; `None` where there is none."""
+        return self._scene.structure
 
     def _hold_nothing(self) -> None:
         self._scene.let_go()

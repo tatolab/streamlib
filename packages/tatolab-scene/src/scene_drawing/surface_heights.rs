@@ -38,13 +38,14 @@ impl SurfaceHeights {
             channel => channel,
         };
         let index = channel.index();
+        let placement = read.coordinates.placement.unwrap_or_default();
         Self {
             texture: read.texture,
             channel,
             scale: read.scale[index],
             bias: read.bias[index],
-            tiling: [1.0; 2],
-            offset: [0.0; 2],
+            tiling: [placement.across[0], placement.up[1]],
+            offset: placement.moved.map(|moved| -moved),
         }
     }
 }

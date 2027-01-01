@@ -10,9 +10,10 @@ use super::*;
 use streamlib_runtime_client_contract::local_api_wire_contract::WorkOfAGraphicsPass;
 
 /// What a query of the graphics queue counts, in the order its counts are read.
-const COUNTED_ON_THE_GRAPHICS_QUEUE: [vk::QueryPipelineStatisticFlags; 5] = [
+const COUNTED_ON_THE_GRAPHICS_QUEUE: [vk::QueryPipelineStatisticFlags; 6] = [
     vk::QueryPipelineStatisticFlags::INPUT_ASSEMBLY_VERTICES,
     vk::QueryPipelineStatisticFlags::INPUT_ASSEMBLY_PRIMITIVES,
+    vk::QueryPipelineStatisticFlags::VERTEX_SHADER_INVOCATIONS,
     vk::QueryPipelineStatisticFlags::CLIPPING_PRIMITIVES,
     vk::QueryPipelineStatisticFlags::FRAGMENT_SHADER_INVOCATIONS,
     vk::QueryPipelineStatisticFlags::COMPUTE_SHADER_INVOCATIONS,
@@ -317,6 +318,7 @@ fn work_of_a_pass(given: WhatAPassWasGiven, counted: &[u64]) -> WorkOfAGraphicsP
             &[
                 vertices,
                 triangles,
+                vertex_shader_runs,
                 triangles_after_clipping,
                 pixel_shader_runs,
                 _,
@@ -327,6 +329,7 @@ fn work_of_a_pass(given: WhatAPassWasGiven, counted: &[u64]) -> WorkOfAGraphicsP
             picture_width: Some(given.picture_size.0.into()),
             picture_height: Some(given.picture_size.1.into()),
             vertices: Some(vertices),
+            vertex_shader_runs: Some(vertex_shader_runs),
             triangles: Some(triangles),
             triangles_after_clipping: Some(triangles_after_clipping),
             pixel_shader_runs: Some(pixel_shader_runs),

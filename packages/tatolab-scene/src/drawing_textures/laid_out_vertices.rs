@@ -14,12 +14,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use openusd::gf::{Range3d, Vec3d};
 
 use super::displaced_surfaces::{
-    Displacement, DividedCorners, EdgesOfAMesh, displacements, divided_corners,
-    edges_of_the_moved_meshes, front_of,
+    Displacement, DividedCorners, displacements, divided_corners, edges_of_the_moved_meshes,
+    front_of,
 };
 use super::posed_meshes::PosedCorners;
+use super::vertices_shared::{Shares, vertex_of_each_corner};
 use super::{DrawnGridKind, FLOATS_PER_CORNER, Texel, corner_count, faces_drawn, is_see_through};
-use crate::scene_drawing::{DrawnMesh, SceneDrawing, UpAxis};
+use crate::scene_drawing::{CornersReadFor, DrawnMesh, SceneDrawing, UpAxis};
 
 /// What a drawing's vertices are laid out from beyond the corners of its stage's geometry: the
 /// generation of that geometry, the stage's up axis and its cards' heights, which shape the
@@ -41,6 +42,10 @@ struct LaidOutGrid {
     part: usize,
     kind: Discriminant<DrawnGridKind>,
     see_through: bool,
+    /// Whether it shows either side, as its corners then share more vertices.
+    double_sided: bool,
+    /// What its corners take from its material.
+    read_for: CornersReadFor,
     /// How it is divided for its material's height map.
     displacement: Option<Displacement>,
 }
@@ -68,6 +73,10 @@ impl VertexLayout {
                     part: mesh.part,
                     kind: std::mem::discriminant(kind),
                     see_through: index >= first_see_through,
+                    double_sided: mesh.double_sided,
+                    read_for: CornersReadFor::of(
+                        mesh.material.and_then(|index| drawing.materials.get(index)),
+                    ),
                     displacement: *displacement,
                 })
                 .collect(),
@@ -89,6 +98,9 @@ pub(super) struct GridCorners {
     pub(super) thickness_within: f64,
     /// How it is divided for its material's height map, which its corners are moved by.
     pub(super) displacement: Option<Displacement>,
+    /// Where its corners' second texture coordinates start in `Vertices::second_coordinates`, for
+    /// one whose material reads a second set.
+    pub(super) second_coordinates_at: Option<usize>,
 }
 
 /// A drawing's vertices, with a number no other vertices have, the same as the drawing before's
@@ -97,7 +109,12 @@ pub(super) struct GridCorners {
 pub struct Vertices {
     /// Every corner's floats, `FLOATS_PER_CORNER` to a corner, three corners to a triangle.
     pub floats: Vec<f32>,
+    /// The vertex each corner is drawn as, by its index: the first corner that holds the same.
+    pub vertex_of_each_corner: Vec<u32>,
     pub generation: u64,
+    /// The second texture coordinates of the grids whose materials read a second set, which few do:
+    /// two corners to a texel, in the order the grid's corners are laid out.
+    pub(super) second_coordinates: Arc<[Texel]>,
     /// Each drawn grid's corners, by the index its corners name.
     pub(super) grids: Vec<GridCorners>,
     /// What they were laid out from, which a drawing laid out from the same keeps them for.
@@ -133,34 +150,62 @@ impl Vertices {
         }
         let edges = edges_of_the_moved_meshes(drawn, &displacements);
         let mut floats = Vec::with_capacity(corner_count(drawing) * FLOATS_PER_CORNER);
+        let mut second_coordinates: Vec<Texel> = Vec::new();
         let mut grids = Vec::with_capacity(drawn.len());
         for (mesh_index, (&&(mesh, kind), displacement)) in
             drawn.iter().zip(displacements).enumerate()
         {
             let first_corner = floats.len() / FLOATS_PER_CORNER;
-            let local_bounds = lay_out_corners(
-                &mut floats,
-                mesh,
-                kind,
-                mesh_index,
-                mesh_index >= first_see_through,
-                displacement.as_ref().zip(edges.get(mesh.path.as_str())),
-            );
+            let faces = faces_drawn(mesh, kind, mesh_index >= first_see_through);
+            let divided = displacement
+                .as_ref()
+                .zip(edges.get(mesh.path.as_str()))
+                .map(|(displacement, edges)| divided_corners(mesh, displacement, edges));
+            let local_bounds =
+                lay_out_corners(&mut floats, mesh, mesh_index, faces, divided.as_ref());
+            let second_coordinates_at = mesh.second_texture_coordinates.as_ref().map(|second| {
+                let at = second_coordinates.len();
+                let of_one_layout = divided
+                    .as_ref()
+                    .map_or(&**second, |divided| &divided.second_texture_coordinates);
+                lay_out_two_to_a_texel(&mut second_coordinates, &of_one_layout.repeat(faces.len()));
+                at
+            });
             grids.push(GridCorners {
                 corners: first_corner..floats.len() / FLOATS_PER_CORNER,
                 local_bounds,
                 posed: PosedCorners::of(mesh),
                 thickness_within: thickness_within(&local_bounds, &mesh.positions),
                 displacement,
+                second_coordinates_at,
             });
         }
+        let shared = grids.iter().zip(drawn).map(|(grid, (mesh, _))| {
+            let shares = if grid.second_coordinates_at.is_some() {
+                // Read by the corner's index.
+                Shares::Nothing
+            } else if mesh.double_sided {
+                Shares::AllButTheFront
+            } else {
+                Shares::AllButTheFirstCornersFront
+            };
+            (grid.corners.clone(), shares)
+        });
+        let vertex_of_each_corner = vertex_of_each_corner(&floats, shared);
         let generation = match earlier {
-            Some(earlier) if earlier.floats == floats => earlier.generation,
+            Some(earlier)
+                if earlier.vertex_of_each_corner == vertex_of_each_corner
+                    && earlier.floats == floats =>
+            {
+                earlier.generation
+            }
             _ => VERTICES_LAID_OUT.fetch_add(1, Ordering::Relaxed),
         };
         Arc::new(Self {
             floats,
+            vertex_of_each_corner,
             generation,
+            second_coordinates: second_coordinates.into(),
             grids,
             laid_out_from: layout,
         })
@@ -173,6 +218,15 @@ pub(super) fn mesh_corner_count(drawing: &SceneDrawing, mesh: &DrawnMesh) -> usi
         * faces_drawn(mesh, DrawnGridKind::Mesh, is_see_through(drawing, mesh)).len()
 }
 
+/// How many texels the second texture coordinates of `mesh`, one of `drawing`'s, take, before a
+/// height map divides it.
+pub(crate) fn second_coordinate_texels_of(drawing: &SceneDrawing, mesh: &DrawnMesh) -> usize {
+    match mesh.second_texture_coordinates {
+        Some(_) => mesh_corner_count(drawing, mesh).div_ceil(2),
+        None => 0,
+    }
+}
+
 /// How many triangles `mesh`, one of `drawing`'s, is laid out as.
 pub(crate) fn triangles_laid_out(drawing: &SceneDrawing, mesh: &DrawnMesh) -> usize {
     mesh_corner_count(drawing, mesh) / 3
@@ -183,20 +237,27 @@ pub(crate) fn triangle_count(drawing: &SceneDrawing) -> usize {
     corner_count(drawing) / 3
 }
 
-/// Lay out `mesh`'s corners, a grid of `kind`, onto `floats` as the mesh at `mesh_index`, as
-/// `faces_drawn` lays out a grid `drawn_see_through` and divided as its displacement and the edges
-/// of its mesh in `divided_by` say, and say the box its corners fill in its own space.
+/// Lay out the texture coordinates `corners` onto `texels`, two corners to a texel, the last beside
+/// zeros where they are odd in number.
+fn lay_out_two_to_a_texel(texels: &mut Vec<Texel>, corners: &[[f32; 2]]) {
+    texels.extend(corners.chunks(2).map(|pair| {
+        let [s, t] = pair[0];
+        let [next_s, next_t] = pair.get(1).copied().unwrap_or_default();
+        [s, t, next_s, next_t]
+    }));
+}
+
+/// Lay out `mesh`'s corners onto `floats` as the mesh at `mesh_index`, once for each of the
+/// `faces_to_draw` and `divided` for its height map where one moves it, and say the box its corners
+/// fill in its own space.
 fn lay_out_corners(
     floats: &mut Vec<f32>,
     mesh: &DrawnMesh,
-    kind: DrawnGridKind,
     mesh_index: usize,
-    drawn_see_through: bool,
-    divided_by: Option<(&Displacement, &EdgesOfAMesh)>,
+    faces_to_draw: &[f32],
+    divided: Option<&DividedCorners>,
 ) -> Range3d {
-    let divided =
-        divided_by.map(|(displacement, edges)| divided_corners(mesh, displacement, edges));
-    let (positions, normals, coordinates, tangents) = match &divided {
+    let (positions, normals, coordinates, tangents) = match divided {
         Some(divided) => (
             divided.positions.as_slice(),
             divided.normals.as_slice(),
@@ -211,15 +272,12 @@ fn lay_out_corners(
         ),
     };
     // The point of its mesh each corner is at, or the way a corner its heights move goes.
-    let points: &[u32] = match &divided {
+    let points: &[u32] = match divided {
         Some(DividedCorners { moved_along, .. }) => moved_along,
         None => &mesh.corner_points,
     };
     let mut local_bounds = Range3d::EMPTY;
-    for (layout, &faces) in faces_drawn(mesh, kind, drawn_see_through)
-        .iter()
-        .enumerate()
-    {
+    for (layout, &faces) in faces_to_draw.iter().enumerate() {
         let mut points = points.iter();
         for (index, (((triangle, normals), coordinates), tangents)) in positions
             .as_chunks::<3>()
@@ -232,7 +290,7 @@ fn lay_out_corners(
         {
             // Each triangle's corners wind counter-clockwise around its front in the mesh's own
             // space, so the normal of that front is the same for all three.
-            let front = match &divided {
+            let front = match divided {
                 Some(divided) => divided.fronts[index],
                 None => front_of(triangle),
             };

@@ -205,8 +205,7 @@ class CopiesShadows:
                     "color_targets": [shadows.with_copies],
                     "extent": (SHADOW_ATLAS_SIZE, SHADOW_ATLAS_SIZE),
                     "push_constants": constants,
-                    "first_vertex": each.first_corner,
-                    "vertex_count": each.corner_count,
+                    **copies.drawn_with(each),
                     "draw_counts": Counts(
                         {
                             "instance_count": each.copies.copies * shadows.tiles,

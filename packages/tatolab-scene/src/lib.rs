@@ -24,9 +24,11 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBytes, PyDict};
 
-use crate::bytes_handed_to_python::{float_bytes, texels_as_bytes};
+use crate::bytes_handed_to_python::{
+    float_bytes, index_bytes, meshes_shown_bytes, texels_as_bytes,
+};
 use crate::drawing_textures::{
-    DATA_TEXTURE_WIDTH, DrawingTextures, DrawingView, EarlierLayout, ShownWhere, ViewCamera,
+    DATA_TEXTURE_WIDTH, DrawingTextures, DrawingView, EarlierLayout, ViewCamera,
 };
 use crate::python_values::{
     PyBounds, PyCameraRow, PyDrawingView, PyMaterialInput, PyPivotAndAxes, PyPose, PyTriple,
@@ -545,6 +547,10 @@ impl PyDrawingTextures {
     #[classattr]
     const TEXELS_PER_MATERIAL_INPUT: usize = drawing_textures::TEXELS_PER_MATERIAL_INPUT;
     #[classattr]
+    const READ_AT_THE_FIRST_SET: f32 = drawing_textures::READ_AT_THE_FIRST_SET;
+    #[classattr]
+    const READ_AT_THE_SECOND_SET: f32 = drawing_textures::READ_AT_THE_SECOND_SET;
+    #[classattr]
     const TEXELS_PER_MATERIAL: usize = drawing_textures::TEXELS_PER_MATERIAL;
     #[classattr]
     const TEXELS_PER_LIGHT: usize = drawing_textures::TEXELS_PER_LIGHT;
@@ -566,6 +572,13 @@ impl PyDrawingTextures {
     #[getter]
     fn vertices<'py>(&self, python: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
         float_bytes(python, &self.textures.vertices.floats)
+    }
+
+    /// The vertex each corner is drawn as, a `uint32` each by the corner's index: the first corner
+    /// that holds all a draw reads of it.
+    #[getter]
+    fn vertex_of_each_corner<'py>(&self, python: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        index_bytes(python, &self.textures.vertices.vertex_of_each_corner)
     }
 
     /// A number no other vertices have, the same as the drawing before's when this drawing kept
@@ -621,18 +634,7 @@ impl PyDrawingTextures {
     /// blend shapes hold it in, a `uint64`, 0 for a mesh with neither.
     #[getter]
     fn meshes_shown<'py>(&self, python: Python<'py>) -> [Bound<'py, PyBytes>; 4] {
-        let [mut first_corners, mut shown, mut boxes, mut poses] = [const { Vec::new() }; 4];
-        for (first_corner, shown_where, pose, shown_in) in self.textures.grids_shown() {
-            poses.extend(pose.to_le_bytes());
-            first_corners.extend((first_corner as u32).to_le_bytes());
-            shown.push(match shown_where {
-                ShownWhere::InItsBox => 0,
-                ShownWhere::Anywhere => 1,
-                ShownWhere::Nowhere => 2,
-            });
-            boxes.extend(shown_in.iter().flat_map(|number| number.to_le_bytes()));
-        }
-        [first_corners, shown, boxes, poses].map(|bytes| PyBytes::new(python, &bytes))
+        meshes_shown_bytes(python, &self.textures)
     }
 
     /// Each see-through mesh's corners and where it stands, in the order they are laid out:

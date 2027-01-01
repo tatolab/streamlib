@@ -170,6 +170,7 @@ fn escalate_request_vectors_round_trip() {
         RunRayTracingKernel => r#"{"op":"run_ray_tracing_kernel","bindings":[{"kind":"sampled_texture","name":"run_ray_tracing_kernel.bindings[0].name-185","target_id":"run_ray_tracing_kernel.bindings[0].target_id-187"},{"kind":"uniform_buffer","name":"run_ray_tracing_kernel.bindings[1].name-188","target_id":"run_ray_tracing_kernel.bindings[1].target_id-190"}],"depth":191,"height":192,"kernel_id":"run_ray_tracing_kernel.kernel_id-193","push_constants_hex":"run_ray_tracing_kernel.push_constants_hex-194","request_id":"run_ray_tracing_kernel.request_id-195","width":196}"#,
         SetOutputPortStreamFacts => r#"{"op":"set_output_port_stream_facts","request_id":"set_output_port_stream_facts.request_id-273","port":"set_output_port_stream_facts.port-274","stream_facts":{"family":"packets","rfc6381_codec":"avc1.64001f","coded_width":275,"coded_height":276}}"#,
         WaitDeviceIdle => r#"{"op":"wait_device_idle","request_id":"wait_device_idle.request_id-200"}"#,
+        WaitForRoomForAnotherFrame => r#"{"op":"wait_for_room_for_another_frame","request_id":"wait_for_room_for_another_frame.request_id-201"}"#,
         WaitForTheGpuReadsOfAPixelBuffer => r#"{"op":"wait_for_the_gpu_reads_of_a_pixel_buffer","request_id":"wait_for_the_gpu_reads_of_a_pixel_buffer.request_id-399","surface_id":"wait_for_the_gpu_reads_of_a_pixel_buffer.surface_id-400"}"#,
     );
 }

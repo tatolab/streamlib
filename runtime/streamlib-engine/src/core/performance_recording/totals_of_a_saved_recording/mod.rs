@@ -17,7 +17,10 @@ use super::questions_of_a_saved_recording::how_many_rows_to_answer;
 use super::recording_read_into_memory::messages_between_blocks::BlockByItsPlace;
 use super::recording_read_into_memory::{BlockInMemory, RecordingInMemory, TickOfABlock};
 use super::stretch_of_a_saved_recording::PartOfARecording;
-use super::work_counted_in_a_pass::median_work_of;
+use super::work_counted_in_a_pass::{
+    median_pixel_shader_runs_for_each_million_pixels, median_work_of, pixels_drawn_into,
+    work_in_all_of,
+};
 use crate::core::Result;
 
 impl SavedPerformanceRecordings {
@@ -66,16 +69,35 @@ impl BlocksTogether {
         self.those_inside
             .chunk_by(|(one, ..), (other, ..)| one == other)
             .map(|inside_of_one| {
-                let mut counted_to = 0;
-                let mut time = 0;
-                for (_, from_ns, to_ns) in inside_of_one {
-                    time += to_ns.saturating_sub(counted_to.max(*from_ns));
-                    counted_to = counted_to.max(*to_ns);
-                }
-                time
+                time_any_of_them_covers(
+                    inside_of_one
+                        .iter()
+                        .map(|(_, from_ns, to_ns)| (*from_ns, *to_ns)),
+                )
             })
             .sum()
     }
+}
+
+/// How long at least one of `stretches` was under way, each from when to when, in the order they
+/// began.
+pub(super) fn time_any_of_them_covers(stretches: impl Iterator<Item = (u64, u64)>) -> u64 {
+    let mut counted_to = 0;
+    let mut time = 0;
+    for (from_ns, to_ns) in stretches {
+        time += to_ns.saturating_sub(counted_to.max(from_ns));
+        counted_to = counted_to.max(to_ns);
+    }
+    time
+}
+
+/// For each of the names of `recording`, the first that reads the same.
+pub(super) fn first_of_each_name(recording: &RecordingInMemory) -> Vec<u32> {
+    let mut first_of_each = HashMap::with_capacity(recording.names.len());
+    (0..)
+        .zip(&recording.names)
+        .map(|(index, name)| *first_of_each.entry(&**name).or_insert(index))
+        .collect()
 }
 
 /// Where a block taken is: those it is among, and how many of them were taken before it.
@@ -152,19 +174,18 @@ struct WhatBlocksShare {
 struct TakenTogether<'a> {
     recording: &'a RecordingInMemory,
     part: PartOfARecording,
-    /// For each of the recording's names, the first that reads the same.
-    first_of_each_name: Vec<u32>,
+    /// As [`first_of_each_name`] tells it.
+    first_of_each_name: &'a [u32],
     together: Vec<BlocksTogether>,
     of_each: HashMap<WhatBlocksShare, u32>,
 }
 
 impl<'a> TakenTogether<'a> {
-    fn of(recording: &'a RecordingInMemory, part: PartOfARecording) -> Self {
-        let mut first_of_each = HashMap::with_capacity(recording.names.len());
-        let first_of_each_name = (0..)
-            .zip(&recording.names)
-            .map(|(index, name)| *first_of_each.entry(&**name).or_insert(index))
-            .collect();
+    fn of(
+        recording: &'a RecordingInMemory,
+        part: PartOfARecording,
+        first_of_each_name: &'a [u32],
+    ) -> Self {
         Self {
             recording,
             part,
@@ -277,16 +298,19 @@ fn totals_in(
     part: PartOfARecording,
     at_most: usize,
 ) -> TotalRecordedBlocksToolResult {
-    answered(recording, blocks_taken_together(recording, part), at_most)
+    let together = blocks_taken_together(recording, part, &first_of_each_name(recording));
+    answered(recording, together, at_most)
 }
 
 /// The blocks of `recording` that ran on `part` of it, those of one name, node and kind inside of
-/// the same others together.
+/// the same others together; `first_of_each_name` is what the function of that name answers, which
+/// reads every name of the recording.
 pub(super) fn blocks_taken_together(
     recording: &RecordingInMemory,
     part: PartOfARecording,
+    first_of_each_name: &[u32],
 ) -> Vec<BlocksTogether> {
-    let mut taken = TakenTogether::of(recording, part);
+    let mut taken = TakenTogether::of(recording, part, first_of_each_name);
     let mut runs_of_each_node = HashMap::new();
     for (row, held) in (0..).zip(&recording.rows) {
         match held.kind {
@@ -387,7 +411,18 @@ fn answered(
                     .saturating_sub(blocks.time_of_those_inside()),
                 longest_lasted_ns: blocks.times.iter().copied().max().unwrap_or(0),
                 median_lasted_ns: median_of(&mut blocks.times),
-                median_graphics_work: median_work_of(blocks.works.iter().map(|(_, work)| work)),
+                median_graphics_work: median_work_of(
+                    blocks.works.iter().map(|(_, work)| work),
+                    blocks.times.len(),
+                ),
+                median_pixel_shader_runs_for_each_million_pixels:
+                    median_pixel_shader_runs_for_each_million_pixels(
+                        blocks
+                            .works
+                            .iter()
+                            .map(|(_, work)| (work.pixel_shader_runs, pixels_drawn_into(work))),
+                    ),
+                graphics_work_in_all: work_in_all_of(blocks.works.iter().map(|(_, work)| work)),
                 bytes_uploaded_in_all: blocks
                     .works
                     .iter()

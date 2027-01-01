@@ -280,9 +280,19 @@ pub struct TotalOfRecordedBlocks {
     /// How long the longest took, whole.
     pub longest_lasted_ns: u64,
     /// The middle one of each count of what the graphics card did in them, where the recording has
-    /// any.
+    /// any. One with no upload, or that built, moved or placed nothing for rays, counts as 0 where
+    /// another had any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub median_graphics_work: Option<WorkOfAGraphicsPass>,
+    /// Each count of what the graphics card did in them added up, but for the sizes of their pictures,
+    /// where the recording has any: what tells apart one upload, or one building for rays, from one
+    /// each time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graphics_work_in_all: Option<WorkOfAGraphicsPass>,
+    /// The middle one of how often the pixel shader ran for each million pixels of the pictures drawn
+    /// into, worked out for each of them: 1,000,000 is once for each pixel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub median_pixel_shader_runs_for_each_million_pixels: Option<u64>,
     /// How many bytes they uploaded to the graphics card in all; absent for those that upload none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bytes_uploaded_in_all: Option<u64>,
@@ -296,6 +306,89 @@ pub struct TotalRecordedBlocksToolResult {
     pub totals: Vec<TotalOfRecordedBlocks>,
     /// Whether there are more than were asked for.
     pub more: bool,
+}
+
+/// What ran between a late picture and the one before it: a node's runs, one of its passes on the
+/// graphics card, its waits for the card, one of its shader compiles, or a step its code marks outside
+/// of its runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct RanBeforeALatePicture {
+    /// Its name: the node's path of names for its runs.
+    pub name: String,
+    /// What it is.
+    pub kind: KindOfARecordedRow,
+    /// The index of the first row it is on, in `read_recording_stretch`'s `rows`.
+    pub row: u32,
+    /// The path of names of the node it is of; absent for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    /// How many times it ran.
+    pub block_count: u32,
+    /// How long it took in all, the time before and after the gap left out.
+    pub lasted_ns_in_all: u64,
+}
+
+/// A picture of a recording that came late after the one before, and what was running in the gap:
+/// from that one being finished to its own being. The times are of what ran at the same time, so
+/// they can add up to more than the gap, and one picture's work may begin before the gap does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct LatePictureOfARecording {
+    /// When it was finished, after the recording began.
+    pub finished_after_ns: u64,
+    /// How long after the one before.
+    pub gap_ns: u64,
+    /// The tick it is of; absent for one on none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick: Option<i64>,
+    /// What `tick` counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick_counts: Option<WhatARecordedTickCountsOnTheWire>,
+    /// How many times the project's beat had changed by that tick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beat_epoch: Option<u32>,
+    /// When the first run on that tick began, where every node counts it; absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub its_tick_began_after_ns: Option<u64>,
+    /// How much of the gap at least one node was running for.
+    pub nodes_ran_for_ns: u64,
+    /// The processor time the nodes' threads spent in the runs that ended in the gap, each run whole;
+    /// absent where none of them says, as on Windows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub processor_time_of_the_runs_that_ended_ns: Option<u64>,
+    /// How much of it the graphics card was running passes of the project for, on any queue.
+    pub graphics_card_ran_passes_for_ns: u64,
+    /// How much of it a thread was waiting on the graphics card for.
+    pub waited_on_the_graphics_card_for_ns: u64,
+    /// How much of it a shader was being compiled for.
+    pub shaders_compiled_for_ns: u64,
+    /// What ran the longest in the gap, the longest first; the steps inside of a node's runs are left
+    /// out.
+    pub ran_the_longest: Vec<RanBeforeALatePicture>,
+}
+
+/// The `list_late_pictures` operation's result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ListLatePicturesToolResult {
+    /// The index in `read_recording_stretch`'s `rows` of the node whose pictures these are; absent
+    /// when no node ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row: Option<u32>,
+    /// That node's path of names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    /// How many pictures it finished.
+    pub picture_count: u32,
+    /// The gap half of them came no later than after the one before; 0 for fewer than two.
+    pub median_gap_ns: u64,
+    /// The gap a picture is late past.
+    pub late_after_ns: u64,
+    /// How many were late, those left out of `late_pictures` among them.
+    pub late_picture_count: u32,
+    /// The latest, the one with the longest gap first.
+    pub late_pictures: Vec<LatePictureOfARecording>,
 }
 
 /// One line of the project's log, in a recording.

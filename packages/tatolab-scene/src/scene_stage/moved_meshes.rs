@@ -17,16 +17,15 @@ use super::played_animation::{MatrixPlayed, PlayedAnimations};
 use crate::drawing_textures::PrimsMoved;
 use crate::scene_drawing::{
     BoundGeometry, DRAWN_TYPES, FACE_ANCHOR, HEAD_TRANSFORM, OrderEntry, ancestors_and_self,
-    as_it_applies, local_transform_in_order, operation_matrix, order_of, places_a_prim,
-    world_transform,
+    as_it_applies, is_drawn_as_a_mesh, local_transform_in_order, operation_matrix, order_of,
+    places_a_prim, world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::defined_prim;
 
-/// The prim types a move leaves as they are but for where they stand. A dome light's image turns
+/// The prim types, beside those drawn as a mesh, a move leaves as they are but for where they stand. A dome light's image turns
 /// with it.
-const PLACED_BY_THEIR_WORLD: [&str; 6] = [
-    "Mesh",
+const PLACED_BY_THEIR_WORLD: [&str; 5] = [
     "Camera",
     "DistantLight",
     "SphereLight",
@@ -209,8 +208,8 @@ impl MovedPrims {
             let type_name = prim.type_name().map_err(SceneRefusal::stage)?;
             let drawn_as = match type_name.as_ref().map(tf::Token::as_str) {
                 // Its skeleton places it instead.
-                Some("Mesh") if skeletons_of_the_skinned.contains_key(prim.path().as_str()) => None,
-                Some(name) if PLACED_BY_THEIR_WORLD.contains(&name) => {
+                Some(_) if skeletons_of_the_skinned.contains_key(prim.path().as_str()) => None,
+                Some(name) if is_drawn_as_a_mesh(name) || PLACED_BY_THEIR_WORLD.contains(&name) => {
                     Some(prim.path().to_string())
                 }
                 Some(SKELETON) => {

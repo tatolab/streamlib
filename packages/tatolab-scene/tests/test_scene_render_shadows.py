@@ -130,6 +130,17 @@ def test_a_light_too_faint_beside_the_brightest_casts_no_shadow():
     assert [light.index for light in chosen] == [0], "nor does one as bright but far from the scene"
 
 
+@pytest.mark.parametrize(("kind", "casts"), [(SPHERE, True), (RECT, False)])
+def test_a_lamp_faint_in_the_scene_casts_a_shadow_over_what_it_lights_nearby(kind: int, casts: bool):
+    street = numpy.array([[float(x), 0.0, 0.0, 1.0] for x in range(100)])
+    sky_lamp = ShadowedLight(0, SPHERE, 10_000.0, 0.8, 0.1, numpy.array([50.0, 40.0, 0.0]), numpy.array([0.0, -1.0, 0.0]))
+    headlight = ShadowedLight(1, kind, 5.0, 0.8, 0.5, numpy.array([0.0, 0.7, 0.0]), numpy.array([1.0, 0.0, 0.0]))
+
+    chosen, _ = casting_shadows([sky_lamp, headlight], street)
+
+    assert [light.index for light in chosen] == ([0, 1] if casts else [0])
+
+
 def test_a_lamp_counts_for_the_room_around_it_however_wide_the_sky_is():
     room = [[x, 0.0, z, 0.5] for x in range(-3, 4) for z in range(-3, 4)]
     sky = [[0.0, 0.0, 0.0, 6000.0]]

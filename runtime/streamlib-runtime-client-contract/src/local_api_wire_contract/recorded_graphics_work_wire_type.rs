@@ -26,6 +26,10 @@ pub struct WorkOfAGraphicsPass {
     /// How many vertices the draws were made of, one drawn twice counted twice.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vertices: Option<u64>,
+    /// How many times the vertex shader ran. A card may run it once for a vertex that triangles drawn
+    /// close together share, so this is fewer than `vertices` where the meshes say which are shared.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vertex_shader_runs: Option<u64>,
     /// How many triangles those made, or lines or points for a pass that draws these.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub triangles: Option<u64>,

@@ -3,6 +3,7 @@
 
 mod contents_edits_awaiting_their_answer;
 mod escalate_transport;
+mod graphics_kernel_built_logged;
 mod host_wait_on_the_gpu_logged;
 mod lifecycle_commands_to_one_subprocess;
 mod subprocess_bridge_frame_program_worker;
@@ -22,7 +23,10 @@ pub(crate) use lifecycle_commands_to_one_subprocess::{
     LifecycleReplyNotReceived, ShutdownCommandsSent, lifecycle_command_fields,
 };
 pub use subprocess_bridge_link_delivery::SubprocessBridgeLinkDelivery;
-pub(crate) use threads_of_torn_down_subprocess_bridges::ThreadsOfTornDownSubprocessBridges;
+use threads_of_torn_down_subprocess_bridges::ThreadsOfOneTornDownBridge;
+pub(crate) use threads_of_torn_down_subprocess_bridges::{
+    KernelBuildsLeftRunning, ThreadsOfTornDownSubprocessBridges,
+};
 
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::sync::Arc;
@@ -47,7 +51,8 @@ use super::subprocess_escalate::handle_lifecycle::{
 };
 use super::subprocess_escalate::{
     ESCALATE_OP_ANSWERED_BY_NOTHING, ESCALATE_OP_DECLARING_A_FRAME_PROGRAM,
-    ESCALATE_OPS_BUILDING_A_KERNEL, WhatAHelperPlacedNodeReaches, process_bridge_message,
+    ESCALATE_OP_WAITING_FOR_ROOM_FOR_ANOTHER_FRAME, ESCALATE_OPS_BUILDING_A_KERNEL,
+    WhatAHelperPlacedNodeReaches, process_bridge_message,
     shared_native_service_lease::SharedNativeServiceLeasesOfOneHelper,
 };
 #[cfg(test)]
@@ -178,6 +183,9 @@ enum IncomingSubprocessFrame {
     /// helper's kernel build worker, so the frames' dispatches queued behind it
     /// on the escalate worker never wait out its compile.
     EscalateRequestBuildingAKernel,
+    /// A wait for room for another frame, queued for a worker of its own, so
+    /// what the helper's other threads ask for is answered while it waits.
+    EscalateRequestWaitingForRoom,
     /// The answer to one `wire_link` or `feed_island` the host sent after setup.
     LinkWireAnswer {
         command_id: OutOfProcessCommandId,
@@ -209,6 +217,9 @@ fn classify_an_incoming_subprocess_frame(msg: &serde_json::Value) -> IncomingSub
             }
             Some(op) if ESCALATE_OPS_BUILDING_A_KERNEL.contains(&op) => {
                 IncomingSubprocessFrame::EscalateRequestBuildingAKernel
+            }
+            Some(ESCALATE_OP_WAITING_FOR_ROOM_FOR_ANOTHER_FRAME) => {
+                IncomingSubprocessFrame::EscalateRequestWaitingForRoom
             }
             _ => IncomingSubprocessFrame::EscalateRequestAwaitingAnAnswer,
         };
@@ -415,6 +426,7 @@ pub struct SubprocessBridge {
     shared_native_service_leases: Arc<SharedNativeServiceLeasesOfOneHelper>,
     frame_demultiplexing_reader_thread: Option<JoinHandle<()>>,
     escalate_worker_thread: Option<JoinHandle<()>>,
+    room_worker_thread: Option<JoinHandle<()>>,
     kernel_build_worker_threads: Vec<JoinHandle<()>>,
     /// The native escalate socket, shut down with the bridge so its worker
     /// sees EOF.
@@ -521,6 +533,7 @@ impl SubprocessBridge {
         let SubprocessBridgeThreads {
             frame_demultiplexing_reader_thread,
             escalate_worker_thread,
+            room_worker_thread,
             kernel_build_worker_threads,
         } = spawn_the_reader_and_its_escalate_workers(
             read_half,
@@ -575,6 +588,7 @@ impl SubprocessBridge {
             shared_native_service_leases,
             frame_demultiplexing_reader_thread: Some(frame_demultiplexing_reader_thread),
             escalate_worker_thread: Some(escalate_worker_thread),
+            room_worker_thread: Some(room_worker_thread),
             kernel_build_worker_threads,
             native_escalate_socket_for_shutting_down,
             native_escalate_worker_thread,
@@ -687,26 +701,30 @@ impl SubprocessBridge {
     /// Tear the bridge down as dropping it does, handing back its threads to
     /// join: each ends once the teardown has shut its socket down and any
     /// request it is executing returns.
-    fn tear_down_handing_back_its_threads(mut self) -> Vec<JoinHandle<()>> {
+    fn tear_down_handing_back_its_threads(mut self) -> ThreadsOfOneTornDownBridge {
         // Given up on first, so a frame program worker spawned from here on is
         // refused rather than started after its thread was taken.
         self.mark_dead();
-        let threads = self.take_every_thread();
+        let threads = ThreadsOfOneTornDownBridge {
+            kernel_build_workers: std::mem::take(&mut self.kernel_build_worker_threads),
+            every_other: self.take_every_thread_that_builds_no_kernel(),
+        };
         drop(self);
         threads
     }
 
-    /// Every thread this bridge started, taken out of it.
-    fn take_every_thread(&mut self) -> Vec<JoinHandle<()>> {
+    /// Every thread this bridge started but its kernel build workers, taken out
+    /// of it.
+    fn take_every_thread_that_builds_no_kernel(&mut self) -> Vec<JoinHandle<()>> {
         [
             self.frame_demultiplexing_reader_thread.take(),
             self.escalate_worker_thread.take(),
+            self.room_worker_thread.take(),
             self.native_escalate_worker_thread.take(),
             self.frame_program_worker.lock().thread.take(),
         ]
         .into_iter()
         .flatten()
-        .chain(std::mem::take(&mut self.kernel_build_worker_threads))
         .collect()
     }
 

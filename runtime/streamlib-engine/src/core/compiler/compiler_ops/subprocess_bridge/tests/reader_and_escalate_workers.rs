@@ -6,6 +6,8 @@
 //! on is provable without a device.
 
 use super::*;
+use crate::core::logging::StreamlibLoggingConfig;
+use crate::core::logging::one_project_log_file_written_on_a_test_thread::OneProjectLogFileWrittenOnThisTestThread;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -378,6 +380,41 @@ fn a_kernel_build_never_delays_a_dispatch_sent_behind_it() {
     );
 }
 
+/// A helper's node waits for room for its next frame while its other threads
+/// load pictures and release them.
+///
+/// Fail-without-fix: queue the wait for the escalate worker, and nothing the
+/// helper asks for behind it is answered until the GPU makes room.
+#[test]
+fn a_wait_for_room_for_another_frame_never_delays_a_request_sent_behind_it() {
+    let dispatch =
+        EscalateDispatchHoldingOneOp::holding(ESCALATE_OP_WAITING_FOR_ROOM_FOR_ANOTHER_FRAME);
+    let mut bridge = BridgeThreadsDrivenFromTheHelperEnd::dispatching_through(Arc::clone(
+        &dispatch.escalate_request_dispatch,
+    ));
+
+    bridge.send_from_the_helper(&escalate_request_awaiting_an_answer(
+        ESCALATE_OP_WAITING_FOR_ROOM_FOR_ANOTHER_FRAME,
+        "r-room",
+    ));
+    bridge.send_from_the_helper(&escalate_request_awaiting_an_answer(
+        "acquire_texture",
+        "r-behind",
+    ));
+    assert_eq!(
+        bridge.request_id_of_the_next_answer_the_helper_reads(),
+        "r-behind"
+    );
+    dispatch
+        .let_the_held_request_go
+        .send(())
+        .expect("the wait is still waiting");
+    assert_eq!(
+        bridge.request_id_of_the_next_answer_the_helper_reads(),
+        "r-room"
+    );
+}
+
 /// Fail-without-fix: give the builds one worker and none ever waits beside
 /// another, or a thread each and all six do.
 #[test]
@@ -466,6 +503,55 @@ fn a_kernel_build_finishing_after_its_bridge_gave_up_releases_what_it_registered
             .recv_timeout(LONGEST_THE_READER_MAY_TAKE_TO_ROUTE_A_FRAME)
             .expect("the kernel the unanswered build registered is released"),
         "handle-of-r-build"
+    );
+}
+
+/// A project's log is closed without waiting on a kernel the driver still
+/// builds for a helper that ended, which may take the driver many seconds.
+///
+/// Fail-without-fix: start the build workers as the bridge's other threads are
+/// and the sync waits out its whole budget of two seconds.
+#[test]
+#[serial_test::serial]
+fn closing_a_projects_log_never_waits_on_a_kernel_build_outlasting_its_helper() {
+    let project_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let logging = OneProjectLogFileWrittenOnThisTestThread::install(
+        StreamlibLoggingConfig {
+            pretty_log_mirror_stream: None,
+            intercept_stdio: false,
+            ..StreamlibLoggingConfig::for_runtime("test")
+        },
+        "RtestKernelBuild",
+        project_directory.path(),
+    );
+    let dispatch = EscalateDispatchHoldingOneOp::holding(ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL);
+    let mut bridge = BridgeThreadsDrivenFromTheHelperEnd::dispatching_through(Arc::clone(
+        &dispatch.escalate_request_dispatch,
+    ));
+    bridge.send_from_the_helper(&escalate_request_awaiting_an_answer(
+        ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL,
+        "r-build",
+    ));
+    dispatch
+        .request_ids_started
+        .recv_timeout(LONGEST_THE_READER_MAY_TAKE_TO_ROUTE_A_FRAME)
+        .expect("the build reaches its worker");
+    bridge.parent_side.give_up_on_the_subprocess("is gone");
+    drop(bridge.helper_end_writer);
+    drop(bridge.helper_end_reader);
+
+    let sync_started = std::time::Instant::now();
+    logging
+        .log_route_entry()
+        .write_every_record_it_emitted_and_sync();
+    let sync_took = sync_started.elapsed();
+    dispatch.let_the_held_request_go.send(()).unwrap();
+    logging.finish();
+
+    assert!(
+        sync_took < Duration::from_secs(1),
+        "the sync took {sync_took:?} while a kernel was still being built"
     );
 }
 

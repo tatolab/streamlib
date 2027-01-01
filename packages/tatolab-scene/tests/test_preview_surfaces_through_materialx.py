@@ -20,6 +20,8 @@ import pytest
 
 import tatolab.scene.scene_render_materialx as materialx_module
 from materialx_stand_ins import (
+    NO_LIGHTS,
+    NO_VERTEX_SHARED,
     SHOWN_ANYWHERE,
     DRAW_ARGUMENTS,
     StandInGpu,
@@ -38,6 +40,7 @@ from tatolab.scene import _native, scene_render_surfaces
 from tatolab.scene.preview_surface_materialx import (
     MOST_SURFACES_A_DRAW,
     SurfaceShape,
+    TextureFed,
     generated_preview_surface_shader,
     shape_of,
     values_of,
@@ -265,7 +268,7 @@ def test_the_index_buffer_is_made_again_only_for_other_corners(tmp_path: Path, m
     made: "list[list[tuple[int, int]]]" = []
     indices_of = scene_render_surfaces.indices_of
     monkeypatch.setattr(
-        scene_render_surfaces, "indices_of", lambda corners: made.append(corners) or indices_of(corners)
+        scene_render_surfaces, "indices_of", lambda corners, vertices: made.append(corners) or indices_of(corners, vertices)
     )
     stage = the_surfaces(tmp_path)
     gpu = StandInGpu()
@@ -275,6 +278,7 @@ def test_the_index_buffer_is_made_again_only_for_other_corners(tmp_path: Path, m
     assert len(made) == 1, "the frames after the first make no indices, though the drawing was made again"
 
     surfaces, (held, _in_view) = materials.in_the_picture, gpu.index_buffers
+    vertices = materials.meshes.vertex_of.vertices
     write, drawn = held.write, bytes(held.data)
 
     def fails(data: bytes, offset: int = 0) -> None:
@@ -282,11 +286,11 @@ def test_the_index_buffer_is_made_again_only_for_other_corners(tmp_path: Path, m
 
     held.write = fails
     with pytest.raises(RuntimeError, match="the write failed"):
-        surfaces._index_buffer_holding(gpu, [(3, 3), (0, 3)])
+        surfaces._index_buffer_holding(gpu, [(3, 3), (0, 3)], vertices)
     held.write = write
-    assert surfaces._index_buffer_holding(gpu, [(3, 3), (0, 3)]) is held
+    assert surfaces._index_buffer_holding(gpu, [(3, 3), (0, 3)], vertices) is held
     assert held.indices(0, 6) == (3, 4, 5, 0, 1, 2)
-    surfaces._index_buffer_holding(gpu, made[0])
+    surfaces._index_buffer_holding(gpu, made[0], vertices)
     assert bytes(held.data) == drawn, "a write that failed leaves no corners taken as held"
 
 
@@ -352,7 +356,7 @@ def test_surfaces_past_what_one_kernel_draws_in_a_batch_are_drawn_by_another(tmp
     row = next(row for row in textures.preview_surface_materials if row["path"] == "/Looks/Coated")
     draws, a_draw = DRAWS_OF_ONE_KERNEL_IN_A_BATCH + 2, MOST_SURFACES_A_DRAW
     many = [{**row, "index": 40 * at, "opaque": [(3 * at, 3)]} for at in range(draws * a_draw)]
-    drawing = SimpleNamespace(preview_surface_materials=many, materialx_materials=[], see_through=[], images_read=([], []), meshes_shown=SHOWN_ANYWHERE)
+    drawing = SimpleNamespace(preview_surface_materials=many, materialx_materials=[], see_through=[], images_read=([], []), meshes_shown=SHOWN_ANYWHERE, **NO_LIGHTS, **NO_VERTEX_SHARED)
 
     passes_until(materials, gpu, drawing, lambda drawn: bool(gpu.requests))
     gpu.requests[0].state = "ready"
@@ -381,7 +385,7 @@ def test_an_input_reading_an_image_past_those_the_shaders_read_is_drawn_as_if_it
     most = _native.DrawingTextures.MOST_IMAGES
     read = {"image": most, "channel": "g", "scale": [0.5] * 4, "bias": [0.25] * 4, "srgb": False, "wrap": ("clamp", "clamp")}
     past = {**row, "inputs": {**row["inputs"], "roughness": read}}
-    drawing = SimpleNamespace(preview_surface_materials=[past], materialx_materials=[], see_through=[], images_read=([], []), meshes_shown=SHOWN_ANYWHERE)
+    drawing = SimpleNamespace(preview_surface_materials=[past], materialx_materials=[], see_through=[], images_read=([], []), meshes_shown=SHOWN_ANYWHERE, **NO_LIGHTS, **NO_VERTEX_SHARED)
 
     (drawn,) = ready_passes(materials, gpu, drawing)
 
@@ -393,7 +397,7 @@ def test_an_input_reading_an_image_past_those_the_shaders_read_is_drawn_as_if_it
 def test_a_texture_read_is_the_drawing_s_image_through_its_scale_bias_and_wrap():
     rough = {"image": 7, "channel": "g", "scale": [0.5] * 4, "bias": [0.25] * 4, "srgb": False, "wrap": ("clamp", "mirror")}
     row = {"model": "UsdPreviewSurface", "inputs": {"roughness": rough, "opacity": [1.0], "opacityMode": [1]}}
-    shader = generated_preview_surface_shader((("roughness", "g", False),), False)
+    shader = generated_preview_surface_shader((TextureFed("roughness", "g", False),), False)
 
     values = shader.uniforms.packed(values_of(shader, row))
 
@@ -414,7 +418,7 @@ def test_a_texture_read_is_the_drawing_s_image_through_its_scale_bias_and_wrap()
 def test_a_see_through_surface_s_shader_has_one_entry_point_and_calls_no_other(glass: bool):
     # Slang reads the layout of the inputs of every function naming a stage, which one that is
     # called has none of: its compile crashed or never ended.
-    leaves = SurfaceShape((("diffuseColor", "rgb", True), ("opacity", "a", False)), "UsdPreviewSurface", glass)
+    leaves = SurfaceShape((TextureFed("diffuseColor", "rgb", True), TextureFed("opacity", "a", False)), "UsdPreviewSurface", glass)
     kind = SurfaceKind(leaves, see_through=True)
 
     source = surface_fragment(kind, generated_shader(kind), BINDINGS)
@@ -427,7 +431,7 @@ def test_a_see_through_surface_s_shader_has_one_entry_point_and_calls_no_other(g
 def test_an_srgb_color_s_scale_and_bias_are_of_its_linear_color():
     scale, bias = [0.5, 0.25, 0.125, 1.0], [0.0, 0.5, 0.25, 0.0]
     color = {"image": 7, "channel": "rgb", "scale": scale, "bias": bias, "srgb": True, "wrap": ("clamp", "mirror")}
-    shader = generated_preview_surface_shader((("diffuseColor", "rgb", True),), False)
+    shader = generated_preview_surface_shader((TextureFed("diffuseColor", "rgb", True),), False)
 
     held = values_of(shader, {"model": "UsdPreviewSurface", "inputs": {"diffuseColor": color}})
 

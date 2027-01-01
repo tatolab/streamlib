@@ -81,6 +81,7 @@ fn the_project_a_test_helper_belongs_to() -> LoadedProjectAHelperProcessBelongsT
         project_tag: crate::core::runtime::LoadedProjectTag::next_in_this_process()
             .expect("a fresh project tag"),
         shutdown_escalation: ShutdownEscalationOfOneProject::default(),
+        kernel_builds_left_running: Default::default(),
     }
 }
 

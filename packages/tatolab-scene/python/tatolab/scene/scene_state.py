@@ -280,6 +280,7 @@ class AddedParticles:
     splashes: float = 0.0
     splash_size: float = 0.05
     ripples: float = 0.0
+    stopped_by_roofs: bool = False
     #: The UUID of the node adding them, empty where it is not known.
     node: str = ""
 

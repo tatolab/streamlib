@@ -19,9 +19,9 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     ExportRecordingToolResult, FindRecordedBlockToolResult, GraphTransactionToolResult,
     ImportProjectToolResult, LinkCandidatesCheckResult, LinkCheckResult, ListAssetsToolResult,
     ListAudioCaptureDevicesToolResult, ListColorSpacesToolResult, ListCompsToolResult,
-    ListDependenciesToolResult, ListNodeTypesToolResult, ListOpenProjectsToolResult,
-    ListPendingChangesToolResult, ListPinTypesToolResult, ListProjectFilesToolResult,
-    ListProjectNodeUiElementsToolResult, ListProjectViewsToolResult,
+    ListDependenciesToolResult, ListLatePicturesToolResult, ListNodeTypesToolResult,
+    ListOpenProjectsToolResult, ListPendingChangesToolResult, ListPinTypesToolResult,
+    ListProjectFilesToolResult, ListProjectNodeUiElementsToolResult, ListProjectViewsToolResult,
     ListRecordedLogLinesToolResult, ListRecordedRunsToolResult, ListRecordingsToolResult,
     ListSamplesToolResult, ListVideoCaptureDevicesToolResult, LogsToolResult, OpenViewerToolResult,
     ProjectActionQueuedToolResult, ProjectCodeCheckResult, ProjectFileTransactionToolResult,
@@ -98,6 +98,8 @@ pub(crate) enum ControlOperationAnswer {
     ReadRecordingStretch(ReadRecordingStretchToolResult),
     /// `read_recording_pictures`'.
     ReadRecordingPictures(ReadRecordingPicturesToolResult),
+    /// `list_late_pictures`'.
+    ListLatePictures(ListLatePicturesToolResult),
     /// `read_recorded_block`'s.
     ReadRecordedBlock(ReadRecordedBlockToolResult),
     /// `change_recording_limits`'.

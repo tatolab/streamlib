@@ -14,7 +14,7 @@ that place, there is no splash.
 
 from __future__ import annotations
 
-from .materialx_shaders import AREA_LIGHTS_REACHING_SLANG
+from .scene_render_area_lights_reaching import AREA_LIGHTS_REACHING_SLANG
 from .scene_render_area_lights import AREA_LIGHT_FACES_SLANG
 from .scene_render_color_pass_bindings import AREA_LIGHT_TABLE_BINDING_NUMBER, ENVIRONMENT_FIRST_BINDING
 from .scene_render_environment import IRRADIANCE_BINDING
@@ -28,10 +28,11 @@ from .scene_render_what_rays_meet import RAYS_VIEW_FIELDS, SURFACE_OF_A_PIXEL_SL
 PARTICLES_BINDING = "particles_of_the_air"
 PARTICLES_NEARNESS_BINDING = "particles_nearness"
 PARTICLES_NORMALS_BINDING = "particles_normals"
+PARTICLES_COVERED_BINDING = "particles_covered"
 
-#: The fields of `_PARTICLES_FIELDS`, which come after `rays_view`'s numbers.
+#: The fields of `PARTICLES_FIELDS`, which come after `rays_view`'s numbers.
 PARTICLES_OWN_FORMAT = "48f8I"
-_PARTICLES_FIELDS = """
+PARTICLES_FIELDS = """
     // Where the box the particles are born in stands, a row for each of its axes, then where it is.
     float4 placed[4];
     // The box's sides, and how long a particle lives.
@@ -48,7 +49,8 @@ _PARTICLES_FIELDS = """
     float4 glow_onward_haze_and_splashes;
     // How far the time is into a lifetime, and into a splash's; how wide a splash is and how long it lasts.
     float4 times_and_splash;
-    // How far the time is into a ripple's life, how steep it is as it starts, and how wide it grows.
+    // How far the time is into a ripple's life, how steep it is as it starts, how wide it grows, and where
+    // the first of these particles is told whether something stands over it.
     float4 ripple;
     // How many there are, how many lifetimes and splashes have gone by, and 1 where the box stands
     // around the eye.
@@ -60,13 +62,9 @@ _PARTICLES_FIELDS = """
 
 _FIRST = FIRST_BINDING_PAST_THE_SURFACES
 
-_OF_BOTH_STAGES_SLANG = (
-    f"cbuffer {PARTICLES_BINDING} {{{RAYS_VIEW_FIELDS}{_PARTICLES_FIELDS}}};\n"
-    + SURFACE_OF_A_PIXEL_SLANG
-    + f"""
-[[vk::binding({_FIRST + 1}, 0)]] Sampler2D {PARTICLES_NEARNESS_BINDING};
-
-struct ParticleToFragment {{
+#: What one corner of a particle's shape hands its pixels.
+PARTICLE_TO_FRAGMENT_SLANG = """
+struct ParticleToFragment {
     float4 clip_position : SV_Position;
     // Where on the shape: across and along it, each -1 to 1.
     float2 at : AT;
@@ -75,8 +73,14 @@ struct ParticleToFragment {{
     nointerpolation float depth : DEPTH;
     // How deep a soft particle is, how old, as a share of its life, and its own random number.
     nointerpolation float3 deep_age_and_own : DEEP_AGE_AND_OWN;
-}};
+};
 """
+
+_OF_BOTH_STAGES_SLANG = (
+    f"cbuffer {PARTICLES_BINDING} {{{RAYS_VIEW_FIELDS}{PARTICLES_FIELDS}}};\n"
+    + SURFACE_OF_A_PIXEL_SLANG
+    + f"\n[[vk::binding({_FIRST + 1}, 0)]] Sampler2D {PARTICLES_NEARNESS_BINDING};\n"
+    + PARTICLE_TO_FRAGMENT_SLANG
 )
 
 _LIT_IN_THE_AIR_SLANG = (
@@ -149,7 +153,7 @@ float3 light_sent_from(float3 p, float wide, float3 from_the_eye, float onward) 
 """
 )
 
-_WHERE_THEY_ARE_SLANG = """
+WHERE_THEY_ARE_SLANG = """
 // Six corners a shape, the two triangles of a flat square.
 static const float2 CORNERS[6] = {
     float2(-1.0, -1.0), float2(1.0, -1.0), float2(1.0, 1.0), float2(-1.0, -1.0), float2(1.0, 1.0), float2(-1.0, 1.0)
@@ -212,9 +216,61 @@ float3 way_from_the_eye(float3 p) {
     return ray_origin.w > 0.5 ? normalize(p - view.eye) : view.forward;
 }
 
+// Whether something stands over the particle, splash or ripple `number`, each counted after the ones before.
+bool is_covered(uint number) { return false; }
+
 // The share of the light from `p` the haze leaves.
 float left_by_the_haze(float3 p) {
     return exp(-min(glow_onward_haze_and_splashes.z * length(p - view.eye), 80.0));
+}
+
+struct Particle {
+    float3 p;
+    float3 moves;
+    // Its own random numbers, those of the life it is in, and how much of that has gone by.
+    float3 own;
+    uint life;
+    float share;
+};
+
+Particle particle_now(uint particle) {
+    Particle now;
+    float lifetime = area_and_lifetime.w;
+    // Each is born at a time of its own within a lifetime.
+    float lived = times_and_splash.x + random3(particle, 0u, 0u).x;
+    now.life = counts.y + (lived >= 1.0 ? 1u : 0u);
+    now.share = frac(lived);
+    float age = now.share * lifetime;
+    float3 born = (random3(particle, now.life, 1u) - 0.5) * area_and_lifetime.xyz;
+    now.own = random3(particle, now.life, 2u);
+    // Any way, evenly.
+    float turn = 2.0 * PI * now.own.x, height = 2.0 * now.own.y - 1.0;
+    float3 any_way = float3(sqrt(1.0 - height * height) * float2(cos(turn), sin(turn)), height).xzy;
+    float3 velocity = velocity_and_spread.xyz + any_way * velocity_and_spread.w * now.own.z;
+    float3 swirl_phases = 2.0 * PI * random3(particle, now.life, 3u);
+    float3 swirl_rates = float3(1.3, 1.9, 1.1) * (0.7 + 0.6 * now.own);
+    float3 swirled = (sin(swirl_rates * age + swirl_phases) - sin(swirl_phases)) * pull_and_swirl.w;
+    now.p = born + (velocity + 0.5 * pull_and_swirl.xyz * age) * age + swirled;
+    now.moves = turned_as_placed(
+        velocity + pull_and_swirl.xyz * age + cos(swirl_rates * age + swirl_phases) * swirl_rates * pull_and_swirl.w
+    );
+    now.p = turned_as_placed(now.p) + placed[3].xyz;
+    if (counts.w != 0u) now.p = around_the_eye(now.p, max(area_and_lifetime.xyz, 1e-3));
+    return now;
+}
+
+// Which of its lives the splash `splash` is in, and how much of it has gone by.
+uint life_of_a_splash(uint splash, out float share) {
+    float lived = times_and_splash.y + random3(splash, 0u, 4u).x;
+    share = frac(lived);
+    return counts.z + (lived >= 1.0 ? 1u : 0u);
+}
+
+// The same of the ripple `number`.
+uint life_of_a_ripple(uint number, out float share) {
+    float lived = ripple.x + random3(number, 0u, 7u).x;
+    share = frac(lived);
+    return splashes_and_seed.w + (lived >= 1.0 ? 1u : 0u);
 }
 """
 
@@ -223,32 +279,15 @@ PARTICLES_VERTEX_SLANG = (
     SCENE_RENDER_SHARED_SLANG
     + f"[[vk::binding({_FIRST}, 0)]] {_OF_BOTH_STAGES_SLANG}"
     + _LIT_IN_THE_AIR_SLANG
-    + _WHERE_THEY_ARE_SLANG
+    + WHERE_THEY_ARE_SLANG
     + """
 ParticleToFragment main(uint corner : SV_VulkanVertexID) {
     uint particle = corner / 6u;
-    if (particle >= counts.x) return not_drawn();
-    float lifetime = area_and_lifetime.w;
-    // Each is born at a time of its own within a lifetime.
-    float lived = times_and_splash.x + random3(particle, 0u, 0u).x;
-    uint life = counts.y + (lived >= 1.0 ? 1u : 0u);
-    float share = frac(lived);
-    float age = share * lifetime;
-    float3 born = (random3(particle, life, 1u) - 0.5) * area_and_lifetime.xyz;
-    float3 own = random3(particle, life, 2u);
-    // Any way, evenly.
-    float turn = 2.0 * PI * own.x, height = 2.0 * own.y - 1.0;
-    float3 any_way = float3(sqrt(1.0 - height * height) * float2(cos(turn), sin(turn)), height).xzy;
-    float3 velocity = velocity_and_spread.xyz + any_way * velocity_and_spread.w * own.z;
-    float3 swirl_phases = 2.0 * PI * random3(particle, life, 3u);
-    float3 swirl_rates = float3(1.3, 1.9, 1.1) * (0.7 + 0.6 * own);
-    float3 swirled = (sin(swirl_rates * age + swirl_phases) - sin(swirl_phases)) * pull_and_swirl.w;
-    float3 p = born + (velocity + 0.5 * pull_and_swirl.xyz * age) * age + swirled;
-    float3 moves = turned_as_placed(
-        velocity + pull_and_swirl.xyz * age + cos(swirl_rates * age + swirl_phases) * swirl_rates * pull_and_swirl.w
-    );
-    p = turned_as_placed(p) + placed[3].xyz;
-    if (counts.w != 0u) p = around_the_eye(p, max(area_and_lifetime.xyz, 1e-3));
+    if (particle >= counts.x || is_covered(particle)) return not_drawn();
+    Particle now = particle_now(particle);
+    float3 p = now.p, moves = now.moves, own = now.own;
+    float share = now.share;
+    uint life = now.life;
 
     float depth = depth_along_the_view(p);
     float near = 1.0 / near_reciprocal;
@@ -361,7 +400,7 @@ _STEPS_DOWN = 14
 _HALVINGS = 7
 
 #: Finds where a drop falls on what the picture shows.
-_WHERE_THEY_FALL_SLANG = f"""
+WHERE_THEY_FALL_SLANG = f"""
 // How far in front of what the picture shows there `p` is, below 0 behind it, with the pixel read.
 // `outside` where the picture does not show there.
 float in_front_by(float3 p, out int2 pixel, out bool outside) {{
@@ -419,15 +458,14 @@ SPLASHES_VERTEX_SLANG = (
     + f"[[vk::binding({_FIRST}, 0)]] {_OF_BOTH_STAGES_SLANG}"
     + f"[[vk::binding({_FIRST + 2}, 0)]] Sampler2D {PARTICLES_NORMALS_BINDING};\n"
     + _LIT_IN_THE_AIR_SLANG
-    + _WHERE_THEY_ARE_SLANG
-    + _WHERE_THEY_FALL_SLANG
+    + WHERE_THEY_ARE_SLANG
+    + WHERE_THEY_FALL_SLANG
     + f"""
 ParticleToFragment main(uint corner : SV_VulkanVertexID) {{
     uint splash = corner / 12u;
-    if (splash >= splashes_and_seed.x) return not_drawn();
-    float lived = times_and_splash.y + random3(splash, 0u, 4u).x;
-    uint life = counts.z + (lived >= 1.0 ? 1u : 0u);
-    float share = frac(lived);
+    if (splash >= splashes_and_seed.x || is_covered(counts.x + splash)) return not_drawn();
+    float share;
+    uint life = life_of_a_splash(splash, share);
     float3 up = up_of_the_scene(), p;
     int2 pixel;
     if (!falls_on(random3(splash, life, 5u), up, p, pixel)) return not_drawn();
@@ -516,14 +554,14 @@ float4 main(ParticleToFragment splash) : SV_Target0 {
 RIPPLES_VERTEX_SLANG = (
     SCENE_RENDER_SHARED_SLANG
     + f"[[vk::binding({_FIRST}, 0)]] {_OF_BOTH_STAGES_SLANG}"
-    + _WHERE_THEY_ARE_SLANG
-    + _WHERE_THEY_FALL_SLANG
+    + WHERE_THEY_ARE_SLANG
+    + WHERE_THEY_FALL_SLANG
     + """
 ParticleToFragment main(uint corner : SV_VulkanVertexID) {
     uint number = corner / 6u;
-    if (number >= splashes_and_seed.z) return not_drawn();
-    float lived = ripple.x + random3(number, 0u, 7u).x;
-    uint life = splashes_and_seed.w + (lived >= 1.0 ? 1u : 0u);
+    if (number >= splashes_and_seed.z || is_covered(counts.x + splashes_and_seed.x + number)) return not_drawn();
+    float share;
+    uint life = life_of_a_ripple(number, share);
     float3 up = up_of_the_scene(), p;
     int2 pixel;
     if (!falls_on(random3(number, life, 8u), up, p, pixel)) return not_drawn();
@@ -543,7 +581,7 @@ ParticleToFragment main(uint corner : SV_VulkanVertexID) {
     output.light = along;
     output.opacity = steep;
     output.depth = depth_along_the_view(p);
-    output.deep_age_and_own = float3(dot(p, up), frac(lived), own);
+    output.deep_age_and_own = float3(dot(p, up), share, own);
     return output;
 }
 """
@@ -574,3 +612,24 @@ float4 main(ParticleToFragment ring) : SV_Target0 {
 }
 """.replace("THE_NEARNESS", PARTICLES_NEARNESS_BINDING)
 )
+
+#: Where a particle is told whether something stands over it, one after another along the texture's rows.
+TOLD_AT_SLANG = """
+int3 told_at(uint number, uint wide) {
+    uint texel = uint(ripple.w) + number;
+    return int3(texel % wide, texel / wide, 0);
+}
+"""
+
+
+def leaving_out_the_covered(vertex: str) -> str:
+    """The vertex shader `vertex` of particles, splashes or ripples drawing none the rays found covered."""
+    told = f"""{TOLD_AT_SLANG}
+[[vk::binding({_FIRST + 3}, 0)]] Sampler2D {PARTICLES_COVERED_BINDING};
+bool is_covered(uint number) {{
+    uint wide, high;
+    {PARTICLES_COVERED_BINDING}.GetDimensions(wide, high);
+    int3 at = told_at(number, wide);
+    return at.y < int(high) && {PARTICLES_COVERED_BINDING}.Load(at).r > 0.5;
+}}"""
+    return vertex.replace("bool is_covered(uint number) { return false; }", told)

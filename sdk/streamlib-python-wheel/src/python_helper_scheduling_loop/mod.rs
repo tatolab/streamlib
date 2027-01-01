@@ -31,7 +31,12 @@ use crate::python_helper_project_clock::{
 };
 use crate::python_node_link_data_access::PythonNodeLinkDataAccess;
 
+#[cfg(test)]
+mod tests;
+
 const PROCESS_FROM_THE_SCHEDULING_LOOP_METHOD: &str = "process_from_the_scheduling_loop";
+
+const WAIT_FOR_ROOM_FOR_ANOTHER_FRAME_METHOD: &str = "wait_for_room_for_another_frame";
 
 const BETWEEN_TWO_FRAMES_OF_THE_SCHEDULING_LOOP_METHOD: &str =
     "between_two_frames_of_the_scheduling_loop";
@@ -53,6 +58,43 @@ pub(crate) fn note_a_picture_left_undrawn() {
     if the_frame_this_helper_runs().is_some() {
         THE_LATEST_CALL_LEFT_A_PICTURE_UNDRAWN.store(true, Ordering::Relaxed);
     }
+}
+
+/// The fewest frames in flight the engine is asked about room for another at:
+/// it lets a project that names one go on without a wait.
+const FEWEST_FRAMES_IN_FLIGHT_A_NODE_WAITS_AT: u32 = 2;
+
+/// Whether the latest call of the per-frame function left as many frames on
+/// the GPU as may keep the next from running.
+static THE_NEXT_FRAME_MAY_HAVE_NO_ROOM: AtomicBool = AtomicBool::new(false);
+
+/// How the engine answered a frame, as far as room for the next goes.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum AFrameAnswered {
+    /// It dropped the frame: the node had its budget of frames on the GPU.
+    DroppedForWantOfRoom,
+    /// The GPU still ran this many of the node's frames, this one among them.
+    WithFramesInFlight(u32),
+}
+
+/// Note how a frame of the running call was answered; one on a thread that
+/// runs no call notes nothing.
+pub(crate) fn note_the_answer_to_a_frame(answered: AFrameAnswered) {
+    let may_have_no_room = match answered {
+        AFrameAnswered::DroppedForWantOfRoom => true,
+        AFrameAnswered::WithFramesInFlight(frames) => {
+            frames >= FEWEST_FRAMES_IN_FLIGHT_A_NODE_WAITS_AT
+        }
+    };
+    if may_have_no_room && the_frame_this_helper_runs().is_some() {
+        THE_NEXT_FRAME_MAY_HAVE_NO_ROOM.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Whether the latest call of the per-frame function left as many frames on
+/// the GPU as may keep its next one from running.
+pub(crate) fn the_next_frame_may_have_no_room() -> bool {
+    THE_NEXT_FRAME_MAY_HAVE_NO_ROOM.load(Ordering::Relaxed)
 }
 
 /// Whether the latest call of the per-frame function left a picture undrawn.
@@ -84,6 +126,7 @@ pub(crate) fn run_as_the_next_call_of_the_per_frame_function<Answer>(
     let number =
         NonZeroU64::new(CALLS_OF_THE_PER_FRAME_FUNCTION_BEGUN.fetch_add(1, Ordering::Relaxed) + 1);
     THE_LATEST_CALL_LEFT_A_PICTURE_UNDRAWN.store(false, Ordering::Relaxed);
+    THE_NEXT_FRAME_MAY_HAVE_NO_ROOM.store(false, Ordering::Relaxed);
     THE_CALL_THIS_THREAD_RUNS.with(|running| running.set(number));
     let answer = call();
     THE_CALL_THIS_THREAD_RUNS.with(|running| running.set(None));
@@ -148,6 +191,8 @@ pub(crate) fn run_the_scheduling_loop_of_this_helper(
         link_data_access,
         lifecycle_command_arrival_fd,
         project_clock_may_step,
+        keeps_time_of_its_own: execution_mode == "continuous"
+            && (interval_ms > 0 || paced_by_real_time),
         depth_noted: None,
         stopped: false,
         raised_from_python: None,
@@ -190,6 +235,9 @@ struct NodeSchedulingLoopHostInThisHelper {
     /// Whether the project's clock may run behind the step barrier, so the
     /// node's callbacks count on the step ledger.
     project_clock_may_step: bool,
+    /// Whether the node runs on an interval of its own, which nothing on the
+    /// GPU holds up.
+    keeps_time_of_its_own: bool,
     /// The depth this helper last noted on its loss-count board that its node
     /// waits at in each step.
     depth_noted: Option<u32>,
@@ -216,6 +264,24 @@ impl NodeSchedulingLoopHostInThisHelper {
             NodeSchedulingLoopControl::Stop
         } else {
             NodeSchedulingLoopControl::KeepRunning
+        }
+    }
+
+    /// Wait, where the run just ended left the GPU as many of the node's frames
+    /// as may keep the next from running, until the engine has room for it. So
+    /// the next run starts as the GPU makes room, on the newest tick and input
+    /// by then, and prepares no frame to have it dropped.
+    fn wait_for_room_for_another_frame(&mut self) {
+        if !the_next_frame_may_have_no_room() {
+            return;
+        }
+        let waited = Python::attach(|python| {
+            self.node_interpreter
+                .call_method0(python, WAIT_FOR_ROOM_FOR_ANOTHER_FRAME_METHOD)
+                .map(drop)
+        });
+        if let Err(raised) = waited {
+            self.stop_on(raised);
         }
     }
 
@@ -302,6 +368,19 @@ impl NodeSchedulingLoopHostInThisHelper {
     }
 }
 
+/// Whether the loop asks for room after a call, which the node's next frame
+/// needs. A node on an interval of its own never waits; nor does one whose
+/// call a step is counted by, as the next step waits for the GPU itself. A
+/// reactive node has each of its calls counted, though no step is taken where
+/// the project's clock runs on real time.
+fn a_call_is_followed_by_a_wait_for_room(
+    counted_on_the_step_ledger: bool,
+    project_clock_may_step: bool,
+    keeps_time_of_its_own: bool,
+) -> bool {
+    !keeps_time_of_its_own && !(counted_on_the_step_ledger && project_clock_may_step)
+}
+
 impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
     fn process(&mut self, counted_on_the_step_ledger: bool) {
         let board = self
@@ -309,6 +388,11 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
             .loss_count_board_writer_of_this_helper();
         let step_ledger =
             board.filter(|_| counted_on_the_step_ledger && self.project_clock_may_step);
+        let waits_for_room = a_call_is_followed_by_a_wait_for_room(
+            counted_on_the_step_ledger,
+            self.project_clock_may_step,
+            self.keeps_time_of_its_own,
+        );
         if let Some(step_ledger) = step_ledger {
             step_ledger.note_a_callback_started();
         }
@@ -332,8 +416,12 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
         if let Some(step_ledger) = step_ledger {
             step_ledger.note_a_callback_returned(None);
         }
-        if let Err(raised) = called {
-            self.stop_on(raised);
+        match called {
+            Err(raised) => {
+                self.stop_on(raised);
+            }
+            Ok(()) if waits_for_room => self.wait_for_room_for_another_frame(),
+            Ok(()) => {}
         }
     }
 

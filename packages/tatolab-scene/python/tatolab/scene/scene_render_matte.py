@@ -13,11 +13,11 @@ from __future__ import annotations
 from typing import Any
 
 from .materialx_shaders import (
-    AREA_LIGHTS_REACHING_SLANG,
     DOME_READ_SLANG,
     SCENE_LIGHTS_SLANG,
     SceneRenderBindings,
 )
+from .scene_render_area_lights_reaching import AREA_LIGHTS_REACHING_SLANG
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS, laid_over_the_video
 from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
 from .scene_render_frame_passes import HDR_COLOR_FORMAT
@@ -99,7 +99,7 @@ float3 matte_light(VertexToFragment fragment, float metal, bool lamps_reach, out
     return light;
 }}
 {_ENTRY}
-    st_slopes = slopes_of(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
+    take_the_texture_coordinates(fragment, drawn_share());
     discard_what_is_not_drawn(fragment);
     float3 base, glow;
     float3 light = matte_light(fragment, 0.0, true, base, glow);

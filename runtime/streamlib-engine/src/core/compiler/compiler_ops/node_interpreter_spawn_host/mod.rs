@@ -21,7 +21,7 @@ use super::node_interpreter_shutdown_ladder::{
 };
 use super::subprocess_bridge::{
     ENGINE_BUILD_ID, ENGINE_BUILD_ID_ENVIRONMENT_VARIABLE, HelperProcessShutdownCommand,
-    LifecycleReplyNotReceived, ShutdownCommandsSent, SubprocessBridge,
+    KernelBuildsLeftRunning, LifecycleReplyNotReceived, ShutdownCommandsSent, SubprocessBridge,
     ThreadsOfTornDownSubprocessBridges, spawn_fd_line_reader,
 };
 use super::subprocess_escalate::{FrameProgramEpochsOfOneNode, WhatAHelperPlacedNodeReaches};
@@ -206,6 +206,9 @@ pub(crate) struct SurfaceShareChannelNamedToTheHelperProcess<'a> {
 pub(crate) struct LoadedProjectAHelperProcessBelongsTo {
     pub(crate) project_tag: LoadedProjectTag,
     pub(crate) shutdown_escalation: ShutdownEscalationOfOneProject,
+    /// Where a helper leaves the kernel builds its project does not wait for
+    /// as it closes: with the engine, which owns the GPU device.
+    pub(crate) kernel_builds_left_running: Arc<KernelBuildsLeftRunning>,
 }
 
 pub(crate) struct NodeInterpreterSpawnHost {

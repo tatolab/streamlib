@@ -456,6 +456,12 @@ pub(crate) struct EscalateResponseOk {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) dropped_at_the_frames_in_flight_budget: Option<bool>,
 
+    /// How many of the node's frames still ran on the GPU as a
+    /// `declare_frame_program` that ran was answered, its own among them; left
+    /// out where the engine could not tell.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) frames_in_flight: Option<u32>,
+
     /// The GPU times of the helper's batches found complete since its last
     /// reply that drew, each named by its batch number: a
     /// `declare_frame_program` returns once the queue has it, and its GPU times

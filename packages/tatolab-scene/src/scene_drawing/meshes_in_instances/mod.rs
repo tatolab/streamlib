@@ -9,15 +9,17 @@
 //! in the room it leaves: those with the fewest triangles first, which draws the most of them.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 use openusd::{sdf, usd};
 
 use super::{
     BoundGeometry, DecodedTextures, DrawnMesh, MaterialsDrawn, SceneDrawing, ancestors_and_self,
-    array_of, drawn_parts_with_their_materials,
+    drawn_meshes, drawn_parts_with_their_materials,
 };
 use crate::drawing_textures::{
-    MOST_DEFORMATION_TEXELS, deformation_texel_count, deformation_texels_of, triangle_count,
+    MOST_DEFORMATION_TEXELS, MOST_TEXELS_OF_DIVIDED_SECOND_COORDINATES, deformation_texel_count,
+    deformation_texels_of, divides_second_coordinates, second_coordinate_texels_of, triangle_count,
     triangles_laid_out,
 };
 use crate::scene_refusal::SceneRefusal;
@@ -53,18 +55,6 @@ fn instance_placing(stage: &usd::Stage, path: &sdf::Path) -> Result<Option<Strin
     Ok(outermost)
 }
 
-/// How many triangles the polygons of the mesh `prim` fan into, without reading its points.
-fn triangles_of_the_faces(prim: &usd::Prim) -> usize {
-    array_of::<i32>(prim, "faceVertexCounts")
-        .into_iter()
-        .map(|corners| {
-            usize::try_from(corners)
-                .unwrap_or_default()
-                .saturating_sub(2)
-        })
-        .sum()
-}
-
 /// Draw each of `meshes`, the meshes inside `stage`'s instances with the prim each stands for,
 /// into `drawing`, up to `most_triangles` in all and what the deformations texture holds, and
 /// count those left out there. One left out, or with no faces, leaves no material, texture, blend
@@ -83,17 +73,21 @@ pub(super) fn draw_the_meshes_in_instances(
         .into_iter()
         .enumerate()
         .map(|(place, (prim, shared))| {
-            let triangles = *triangles_of_each_shared
-                .entry(shared)
-                .or_insert_with(|| triangles_of_the_faces(&prim));
-            (triangles, place, prim)
+            let triangles = match triangles_of_each_shared.entry(shared) {
+                Entry::Occupied(entry) => *entry.get(),
+                Entry::Vacant(entry) => *entry.insert(drawn_meshes::triangles_of_the_faces(&prim)?),
+            };
+            Ok((triangles, place, prim))
         })
-        .collect();
+        .collect::<Result<_, SceneRefusal>>()?;
     fewest_first.sort_by_key(|(triangles, place, _)| (*triangles, *place));
 
     let mut room = most_triangles.saturating_sub(triangle_count(drawing));
     let mut deformation_room =
         MOST_DEFORMATION_TEXELS.saturating_sub(deformation_texel_count(drawing));
+    // What height maps add to second coordinates is counted once, with the first mesh they divide.
+    let mut counts_the_divided =
+        (drawing.meshes.iter()).any(|mesh| divides_second_coordinates(drawing, mesh));
     let mut drawn: Vec<(usize, DrawnMesh)> = Vec::new();
     for (triangles, place, prim) in fewest_first {
         let path = prim.path().to_string();
@@ -106,8 +100,20 @@ pub(super) fn draw_the_meshes_in_instances(
             let textures_before = drawing.textures.len();
             let parts =
                 drawn_parts_with_their_materials(stage, &prim, drawing, materials, decoded, bound)?;
-            // The parts of a mesh share its deformations.
-            let deformations = parts.first().map_or(0, deformation_texels_of);
+            // The parts of a mesh share its deformations, and each has its own second coordinates.
+            let of_its_geometry = parts.first().map_or(0, deformation_texels_of);
+            let is_divided = (parts.iter()).any(|part| divides_second_coordinates(drawing, part));
+            let added_by_height_maps = if is_divided && !counts_the_divided {
+                MOST_TEXELS_OF_DIVIDED_SECOND_COORDINATES
+            } else {
+                0
+            };
+            let deformations = of_its_geometry
+                + added_by_height_maps
+                + parts
+                    .iter()
+                    .map(|part| second_coordinate_texels_of(drawing, part))
+                    .sum::<usize>();
             // A see-through mesh drawn from both sides is laid out twice.
             let laid_out: usize = parts
                 .iter()
@@ -116,6 +122,7 @@ pub(super) fn draw_the_meshes_in_instances(
             if !parts.is_empty() && laid_out <= room && deformations <= deformation_room {
                 room -= laid_out;
                 deformation_room -= deformations;
+                counts_the_divided |= is_divided;
                 if let Some(instance) = instance_placing(stage, prim.path())? {
                     drawing.instance_of_mesh.insert(path, instance);
                 }
@@ -131,7 +138,7 @@ pub(super) fn draw_the_meshes_in_instances(
             }
             bound
                 .deformation_texels_of_each_left_out
-                .insert(path.clone(), deformations);
+                .insert(path.clone(), of_its_geometry);
         }
         bound.meshes.remove(&path);
         drawing.left_out_of_instances.meshes += 1;

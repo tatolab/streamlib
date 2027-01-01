@@ -7,12 +7,16 @@ use std::io::{BufReader, BufWriter, Read};
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
+use std::time::Instant;
 
 use parking_lot::Mutex;
 
 use crate::core::bytes_read_from_a_helper_process::BytesReadFromAHelperProcess;
 use crate::core::error::{Error, Result};
-use crate::core::logging::carrying_this_threads_project_log_route_entry_and_reading_a_helper_pipe;
+use crate::core::logging::{
+    carrying_this_threads_project_log_route_entry,
+    carrying_this_threads_project_log_route_entry_and_reading_a_helper_pipe,
+};
 use crate::core::nodes::{
     LinksAwaitingTheirOutOfProcessWireReply, OutOfProcessCommandId, OutOfProcessLinkWireAnswerNoted,
 };
@@ -25,6 +29,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::Escalat
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestReleaseHandle;
 
 use super::contents_edits_awaiting_their_answer::ContentsEditAnswerNoted;
+use super::graphics_kernel_built_logged::log_a_graphics_kernel_that_is_ready;
 use super::{
     ESCALATE_OP_DECLARING_A_FRAME_PROGRAM, ESCALATE_REQUESTS_QUEUED_PER_HELPER,
     EscalateRequestDispatch, HelperProcessStream, IncomingSubprocessFrame,
@@ -37,6 +42,7 @@ use super::{
 pub(super) struct SubprocessBridgeThreads {
     pub(super) frame_demultiplexing_reader_thread: JoinHandle<()>,
     pub(super) escalate_worker_thread: JoinHandle<()>,
+    pub(super) room_worker_thread: JoinHandle<()>,
     pub(super) kernel_build_worker_threads: Vec<JoinHandle<()>>,
 }
 
@@ -62,10 +68,17 @@ impl Read for SocketReadCountingEachByte {
     }
 }
 
+/// An escalate request as a worker takes it off its queue.
+pub(super) struct QueuedEscalateRequest {
+    pub(super) request: serde_json::Value,
+    /// When the reader read it.
+    pub(super) asked_for_at: Instant,
+}
+
 /// One worker's queue as the reader feeds it, with the name a refusal or a
 /// warning calls that worker by.
 struct QueueToOneWorker {
-    tx: mpsc::SyncSender<serde_json::Value>,
+    tx: mpsc::SyncSender<QueuedEscalateRequest>,
     worker_named_in_a_refusal: &'static str,
 }
 
@@ -81,7 +94,8 @@ pub(super) fn kernels_one_helper_has_built_at_once() -> usize {
         .clamp(1, MOST)
 }
 
-/// Spawn the escalate worker and the kernel build workers,
+/// Spawn the escalate worker, the worker that waits for room for another
+/// frame, and the kernel build workers,
 /// `kernels_built_at_once` of them taking their requests off one queue, then
 /// the reader that feeds them, reading `socket` and counting each byte it reads
 /// on `parent_side`.
@@ -109,6 +123,16 @@ pub(super) fn spawn_the_reader_and_its_escalate_workers(
         "br-esc",
         "escalate worker",
         escalate_requests_rx,
+        Arc::clone(&parent_side),
+        Arc::clone(&escalate_request_dispatch),
+        AnAnswerMadeAfterTheGiveUp::IsWrittenLikeAnyOther,
+    )?;
+    let (waits_for_room_tx, waits_for_room_rx) =
+        mpsc::sync_channel(ESCALATE_REQUESTS_QUEUED_PER_HELPER);
+    let room_worker_thread = spawn_a_worker_answering_each_queued_request_in_order(
+        "br-rm",
+        "worker waiting for room for another frame",
+        waits_for_room_rx,
         Arc::clone(&parent_side),
         Arc::clone(&escalate_request_dispatch),
         AnAnswerMadeAfterTheGiveUp::IsWrittenLikeAnyOther,
@@ -143,6 +167,10 @@ pub(super) fn spawn_the_reader_and_its_escalate_workers(
                     tx: kernel_builds_tx,
                     worker_named_in_a_refusal: "kernel build worker",
                 },
+                QueueToOneWorker {
+                    tx: waits_for_room_tx,
+                    worker_named_in_a_refusal: "worker waiting for room for another frame",
+                },
                 lifecycle_tx,
             );
         })?;
@@ -150,24 +178,40 @@ pub(super) fn spawn_the_reader_and_its_escalate_workers(
     Ok(SubprocessBridgeThreads {
         frame_demultiplexing_reader_thread,
         escalate_worker_thread,
+        room_worker_thread,
         kernel_build_worker_threads,
     })
 }
 
 /// Start one named bridge thread carrying the caller's log route, its name
-/// `<thread_name_prefix>-<node run id, shortened>`.
+/// `<thread_name_prefix>-<node run id, shortened>`. A sync of that route's
+/// records waits for it, so the last lines it writes are in them.
 pub(super) fn spawn_a_bridge_thread(
     thread_name_prefix: &str,
     node_run_id: &str,
     what_the_thread_is: &str,
     body: impl FnOnce() + Send + 'static,
 ) -> Result<JoinHandle<()>> {
+    start_a_named_bridge_thread(
+        thread_name_prefix,
+        node_run_id,
+        what_the_thread_is,
+        carrying_this_threads_project_log_route_entry_and_reading_a_helper_pipe(body),
+    )
+}
+
+fn start_a_named_bridge_thread(
+    thread_name_prefix: &str,
+    node_run_id: &str,
+    what_the_thread_is: &str,
+    body_carrying_its_log_route: impl FnOnce() + Send + 'static,
+) -> Result<JoinHandle<()>> {
     thread::Builder::new()
         .name(format!(
             "{thread_name_prefix}-{}",
             node_run_id_shortened_for_a_thread_name(node_run_id)
         ))
-        .spawn(carrying_this_threads_project_log_route_entry_and_reading_a_helper_pipe(body))
+        .spawn(body_carrying_its_log_route)
         .map_err(|spawn_failure| {
             Error::Runtime(format!(
                 "[{node_run_id}] could not start its bridge's {what_the_thread_is}: \
@@ -184,6 +228,7 @@ fn reader_loop(
     escalate_request_dispatch: &EscalateRequestDispatch,
     escalate_worker_queue: QueueToOneWorker,
     kernel_build_worker_queue: QueueToOneWorker,
+    waiting_for_room_queue: QueueToOneWorker,
     lifecycle_tx: mpsc::Sender<serde_json::Value>,
 ) {
     let node_run_id = &parent_side.node_run_id;
@@ -289,6 +334,15 @@ fn reader_loop(
                 }
                 continue;
             }
+            IncomingSubprocessFrame::EscalateRequestWaitingForRoom => {
+                parent_side
+                    .bytes_read_from_the_subprocess
+                    .count_as_a_request(frame_bytes);
+                if !waiting_for_room_queue.queue_or_refuse(msg, parent_side) {
+                    break;
+                }
+                continue;
+            }
         }
 
         // Lifecycle response — forward to main thread. Send failure
@@ -316,14 +370,17 @@ impl QueueToOneWorker {
         parent_side: &ParentSideOfOneSubprocessBridgeSharedByItsThreads,
     ) -> bool {
         let worker = self.worker_named_in_a_refusal;
-        match self.tx.try_send(request) {
+        match self.tx.try_send(QueuedEscalateRequest {
+            request,
+            asked_for_at: Instant::now(),
+        }) {
             Ok(()) => true,
             // Refused rather than waited for: a reader blocked on a full queue
             // would hold this helper's log records and lifecycle replies behind
             // its GPU work again.
-            Err(mpsc::TrySendError::Full(refused_request)) => {
+            Err(mpsc::TrySendError::Full(refused)) => {
                 let refusal = refusal_of_an_escalate_request(
-                    &refused_request,
+                    &refused.request,
                     format!(
                         "the app process already holds {ESCALATE_REQUESTS_QUEUED_PER_HELPER} \
                          requests from this helper process for its {worker} that it has not \
@@ -350,7 +407,7 @@ impl QueueToOneWorker {
 
 /// What a worker does with an answer it made once the helper was given up on.
 #[derive(Clone, Copy)]
-enum AnAnswerMadeAfterTheGiveUp {
+pub(super) enum AnAnswerMadeAfterTheGiveUp {
     /// Written like any other; on the escalate worker an acquire still running
     /// at the give-up can slip past teardown's drain, which `Drop` accepts.
     IsWrittenLikeAnyOther,
@@ -360,65 +417,98 @@ enum AnAnswerMadeAfterTheGiveUp {
     ReleasesACountedKernelItRegistered,
 }
 
-/// Start a worker that dispatches each request queued for it in the order the
-/// helper sent it and writes its answer, one at a time.
+/// Start a worker that [answers each queued request in order](answer_each_queued_request_in_order).
 ///
 /// The escalate worker keeps a release behind the acquire it releases. Kernel
 /// builds get workers of their own, so a frame's dispatch never waits out a
 /// compile. Two builds may be answered out of the order they were sent in:
 /// nothing the helper sends depends on a build it has no answer for, and the
 /// context's kernel caches keep one kernel of two built alike at once.
-///
-/// A request still queued once the subprocess was given up on is passed over:
-/// teardown's drain has released or will release what the helper held, and an
-/// acquire dispatched after it would strand what it acquired.
 fn spawn_a_worker_answering_each_queued_request_in_order(
     thread_name_prefix: &str,
     what_the_thread_is: &'static str,
-    queued_requests: impl IntoIterator<Item = serde_json::Value> + Send + 'static,
+    queued_requests: impl IntoIterator<Item = QueuedEscalateRequest> + Send + 'static,
     parent_side: Arc<ParentSideOfOneSubprocessBridgeSharedByItsThreads>,
     escalate_request_dispatch: EscalateRequestDispatch,
     an_answer_made_after_the_give_up: AnAnswerMadeAfterTheGiveUp,
 ) -> Result<JoinHandle<()>> {
     let node_run_id = parent_side.node_run_id.clone();
-    spawn_a_bridge_thread(
-        thread_name_prefix,
-        &node_run_id,
-        what_the_thread_is,
-        move || {
-            for request in queued_requests {
-                if parent_side.the_subprocess_was_given_up_on() {
-                    continue;
-                }
-                let Some(answer) = escalate_request_dispatch(&request) else {
-                    continue;
-                };
-                if matches!(
-                    an_answer_made_after_the_give_up,
-                    AnAnswerMadeAfterTheGiveUp::ReleasesACountedKernelItRegistered
-                ) && parent_side.the_subprocess_was_given_up_on()
-                {
-                    if a_build_registers_a_counted_kernel(&request) {
-                        release_the_kernel_an_unanswered_build_registered(
-                            &answer,
-                            &parent_side,
-                            &escalate_request_dispatch,
-                        );
-                    }
-                    continue;
-                }
-                if let Err(write_failure) =
-                    parent_side.write_frame_or_give_up_on_the_subprocess(&answer)
-                {
-                    tracing::warn!(
-                        "[{}] its bridge's {what_the_thread_is} failed to write an answer: {}",
-                        parent_side.node_run_id,
-                        write_failure
-                    );
-                }
+    let answer_each_request = move || {
+        answer_each_queued_request_in_order(
+            what_the_thread_is,
+            queued_requests,
+            &parent_side,
+            &escalate_request_dispatch,
+            an_answer_made_after_the_give_up,
+        );
+    };
+    match an_answer_made_after_the_give_up {
+        AnAnswerMadeAfterTheGiveUp::IsWrittenLikeAnyOther => spawn_a_bridge_thread(
+            thread_name_prefix,
+            &node_run_id,
+            what_the_thread_is,
+            answer_each_request,
+        ),
+        // A build outlasts its helper by as long as the driver takes, so no
+        // close of the project's log waits for one.
+        AnAnswerMadeAfterTheGiveUp::ReleasesACountedKernelItRegistered => {
+            start_a_named_bridge_thread(
+                thread_name_prefix,
+                &node_run_id,
+                what_the_thread_is,
+                carrying_this_threads_project_log_route_entry(answer_each_request),
+            )
+        }
+    }
+}
+
+/// Dispatch each request queued in the order the helper sent it and write its
+/// answer, one at a time.
+///
+/// A request still queued once the subprocess was given up on is passed over:
+/// teardown's drain has released or will release what the helper held, and an
+/// acquire dispatched after it would strand what it acquired.
+pub(super) fn answer_each_queued_request_in_order(
+    what_the_thread_is: &str,
+    queued_requests: impl IntoIterator<Item = QueuedEscalateRequest>,
+    parent_side: &ParentSideOfOneSubprocessBridgeSharedByItsThreads,
+    escalate_request_dispatch: &EscalateRequestDispatch,
+    an_answer_made_after_the_give_up: AnAnswerMadeAfterTheGiveUp,
+) {
+    for QueuedEscalateRequest {
+        request,
+        asked_for_at,
+    } in queued_requests
+    {
+        if parent_side.the_subprocess_was_given_up_on() {
+            continue;
+        }
+        let Some(answer) = escalate_request_dispatch(&request) else {
+            continue;
+        };
+        if matches!(
+            an_answer_made_after_the_give_up,
+            AnAnswerMadeAfterTheGiveUp::ReleasesACountedKernelItRegistered
+        ) && parent_side.the_subprocess_was_given_up_on()
+        {
+            if a_build_registers_a_counted_kernel(&request) {
+                release_the_kernel_an_unanswered_build_registered(
+                    &answer,
+                    parent_side,
+                    escalate_request_dispatch,
+                );
             }
-        },
-    )
+            continue;
+        }
+        log_a_graphics_kernel_that_is_ready(&request, &answer, asked_for_at);
+        if let Err(write_failure) = parent_side.write_frame_or_give_up_on_the_subprocess(&answer) {
+            tracing::warn!(
+                "[{}] its bridge's {what_the_thread_is} failed to write an answer: {}",
+                parent_side.node_run_id,
+                write_failure
+            );
+        }
+    }
 }
 
 /// Release the kernel a build's `answer` names, if it registered one, through
@@ -502,6 +592,7 @@ fn native_escalate_worker_loop(
                 return;
             }
         };
+        let asked_for_at = Instant::now();
         if parent_side.the_subprocess_was_given_up_on() {
             return;
         }
@@ -535,6 +626,7 @@ fn native_escalate_worker_loop(
         let Some(answer) = answer else {
             continue;
         };
+        log_a_graphics_kernel_that_is_ready(&request, &answer, asked_for_at);
         if let Err(write_failure) = write_frame(&mut writer, &answer) {
             tracing::warn!(
                 "[{node_run_id}] native escalate worker failed to write an answer: \

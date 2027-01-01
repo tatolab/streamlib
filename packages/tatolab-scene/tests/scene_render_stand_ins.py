@@ -298,6 +298,8 @@ class GpuStandIn:
         # `"copy"` for the next copy, `"batch"` for the next batch of draws, a pass list's or a
         # frame program's, or `"pool <format>"` for the next pool texture of that format.
         self.refusing: "str | None" = None
+        # Whether a frame is being drawn, while which the engine creates no kernel.
+        self.in_a_frame = False
         # Each batch of draws submitted, as the kernels it drew in order.
         self.batches: "list[list[Any]]" = []
         # Each kernel asked for off the frame.
@@ -346,6 +348,8 @@ class GpuStandIn:
     def create_compute_kernel(self, **arguments: Any) -> "RecordingComputeKernel":
         if not self.traces_rays and "RayQuery" in arguments["source"]:
             raise RuntimeError("the kernel needs RayQueryKHR, which this GPU does not have")
+        if self.in_a_frame:
+            raise RuntimeError("`create_compute_kernel` creates a kernel and can't run every frame")
         kernel = RecordingComputeKernel(arguments)
         self.compute_kernels.append(kernel)
         return kernel
@@ -608,9 +612,11 @@ class ContextStandIn:
 
         def kept(*arguments: Any) -> Any:
             performance.install_helper_process_sink(self)
+            self.gpu_limited_access.in_a_frame = True
             try:
                 return function(*arguments)
             finally:
+                self.gpu_limited_access.in_a_frame = False
                 performance.install_helper_process_sink(None)
 
         return kept

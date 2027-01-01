@@ -15,8 +15,8 @@ pub struct CompareRecordingsToolResult {
     pub a: SavedRecordingOnTheWire,
     /// The second.
     pub b: SavedRecordingOnTheWire,
-    /// The pictures of the node that finished last in A, and of the same node in B, or of the one
-    /// that finished last in B when A's did not run in it.
+    /// The pictures of the node the comp's picture leaves by in A, and of the same node in B, or of
+    /// the one it leaves by in B when A's did not run in it.
     pub pictures: ComparedPictures,
     /// Those that took the longest in all in either, each after those it is inside of.
     pub times: Vec<ComparedTimesOfRecordedBlocks>,
@@ -114,9 +114,19 @@ pub struct TimesOfRecordedBlocks {
     /// How long the longest of those ticks took.
     pub longest_lasted_ns: u64,
     /// The middle one of each count of what the graphics card did on one of those ticks, for passes
-    /// of a recording that counts that.
+    /// of a recording that counts that. A tick they ran on without uploading, or without building,
+    /// moving or placing anything for rays, counts as 0 where they did on another.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub median_graphics_work: Option<WorkOfAGraphicsPass>,
+    /// Each count of what the graphics card did in them added up, but for the sizes of their pictures,
+    /// where the recording has any. It grows with the length of the recording: what tells apart one upload, or one building for rays, from one
+    /// each time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graphics_work_in_all: Option<WorkOfAGraphicsPass>,
+    /// The middle one of how often the pixel shader ran for each million pixels of the pictures drawn
+    /// into, worked out for each of those ticks: 1,000,000 is once for each pixel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub median_pixel_shader_runs_for_each_million_pixels: Option<u64>,
 }
 
 /// The input values two recordings began with.

@@ -18,6 +18,7 @@ use uuid::Uuid;
 mod asset_import_paths_and_refusals_tests;
 mod asset_lifecycle_and_history_tests;
 mod comp_assets_and_asset_files_tests;
+mod large_scene_files_left_out_of_history_tests;
 
 struct ProjectBesideItsImportSources {
     _root: tempfile::TempDir,

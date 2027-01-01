@@ -292,9 +292,37 @@ pub struct ReadRecordingPicturesRequest {
     /// The row of the node whose pictures to answer.
     #[serde(default)]
     #[schemars(
-        description = "The node whose pictures to answer, by the index of its row in `read_recording_stretch`'s `rows`; the one that finished its graphics passes last on the most ticks when absent."
+        description = "The node whose pictures to answer, by the index of its row in `read_recording_stretch`'s `rows`; the one the comp's picture leaves by when absent."
     )]
     pub row: Option<u32>,
+}
+
+/// `list_late_pictures`' params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListLatePicturesRequest {
+    /// The recording, by id.
+    #[schemars(description = RECORDING_ARGUMENT_DESCRIPTION)]
+    pub recording_id: String,
+    /// The row of the node whose pictures to look at.
+    #[serde(default)]
+    #[schemars(
+        description = "The node whose pictures to look at, by the index of its row, as `row` says in this answer or in `total_recorded_blocks`'; the one the comp's picture leaves by when absent."
+    )]
+    pub row: Option<u32>,
+    /// How long after the one before a picture is late.
+    #[serde(default)]
+    #[schemars(
+        description = "How many nanoseconds after the one before a picture is late, such as 25000000, one and a half times the gap at 60 pictures a second; one and a half times the recording's median gap when absent."
+    )]
+    pub late_after_ns: Option<u64>,
+    /// The most pictures to answer.
+    #[serde(default)]
+    #[schemars(
+        range(min = 1),
+        description = "The most to answer, from 1 to 1000; 20 when absent. `late_picture_count` counts them all."
+    )]
+    pub at_most: Option<u32>,
 }
 
 /// `find_recorded_block`'s params.

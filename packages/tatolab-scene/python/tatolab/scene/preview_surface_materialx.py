@@ -5,7 +5,7 @@
 glTF file's material as one of its `gltf_pbr`.
 
 Each texture read becomes MaterialX's own `UsdUVTexture` node feeding the input it reads into, and
-every value, the textures' scale, bias and wrap included, is a value of the shader's `cbuffer`, so
+every value, the textures' scale, bias, wrap and placement included, is a value of the shader's `cbuffer`, so
 two surfaces whose textures feed the same inputs the same way share one shader, and a surface's
 values change without another. Its shader is changed in four ways beyond what every MaterialX
 material's is:
@@ -207,11 +207,29 @@ def is_textured(value: object) -> bool:
     return isinstance(value, dict)
 
 
+class TextureFed(NamedTuple):
+    """How a texture feeds an input of a surface: what its read depends on beside values."""
+
+    name: str
+    #: The channel it takes, or `rgb`, and whether it is read as sRGB.
+    channel: str
+    srgb: bool
+    #: Whether it is read at the second of its surface's sets of texture coordinates.
+    second_set: bool = False
+    #: Whether those are scaled, turned and moved on it, by values of the shader's.
+    placed: bool = False
+
+
+#: Texture coordinates placed on a texture as they are, as `TexturePlacement` in Rust: what they are
+#: dotted with for where they are across the image and up it, and how far that is moved.
+AS_THEY_ARE = ((1.0, 0.0), (0.0, 1.0), (0.0, 0.0))
+
+
 class SurfaceShape(NamedTuple):
     """What the shader of a material depends on beside whether it is laid over what is behind it."""
 
-    #: Each input a texture feeds, the channel it takes and whether it is read as sRGB.
-    textures: "tuple[tuple[str, str, bool], ...]"
+    #: How each input a texture feeds is fed.
+    textures: "tuple[TextureFed, ...]"
     #: The surface node it draws through, of `SURFACE_MODELS`.
     model: str
     #: Whether what is behind it shows bent through it as glass.
@@ -223,7 +241,13 @@ class SurfaceShape(NamedTuple):
 def shape_of(material: "dict[str, Any]") -> SurfaceShape:
     """The shape of `material`, as `DrawingTextures.preview_surface_materials` names it."""
     textures = tuple(
-        (name, value["channel"], bool(value["srgb"]))
+        TextureFed(
+            name,
+            value["channel"],
+            bool(value["srgb"]),
+            bool(value.get("second_set")),
+            value.get("placement") is not None,
+        )
         for name, value in sorted(material["inputs"].items())
         if is_textured(value)
     )
@@ -277,9 +301,9 @@ def texture_node(input_name: str) -> str:
     return f"{input_name}_texture"
 
 
-def preview_surface_document(textures: "tuple[tuple[str, str, bool], ...]", model: str = "UsdPreviewSurface") -> Any:
+def preview_surface_document(textures: "tuple[TextureFed, ...]", model: str = "UsdPreviewSurface") -> Any:
     """The MaterialX document of a surface node of `model` whose inputs `textures` names are each fed
-    by a `UsdUVTexture`, as `SurfaceShape` names them; a texture taking one channel into a color or a
+    by a `UsdUVTexture`; a texture taking one channel into a color or a
     normal is spread over its components. `DISPLACEMENT`'s feeds no input of it."""
     mx: Any = importlib.import_module("MaterialX")
     libraries, _search_path = the_standard_libraries(mx)
@@ -289,7 +313,8 @@ def preview_surface_document(textures: "tuple[tuple[str, str, bool], ...]", mode
     # values like every other.
     surface = doc.addNode(model, SURFACE, "surfaceshader")
     input_types = SURFACE_MODELS[model].input_types
-    for name, channel, srgb in textures:
+    for fed_by in textures:
+        name, channel, srgb = fed_by.name, fed_by.channel, fed_by.srgb
         if name == DISPLACEMENT:
             continue
         if name not in input_types:
@@ -299,6 +324,8 @@ def preview_surface_document(textures: "tuple[tuple[str, str, bool], ...]", mode
         file.setValueString(name)
         if srgb:
             file.setColorSpace(_SRGB)
+        if fed_by.second_set or fed_by.placed:
+            texture.addInput("st", "vector2").setNodeName(_coordinates_of(doc, fed_by).getName())
         input_type = input_types[name]
         fed = surface.addInput(name, input_type)
         if input_type == "float":
@@ -322,6 +349,27 @@ def preview_surface_document(textures: "tuple[tuple[str, str, bool], ...]", mode
         fed.setNodeName(spread.getName())
     doc.addMaterialNode(MATERIAL, surface)
     return doc
+
+
+def _coordinates_of(doc: Any, texture: TextureFed) -> Any:
+    """The node giving the coordinates `texture` is read at: those of its set, scaled, turned and
+    moved where they are placed on it."""
+    name = texture.name
+    coordinates = doc.addNode("texcoord", f"{name}_coordinates", "vector2")
+    coordinates.addInput("index", "integer").setValue(int(texture.second_set))
+    if not texture.placed:
+        return coordinates
+    turned = doc.addNode("combine2", f"{name}_turned", "vector2")
+    across, up, _ = AS_THEY_ARE
+    for into, axis, row in (("in1", "across", across), ("in2", "up", up)):
+        along = doc.addNode("dotproduct", f"{name}_{axis}", "float")
+        along.addInput("in1", "vector2").setNodeName(coordinates.getName())
+        along.addInput("in2", "vector2").setValueString(f"{row[0]}, {row[1]}")
+        turned.addInput(into, "float").setNodeName(along.getName())
+    moved = doc.addNode("add", f"{name}_moved", "vector2")
+    moved.addInput("in1", "vector2").setNodeName(turned.getName())
+    moved.addInput("in2", "vector2").setValueString("0, 0")
+    return moved
 
 
 def _scaled_once_linear(doc: Any, name: str, texture: Any) -> Any:
@@ -352,7 +400,7 @@ def _turned_with_the_surface(doc: Any, name: str, along_the_surface: Any) -> Any
 
 
 def generated_preview_surface_shader(
-    textures: "tuple[tuple[str, str, bool], ...]",
+    textures: "tuple[TextureFed, ...]",
     see_through: bool,
     model: str = "UsdPreviewSurface",
     most: int = MOST_SURFACES_A_DRAW,
@@ -372,7 +420,7 @@ def generated_preview_surface_shader(
         dimmed_by_occlusion=True,
         see_through=see_through,
     )
-    read_from_images = {name for name, _channel, _srgb in textures}
+    read_from_images = {texture.name for texture in textures}
     if DISPLACEMENT in read_from_images:
         shader = with_a_relief(shader, HeightMap(DISPLACEMENT), has_a_normal_map="normal" in read_from_images)
     source = _transmission_as_coverage(shader.pixel_source)
@@ -423,7 +471,7 @@ def image_of_each_texture(shader: GeneratedMaterialShader) -> "dict[str, str]":
 def values_of(shader: GeneratedMaterialShader, material: "dict[str, Any]") -> "dict[str, object]":
     """The values of `shader`'s `cbuffer` `material`, as `DrawingTextures.preview_surface_materials`
     names it, draws with, by the member each is held in: each input's value, and each texture's
-    image, scale, bias and wrap; its heights' are the relief's, read past the image's edges as if
+    image, scale, bias, wrap and placement; its heights' are the relief's, read past the image's edges as if
     it repeated."""
     by_input, input_types = shader.members_by_input, SURFACE_MODELS[material["model"]].input_types
     values: "dict[str, object]" = {}
@@ -449,6 +497,10 @@ def values_of(shader: GeneratedMaterialShader, material: "dict[str, Any]") -> "d
             put(f"{node}/bias", tuple(value["bias"]))
         put(f"{node}/wrapS", _WRAP_NUMBERS[value["wrap"][0]])
         put(f"{node}/wrapT", _WRAP_NUMBERS[value["wrap"][1]])
+        across, up, moved = value.get("placement") or AS_THEY_ARE
+        put(f"{name}_across/in2", tuple(across))
+        put(f"{name}_up/in2", tuple(up))
+        put(f"{name}_moved/in2", tuple(moved))
         for texture in by_input.get(f"{node}/file", ()):
             values[f"{texture}_image"] = int(value["image"])
     return values
@@ -457,7 +509,11 @@ def values_of(shader: GeneratedMaterialShader, material: "dict[str, Any]") -> "d
 def _values_of_the_relief(heights: "dict[str, Any]") -> "dict[str, object]":
     """The values of a relief read from `heights`, a texture as a material's input holds it."""
     channel = "rgba".index("r" if heights["channel"] == "rgb" else heights["channel"])
+    # Coordinates that are turned place no height map.
+    (across, _), (_, up), moved = heights.get("placement") or AS_THEY_ARE
     return {
+        "relief_tiling": (across, up),
+        "relief_offset": (-moved[0], -moved[1]),
         "relief_scale": float(heights["scale"][channel]),
         "relief_bias": float(heights["bias"][channel]),
         "relief_channel": tuple(float(each == channel) for each in range(4)),

@@ -56,6 +56,10 @@ pub(crate) struct EngineResourcesSharedByEveryProject {
     /// The one GPU context, created by the first project that starts.
     pub(super) gpu_context_created_by_the_first_project_start: Mutex<Option<GpuContext>>,
     pub(super) threads_ended_projects_abandoned: Mutex<ThreadsEndedProjectsAbandoned>,
+    /// The kernel builds that outlasted the projects that asked for them, each
+    /// of which may hold the last reference to GPU memory.
+    pub(crate) kernel_builds_left_running:
+        Arc<crate::core::compiler::compiler_ops::subprocess_bridge::KernelBuildsLeftRunning>,
     pub(super) setup_hooks: Mutex<SetupHooksOfTheEngine>,
     /// The lend directory the host handed this runtime.
     pub(crate) node_interpreter_lend_directory: RuntimeUnitPathTheHostHandsTheEngineOnce,
@@ -136,6 +140,11 @@ pub(crate) struct EngineResourcesSharedByEveryProject {
     pub(super) process_logging_pathway_hold: crate::core::logging::ProcessLoggingPathwayHold,
 }
 
+/// How long an engine being dropped waits on the kernels still being built for
+/// projects that closed, before it is kept for the life of the process.
+const HOW_LONG_AN_ENGINE_WAITS_ON_KERNEL_BUILDS: std::time::Duration =
+    std::time::Duration::from_secs(60);
+
 /// The threads the projects that ended in this engine abandoned, each of which
 /// still holds the engine.
 #[derive(Default)]
@@ -183,18 +192,32 @@ impl EngineResourcesSharedByEveryProject {
     }
 
     /// Keep this engine for the life of the process where a thread a project
-    /// abandoned may still hold it, so that thread's return never tears the GPU
-    /// down as the process exits.
+    /// abandoned, or a kernel build one left running, may still hold it, so
+    /// that thread's return never tears the GPU down as the process exits.
+    ///
+    /// Waits [`HOW_LONG_AN_ENGINE_WAITS_ON_KERNEL_BUILDS`] on the builds first.
     pub(super) fn outlive_every_abandoned_thread_still_running(self: &Arc<Self>) {
-        if !self
-            .threads_ended_projects_abandoned
-            .lock()
-            .may_one_still_run()
+        let builds_still_running = |longest_wait| {
+            self.kernel_builds_left_running
+                .how_many_still_run_after(longest_wait)
+        };
+        let mut kernel_builds_still_running =
+            builds_still_running(HOW_LONG_AN_ENGINE_WAITS_ON_KERNEL_BUILDS);
+        if kernel_builds_still_running == 0
+            && !self
+                .threads_ended_projects_abandoned
+                .lock()
+                .may_one_still_run()
         {
-            return;
+            // A thread that ended since the first count may have left a build.
+            kernel_builds_still_running = builds_still_running(std::time::Duration::ZERO);
+            if kernel_builds_still_running == 0 {
+                return;
+            }
         }
         tracing::warn!(
-            "a thread a project abandoned is still running, so the engine is kept until this \
+            kernel_builds_still_running,
+            "a thread a project left behind is still running, so the engine is kept until this \
              process exits"
         );
         // An engine never dropped would keep the standard streams from the
