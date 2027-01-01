@@ -201,7 +201,10 @@ impl ProjectRepository {
             return Ok(());
         }
         self.history.commit_project_files(
-            &self.tracked_files(&self.assets_by_uuid)?,
+            &self.tracked_files_with_those_an_undo_puts_back(
+                &self.assets_by_uuid,
+                &BTreeSet::from([path.as_str()]),
+            )?,
             &ProjectTransactionAuthor::the_runtime(),
             &format!("record {path} as it was before write_project_file"),
         )?;

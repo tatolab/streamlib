@@ -650,8 +650,16 @@ impl ProjectRepository {
                 return Err(refusal);
             }
         };
+        let files_an_undo_puts_back = transaction
+            .operations
+            .iter()
+            .filter_map(|operation| match operation {
+                ProjectOperation::File(file_operation) => Some(file_operation.path().as_str()),
+                _ => None,
+            })
+            .collect();
         let committed = self
-            .tracked_files(&staged_assets)
+            .tracked_files_with_those_an_undo_puts_back(&staged_assets, &files_an_undo_puts_back)
             .and_then(|tracked_files| {
                 self.history.commit_project_files(
                     &tracked_files,

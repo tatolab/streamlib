@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use git2::{FileMode, ObjectType, Oid, Repository, Signature, Sort};
@@ -216,6 +216,22 @@ impl ProjectHistoryRepository {
             None => Ok(BTreeMap::new()),
             Some(head_oid) => self.files_at_commit_oid(head_oid),
         }
+    }
+
+    /// The project-relative path of every file `main`'s newest commit holds, read without their
+    /// bytes.
+    pub(crate) fn file_paths_at_head(&self) -> Result<BTreeSet<String>, ProjectRepositoryRefusal> {
+        let mut file_paths = BTreeSet::new();
+        if let Some(head_oid) = self.head_commit_oid()? {
+            let tree = self.repository.find_commit(head_oid)?.tree()?;
+            tree.walk(git2::TreeWalkMode::PreOrder, |directory, entry| {
+                if entry.kind() == Some(ObjectType::Blob) {
+                    file_paths.insert(format!("{directory}{}", entry.name().unwrap_or_default()));
+                }
+                git2::TreeWalkResult::Ok
+            })?;
+        }
+        Ok(file_paths)
     }
 
     /// Every file the commit `commit` holds, by project-relative path.

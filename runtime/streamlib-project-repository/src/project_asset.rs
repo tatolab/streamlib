@@ -307,14 +307,55 @@ pub(crate) fn project_files_ending_with(
     Ok(found)
 }
 
-/// Every file of the project that its history records, project-relative and sorted: each
+/// The smallest media, texture or scene file history leaves out: a smaller one costs a commit
+/// little, and is often one a person or an agent edits by hand.
+#[cfg(feature = "history")]
+const SMALLEST_MEDIA_TEXTURE_OR_SCENE_FILE_LEFT_OUT_OF_HISTORY_BYTE_LEN: u64 = 64 * 1024;
+
+/// The extensions of what a scene refers to beside the files [`ProjectAssetKind`] calls media or
+/// a scene: its textures, its volumes and a glTF scene's buffers.
+#[cfg(feature = "history")]
+const TEXTURE_VOLUME_AND_SCENE_BUFFER_EXTENSIONS: &[&str] =
+    &["bin", "dds", "ktx", "ktx2", "tga", "tx", "vdb"];
+
+/// Whether the project's file at `project_relative_path` is a media, texture or scene file too
+/// large for its history to hold, as a scene folder copied into the project brings. An import's
+/// never is: history alone puts an import's folder back.
+#[cfg(feature = "history")]
+pub(crate) fn is_a_media_texture_or_scene_file_too_large_for_history(
+    project_directory: &Path,
+    project_relative_path: &str,
+) -> Result<bool, ProjectRepositoryRefusal> {
+    if project_relative_path.split('/').next() == Some(PROJECT_IMPORTS_DIRECTORY) {
+        return Ok(false);
+    }
+    let is_a_texture_volume_or_scene_buffer =
+        project_relative_path
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| {
+                TEXTURE_VOLUME_AND_SCENE_BUFFER_EXTENSIONS
+                    .iter()
+                    .any(|known| extension.eq_ignore_ascii_case(known))
+            });
+    let is_media_or_a_scene = matches!(
+        ProjectAssetKind::inferred_from_file_name(project_relative_path),
+        ProjectAssetKind::Media | ProjectAssetKind::Scene
+    );
+    if !is_a_texture_volume_or_scene_buffer && !is_media_or_a_scene {
+        return Ok(false);
+    }
+    let byte_len = std::fs::metadata(project_directory.join(project_relative_path))?.len();
+    Ok(byte_len >= SMALLEST_MEDIA_TEXTURE_OR_SCENE_FILE_LEFT_OUT_OF_HISTORY_BYTE_LEN)
+}
+
+/// Every file of the project that its history may record, project-relative and sorted: each
 /// regular file outside a hidden folder, a folder a project scan skips and a Python virtual
 /// environment (a folder holding `pyvenv.cfg`), leaving out each file with a sidecar beside it,
 /// which history records by its sidecar alone, the project's own sidecars, which history takes
 /// from the assets it records, and symbolic links, whose target is no file of the project. An
 /// import's sidecars are recorded as its files.
 #[cfg(feature = "history")]
-pub(crate) fn project_files_the_history_records(
+pub(crate) fn project_files_the_history_may_record(
     project_directory: &Path,
 ) -> Result<Vec<String>, ProjectRepositoryRefusal> {
     let mut found = Vec::new();
