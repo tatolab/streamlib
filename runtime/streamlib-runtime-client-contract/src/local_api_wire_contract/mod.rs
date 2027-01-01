@@ -44,9 +44,10 @@ pub use audio_capture_device_wire_types::{
 };
 pub use control_operation_refusal_code::ControlOperationRefusalCode;
 pub use external_control_wire_types::{
-    DEFAULT_OSC_PORT, ExternalControl, LearnExternalControlToolResult,
-    ListExternalControlsToolResult, MidiControlMessageKind, MidiDeviceOnTheWire,
-    OscListeningOnTheWire, SetOscListeningToolResult,
+    DEFAULT_OSC_PORT, ExternalControl, ExternalControlBehavior, ExternalControlBinding,
+    ExternalControlBindingListed, ExternalControlBindingTransactionToolResult,
+    ExternalControlTarget, LearnExternalControlToolResult, ListExternalControlsToolResult,
+    MidiControlMessageKind, MidiDeviceOnTheWire, OscListeningOnTheWire, SetOscListeningToolResult,
 };
 pub use finished_picture_wire_types::{
     FinishedPicturesOnTheWire, NodeOfOneTickOnTheWire, PicturesFinishedOnTheWire,

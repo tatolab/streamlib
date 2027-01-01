@@ -34,6 +34,7 @@ fn moved(address: &str, argument: usize, position: f64) -> ExternalControlMove {
         },
         position,
         is_a_press_with_no_release: false,
+        source: None,
     }
 }
 
@@ -62,6 +63,7 @@ fn each_number_of_a_message_moves_a_control_of_its_own() {
 fn a_message_with_no_number_is_a_press() {
     let pressed = [ExternalControlMove {
         is_a_press_with_no_release: true,
+        source: None,
         ..moved("/go", 0, 1.0)
     }];
     for packet in [

@@ -242,8 +242,8 @@ async fn hear_the_osc_socket(
         };
         match the_moves_an_osc_packet_holds(&datagram[..bytes]) {
             Ok(moves) => {
-                for moved in &moves {
-                    external_controls.take_a_move(moved);
+                for moved in moves {
+                    external_controls.take_a_move(moved, None);
                 }
             }
             Err(refused) => tracing::debug!("An OSC packet was not read: {refused}"),

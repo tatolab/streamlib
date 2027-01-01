@@ -44,7 +44,8 @@ pub use discovery_and_subscription_requests::{
 };
 pub use external_control_requests::{
     DEFAULT_SECONDS_A_CONTROL_IS_LEARNED_FOR, LONGEST_SECONDS_A_CONTROL_IS_LEARNED_FOR,
-    LearnExternalControlRequest, ListExternalControlsRequest, SetOscListeningRequest,
+    LearnExternalControlRequest, ListExternalControlsRequest, RemoveExternalControlBindingRequest,
+    SetExternalControlBindingRequest, SetOscListeningRequest,
 };
 pub use graph_edit_requests::{
     AddGroupRequest, AddNodeRequest, AddNoteRequest, CheckLinkCandidatesRequest, CheckLinkRequest,

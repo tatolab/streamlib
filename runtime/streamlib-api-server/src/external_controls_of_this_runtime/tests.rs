@@ -24,6 +24,7 @@ fn a_midi_move(message: MidiControlMessageKind, number: u8, sent: u8) -> Externa
         },
         position: f64::from(sent) / 127.0,
         is_a_press_with_no_release: message == MidiControlMessageKind::ProgramChange,
+        source: None,
     }
 }
 
@@ -130,7 +131,12 @@ async fn an_osc_fader_is_learned_once_osc_is_turned_on() {
     let learns = Arc::clone(&external_controls);
     let learning =
         tokio::spawn(async move { learns.learn_a_control(Duration::from_secs(30)).await });
-    while external_controls.controls_being_learned.how_many() == 0 {
+    while external_controls
+        .moves_heard
+        .controls_being_learned
+        .how_many()
+        == 0
+    {
         tokio::task::yield_now().await;
     }
     send_an_osc_fader_at(0.25, port).await;
@@ -150,7 +156,13 @@ async fn an_osc_fader_is_learned_once_osc_is_turned_on() {
         (learned.acted_as_a_button, learned.sent),
         (false, Some(0.5))
     );
-    assert_eq!(external_controls.controls_being_learned.how_many(), 0);
+    assert_eq!(
+        external_controls
+            .moves_heard
+            .controls_being_learned
+            .how_many(),
+        0
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -166,7 +178,13 @@ async fn a_learn_answers_no_control_when_its_time_is_up_or_the_runtime_stops() {
         .await
         .expect("OSC is heard");
     assert_eq!(learned.control, None);
-    assert_eq!(external_controls.controls_being_learned.how_many(), 0);
+    assert_eq!(
+        external_controls
+            .moves_heard
+            .controls_being_learned
+            .how_many(),
+        0
+    );
 
     stopping.cancel();
     let learned = external_controls

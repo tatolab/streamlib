@@ -26,4 +26,6 @@ pub struct ExternalControlMove {
     pub position: f64,
     /// Whether it says nothing when let go, so each move is a press.
     pub is_a_press_with_no_release: bool,
+    /// Who or what moved it; `None`, someone at this computer.
+    pub source: Option<String>,
 }

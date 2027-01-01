@@ -31,10 +31,11 @@ use crate::control_operation_requests::{
     OpenViewerRequest, PutBackChangeValuesRequest, QueryRecordingRequest, ReadAssetPreviewRequest,
     ReadPastHourRequest, ReadProjectChangesRequest, ReadProjectFileRequest, ReadProjectTickRequest,
     ReadRecordedBlockRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
-    RefreshFragmentsRequest, RelocateAssetRequest, RemoveDependencyRequest, RemoveGroupRequest,
-    RemoveNoteRequest, RenameNodeRequest, RenameProjectRequest, ReplaceAssetRequest,
-    ReportPresentationRequest, SetAssetSettingsRequest, SetCompDisplayNameRequest,
-    SetGroupFieldsRequest, SetNodeInputValueRequest, SetNodeTypeGroupRequest, SetNoteFieldsRequest,
+    RefreshFragmentsRequest, RelocateAssetRequest, RemoveDependencyRequest,
+    RemoveExternalControlBindingRequest, RemoveGroupRequest, RemoveNoteRequest, RenameNodeRequest,
+    RenameProjectRequest, ReplaceAssetRequest, ReportPresentationRequest, SetAssetSettingsRequest,
+    SetCompDisplayNameRequest, SetExternalControlBindingRequest, SetGroupFieldsRequest,
+    SetNodeInputValueRequest, SetNodeTypeGroupRequest, SetNoteFieldsRequest,
     SetOscListeningRequest, SetProjectClockScaleRequest, SetProjectCoverRequest,
     SetProjectDescriptionRequest, SetProjectOcioRequest, SetProjectTimeHeldRequest,
     SetStudioFieldsRequest, StartRecordingRequest, StopRecordingRequest,
@@ -75,7 +76,10 @@ pub use discovery_and_subscriptions::{
     SubscribeLivePerformance, SubscribeProjectActionChanges, SubscribeProjectChanges,
     SubscribeProjectLogRecords,
 };
-pub use external_controls::{LearnExternalControl, ListExternalControls, SetOscListening};
+pub use external_controls::{
+    LearnExternalControl, ListExternalControls, RemoveExternalControlBinding,
+    SetExternalControlBinding, SetOscListening,
+};
 pub use graph_edits::{
     AddGroup, AddNode, AddNote, CheckLink, CheckLinkCandidates, CollapseSelectionIntoSubgraph,
     Connect, Disconnect, ImportGraphGenerator, Redo, RemoveGroup, RemoveNode, RemoveNote,
@@ -163,6 +167,8 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<SubscribeRecordingChanges>(),
     ControlOperationDeclaration::of::<ListExternalControls>(),
     ControlOperationDeclaration::of::<LearnExternalControl>(),
+    ControlOperationDeclaration::of::<SetExternalControlBinding>(),
+    ControlOperationDeclaration::of::<RemoveExternalControlBinding>(),
     ControlOperationDeclaration::of::<SetOscListening>(),
     ControlOperationDeclaration::of::<ListOpenProjects>(),
     ControlOperationDeclaration::of::<Graph>(),
@@ -323,6 +329,10 @@ pub enum ControlOperationCall {
     ListExternalControls(ListExternalControlsRequest),
     /// A `learn_external_control` call.
     LearnExternalControl(LearnExternalControlRequest),
+    /// A `set_external_control_binding` call.
+    SetExternalControlBinding(SetExternalControlBindingRequest),
+    /// A `remove_external_control_binding` call.
+    RemoveExternalControlBinding(RemoveExternalControlBindingRequest),
     /// A `set_osc_listening` call.
     SetOscListening(SetOscListeningRequest),
     /// A `list_open_projects` call.
@@ -645,6 +655,14 @@ impl ControlOperationCall {
             LearnExternalControl::METHOD_NAME => {
                 the_request_of::<LearnExternalControl>(params).map(Self::LearnExternalControl)
             }
+            SetExternalControlBinding::METHOD_NAME => {
+                the_request_of::<SetExternalControlBinding>(params)
+                    .map(Self::SetExternalControlBinding)
+            }
+            RemoveExternalControlBinding::METHOD_NAME => {
+                the_request_of::<RemoveExternalControlBinding>(params)
+                    .map(Self::RemoveExternalControlBinding)
+            }
             SetOscListening::METHOD_NAME => {
                 the_request_of::<SetOscListening>(params).map(Self::SetOscListening)
             }
@@ -902,6 +920,8 @@ impl ControlOperationCall {
             Self::ChangeRecordingLimits(_) => ChangeRecordingLimits::METHOD_NAME,
             Self::ListExternalControls(_) => ListExternalControls::METHOD_NAME,
             Self::LearnExternalControl(_) => LearnExternalControl::METHOD_NAME,
+            Self::SetExternalControlBinding(_) => SetExternalControlBinding::METHOD_NAME,
+            Self::RemoveExternalControlBinding(_) => RemoveExternalControlBinding::METHOD_NAME,
             Self::SetOscListening(_) => SetOscListening::METHOD_NAME,
             Self::SubscribeRecordingChanges(_) => SubscribeRecordingChanges::METHOD_NAME,
             Self::ListOpenProjects(_) => ListOpenProjects::METHOD_NAME,

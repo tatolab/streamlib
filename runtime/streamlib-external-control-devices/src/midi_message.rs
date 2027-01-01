@@ -64,6 +64,7 @@ pub(crate) fn the_move_a_midi_message_makes(
         },
         position,
         is_a_press_with_no_release: kind == MidiControlMessageKind::ProgramChange,
+        source: None,
     })
 }
 

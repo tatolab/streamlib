@@ -5,23 +5,36 @@
 //! arrives: this machine's MIDI devices, and the OSC messages sent to the port a person turned on.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use parking_lot::Mutex;
+use streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime;
 use streamlib_external_control_devices::{
     ExternalControlMove, HeardOfTheMidiDevices, MidiDevicesOpen, MidiDevicesUnavailable,
+    MidiMessageBytes,
+};
+use streamlib_project_repository::{
+    ProjectChangeFeedAnnouncement, ProjectRepositoriesOpenInThisRuntime,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     LearnExternalControlToolResult, OscListeningOnTheWire,
 };
+use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
+mod bindings_of_the_open_projects;
 mod control_learned;
+mod input_a_control_moves;
 mod osc_listening;
 #[cfg(test)]
 mod tests;
+mod what_a_control_did;
 
+use bindings_of_the_open_projects::{
+    BindingsOfTheOpenProjects, HeardByTheBindings, WhatMovesTheBoundInputs,
+};
 use control_learned::ControlsBeingLearned;
 pub(crate) use osc_listening::OscListeningAsked;
 use osc_listening::{OscListening, OscNotListenedFor};
@@ -41,11 +54,34 @@ struct MidiDevicesHeardWhileWanted {
     wanted_by: usize,
 }
 
+/// Where each move goes, whatever it came from.
+#[derive(Clone)]
+struct MovesHeard {
+    controls_being_learned: Arc<ControlsBeingLearned>,
+    tells_the_bindings: mpsc::Sender<HeardByTheBindings>,
+}
+
+impl MovesHeard {
+    fn take(&self, moved: ExternalControlMove, in_project: Option<Uuid>) {
+        self.moves_heard.take(moved, None);
+        self.tell_the_bindings(HeardByTheBindings::Moved { moved, in_project });
+    }
+
+    fn tell_the_bindings(&self, heard: HeardByTheBindings) {
+        if self.tells_the_bindings.send(heard).is_err() {
+            tracing::debug!("a control was heard after the runtime stopped");
+        }
+    }
+}
+
 /// What hears every external control for this runtime.
 pub(crate) struct ExternalControlsOfThisRuntime {
-    controls_being_learned: Arc<ControlsBeingLearned>,
     midi_devices: Mutex<MidiDevicesHeardWhileWanted>,
     osc: tokio::sync::Mutex<OscListening>,
+    moves_heard: MovesHeard,
+    /// Taken by what applies the moves, once.
+    heard_by_the_bindings: Mutex<Option<mpsc::Receiver<HeardByTheBindings>>>,
+    bindings: Arc<Mutex<BindingsOfTheOpenProjects>>,
     local_api_stopping_token: CancellationToken,
 }
 
@@ -56,17 +92,74 @@ impl ExternalControlsOfThisRuntime {
         osc_listening_kept_at: Option<PathBuf>,
         local_api_stopping_token: CancellationToken,
     ) -> Arc<Self> {
+        let (tells_the_bindings, heard_by_the_bindings) = mpsc::channel();
         Arc::new(Self {
-            controls_being_learned: Arc::default(),
+            moves_heard: MovesHeard {
+                controls_being_learned: Arc::default(),
+                tells_the_bindings,
+            },
+            heard_by_the_bindings: Mutex::new(Some(heard_by_the_bindings)),
+            bindings: Arc::default(),
             midi_devices: Mutex::default(),
             osc: tokio::sync::Mutex::new(OscListening::kept_at(osc_listening_kept_at)),
             local_api_stopping_token,
         })
     }
 
-    /// Take `moved`, whatever it came from, to all that waits for a control.
-    pub(crate) fn take_a_move(&self, moved: &ExternalControlMove) {
-        self.controls_being_learned.take_a_move(moved);
+    /// Take `moved`, whatever it came from, to each learn waiting for a control and to what it is
+    /// bound to, in the project `in_project` alone or in every open one.
+    pub(crate) fn take_a_move(&self, moved: ExternalControlMove, in_project: Option<Uuid>) {
+        self.moves_heard.take(moved, in_project);
+    }
+
+    /// Move the inputs of every open project as its bindings say, until the runtime stops.
+    pub(crate) fn move_the_inputs_bound_in(
+        self: &Arc<Self>,
+        operations_on_the_loaded_projects: &Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
+        project_repositories: &Arc<ProjectRepositoriesOpenInThisRuntime>,
+        async_runtime: &tokio::runtime::Handle,
+    ) -> std::io::Result<()> {
+        let Some(heard) = self.heard_by_the_bindings.lock().take() else {
+            return Ok(());
+        };
+        let moves_the_inputs = WhatMovesTheBoundInputs {
+            heard,
+            tells: self.moves_heard.tells_the_bindings.clone(),
+            external_controls: Arc::downgrade(self),
+            bindings: Arc::clone(&self.bindings),
+            operations_on_the_loaded_projects: Arc::downgrade(operations_on_the_loaded_projects),
+            project_repositories: Arc::downgrade(project_repositories),
+            async_runtime: async_runtime.clone(),
+        };
+        std::thread::Builder::new()
+            .name("external-controls".to_owned())
+            .spawn(move || moves_the_inputs.run())?;
+        async_runtime.spawn(tell_the_bindings_of_each_project_change(
+            self.moves_heard.clone(),
+            operations_on_the_loaded_projects.listen_for_each_project_action_change(),
+            project_repositories.subscribe_to_the_change_feed(),
+            self.local_api_stopping_token.clone(),
+        ));
+        Ok(())
+    }
+
+    /// Why the input of the binding `binding` of the project `project` does not follow its
+    /// control; `None` while it does, or while the project is not open. It waits while moves are
+    /// applied.
+    pub(crate) fn why_the_input_does_not_follow(
+        &self,
+        project: Uuid,
+        binding: Uuid,
+    ) -> Option<String> {
+        self.bindings
+            .lock()
+            .why_the_input_does_not_follow(project, binding)
+    }
+
+    fn send_to_a_midi_device(&self, device: &str, message: MidiMessageBytes) {
+        if let Some(open) = &self.midi_devices.lock().open {
+            open.send(device, message);
+        }
     }
 
     /// Listen for OSC messages if the runtime was left doing so.
@@ -96,7 +189,7 @@ impl ExternalControlsOfThisRuntime {
         self: &Arc<Self>,
         at_most: Duration,
     ) -> Result<LearnExternalControlToolResult, NoControlCanBeHeard> {
-        let mut learned = self.controls_being_learned.learn_one();
+        let mut learned = self.moves_heard.controls_being_learned.learn_one();
         let opens_the_devices = Arc::clone(self);
         let midi_wanted = tokio::task::spawn_blocking(move || opens_the_devices.want_midi_heard())
             .await
@@ -124,10 +217,12 @@ impl ExternalControlsOfThisRuntime {
         let mut midi_devices = self.midi_devices.lock();
         if midi_devices.open.is_none() {
             // Not this service itself, which would then wait on its own thread to close.
-            let controls_being_learned = Arc::clone(&self.controls_being_learned);
+            let moves_heard = self.moves_heard.clone();
             midi_devices.open = Some(MidiDevicesOpen::open(move |heard| match heard {
                 HeardOfTheMidiDevices::Moved(moved) => controls_being_learned.take_a_move(&moved),
-                HeardOfTheMidiDevices::TheDevicesChanged => {}
+                HeardOfTheMidiDevices::TheDevicesChanged => {
+                    moves_heard.tell_the_bindings(HeardByTheBindings::TheMidiDevicesChanged);
+                }
             })?);
         }
         midi_devices.wanted_by += 1;
@@ -145,6 +240,36 @@ impl ExternalControlsOfThisRuntime {
     }
 }
 
+/// Tell the bindings of each project opened, closed or changed on disk or by an edit.
+async fn tell_the_bindings_of_each_project_change(
+    moves_heard: MovesHeard,
+    mut project_actions: broadcast::Receiver<String>,
+    mut project_changes: broadcast::Receiver<ProjectChangeFeedAnnouncement>,
+    local_api_stopping_token: CancellationToken,
+) {
+    moves_heard.tell_the_bindings(HeardByTheBindings::TheOpenProjectsChanged);
+    loop {
+        let heard = tokio::select! {
+            () = local_api_stopping_token.cancelled() => break,
+            action = project_actions.recv() => match action {
+                Err(broadcast::error::RecvError::Closed) => break,
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {
+                    HeardByTheBindings::TheOpenProjectsChanged
+                }
+            },
+            change = project_changes.recv() => match change {
+                Err(broadcast::error::RecvError::Closed) => break,
+                Ok(change) => HeardByTheBindings::TheProjectFileChanged(change.project),
+                Err(broadcast::error::RecvError::Lagged(_)) => {
+                    HeardByTheBindings::EveryProjectFileMayHaveChanged
+                }
+            },
+        };
+        moves_heard.tell_the_bindings(heard);
+    }
+    moves_heard.tell_the_bindings(HeardByTheBindings::TheRuntimeStops);
+}
+
 /// The MIDI devices heard for as long as this is held.
 struct MidiDevicesWantedHeard(Option<Arc<ExternalControlsOfThisRuntime>>);
 
@@ -152,7 +277,13 @@ impl Drop for MidiDevicesWantedHeard {
     fn drop(&mut self) {
         if let Some(external_controls) = self.0.take() {
             // Closing waits on the system.
-            tokio::task::spawn_blocking(move || external_controls.want_midi_heard_no_longer());
+            let close = move || external_controls.want_midi_heard_no_longer();
+            match tokio::runtime::Handle::try_current() {
+                Ok(async_runtime) => {
+                    async_runtime.spawn_blocking(close);
+                }
+                Err(_) => close(),
+            }
         }
     }
 }

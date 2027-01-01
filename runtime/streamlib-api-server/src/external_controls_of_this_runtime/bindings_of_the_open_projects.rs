@@ -1,0 +1,689 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The bindings of every open project, each moving its input as its control moves and showing the
+//! input's value back on a motor fader or a lit pad.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Weak, mpsc};
+
+use parking_lot::Mutex;
+use serde_json::Value;
+use streamlib::sdk::error::Result as StreamlibResult;
+use streamlib::sdk::graph::input_values::{
+    InputValueToSetLive, InputValuesSetLive, LiveInputValueSetRefusal,
+};
+use streamlib::sdk::pubsub::{
+    Event, EventListener, LoadedProjectIdentity, PUBSUB, RuntimeEvent, topics,
+};
+use streamlib::sdk::runtime::{OperationsOnTheProjectsLoadedInThisRuntime, ProjectLocation};
+use streamlib_external_control_devices::{
+    ExternalControlMove, MidiMessageBytes, the_midi_message_showing,
+};
+use streamlib_project_repository::{ProjectRepositoriesOpenInThisRuntime, TatolabProjectFile};
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    ExternalControl, ExternalControlBehavior, ExternalControlBinding, ExternalControlTarget,
+    GraphOnTheWire,
+};
+use uuid::Uuid;
+
+use super::input_a_control_moves::{InputAControlMoves, InputNamed, the_value_in};
+use super::what_a_control_did::{WhoHoldsAControl, is_the_control_moved};
+use super::{ExternalControlsOfThisRuntime, MidiDevicesWantedHeard};
+
+/// What the bindings hear of, in the order it happened.
+pub(super) enum HeardByTheBindings {
+    /// A control was moved, in the one project named or in every open one.
+    Moved {
+        moved: ExternalControlMove,
+        in_project: Option<Uuid>,
+    },
+    /// A project was opened, closed or loaded again.
+    TheOpenProjectsChanged,
+    /// What the project saves changed.
+    TheProjectFileChanged(Uuid),
+    /// What any open project saves may have changed.
+    EveryProjectFileMayHaveChanged,
+    /// The graph of the project, by project id, changed.
+    TheGraphChanged(String),
+    /// An input of the project `project_id` reads another value.
+    AnInputReads {
+        project_id: String,
+        node: Uuid,
+        input: String,
+        member: Option<String>,
+        value: Option<Value>,
+    },
+    /// A MIDI device was plugged in or unplugged.
+    TheMidiDevicesChanged,
+    TheRuntimeStops,
+}
+
+/// One binding of an open project.
+struct BindingAtWork {
+    saved: ExternalControlBinding,
+    input: Result<InputAControlMoves, String>,
+    held_by: WhoHoldsAControl,
+    /// What the device was last told to show, or last said itself.
+    shown: Option<MidiMessageBytes>,
+    /// Why the input did not take the last value.
+    refused_because: Option<String>,
+}
+
+impl BindingAtWork {
+    fn of(saved: ExternalControlBinding) -> Self {
+        Self {
+            saved,
+            input: Err("the project's graph is not read yet".to_owned()),
+            held_by: WhoHoldsAControl::default(),
+            shown: None,
+            refused_because: None,
+        }
+    }
+
+    fn find_what_it_moves(&mut self, graph: &Result<GraphOnTheWire, String>) {
+        self.refused_because = None;
+        let graph = match graph {
+            Ok(graph) => graph,
+            Err(why) => {
+                self.input = Err(why.clone());
+                return;
+            }
+        };
+        self.input = InputAControlMoves::find(
+            &graph.nodes,
+            &self.saved,
+            the_input_named_by(&self.saved.target),
+        );
+    }
+
+    /// The message that shows the input's value on its control, when it shows another now.
+    fn the_message_to_show(&mut self) -> Option<(String, MidiMessageBytes)> {
+        let ExternalControl::Midi {
+            device: Some(device),
+            ..
+        } = &self.saved.control
+        else {
+            return None;
+        };
+        if self.saved.behavior == ExternalControlBehavior::Fire {
+            return None;
+        }
+        let position = self.input.as_ref().ok()?.position_shown();
+        let message = the_midi_message_showing(&self.saved.control, position)?;
+        (self.shown.replace(message) != Some(message)).then(|| (device.clone(), message))
+    }
+}
+
+fn the_input_named_by(target: &ExternalControlTarget) -> InputNamed<'_> {
+    match target {
+        ExternalControlTarget::Input {
+            node,
+            input,
+            member,
+            component,
+        } => InputNamed {
+            node: *node,
+            input,
+            member: member.as_deref(),
+            component: component.as_deref(),
+        },
+    }
+}
+
+/// An open project that has bindings.
+struct OpenProjectWithBindings {
+    loaded: LoadedProjectIdentity,
+    location: ProjectLocation,
+    bindings: Vec<BindingAtWork>,
+    _listener_kept_subscribed: Option<Arc<Mutex<dyn EventListener>>>,
+}
+
+/// The values to set live on one project, each with the bindings that set it.
+#[derive(Default)]
+struct ValuesToSetLive {
+    sets: Vec<(InputValueToSetLive, usize, WhetherALaterValueReplacesIt)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WhetherALaterValueReplacesIt {
+    /// A knob's, of which only the last matters.
+    Yes,
+    /// A press's, which the node is handed whatever follows.
+    No,
+}
+
+/// The bindings of every open project, by project id.
+#[derive(Default)]
+pub(super) struct BindingsOfTheOpenProjects {
+    projects: BTreeMap<String, OpenProjectWithBindings>,
+}
+
+impl BindingsOfTheOpenProjects {
+    /// Why the input of the binding `binding` of the project `project` does not follow its
+    /// control; `None` while it does, or while the project is not open.
+    pub(super) fn why_the_input_does_not_follow(
+        &self,
+        project: Uuid,
+        binding: Uuid,
+    ) -> Option<String> {
+        self.projects
+            .values()
+            .filter(|open| open.location.project == project)
+            .flat_map(|open| &open.bindings)
+            .find(|at_work| at_work.saved.binding == binding)
+            .and_then(|at_work| {
+                at_work
+                    .input
+                    .as_ref()
+                    .err()
+                    .or(at_work.refused_because.as_ref())
+                    .cloned()
+            })
+    }
+}
+
+/// What applies every move to the open projects, on a thread of its own, so a knob turned fast
+/// leaves only its last value waiting.
+pub(super) struct WhatMovesTheBoundInputs {
+    pub(super) heard: mpsc::Receiver<HeardByTheBindings>,
+    pub(super) tells: mpsc::Sender<HeardByTheBindings>,
+    pub(super) external_controls: Weak<ExternalControlsOfThisRuntime>,
+    pub(super) bindings: Arc<Mutex<BindingsOfTheOpenProjects>>,
+    pub(super) operations_on_the_loaded_projects:
+        Weak<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
+    pub(super) project_repositories: Weak<ProjectRepositoriesOpenInThisRuntime>,
+    pub(super) async_runtime: tokio::runtime::Handle,
+}
+
+impl WhatMovesTheBoundInputs {
+    /// Apply everything heard until the runtime stops.
+    pub(super) fn run(self) {
+        let mut midi_wanted = None;
+        while let Ok(first) = self.heard.recv() {
+            let mut values_to_set = BTreeMap::new();
+            let mut heard_now = Some(first);
+            while let Some(heard) = heard_now {
+                if matches!(heard, HeardByTheBindings::TheRuntimeStops) {
+                    return;
+                }
+                if self.take(heard, &mut values_to_set).is_none() {
+                    return;
+                }
+                heard_now = self.heard.try_recv().ok();
+            }
+            if self.set_every_value_waiting(&mut values_to_set).is_none() {
+                return;
+            }
+            let Some(external_controls) = self.external_controls.upgrade() else {
+                return;
+            };
+            self.want_midi_heard_while_a_binding_does(&external_controls, &mut midi_wanted);
+            self.show_each_value_on_its_control(&external_controls);
+        }
+    }
+
+    /// Take in `heard`; `None` once the runtime is gone.
+    fn take(
+        &self,
+        heard: HeardByTheBindings,
+        values_to_set: &mut BTreeMap<String, ValuesToSetLive>,
+    ) -> Option<()> {
+        match heard {
+            HeardByTheBindings::Moved { moved, in_project } => {
+                self.move_what_the_control_is_bound_to(&moved, in_project, values_to_set)?;
+            }
+            HeardByTheBindings::AnInputReads {
+                project_id,
+                node,
+                input,
+                member,
+                value,
+            } => {
+                let mut bindings = self.bindings.lock();
+                for at_work in bindings
+                    .projects
+                    .get_mut(&project_id)
+                    .into_iter()
+                    .flat_map(|open| &mut open.bindings)
+                {
+                    let named = the_input_named_by(&at_work.saved.target);
+                    if (named.node, named.input, named.member)
+                        == (node, input.as_str(), member.as_deref())
+                        && let Ok(moves) = &mut at_work.input
+                        && value.is_some()
+                    {
+                        moves.value.clone_from(&value);
+                    }
+                }
+            }
+            HeardByTheBindings::TheOpenProjectsChanged => self.read_the_open_projects()?,
+            HeardByTheBindings::TheProjectFileChanged(project) => {
+                self.read_the_bindings_again(Some(project))?;
+            }
+            HeardByTheBindings::EveryProjectFileMayHaveChanged => {
+                self.read_the_bindings_again(None)?;
+            }
+            HeardByTheBindings::TheGraphChanged(project_id) => {
+                self.find_what_each_binding_moves(&project_id)?;
+            }
+            HeardByTheBindings::TheMidiDevicesChanged => {
+                for at_work in self
+                    .bindings
+                    .lock()
+                    .projects
+                    .values_mut()
+                    .flat_map(|open| &mut open.bindings)
+                {
+                    at_work.shown = None;
+                }
+            }
+            HeardByTheBindings::TheRuntimeStops => return None,
+        }
+        Some(())
+    }
+
+    fn move_what_the_control_is_bound_to(
+        &self,
+        moved: &ExternalControlMove,
+        in_project: Option<Uuid>,
+        values_to_set: &mut BTreeMap<String, ValuesToSetLive>,
+    ) -> Option<()> {
+        let mut presses = Vec::new();
+        {
+            let mut bindings = self.bindings.lock();
+            for (project_id, open) in &mut bindings.projects {
+                if in_project.is_some_and(|project| project != open.location.project) {
+                    continue;
+                }
+                for (place, at_work) in open.bindings.iter_mut().enumerate() {
+                    if !is_the_control_moved(&at_work.saved.control, &moved.control) {
+                        continue;
+                    }
+                    let said = the_midi_message_showing(&moved.control, moved.position);
+                    if said.is_some() && said == at_work.shown {
+                        // A motor fader saying it reached where it was sent.
+                        continue;
+                    }
+                    let did = at_work.held_by.what_it_did(&at_work.saved, moved);
+                    let behavior = at_work.saved.behavior;
+                    let Ok(moves) = &mut at_work.input else {
+                        continue;
+                    };
+                    let sets = moves.the_sets_after(behavior, did);
+                    at_work.shown = match behavior {
+                        // Its motor stays where the hand put it, whatever step the value took.
+                        ExternalControlBehavior::Follow => {
+                            the_midi_message_showing(&moved.control, moves.position_shown())
+                        }
+                        // A pad lights and darkens by itself as it is pressed and let go.
+                        _ if did.press.is_some() => None,
+                        _ => at_work.shown,
+                    };
+                    let replaced = match behavior {
+                        ExternalControlBehavior::Follow => WhetherALaterValueReplacesIt::Yes,
+                        _ => WhetherALaterValueReplacesIt::No,
+                    };
+                    let named = the_input_named_by(&at_work.saved.target);
+                    presses.extend(sets.into_iter().map(|value| {
+                        (
+                            project_id.clone(),
+                            InputValueToSetLive {
+                                node: named.node,
+                                input: named.input.to_owned(),
+                                member: named.member.map(str::to_owned),
+                                value,
+                            },
+                            place,
+                            replaced,
+                        )
+                    }));
+                }
+            }
+        }
+        for (project_id, set, place, replaced) in presses {
+            let waiting = values_to_set.entry(project_id.clone()).or_default();
+            let on_the_same_input = waiting.sets.iter().position(|(before, ..)| {
+                before.node == set.node
+                    && before.input == set.input
+                    && (before.member == set.member
+                        || before.member.is_none()
+                        || set.member.is_none())
+            });
+            if let Some(before) = on_the_same_input {
+                let both_replaced = replaced == WhetherALaterValueReplacesIt::Yes
+                    && waiting.sets[before].2 == WhetherALaterValueReplacesIt::Yes
+                    && waiting.sets[before].0.member == set.member;
+                if both_replaced {
+                    waiting.sets[before] = (set, place, replaced);
+                    continue;
+                }
+                self.set_the_values_waiting(&project_id, waiting)?;
+            }
+            waiting.sets.push((set, place, replaced));
+        }
+        Some(())
+    }
+
+    fn set_every_value_waiting(
+        &self,
+        values_to_set: &mut BTreeMap<String, ValuesToSetLive>,
+    ) -> Option<()> {
+        for (project_id, waiting) in values_to_set {
+            self.set_the_values_waiting(project_id, waiting)?;
+        }
+        Some(())
+    }
+
+    fn set_the_values_waiting(
+        &self,
+        project_id: &str,
+        waiting: &mut ValuesToSetLive,
+    ) -> Option<()> {
+        let operations = self.operations_on_the_loaded_projects.upgrade()?;
+        let Ok(project) = operations.runtime_operations_of_the_project_a_call_names(project_id)
+        else {
+            waiting.sets.clear();
+            return Some(());
+        };
+        let (sets, places): (Vec<_>, Vec<_>) = std::mem::take(&mut waiting.sets)
+            .into_iter()
+            .map(|(set, place, _)| (set, place))
+            .unzip();
+        if sets.is_empty() {
+            return Some(());
+        }
+        let refused_of = |sets: &[InputValueToSetLive]| {
+            why_the_values_were_not_set(project.set_input_values_live(sets))
+        };
+        let refused: Vec<Option<String>> = match refused_of(&sets) {
+            None => vec![None; sets.len()],
+            Some(why) if sets.len() == 1 => vec![Some(why)],
+            // One refused set leaves every other unset.
+            Some(_) => sets.chunks(1).map(refused_of).collect(),
+        };
+        let mut bindings = self.bindings.lock();
+        let Some(open) = bindings.projects.get_mut(project_id) else {
+            return Some(());
+        };
+        for (place, refused_because) in places.into_iter().zip(refused) {
+            if let Some(at_work) = open.bindings.get_mut(place) {
+                at_work.refused_because = refused_because;
+            }
+        }
+        Some(())
+    }
+
+    /// Follow each project open now that has bindings.
+    fn read_the_open_projects(&self) -> Option<()> {
+        let operations = self.operations_on_the_loaded_projects.upgrade()?;
+        let mut loaded_now = BTreeSet::new();
+        for listing in operations.list_open_projects() {
+            let (Some(location), Ok(loaded)) = (
+                listing.project_location,
+                operations.loaded_project_identity_of_the_project_a_call_names(&listing.project_id),
+            ) else {
+                continue;
+            };
+            loaded_now.insert(listing.project_id.clone());
+            let is_followed = self
+                .bindings
+                .lock()
+                .projects
+                .get(&listing.project_id)
+                .is_some_and(|open| open.loaded == loaded);
+            if !is_followed {
+                self.bindings.lock().projects.insert(
+                    listing.project_id.clone(),
+                    OpenProjectWithBindings {
+                        loaded,
+                        location,
+                        bindings: Vec::new(),
+                        _listener_kept_subscribed: None,
+                    },
+                );
+                self.read_the_bindings_of(&listing.project_id)?;
+            }
+        }
+        self.bindings
+            .lock()
+            .projects
+            .retain(|project_id, _| loaded_now.contains(project_id));
+        Some(())
+    }
+
+    /// Read again the bindings of the project `project`, or of every open one.
+    fn read_the_bindings_again(&self, project: Option<Uuid>) -> Option<()> {
+        let open: Vec<String> = self
+            .bindings
+            .lock()
+            .projects
+            .iter()
+            .filter(|(_, open)| project.is_none_or(|project| open.location.project == project))
+            .map(|(project_id, _)| project_id.clone())
+            .collect();
+        for project_id in open {
+            self.read_the_bindings_of(&project_id)?;
+        }
+        Some(())
+    }
+
+    fn read_the_bindings_of(&self, project_id: &str) -> Option<()> {
+        let Some(location) = self
+            .bindings
+            .lock()
+            .projects
+            .get(project_id)
+            .map(|open| open.location.clone())
+        else {
+            return Some(());
+        };
+        let saved = self.the_bindings_saved_in(&location)?;
+        {
+            let mut bindings = self.bindings.lock();
+            let Some(open) = bindings.projects.get_mut(project_id) else {
+                return Some(());
+            };
+            let is_as_it_was = open
+                .bindings
+                .iter()
+                .map(|at_work| &at_work.saved)
+                .eq(saved.iter());
+            if is_as_it_was {
+                return Some(());
+            }
+            let mut before: BTreeMap<Uuid, BindingAtWork> = std::mem::take(&mut open.bindings)
+                .into_iter()
+                .map(|at_work| (at_work.saved.binding, at_work))
+                .collect();
+            open.bindings = saved
+                .into_iter()
+                .map(|saved| {
+                    before
+                        .remove(&saved.binding)
+                        .filter(|at_work| at_work.saved == saved)
+                        .unwrap_or_else(|| BindingAtWork::of(saved))
+                })
+                .collect();
+            if open.bindings.is_empty() {
+                open._listener_kept_subscribed = None;
+            } else if open._listener_kept_subscribed.is_none() {
+                open._listener_kept_subscribed =
+                    self.the_listener_of(&open.loaded).inspect_err(|failure| {
+                        tracing::warn!(project_id, "the project's changes are not heard, so its controls may show an old value: {failure}");
+                    }).ok();
+            }
+        }
+        self.find_what_each_binding_moves(project_id)
+    }
+
+    fn the_bindings_saved_in(
+        &self,
+        location: &ProjectLocation,
+    ) -> Option<Vec<ExternalControlBinding>> {
+        let open_repository = self
+            .project_repositories
+            .upgrade()?
+            .the_open_project_repository_of(location.project);
+        if let Some(open_repository) = open_repository {
+            return Some(
+                open_repository
+                    .lock()
+                    .project_file()
+                    .external_control_bindings
+                    .clone(),
+            );
+        }
+        match TatolabProjectFile::read_from_project_directory(&location.project_directory) {
+            Ok(project_file) => Some(project_file.external_control_bindings),
+            Err(refusal) => {
+                tracing::warn!("no control moves an input of the project: {refusal}");
+                Some(Vec::new())
+            }
+        }
+    }
+
+    fn the_listener_of(
+        &self,
+        loaded: &LoadedProjectIdentity,
+    ) -> StreamlibResult<Arc<Mutex<dyn EventListener>>> {
+        let listener: Arc<Mutex<dyn EventListener>> =
+            Arc::new(Mutex::new(ChangesOfAProjectToldToTheBindings {
+                project_id: loaded.project_id.clone(),
+                tells: self.tells.clone(),
+            }));
+        PUBSUB.subscribe(&topics::loaded_project(loaded), Arc::clone(&listener))?;
+        Ok(listener)
+    }
+
+    fn find_what_each_binding_moves(&self, project_id: &str) -> Option<()> {
+        let has_bindings = self
+            .bindings
+            .lock()
+            .projects
+            .get(project_id)
+            .is_some_and(|open| !open.bindings.is_empty());
+        if !has_bindings {
+            return Some(());
+        }
+        let operations = self.operations_on_the_loaded_projects.upgrade()?;
+        let graph = operations
+            .runtime_operations_of_the_project_a_call_names(project_id)
+            .and_then(|project| self.async_runtime.block_on(project.to_json_async()))
+            .map_err(|failure| failure.to_string())
+            .and_then(|graph| {
+                serde_json::from_value::<GraphOnTheWire>(graph)
+                    .map_err(|failure| format!("the project's graph does not read: {failure}"))
+            });
+        if let Some(open) = self.bindings.lock().projects.get_mut(project_id) {
+            for at_work in &mut open.bindings {
+                at_work.find_what_it_moves(&graph);
+            }
+        }
+        Some(())
+    }
+
+    fn want_midi_heard_while_a_binding_does(
+        &self,
+        external_controls: &Arc<ExternalControlsOfThisRuntime>,
+        midi_wanted: &mut Option<MidiDevicesWantedHeard>,
+    ) {
+        let is_wanted = self
+            .bindings
+            .lock()
+            .projects
+            .values()
+            .flat_map(|open| &open.bindings)
+            .any(|at_work| matches!(at_work.saved.control, ExternalControl::Midi { .. }));
+        if !is_wanted {
+            *midi_wanted = None;
+        } else if midi_wanted.is_none() {
+            *midi_wanted = Arc::clone(external_controls)
+                .want_midi_heard()
+                .inspect_err(|unavailable| {
+                    tracing::debug!("No MIDI control is heard: {unavailable}")
+                })
+                .ok();
+        }
+    }
+
+    fn show_each_value_on_its_control(&self, external_controls: &ExternalControlsOfThisRuntime) {
+        let to_show: Vec<(String, MidiMessageBytes)> = self
+            .bindings
+            .lock()
+            .projects
+            .values_mut()
+            .flat_map(|open| &mut open.bindings)
+            .filter_map(BindingAtWork::the_message_to_show)
+            .collect();
+        for (device, message) in to_show {
+            external_controls.send_to_a_midi_device(&device, message);
+        }
+    }
+}
+
+/// Why none of the values asked for were set, `None` when all were.
+fn why_the_values_were_not_set(
+    asked: Result<InputValuesSetLive, LiveInputValueSetRefusal>,
+) -> Option<String> {
+    match asked {
+        Ok(InputValuesSetLive::ApartFromTheGraph(_)) => None,
+        Ok(InputValuesSetLive::OnTheGraph) => Some(
+            "its node reads the input only as it starts, so only an edit changes it".to_owned(),
+        ),
+        Err(LiveInputValueSetRefusal::TheInputDoesNotTakeIt { refusal, .. }) => Some(refusal.words),
+        Err(LiveInputValueSetRefusal::TheInputIsSetTwice { runtime_words, .. }) => {
+            Some(runtime_words)
+        }
+        Err(
+            LiveInputValueSetRefusal::TheNodeDoesNotRun { refusal, .. }
+            | LiveInputValueSetRefusal::NotHandedOver(refusal),
+        ) => Some(refusal.to_string()),
+    }
+}
+
+/// Tells the bindings of one project's graph changes and input values.
+struct ChangesOfAProjectToldToTheBindings {
+    project_id: String,
+    tells: mpsc::Sender<HeardByTheBindings>,
+}
+
+impl ChangesOfAProjectToldToTheBindings {
+    fn tell(&self, heard: HeardByTheBindings) {
+        if self.tells.send(heard).is_err() {
+            tracing::debug!("a project change was heard after the runtime stopped");
+        }
+    }
+}
+
+impl EventListener for ChangesOfAProjectToldToTheBindings {
+    fn on_event(&mut self, event: &Event) -> StreamlibResult<()> {
+        let Event::OfALoadedProject { event, .. } = event else {
+            return Ok(());
+        };
+        match event {
+            RuntimeEvent::GraphDidChange | RuntimeEvent::RuntimeStarted => {
+                self.tell(HeardByTheBindings::TheGraphChanged(self.project_id.clone()));
+            }
+            RuntimeEvent::InputValueDidChange {
+                node,
+                input,
+                member,
+                value_read,
+            } => self.tell(HeardByTheBindings::AnInputReads {
+                project_id: self.project_id.clone(),
+                node: *node,
+                input: input.clone(),
+                member: member.clone(),
+                value: value_read.as_ref().and_then(the_value_in),
+            }),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn on_events_lost(&mut self, _lost_event_count: u64) -> StreamlibResult<()> {
+        self.tell(HeardByTheBindings::TheGraphChanged(self.project_id.clone()));
+        Ok(())
+    }
+}

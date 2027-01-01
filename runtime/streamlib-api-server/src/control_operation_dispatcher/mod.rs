@@ -449,6 +449,14 @@ impl ControlOperationDispatcher {
                 .learn_external_control(request)
                 .await
                 .map(ControlOperationAnswer::LearnExternalControl),
+            ControlOperationCall::SetExternalControlBinding(request) => self
+                .set_external_control_binding(request, request_origin)
+                .await
+                .map(ControlOperationAnswer::ExternalControlBindingTransaction),
+            ControlOperationCall::RemoveExternalControlBinding(request) => self
+                .remove_external_control_binding(request, request_origin)
+                .await
+                .map(ControlOperationAnswer::ExternalControlBindingTransaction),
             ControlOperationCall::SetOscListening(request) => self
                 .set_osc_listening(request)
                 .await
