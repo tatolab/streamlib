@@ -400,7 +400,7 @@ void discard_what_its_material_cuts_away(VertexToFragment fragment) {
 
 SCENE_RENDER_VERTEX_SLANG = _SHARED_SLANG + """
 // The depth a camera background is drawn at: behind everything the far plane keeps.
-static const float BACKGROUND_DEPTH = 0.999999;
+static const float BACKGROUND_DEPTH = 0.000001;
 
 // How far below a card's bottom edge its shadow's caster reaches, in the card's units.
 static const float CARD_CASTER_REACH = 1.0;
@@ -702,6 +702,11 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     output.camera_depth = (view.flags & FLAG_ORTHOGRAPHIC) != 0u
                         ? view.near + output.clip_position.z * (view.far - view.near)
                         : output.clip_position.w;
+    // The depth tested runs from 1 at near to 0 at far: a float is finest near 0, so surfaces
+    // millimeters apart stay apart far off.
+    output.clip_position.z = (view.flags & FLAG_ORTHOGRAPHIC) != 0u
+                           ? 1.0 - output.clip_position.z
+                           : view.near * (view.far - output.camera_depth) / (view.far - view.near);
     return output;
 }
 """
