@@ -33,6 +33,14 @@ use crate::python_message_kind_read_types::{
 use crate::python_node_context::{PooledGpuFrameClaimHeldByARead, PythonGpuContextLimitedAccess};
 use crate::python_port_payload::PythonPortPayloadBorrow;
 
+/// A message's payload as a node reads it, the message, and the inbound link that brought it,
+/// if one did.
+type PayloadAndItsMessage<'py> = (
+    Bound<'py, PyAny>,
+    MessageReadFromInputPort,
+    Option<InboundLinkName>,
+);
+
 impl PythonNodeLinkDataAccess {
     /// The next message's payload on `port_name`, offering
     /// `offered_gpu_limited_access` to the type of its kind a read builds.
@@ -123,7 +131,10 @@ impl PythonNodeLinkDataAccess {
             offered_gpu_limited_access,
         )?
         .map(|(payload, message, inbound_link_name)| {
-            message_handed_to_a_node(python, payload, &message, inbound_link_name.as_str())
+            let inbound_link = inbound_link_name
+                .as_ref()
+                .map_or("", InboundLinkName::as_str);
+            message_handed_to_a_node(python, payload, &message, inbound_link)
         })
         .transpose()
     }
@@ -142,17 +153,8 @@ impl PythonNodeLinkDataAccess {
             return Ok(None);
         };
         let read = python
-            .detach(|| {
-                if input_mailboxes.inbound_link_names(port_name).is_empty() {
-                    let read = input_mailboxes.read_raw(port_name)?;
-                    return Ok(read.map(|message| (message, None)));
-                }
-                let read = input_mailboxes.read_raw_from_inbound_link(port_name)?;
-                Ok(read.map(|(message, inbound_link_name)| (message, Some(inbound_link_name))))
-            })
-            .map_err(|refusal: streamlib::sdk::error::Error| {
-                PyRuntimeError::new_err(refusal.to_string())
-            })?;
+            .detach(|| input_mailboxes.read_raw_with_any_inbound_link(port_name))
+            .map_err(|read_failure| PyRuntimeError::new_err(read_failure.to_string()))?;
         read.map(|(message, inbound_link_name)| {
             let value = value_carried_by(&message)?;
             let inbound_link = inbound_link_name
@@ -164,20 +166,21 @@ impl PythonNodeLinkDataAccess {
     }
 
     /// The one fan-in read body: the next message on `port_name`, its payload
-    /// read as `read_shape` asks, and the inbound link it arrived on.
+    /// read as `read_shape` asks, and the inbound link it arrived on, `None` for
+    /// one no link brought, such as a fire of an unlinked Trigger input.
     pub(super) fn read_message_naming_its_inbound_link<'py>(
         &self,
         python: Python<'py>,
         port_name: &str,
         read_shape: PortPayloadReadShape,
         offered_gpu_limited_access: Option<&Bound<'py, PythonGpuContextLimitedAccess>>,
-    ) -> PyResult<Option<(Bound<'py, PyAny>, MessageReadFromInputPort, InboundLinkName)>> {
+    ) -> PyResult<Option<PayloadAndItsMessage<'py>>> {
         let port_name = &*declared_port_name_the_spelling_names(port_name)?;
         let Some(input_mailboxes) = self.input_mailboxes_reaching(port_name)? else {
             return Ok(None);
         };
         let read = python
-            .detach(|| input_mailboxes.read_raw_from_inbound_link(port_name))
+            .detach(|| input_mailboxes.read_raw_with_any_inbound_link(port_name))
             .map_err(|read_failure| PyRuntimeError::new_err(read_failure.to_string()))?;
         let Some((mut message, inbound_link_name)) = read else {
             return Ok(None);
