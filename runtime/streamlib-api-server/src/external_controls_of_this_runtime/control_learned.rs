@@ -135,6 +135,11 @@ impl ControlsBeingLearned {
             });
     }
 
+    /// Whether a learn waits for a control now.
+    pub(super) fn is_any_waiting(&self) -> bool {
+        !self.learns.lock().is_empty()
+    }
+
     #[cfg(test)]
     pub(super) fn how_many(&self) -> usize {
         self.learns.lock().len()

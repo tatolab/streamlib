@@ -390,6 +390,18 @@ async fn another_program_sends_an_event_the_project_listens_for_and_no_other() {
     let sends = what_sends_events_to(port, token);
 
     assert_eq!(sends("another").await, 404);
+    let (learned, ()) = tokio::join!(
+        served.control_call("learn_external_control", json!({})),
+        async {
+            while sends("another").await == 404 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+    );
+    assert_eq!(
+        learned["result"]["control"],
+        json!({ "kind": "event", "name": "another" })
+    );
     assert_eq!(sends("goal%20scored").await, 204);
     engine
         .the_mixer_reads(&project_id, "frame_width", json!(1920))

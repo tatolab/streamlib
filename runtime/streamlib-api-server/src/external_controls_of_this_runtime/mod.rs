@@ -268,7 +268,7 @@ impl ExternalControlsOfThisRuntime {
     }
 
     /// Whether the project `project` joins the event `name` to anything, as all heard before
-    /// leaves it.
+    /// leaves it, or a learn waits for a control, which an event is too.
     async fn whether_an_event_is_listened_for(
         &self,
         project: Uuid,
@@ -284,9 +284,15 @@ impl ExternalControlsOfThisRuntime {
                 name,
                 answer,
             });
-        answered
-            .await
-            .unwrap_or(WhetherAnEventIsListenedFor::TheProjectIsNotOpen)
+        match answered.await {
+            Ok(WhetherAnEventIsListenedFor::No)
+                if self.moves_heard.controls_being_learned.is_any_waiting() =>
+            {
+                WhetherAnEventIsListenedFor::Yes
+            }
+            Ok(whether) => whether,
+            Err(_) => WhetherAnEventIsListenedFor::TheProjectIsNotOpen,
+        }
     }
 
     /// The first control moved or pressed on purpose within `at_most`, whichever way it arrives.
