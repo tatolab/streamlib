@@ -662,10 +662,15 @@ impl VulkanGraphicsKernel {
         self.host_inner().pipeline_state.topology
     }
 
-    /// Whether triangles drawn in another order may draw another picture.
+    /// Whether triangles drawn in another order may draw another picture: what is nearest is seen
+    /// whatever comes first only where each writes its depth and blends with nothing.
     pub(crate) fn draws_by_the_order_of_its_triangles(&self) -> bool {
         let pipeline_state = &self.host_inner().pipeline_state;
-        pipeline_state.draws_by_the_order_of_its_triangles()
+        !pipeline_state.depth_stencil.writes_depth()
+            || matches!(
+                pipeline_state.color_blend,
+                crate::core::rhi::ColorBlendState::Enabled(_)
+            )
     }
 
     /// The depth test the pipeline runs, as declared at construction.

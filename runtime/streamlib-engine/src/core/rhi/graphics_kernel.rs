@@ -688,15 +688,6 @@ pub struct GraphicsPipelineState {
     pub dynamic_state: GraphicsDynamicState,
 }
 
-impl GraphicsPipelineState {
-    /// Whether triangles drawn in another order may draw another picture: what is nearest is seen
-    /// whatever comes first only where each writes its depth and blends with nothing.
-    pub(crate) fn draws_by_the_order_of_its_triangles(&self) -> bool {
-        !self.depth_stencil.writes_depth()
-            || matches!(self.color_blend, ColorBlendState::Enabled(_))
-    }
-}
-
 /// Graphics-kernel descriptor: stages + bindings + pipeline state +
 /// descriptor-set ring depth.
 #[derive(Debug, Clone)]
