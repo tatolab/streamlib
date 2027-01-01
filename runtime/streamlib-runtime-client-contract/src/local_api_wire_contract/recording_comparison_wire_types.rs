@@ -71,8 +71,8 @@ pub struct PicturesOfANodeTogether {
 }
 
 /// The blocks of one name, node and kind, inside of the same others, in two recordings. Passes that
-/// drew some of the same things count as one whatever their names, unless each drew all the same in
-/// both.
+/// drew some of the same things count as one whatever their names, where any of them drew otherwise
+/// in one recording than in the other and both say what the node's passes drew.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct ComparedTimesOfRecordedBlocks {
@@ -83,8 +83,9 @@ pub struct ComparedTimesOfRecordedBlocks {
     /// The path of names of the node they are of, A's where the two differ; absent for none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node: Option<String>,
-    /// The name of every pass taken as one here, the longest first, where a node's passes drew some of the same things
-    /// under other names, as when a group of materials gains one; empty where one name holds all.
+    /// The name of every pass taken as one here, the longest first, where a node's passes drew some
+    /// of the same things under other names, as when a group of materials gains one; empty where one
+    /// name holds all.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub taken_together: Vec<String>,
     /// What they drew in A and not in B, such as a material, where the node says what its passes

@@ -437,3 +437,11 @@ fn passes_the_card_timed_as_one_did_the_work_of_both() {
         ]
     );
 }
+
+#[test]
+fn passes_the_card_timed_as_one_drew_what_both_did_whatever_it_is_called() {
+    assert_eq!(
+        &*super::both_arrays_as_one(r#"["a]"]"#, r#"["[b","c"]"#),
+        r#"["a]","[b","c"]"#
+    );
+}

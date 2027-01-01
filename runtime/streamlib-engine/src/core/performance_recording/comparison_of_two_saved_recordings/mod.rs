@@ -287,14 +287,7 @@ impl BlocksOfOneSide {
     ) {
         let mut works = works.iter().peekable();
         for (block, (lasted_ns, tick)) in times.iter().zip(ticks).enumerate() {
-            let place = match tick {
-                Some(tick) => *self.of_each_tick.entry(*tick).or_insert(self.times.len()),
-                None => self.times.len(),
-            };
-            match self.times.get_mut(place) {
-                Some(together) => *together += lasted_ns,
-                None => self.times.push(*lasted_ns),
-            }
+            let place = self.take_a_time(*lasted_ns, *tick);
             if let Some((_, work)) = works.next_if(|(of_block, _)| *of_block == block) {
                 self.take_the_work_of_a_place(place, work);
                 if work.pixel_shader_runs.is_some() {
@@ -313,14 +306,8 @@ impl BlocksOfOneSide {
             .map(|(tick, place)| (place, tick))
             .collect();
         for (its_place, lasted_ns) in other.times.into_iter().enumerate() {
-            let place = match tick_of_each_place.get(&its_place) {
-                Some(tick) => *self.of_each_tick.entry(*tick).or_insert(self.times.len()),
-                None => self.times.len(),
-            };
-            match self.times.get_mut(place) {
-                Some(together) => *together += lasted_ns,
-                None => self.times.push(lasted_ns),
-            }
+            let tick = tick_of_each_place.get(&its_place).copied();
+            let place = self.take_a_time(lasted_ns, tick);
             if let Some(work) = other.works.get(&its_place) {
                 self.take_the_work_of_a_place(place, work);
             }
@@ -331,6 +318,19 @@ impl BlocksOfOneSide {
         self.block_count += other.block_count;
         self.lasted_ns_in_all += other.lasted_ns_in_all;
         self.drew.extend(other.drew);
+    }
+
+    /// Take a time on `tick`, and answer its place: that of the tick's others, or one of its own.
+    fn take_a_time(&mut self, lasted_ns: u64, tick: Option<TickOfABlock>) -> usize {
+        let place = match tick {
+            Some(tick) => *self.of_each_tick.entry(tick).or_insert(self.times.len()),
+            None => self.times.len(),
+        };
+        match self.times.get_mut(place) {
+            Some(together) => *together += lasted_ns,
+            None => self.times.push(lasted_ns),
+        }
+        place
     }
 
     fn take_the_work_of_a_place(&mut self, place: usize, work: &WorkOfAGraphicsPass) {
@@ -388,7 +388,7 @@ impl BlocksOfBothSides {
         self.a.lasted_ns_in_all.max(self.b.lasted_ns_in_all)
     }
 
-    /// Whether what they drew is known and not all the same in both.
+    /// Whether they drew something in one and not in the other.
     fn drew_otherwise_in_one(&self) -> bool {
         self.a.drew != self.b.drew
     }
@@ -485,14 +485,24 @@ impl<'a> BlocksOfTwoRecordings<'a> {
         Ok(())
     }
 
-    /// The blocks of both, each pass that drew some of what another pass of its node did taken as
-    /// one with it, unless it drew all the same in both recordings.
+    /// The blocks of both, with the passes of a node that drew some of the same things as one,
+    /// wherever any of them drew otherwise in one recording than in the other. Those of a node are
+    /// left as they are where either recording says nothing of what its passes drew.
     fn with_passes_of_the_same_things_as_one(self) -> Vec<BlocksOfBothSides> {
         let mut node_of_each = vec![None; self.together.len()];
         for (shared, place) in &self.of_each {
             node_of_each[*place as usize] = shared.node;
         }
-        // Each place whose blocks go to an earlier one, and which.
+        let nodes_that_say_in = |side: fn(&BlocksOfBothSides) -> &BlocksOfOneSide| {
+            let of_each = node_of_each.iter().zip(&self.together);
+            of_each
+                .filter(|(_, both)| !side(both).drew.is_empty())
+                .map(|(node, _)| *node)
+                .collect::<HashSet<_>>()
+        };
+        let say_in_a = nodes_that_say_in(|both| &both.a);
+        let say_in_b = nodes_that_say_in(|both| &both.b);
+        // Each place whose blocks may go to an earlier one, and which.
         let mut goes_to: Vec<usize> = (0..self.together.len()).collect();
         let ends_at = |goes_to: &[usize], mut place: usize| {
             while goes_to[place] != place {
@@ -502,22 +512,30 @@ impl<'a> BlocksOfTwoRecordings<'a> {
         };
         let mut first_to_draw = HashMap::new();
         for (place, both) in self.together.iter().enumerate() {
-            if !both.drew_otherwise_in_one() {
+            let node = node_of_each[place];
+            if !say_in_a.contains(&node) || !say_in_b.contains(&node) {
                 continue;
             }
             for drew in both.a.drew.iter().chain(&both.b.drew) {
                 let first = *first_to_draw
-                    .entry((node_of_each[place], both.inside_of, drew))
+                    .entry((node, both.inside_of, drew))
                     .or_insert(place);
                 let (one, other) = (ends_at(&goes_to, first), ends_at(&goes_to, place));
                 goes_to[one.max(other)] = one.min(other);
             }
         }
+        let drew_otherwise: HashSet<usize> = self
+            .together
+            .iter()
+            .enumerate()
+            .filter(|(_, both)| both.drew_otherwise_in_one())
+            .map(|(place, _)| ends_at(&goes_to, place))
+            .collect();
         let mut place_of_each_kept = Vec::with_capacity(self.together.len());
         let mut kept: Vec<(BlocksOfBothSides, Vec<BlocksOfBothSides>)> = Vec::new();
         for (place, mut both) in self.together.into_iter().enumerate() {
             let goes_to = ends_at(&goes_to, place);
-            if goes_to == place {
+            if goes_to == place || !drew_otherwise.contains(&goes_to) {
                 place_of_each_kept.push(kept.len() as u32);
                 both.inside_of = both
                     .inside_of

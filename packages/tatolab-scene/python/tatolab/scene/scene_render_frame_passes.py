@@ -341,8 +341,8 @@ class FramePass:
     """One pass of a frame: the name the engine shows its time under, its kernel, and what it
     draws with, as `PassList.draw` takes it after the kernel, with what changes from frame to frame
     marked as `scene_render_frame_program` marks it; run while the flag `enabled_by` is on where
-    it names one. `draws` is every material it draws, which its name has only the first of, for a
-    recording to keep. Without a kernel it is a build of a scene's meshes again, and its arguments are
+    it names one. `draws` is every material it draws, by its path in the stage, for a recording to
+    keep: its name holds only the first of them. Without a kernel it is a build of a scene's meshes again, and its arguments are
     what `PassList.build_meshes_again` takes."""
 
     name: str

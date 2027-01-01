@@ -564,7 +564,10 @@ fn passes_that_draw_all_the_same_in_both_stay_apart_though_they_share_a_material
 fn a_recording_that_says_nothing_of_what_its_passes_drew_compares_by_name() {
     let before: [(&str, &[&str], u64); 2] =
         [("material: Chair", &[], 50), ("material: Suit", &[], 30)];
-    let after: [(&str, &[&str], u64); 1] = [("material: Chair", &["Chair", "Suit"], 70)];
+    let after: [(&str, &[&str], u64); 2] = [
+        ("material: Chair", &["Chair", "Suit"], 70),
+        ("material: Suit", &["Suit"], 30),
+    ];
     let (_, times) = compared(
         &ticks_of_passes_drawing(&before),
         &ticks_of_passes_drawing(&after),
@@ -580,7 +583,51 @@ fn a_recording_that_says_nothing_of_what_its_passes_drew_compares_by_name() {
                 none(),
                 [Some(50), Some(70)]
             ),
-            ("material: Suit", none(), none(), none(), [Some(30), None]),
+            (
+                "material: Suit",
+                none(),
+                none(),
+                none(),
+                [Some(30), Some(30)]
+            ),
+        ]
+    );
+}
+
+/// Fail-without-fix: a pass whose name held the same materials in both stayed a row of its own, so
+/// what moved into it from a pass that lost a material was told as time lost.
+#[test]
+fn a_pass_that_drew_the_same_in_both_joins_one_that_did_not_and_shares_a_material() {
+    let a = ticks_of_passes_drawing(&[
+        ("material: Chair, Lamp", &["Chair", "Lamp"], 70),
+        ("material: Chair", &["Chair"], 20),
+        ("material: Glass", &["Glass"], 5),
+    ]);
+    let b = ticks_of_passes_drawing(&[
+        ("material: Chair", &["Chair"], 50),
+        ("material: Chair", &["Chair"], 20),
+        ("material: Lamp", &["Lamp"], 20),
+        ("material: Glass", &["Glass"], 5),
+    ]);
+    let (_, times) = compared(&a, &b);
+    let none = String::new;
+    assert_eq!(
+        rows_of(&times),
+        [
+            (
+                "material: Chair, Lamp",
+                "material: Chair, Lamp; material: Chair; material: Lamp".to_owned(),
+                none(),
+                none(),
+                [Some(90), Some(90)],
+            ),
+            (
+                "material: Glass",
+                none(),
+                none(),
+                none(),
+                [Some(5), Some(5)]
+            ),
         ]
     );
 }
