@@ -6,9 +6,10 @@
     python glass_signs.py
 
 It needs `numpy` and `Pillow`. Meters, Y up; the rod runs along Z through the origin and the discs hang below it,
-facing X. Waves are cast into the glass: a picture of its thickness, tiled over each disc by a texture transform,
-makes the thin lines pale and the thick ones deep in color. The holes are cut by the alpha of the disc's color, and
-its rim's lights are read by a second set of coordinates, which run around the disc."""
+facing X. Waves are cast into the glass: a picture of its thickness, tiled over each disc by a texture transform, has
+none between their crests, where the disc is a thin sheet the street shows straight through, beside crests that bend it.
+The holes are cut by the alpha of the disc's color, and its rim's lights are read by a second set of coordinates, which
+run around the disc."""
 
 from __future__ import annotations
 
@@ -24,13 +25,12 @@ import numpy as np
 from PIL import Image
 
 OUT = Path(__file__).parent / "props" / "made" / "glass_signs.glb"
-RADIUS, HALF_THICKNESS = 0.42, 0.035
+RADIUS, HALF_THICKNESS = 0.42, 0.13
 #: How many waves go across a disc.
-WAVES = 5.0
-#: Each disc's place along the rod, and the color that is left of white light after `COLORED_WITHIN` meters of glass.
-DISCS = (("AmberGlass", 1.1, (1.0, 0.42, 0.06)), ("JadeGlass", 0.0, (0.08, 0.85, 0.5)), ("RoseGlass", -1.1, (1.0, 0.12, 0.36)))
-COLORED_WITHIN = 0.05
-THICKEST = 0.13
+WAVES = 2.5
+#: Each disc's place along the rod and the color its glass gives the light it lets through.
+DISCS = (("AmberGlass", 1.1, (1.0, 0.62, 0.22)), ("JadeGlass", 0.0, (0.3, 0.95, 0.68)), ("RoseGlass", -1.1, (1.0, 0.36, 0.56)))
+THICKEST = 0.26
 FLOAT, UNSIGNED = 5126, 5125
 
 
@@ -49,9 +49,9 @@ def waves(size=256):
 def pictures():
     height = waves()
     thickness = np.zeros((*height.shape, 3))
-    thickness[..., 1] = 0.12 + 0.88 * height
+    thickness[..., 1] = np.clip(2 * height - 1, 0, 1)
     down, across = (np.roll(height, -1, axis) - np.roll(height, 1, axis) for axis in (0, 1))
-    normal = np.stack([-across * 2.0, down * 2.0, np.ones_like(height)], -1)
+    normal = np.stack([-across * 7.0, down * 7.0, np.ones_like(height)], -1)
     normal = 0.5 + 0.5 * normal / np.linalg.norm(normal, axis=-1, keepdims=True)
 
     y, x = (np.mgrid[:512, :512] + 0.5) / 256 - 1
@@ -140,7 +140,7 @@ def glass(color) -> dict:
     tiled = {"extensions": {"KHR_texture_transform": {"scale": [WAVES, WAVES]}}}
     return {
         "alphaMode": "MASK",
-        "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0.0, "roughnessFactor": 0.04},
+        "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "baseColorFactor": [*color, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.04},
         "normalTexture": {"index": 2, **tiled},
         "emissiveTexture": {"index": 3, "texCoord": 1},
         "emissiveFactor": list(color),
@@ -148,12 +148,7 @@ def glass(color) -> dict:
             "KHR_materials_emissive_strength": {"emissiveStrength": 3.0},
             "KHR_materials_transmission": {"transmissionFactor": 1.0},
             "KHR_materials_ior": {"ior": 1.5},
-            "KHR_materials_volume": {
-                "thicknessFactor": THICKEST,
-                "thicknessTexture": {"index": 1, **tiled},
-                "attenuationColor": list(color),
-                "attenuationDistance": COLORED_WITHIN,
-            },
+            "KHR_materials_volume": {"thicknessFactor": THICKEST, "thicknessTexture": {"index": 1, **tiled}},
         },
     }
 

@@ -41,8 +41,8 @@ its props from the assets `CREDITS.md` names, downloaded beside it.
 - A rect or sphere light stands at each sign that lights the street.
 - The buildings are instances of bays, one window wide and one floor high, from ten walls and seven
   rooms behind the windows; the shops are rooms with goods, machines or a counter in them.
-- `scenes/glass_signs.py` writes the glass signs as a glTF file: waves tiled over a picture of the glass's
-  thickness, holes cut by its color's alpha and a lit rim read by a second set of coordinates.
+- `scenes/glass_signs.py` writes the glass signs as a glTF file: a tiled picture of the glass's thickness casts
+  waves that bend what is behind them, its color's alpha cuts the holes and a second set of coordinates lights the rim.
 - `scenes/street_shapes_in_blender.py` makes what is soft or crushed, the washing, awnings, plants and
   paper, with Blender's cloth and modifiers, into `scenes/shapes.npz`; `scenes/street_life.py` places it.
 - `scenes/street_models_in_blender.py` gives the downloaded people one set of joints and the vehicles
