@@ -744,3 +744,24 @@ pub(crate) struct EscalateRequestRefillGeometryBuffer {
     /// The surface id of the geometry buffer the bytes are copied into.
     pub(crate) surface_id: String,
 }
+
+/// Name the meshes a vertex buffer the helper created is filled with, one
+/// after another, in place of those named before; none forgets them. A
+/// recording that counts each mesh of a pass tells the triangles of an indexed
+/// draw apart by them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestNameTheMeshesOfAVertexBuffer {
+    /// The first vertex of each mesh, counted from where a draw binds the
+    /// buffer, in order from vertex 0.
+    pub(crate) first_vertices: Vec<u32>,
+
+    /// The name of each mesh, one for each of `first_vertices`.
+    pub(crate) names: Vec<String>,
+
+    /// Correlates request with response. UUID string.
+    pub(crate) request_id: String,
+
+    /// The surface id of the vertex buffer.
+    pub(crate) surface_id: String,
+}

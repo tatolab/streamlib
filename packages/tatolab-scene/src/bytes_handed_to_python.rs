@@ -1,11 +1,13 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What a drawing holds, as the bytes a texture or a buffer is filled from.
+//! What a drawing holds, as the bytes a texture or a buffer is filled from, and the names of the
+//! meshes in them.
 
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
+use crate::PyDrawingTextures;
 use crate::drawing_textures::{DrawingTextures, ShownWhere};
 use crate::scene_drawing::TextureTexels;
 
@@ -89,4 +91,26 @@ pub fn meshes_shown_bytes<'py>(
     }
     let simpler = simpler_meshes_bytes(textures);
     [first_corners, shown, boxes, poses, simpler].map(|bytes| PyBytes::new(python, &bytes))
+}
+
+/// The first corner of each mesh `textures` lays out, in order, and the mesh's prim path: `None`
+/// where `named_before`, the drawing those were last asked of, holds the same.
+#[pyfunction]
+#[pyo3(signature = (textures, named_before = None))]
+fn meshes_laid_out(
+    textures: &PyDrawingTextures,
+    named_before: Option<&PyDrawingTextures>,
+) -> Option<(Vec<u32>, Vec<String>)> {
+    let textures = &textures.textures;
+    let is_named = named_before.is_some_and(|before| textures.names_its_grids_as(&before.textures));
+    (!is_named).then(|| {
+        (textures.grids_named())
+            .map(|(first_corner, path)| (first_corner as u32, path.to_owned()))
+            .unzip()
+    })
+}
+
+/// Add what this module hands on to `module`.
+pub fn add_to(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(meshes_laid_out, module)?)
 }

@@ -16,6 +16,7 @@ use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
 use super::what_each_node_did_lately::{HowASubmissionEnded, WhatEachNodeDidLately};
 use super::work_counted_in_a_pass::work_of_both;
 use crate::core::media_clock::MediaClock;
+use crate::vulkan::rhi::MeshCountedInAPass;
 
 /// The queue of the graphics card a node's passes ran on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -82,6 +83,8 @@ pub(crate) struct WhenGraphicsPassesRan<'names> {
     pub(crate) clocks_off_by_at_most_ns: u64,
     /// What each pass did; empty where nothing is known of any.
     pub(crate) work_counted: Vec<WorkOfAGraphicsPass>,
+    /// What was counted of each mesh in each pass; empty where no mesh was counted by itself.
+    pub(crate) meshes_counted: Vec<Vec<MeshCountedInAPass>>,
 }
 
 impl WhenGraphicsPassesRan<'_> {
@@ -234,6 +237,12 @@ impl SubmissionForARun {
         self.made_for.counts_the_work_of_passes()
     }
 
+    /// Whether the recording that waits for it counts each mesh of a pass by itself.
+    pub(crate) fn counts_each_mesh(&self) -> bool {
+        let finished_events = self.made_for.finished_events.as_ref();
+        finished_events.is_some_and(|finished_events| finished_events.counts_each_mesh())
+    }
+
     /// The submission, now with the graphics card: one the card `times` that is dropped before its
     /// passes are recorded is lost.
     pub(crate) fn submitted(mut self, times: WhetherTheCardTimesASubmission) -> Self {
@@ -269,6 +278,7 @@ impl SubmissionForARun {
         let Some(finished_events) = &self.made_for.finished_events else {
             return;
         };
+        finished_events.add_the_meshes_counted(self.made_for.row, ran);
         let passes = ran.as_bars();
         if !passes.is_empty() {
             finished_events.hold(FinishedEventOfARecording::GraphicsPasses(Box::new(

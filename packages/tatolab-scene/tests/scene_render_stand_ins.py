@@ -170,6 +170,8 @@ class GeometryBufferStandIn:
     def __init__(self, data: bytes, usage: "list[str]") -> None:
         self.data, self.usage = bytearray(data), usage
         self.writes = 1
+        #: The meshes named in it each time they were, by the vertex each starts at.
+        self.meshes_named: "list[dict[int, str]]" = []
 
     @property
     def byte_size(self) -> int:
@@ -179,6 +181,9 @@ class GeometryBufferStandIn:
         assert offset + len(data) <= len(self.data)
         self.data[offset : offset + len(data)] = data
         self.writes += 1
+
+    def name_the_meshes(self, first_vertices: "list[int]", names: "list[str]") -> None:
+        self.meshes_named.append(dict(zip(first_vertices, names, strict=True)))
 
     def floats(self) -> "list[float]":
         return numpy.frombuffer(bytes(self.data), dtype="<f4").tolist()

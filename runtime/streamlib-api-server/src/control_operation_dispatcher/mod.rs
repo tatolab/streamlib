@@ -393,6 +393,10 @@ impl ControlOperationDispatcher {
                 .total_recorded_blocks(request)
                 .await
                 .map(ControlOperationAnswer::TotalRecordedBlocks),
+            ControlOperationCall::TotalRecordedMeshes(request) => self
+                .total_recorded_meshes(request)
+                .await
+                .map(ControlOperationAnswer::TotalRecordedMeshes),
             ControlOperationCall::CompareRecordings(request) => self
                 .compare_recordings(request)
                 .await

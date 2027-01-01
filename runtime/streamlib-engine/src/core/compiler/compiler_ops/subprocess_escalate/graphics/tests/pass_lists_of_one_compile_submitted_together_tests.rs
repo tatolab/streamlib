@@ -99,6 +99,7 @@ pub(super) fn a_draw_of_the_shade(
                 scissor,
             }),
             index_ranges: None,
+            meshes: None,
             extent: (SIDE, SIDE),
             push_constants: Vec::new(),
             uniform_buffers: vec![UniformBufferFill {

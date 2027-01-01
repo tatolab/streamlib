@@ -44,6 +44,7 @@ fn passes_that_ran<'names>(
         started_then_finished_at_ns,
         clocks_off_by_at_most_ns: 1_500,
         work_counted: Vec::new(),
+        meshes_counted: Vec::new(),
     }
 }
 

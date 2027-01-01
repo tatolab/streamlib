@@ -21,6 +21,9 @@ pub struct StartRecordingToolResult {
     pub ends_by_itself_after_seconds: u32,
     /// Whether it counts what the graphics card does in each pass.
     pub counts_graphics_work: bool,
+    /// Whether it counts each mesh of a pass by itself too.
+    #[serde(default)]
+    pub counts_each_mesh: bool,
 }
 
 /// The `stop_recording` operation's result: a recording that ended, saved whole.
@@ -137,12 +140,19 @@ pub struct SavedRecordingOnTheWire {
     pub beat: Option<ProjectBeat>,
     /// The version of the runtime that made it.
     pub runtime_version: String,
+    /// The installed packages its project's nodes come from, by name, as the project loaded them;
+    /// absent where they are not known: an earlier version made it, or the load could not read them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub packages: Option<Vec<PackageOfARecording>>,
     /// The graphics device the project ran on; absent when none was in use as it began.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graphics_device: Option<GraphicsDeviceOfARecording>,
     /// Whether it counts what the graphics card does in each pass.
     #[serde(default)]
     pub counts_graphics_work: bool,
+    /// Whether it counts each mesh of a pass by itself too, which `total_recorded_meshes` answers.
+    #[serde(default)]
+    pub counts_each_mesh: bool,
     /// When it began, in milliseconds since 1970 began, UTC.
     pub began_at_unix_ms: u64,
     /// Its file, on the runtime's machine.
@@ -155,6 +165,27 @@ pub struct SavedRecordingOnTheWire {
     /// How it ended; absent while it is under way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<EndOfASavedRecording>,
+}
+
+/// An installed package that a recorded project's nodes come from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct PackageOfARecording {
+    /// Its name, such as `tatolab-scene`.
+    pub name: String,
+    /// Its installed version.
+    pub version: String,
+    /// The Git commit it was installed from, or for one run from `folder` itself, which an editable
+    /// install is, the commit that was on as the project loaded it; absent when neither is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// Whether `folder` held changes that `commit` does not.
+    #[serde(default)]
+    pub changed_since_its_commit: bool,
+    /// The folder on the runtime's machine it was installed from; absent for any other. With no
+    /// `commit`, or with changes since it, what its code was is not told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<PathBuf>,
 }
 
 /// What a recording under way holds so far.

@@ -130,6 +130,9 @@ pub(crate) enum EscalateRequest {
     #[serde(rename = "refill_geometry_buffer")]
     RefillGeometryBuffer(EscalateRequestRefillGeometryBuffer),
 
+    #[serde(rename = "name_the_meshes_of_a_vertex_buffer")]
+    NameTheMeshesOfAVertexBuffer(EscalateRequestNameTheMeshesOfAVertexBuffer),
+
     #[serde(rename = "register_acceleration_structure_blas")]
     RegisterAccelerationStructureBlas(EscalateRequestRegisterAccelerationStructureBlas),
 

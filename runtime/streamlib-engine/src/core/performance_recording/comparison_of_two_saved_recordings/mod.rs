@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Two saved recordings side by side: the pictures each finished, how long each node, step and
-//! pass took in both, and the input values that differed as they began.
+//! pass took in both, and the input values and packages that differed as they began.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use serde_json::Value;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     CompareRecordingsToolResult, ComparedInputValues, ComparedPictures,
-    ComparedTimesOfRecordedBlocks, InputValueThatDiffers, KindOfARecordedRow,
-    PicturesOfANodeTogether, TimesOfRecordedBlocks, WorkOfAGraphicsPass,
+    ComparedTimesOfRecordedBlocks, InputValueThatDiffers, KindOfARecordedRow, PackageOfARecording,
+    PackageThatDiffers, PicturesOfANodeTogether, TimesOfRecordedBlocks, WorkOfAGraphicsPass,
 };
 
 use super::one_block_of_a_saved_recording::{
@@ -54,13 +54,21 @@ impl SavedPerformanceRecordings {
             .map(|(a, b)| input_values_compared(&a, &b, at_most));
         let nodes = NodesOfTwoRecordings::of(&a, &b);
         let (times, more_times) = times_compared(&a, &b, &nodes, at_most)?;
+        let facts_of_a = self.one_as_it_stands(recording_a)?;
+        let facts_of_b = self.one_as_it_stands(recording_b)?;
+        let packages_that_differ = facts_of_a
+            .packages
+            .as_deref()
+            .zip(facts_of_b.packages.as_deref())
+            .map(|(a, b)| packages_that_differ(a, b));
         Ok(CompareRecordingsToolResult {
-            a: self.one_as_it_stands(recording_a)?,
-            b: self.one_as_it_stands(recording_b)?,
+            a: facts_of_a,
+            b: facts_of_b,
             pictures: pictures_compared(&a, &b, &nodes),
             times,
             more_times,
             input_values,
+            packages_that_differ,
         })
     }
 }
@@ -646,6 +654,32 @@ fn input_values_compared(
         nodes_only_in_b,
         more,
     }
+}
+
+/// Each package that is not the same in `a` as in `b`, or may not be, by name.
+fn packages_that_differ(
+    a: &[PackageOfARecording],
+    b: &[PackageOfARecording],
+) -> Vec<PackageThatDiffers> {
+    let mut both: BTreeMap<&str, [Option<&PackageOfARecording>; 2]> = BTreeMap::new();
+    for (side, packages) in [a, b].into_iter().enumerate() {
+        for package in packages {
+            both.entry(&package.name).or_default()[side] = Some(package);
+        }
+    }
+    both.into_iter()
+        .filter(|(_, [a, b])| a != b || a.is_some_and(is_of_code_nothing_tells))
+        .map(|(name, [a, b])| PackageThatDiffers {
+            name: name.to_owned(),
+            a: a.cloned(),
+            b: b.cloned(),
+        })
+        .collect()
+}
+
+/// Whether `package` came from a folder whose code no commit tells.
+fn is_of_code_nothing_tells(package: &PackageOfARecording) -> bool {
+    package.folder.is_some() && (package.commit.is_none() || package.changed_since_its_commit)
 }
 
 fn as_nodes(nodes: &[InputValuesOfANodeAsARecordingBegan]) -> Vec<NodeOfARecording<'_>> {
