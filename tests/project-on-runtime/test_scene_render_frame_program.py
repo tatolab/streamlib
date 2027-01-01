@@ -54,6 +54,7 @@ from scene_render_frame_program_recordings import (
     a_recording_of_frames,
 )
 from scene_render_frame_program_records import (
+    A_KERNEL_OF_RESTED_VALUES_ASKED_FOR,
     SURFACES_DRAWN_MATTE,
     requests_past_those_for_new_pool_slots,
     requests_past_those_of_a_moving_camera,
@@ -258,9 +259,12 @@ def test_face_points_arriving_each_tick_are_imported_asking_the_engine_nothing(
     assert declarations <= 1 + KERNELS_BUILT_OFF_THE_FRAME, (
         f"the program was declared {declarations} times over the whole run"
     )
-    assert len(requests_past_those_for_new_pool_slots(counts[1:])) <= KERNELS_BUILT_OFF_THE_FRAME, (
+    # Each kernel with rested values built in is asked for in a frame of its own.
+    asked_for = tatolabd.stderr_text.count(A_KERNEL_OF_RESTED_VALUES_ASKED_FOR)
+    assert len(requests_past_those_for_new_pool_slots(counts[1:])) <= KERNELS_BUILT_OFF_THE_FRAME + asked_for, (
         "past the first frame, the program is declared again at most once for each kernel built off "
-        f"the frame, as it is taken up, and never as points first arrive: {counts}"
+        f"the frame, as it is taken up, and never as points first arrive: {counts}, {asked_for} of "
+        "them asking for a kernel"
     )
     assert drawn_over[-LATER_FRAMES_ASKING_NOTHING_ELSE:] == [FACE_POINT_COUNT] * LATER_FRAMES_ASKING_NOTHING_ELSE, (
         f"each later frame drew its live faces over the {FACE_POINT_COUNT} points imported: {drawn_over}"
