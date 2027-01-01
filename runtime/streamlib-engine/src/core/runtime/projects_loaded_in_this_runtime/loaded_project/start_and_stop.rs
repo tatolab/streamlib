@@ -417,6 +417,7 @@ impl LoadedProjectInThisRuntime {
         }
         *self.measuring_its_live_performance.lock() = None;
         *self.telling_of_its_node_reports_and_link_states.lock() = None;
+        self.input_values_moving.end_every_move();
 
         let step_coordinator = self.step_coordinator.lock().take();
         if let Some(step_coordinator) = step_coordinator {

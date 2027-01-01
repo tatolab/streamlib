@@ -602,6 +602,20 @@ impl ProjectClock {
         pace_time_ns_on_a_published_clock(&self.published.read(), machine_now_ns)
     }
 
+    /// Pace time once the next step opens, on a clock behind the step barrier; pace time now on
+    /// one that runs free of it.
+    pub(crate) fn pace_time_ns_of_the_next_step(&self) -> i64 {
+        let published = self.published.read();
+        let pace_now_ns = pace_time_ns_on_a_published_clock(&published, machine_monotonic_now_ns());
+        if a_published_clock_runs_behind_the_step_barrier(&published)
+            && published.a_step_is_open != 0
+        {
+            pace_now_ns.saturating_add_unsigned(published.step_ns)
+        } else {
+            pace_now_ns
+        }
+    }
+
     /// Which clock this is and where it stands.
     pub fn reading(&self) -> ProjectClockReading {
         project_clock_reading_of_a_published_clock(&self.published.read())

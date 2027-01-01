@@ -549,6 +549,8 @@ fn open_and_close_each_step(
                     project_clock,
                 );
                 baselines.follow_the_links_in(&project_now.step_ledger_reading());
+                project_now
+                    .move_input_values_before_the_next_step(project_clock, a_stop_was_requested);
                 drop(project_now);
                 let opening = open_the_waiting_step_once_no_node_is_at_its_graphics_budget(
                     project_clock,
@@ -613,6 +615,9 @@ fn open_and_close_each_step(
         .is_break()
         {
             return Ok(());
+        }
+        if let Some(project_now) = project.upgrade() {
+            project_now.move_input_values_before_the_next_step(project_clock, a_stop_was_requested);
         }
         let opening = open_the_step_after_once_no_node_is_at_its_graphics_budget(
             project_clock,

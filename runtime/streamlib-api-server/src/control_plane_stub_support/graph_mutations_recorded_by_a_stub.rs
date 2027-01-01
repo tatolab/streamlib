@@ -150,6 +150,24 @@ macro_rules! graph_mutation_ops_record_the_call {
         > {
             Ok(::streamlib::sdk::graph::input_values::InputValuesSetLive::OnTheGraph)
         }
+        fn move_input_values_live(
+            &self,
+            _sets: &[::streamlib::sdk::graph::input_values::InputValueToSetLive],
+            _over: ::std::time::Duration,
+        ) -> ::std::result::Result<
+            ::std::vec::Vec<::streamlib::sdk::graph::input_values::InputValueNotSetLive>,
+            ::streamlib::sdk::graph::input_values::LiveInputValueSetRefusal,
+        > {
+            Ok(::std::vec::Vec::new())
+        }
+        fn the_value_an_input_reads_now(
+            &self,
+            _node: ::uuid::Uuid,
+            _input: &str,
+            _member: ::std::option::Option<&str>,
+        ) -> ::std::option::Option<::serde_json::Value> {
+            None
+        }
         fn edit_the_contents_of_a_running_node(
             &self,
             _node: ::uuid::Uuid,

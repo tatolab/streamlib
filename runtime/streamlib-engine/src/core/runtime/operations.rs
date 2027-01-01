@@ -4,7 +4,7 @@
 use crate::core::descriptors::NodeClassImportPath;
 use crate::core::error::Result;
 use crate::core::graph::input_values::{
-    InputValueToSetLive, InputValuesSetLive, LiveInputValueSetRefusal,
+    InputValueNotSetLive, InputValueToSetLive, InputValuesSetLive, LiveInputValueSetRefusal,
 };
 use crate::core::graph::{LinkUniqueId, NodeRunId};
 use crate::core::nodes::NodeSpec;
@@ -321,6 +321,28 @@ pub trait RuntimeOperations: Send + Sync {
         &self,
         sets: &[InputValueToSetLive],
     ) -> std::result::Result<InputValuesSetLive, LiveInputValueSetRefusal>;
+
+    /// Move the live value of each input of `sets` to its new one over `over` of the project's
+    /// pace time: a number, color, vector, rectangle or transform a little further each tick or
+    /// step, every other value set at once, as every one is for no time and while the project does
+    /// not run. Answers each value left out, since its input does not take it or holds no live
+    /// value, the others still made. A later move of an input replaces its earlier one, and any
+    /// other set on it ends its move.
+    fn move_input_values_live(
+        &self,
+        sets: &[InputValueToSetLive],
+        over: std::time::Duration,
+    ) -> std::result::Result<Vec<InputValueNotSetLive>, LiveInputValueSetRefusal>;
+
+    /// The value input `input` of `node` of this project reads now while no link feeds it, or
+    /// that of its member `member`: its live value, else its saved one, else its default. `None`
+    /// for an input a link feeds, one that reads none, and one the project does not run.
+    fn the_value_an_input_reads_now(
+        &self,
+        node: uuid::Uuid,
+        input: &str,
+        member: Option<&str>,
+    ) -> Option<serde_json::Value>;
 
     /// Ask `node` of this project, running, to edit what it holds inside it as `edit` says, such
     /// as moving a prim of a scene, answering the new value of each of its inputs it keeps the

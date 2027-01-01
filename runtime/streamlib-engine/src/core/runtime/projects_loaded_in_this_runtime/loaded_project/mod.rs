@@ -44,6 +44,7 @@ use crate::core::{Error, Result};
 
 mod contents_edit_of_a_running_node;
 mod input_values_set_live;
+use input_values_set_live::InputValuesMovingToNewOnes;
 mod live_graph_edits;
 pub(crate) use live_graph_edits::InputValueSetOnANode;
 mod live_input_values_at_load;
@@ -186,6 +187,7 @@ pub struct LoadedProjectInThisRuntime {
     /// The task that tells clients of what its nodes report and its links' states, while the project
     /// is started.
     telling_of_its_node_reports_and_link_states: Mutex<Option<EndedWhenLetGo>>,
+    input_values_moving: InputValuesMovingToNewOnes,
 }
 
 /// What a loaded project is keyed by and shown as: its id, its display name,
@@ -384,6 +386,7 @@ impl LoadedProjectInThisRuntime {
             live_performance: LivePerformanceOfOneProject::default(),
             measuring_its_live_performance: Mutex::new(None),
             telling_of_its_node_reports_and_link_states: Mutex::new(None),
+            input_values_moving: InputValuesMovingToNewOnes::default(),
             engine_resources_shared_by_every_project,
             compiler,
             runtime_context,
