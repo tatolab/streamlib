@@ -36,6 +36,8 @@ class OpticalFlowNetwork(torch.nn.Module):
         self.update_block = raft.update_block
         self.correlation_levels = raft.corr_block.num_levels
         self.correlation_radius = raft.corr_block.radius
+        # On the module, as a compiled form is kept under a name made from a module's own values.
+        self.flow_updates = RAFT_FLOW_UPDATES
 
     def forward(self, first: torch.Tensor, second: torch.Tensor) -> torch.Tensor:
         first_features, second_features = self.feature_encoder(
@@ -46,10 +48,10 @@ class OpticalFlowNetwork(torch.nn.Module):
         )
         correlations.build_pyramid(first_features, second_features)
 
-        seen = self.context_encoder(first)
+        context_features = self.context_encoder(first)
         hidden_channels = self.update_block.hidden_state_size
-        hidden = torch.tanh(seen[:, :hidden_channels])
-        context = functional.relu(seen[:, hidden_channels:])
+        hidden = torch.tanh(context_features[:, :hidden_channels])
+        context = functional.relu(context_features[:, hidden_channels:])
 
         height, width = first_features.shape[-2:]
         down, right = torch.meshgrid(
@@ -59,7 +61,7 @@ class OpticalFlowNetwork(torch.nn.Module):
         )
         start = torch.stack([right, down])[None].to(first.dtype)
         position = start
-        for _ in range(RAFT_FLOW_UPDATES):
+        for _ in range(self.flow_updates):
             correlated = correlations.index_pyramid(centroids_coords=position)
             hidden, step = self.update_block(hidden, context, correlated, position - start)
             position = position + step
