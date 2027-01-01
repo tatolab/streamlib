@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import _native
+from . import _world_native
 
 type Numbers3 = tuple[float, float, float]
 type Turn = tuple[float, float, float, float]
@@ -24,7 +24,7 @@ class WorldBody:
     """A body of the world, as the rules read and move it. Lengths are the scene's units, and a
     turn is a quaternion's x, y, z and w."""
 
-    def __init__(self, bodies: _native.RigidBodies, path: str) -> None:
+    def __init__(self, bodies: _world_native.RigidBodies, path: str) -> None:
         self._bodies = bodies
         #: Its object's path in the scene.
         self.path = path
@@ -145,7 +145,7 @@ class SavedWorld:
 class GameWorld:
     """What the rules of a world read and change, one step at a time."""
 
-    def __init__(self, bodies: _native.RigidBodies, paths: "list[str]", steps_per_second: int) -> None:
+    def __init__(self, bodies: _world_native.RigidBodies, paths: "list[str]", steps_per_second: int) -> None:
         self._bodies = bodies
         self._actions: "dict[tuple[str, int], PlayerAction]" = {}
         #: Each body, by its name or its path.

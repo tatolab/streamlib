@@ -230,3 +230,14 @@ def test_moving_the_camera_or_an_upstream_object_does_not_start_the_world_over(t
         moved = world.look(frame * SECOND // 30)
     assert world.step == 120
     assert moved.added[0].placement == spot
+
+
+def test_a_reset_starts_from_where_an_upstream_object_stands_now(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_box("Crate", (0.0, 3.0, 0.0)))
+    world = RunningWorld(tmp_path, scene, FLOOR, CRATE)
+    world.run(1, 30)
+    higher = (0.5, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 7.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 1.0)
+    world.scene.arrived.append(replace(scene, added=(AddedObject("Crate", "", higher, part="/World/Crate"),)))
+    world.look(2 * SECOND)
+    world.reset.fires_at(3 * SECOND)
+    assert placed(world.look(3 * SECOND), "/World/Crate") == pytest.approx((0.0, 7.0, 0.0))

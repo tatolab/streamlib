@@ -1131,7 +1131,7 @@ jobs:
           VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy typing_extensions -e ../../sdk/tatolab-sdk
           (cd ../tatolab-scene && VIRTUAL_ENV="$OLDPWD/.venv" uvx maturin@1.9.6 develop)
           VIRTUAL_ENV="$PWD/.venv" uvx maturin@1.9.6 develop
-          .venv/bin/python -m mypy.stubtest tatolab.world._native
+          .venv/bin/python -m mypy.stubtest tatolab.world._world_native
           .venv/bin/python -m pytest tests -v
 
       - name: Driver-search tests against the lend

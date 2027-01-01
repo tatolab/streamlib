@@ -4,7 +4,9 @@
 //! A world moves and collides its bodies a whole step at a time, says what hit what, and goes on
 //! from a save exactly.
 
-use _native::rigid_bodies::{BodyShape, MovedBy, NewBody, PlacedAt, RigidBodies, WorldRefusal};
+use _world_native::rigid_bodies::{
+    BodyShape, MovedBy, NewBody, PlacedAt, RigidBodies, WorldRefusal,
+};
 
 const STEPS_PER_SECOND: u32 = 120;
 const UPRIGHT: [f64; 4] = [0.0, 0.0, 0.0, 1.0];

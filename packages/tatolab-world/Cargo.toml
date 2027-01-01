@@ -9,10 +9,10 @@ repository = "https://github.com/tato123/streamlib"
 license = "GPL-3.0-only"
 publish = false
 
-# `_native` is the module `tatolab.world` imports. An rlib too, so the physics
+# `_world_native` is the module `tatolab.world` imports. An rlib too, so the physics
 # is tested in Rust without a Python interpreter.
 [lib]
-name = "_native"
+name = "_world_native"
 crate-type = ["cdylib", "rlib"]
 
 [features]

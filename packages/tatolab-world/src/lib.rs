@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! `tatolab.world._native`: a world's bodies, in Rust, for the World node.
+//! `tatolab.world._world_native`: a world's bodies, in Rust, for the World node.
 
 pub mod rigid_bodies;
 
@@ -21,7 +21,11 @@ type Position = [f64; 3];
 type Turn = [f64; 4];
 
 /// The bodies of one world, moved and collided a whole step at a time.
-#[pyclass(name = "RigidBodies", module = "tatolab.world._native", unsendable)]
+#[pyclass(
+    name = "RigidBodies",
+    module = "tatolab.world._world_native",
+    unsendable
+)]
 struct PyRigidBodies {
     bodies: RigidBodies,
 }
@@ -182,6 +186,6 @@ fn shape_named(name: &str, size: Position) -> PyResult<BodyShape> {
 }
 
 #[pymodule]
-fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _world_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyRigidBodies>()
 }

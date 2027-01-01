@@ -5,8 +5,8 @@
 
 use openusd::{gf, usd};
 
-use super::{SceneStage, every_composed_path, world_transform};
-use crate::scene_drawing::{is_at_or_under, is_drawn_as_a_mesh, is_invisible, points_of_the_mesh};
+use super::{SceneStage, world_transform};
+use crate::scene_drawing::{is_drawn_as_a_mesh, is_invisible, points_of_the_mesh};
 use crate::scene_refusal::SceneRefusal;
 
 impl SceneStage {
@@ -20,11 +20,9 @@ impl SceneStage {
             return Ok(None);
         };
         let mut filled = gf::Range3d::EMPTY;
-        for path in every_composed_path(stage)? {
-            if !is_at_or_under(path.as_str(), prim_path) {
-                continue;
-            }
-            let mesh: usd::Prim = stage.prim(path).map_err(SceneRefusal::stage)?;
+        let mut not_yet_measured: Vec<usd::Prim> = vec![prim];
+        while let Some(mesh) = not_yet_measured.pop() {
+            not_yet_measured.extend(mesh.children().map_err(SceneRefusal::stage)?);
             let drawn = mesh
                 .type_name()
                 .map_err(SceneRefusal::stage)?

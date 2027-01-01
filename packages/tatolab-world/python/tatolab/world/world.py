@@ -10,7 +10,7 @@ import os
 from dataclasses import dataclass, replace
 from typing import Annotated, Any, Callable
 
-from tatolab.scene.scene_state import SceneState
+from tatolab.scene.scene_state import AddedObject, SceneState
 from tatolab.sdk import (
     Description,
     Input,
@@ -26,7 +26,7 @@ from tatolab.sdk import (
     node,
 )
 
-from . import _native
+from . import _world_native
 from .bodies_of_the_scene import BodiesOfTheScene, FoundBody, ObjectsMoved
 from .body_state import BodyState
 from .game_rules import GameWorld, RulesFile
@@ -56,7 +56,7 @@ class StartedWorld:
     ) -> None:
         self.found, self.steps_per_second = found, steps_per_second
         self.steps = steps
-        self._bodies = _native.RigidBodies(steps_per_second, gravity)
+        self._bodies = _world_native.RigidBodies(steps_per_second, gravity)
         self._gravity = gravity
         #: Why some of the bodies are in no part of it.
         self.refused: "list[str]" = []
@@ -86,13 +86,10 @@ class StartedWorld:
         )
 
 
-def _what_bodies_are_found_by(scene: SceneState) -> "tuple[Any, ...]":
-    """What of `scene` its bodies are found again for: not where its objects are placed, which
-    changes as they move and is read as a world starts."""
-    return (
-        scene.source, scene.overrides,
-        tuple(replace(each, placement=None, drives=(), animated_at=None, material=None) for each in scene.added),
-    )
+def _but_where_objects_are(scene: SceneState) -> "tuple[AddedObject, ...]":
+    """The objects nodes add to `scene`, less where they are now and how they look, which change as
+    a world runs and make no other bodies of them."""
+    return tuple(replace(each, placement=None, drives=(), animated_at=None, material=None) for each in scene.added)
 
 
 @node.meta(
@@ -165,18 +162,20 @@ def World(
     players = ActionsOfThePlayers()
     not_ready: "str | None" = None
 
-    def find_the_bodies(arrived: SceneState, *, again: bool) -> None:
-        """Find the bodies where the scene or the Body nodes changed, or `again` as it stands."""
+    def find_the_bodies(arrived: SceneState, *, as_it_starts: bool) -> None:
+        """Find the bodies where the scene or the Body nodes changed, or, for a world about to
+        start, where anything of the scene has moved since."""
         nonlocal found, found_for, why_not
         wanted = tuple(each.body for each in bodies.get() if each.body is not None)
         try:
             changed_at = os.stat(arrived.source).st_mtime
         except OSError:
             changed_at = None
-        key = (_what_bodies_are_found_by(arrived), changed_at, wanted)
-        if key == found_for and not again:
+        read_from = (arrived.source, changed_at, arrived.overrides, wanted)
+        objects = arrived.added if as_it_starts else _but_where_objects_are(arrived)
+        if found_for is not None and found_for[0] == read_from and objects == found_for[1 if as_it_starts else 2]:
             return
-        found_for = key
+        found_for = (read_from, arrived.added, _but_where_objects_are(arrived))
         try:
             found, why_not = found_in.find(arrived, changed_at, wanted)
         except ValueError as why:
@@ -207,7 +206,7 @@ def World(
         if rules_file is None:
             rules_file = RulesFile(ctx.project_directory)
         rules_file.follow(rules.get())
-        find_the_bodies(newest, again=start_over)
+        find_the_bodies(newest, as_it_starts=start_over)
         now_ns = ctx.time if ctx.tick is None else ctx.tick.time_ns
         pull = gravity.get()
         pulled_by = (pull.x, pull.y, pull.z)
