@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
 
-from ._geometry_buffer_protocol import GeometryBuffer
+from ._gpu_geometry_protocols import AccelerationStructureHandle, GeometryBuffer
 from ._gpu_surface_protocols import (
     GpuSurfaceCheckOutLease,
     GpuSurfaceHandle,
@@ -841,6 +841,7 @@ class GraphicsKernel(Protocol):
         index_ranges: GeometryBuffer | None = None,
         range_count: int | None = None,
         first_range: int = 0,
+        shading_rates: GpuSurfaceHandle | str | None = None,
     ) -> None:
         """Render one offscreen pass, binding each declared resource by name.
 
@@ -881,6 +882,16 @@ class GraphicsKernel(Protocol):
         without it every target is drawn at layer 0. A target not in `keep`
         has only that face or slice cleared, and the draw leaves the others as
         they were.
+
+        `shading_rates` names a texture of how many pixels each shade of the
+        draw covers, chosen for each 16 by 16 pixels of it: an `r8_unorm` one
+        acquired with `shading_rate` usage, holding at least a texel for each
+        such tile, the first at the picture's first pixel. A texel of `n / 255`
+        shades once for each block `2 ** (n >> 2)` pixels across and
+        `2 ** (n & 3)` down, each 1, 2 or 4, so 0 shades every pixel and 5
+        every block of 2 by 2. Its edges and depth stay as sharp as without
+        it; what the fragment stage works out is the same over a block. A GPU
+        that serves no rates, as Apple's, shades every pixel.
 
         Bindings never persist on the kernel, so every draw supplies all of
         them. Supplying an unknown name or omitting a declared one raises
@@ -943,32 +954,4 @@ class RayTracingKernel(Protocol):
 
         Returns when the GPU work has retired and the writes are visible.
         """
-        ...
-
-
-@runtime_backed_protocol
-class AccelerationStructureHandle(Protocol):
-    """An acceleration structure the engine built and holds.
-
-    The object is the handle: a bottom-level structure is placed in a scene by
-    `build_tlas`, and the top-level one it returns is what a trace, or a
-    dispatch tracing rays inline, binds. No id string reaches Python, and nothing publishes an acceleration structure for
-    another node to resolve.
-
-    The engine holds the structure's device memory for as long as this object
-    lives, and releases it when the last reference goes away. A scene keeps
-    every bottom-level structure it instances alive, so dropping a BLAS a live
-    TLAS uses frees nothing until the TLAS goes too.
-    """
-
-    @property
-    def label(self) -> str:
-        """The name this structure was built under, as engine logs show it."""
-        ...
-
-    def place(self, placed: bytes) -> None:
-        """Have this scene, which `build_scene_of_triangle_meshes` returned,
-        hold `placed`, as that call takes it, in place of what it held: no more
-        meshes than it was built with. Allowed while a frame runs, and waits
-        for none: what ran before it traces the meshes where they were."""
         ...

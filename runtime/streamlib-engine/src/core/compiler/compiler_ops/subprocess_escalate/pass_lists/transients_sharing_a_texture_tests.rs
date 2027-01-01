@@ -57,6 +57,7 @@ fn a_draw(target: u32, source: Option<u32>) -> EscalateRequestDrawPass {
             store: EscalateRequestTargetStoreOp::Store,
         }],
         depth_target: None,
+        shading_rates: None,
         vertex_buffers: Vec::new(),
         index_buffer: None,
         index_ranges: None,

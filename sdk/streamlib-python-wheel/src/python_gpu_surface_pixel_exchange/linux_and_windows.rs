@@ -178,11 +178,15 @@ impl GpuSurfaceOwnedMemory {
     fn open_cpu_readback_staging(
         &self,
         how_its_contents_reach_the_cpu: &str,
-    ) -> PyResult<Arc<HelperCpuReadbackExport>> {
+    ) -> PyResult<&Arc<HelperCpuReadbackExport>> {
+        if let Some(already_kept) = self.cpu_readback_export.get() {
+            return Ok(already_kept);
+        }
         let surface_id = self.checked_out_surface.surface_id();
         self.checked_out_surface
             .exchange_client()
             .cpu_readback_export_already_open(surface_id)
+            .map(|already_open| self.cpu_readback_export.get_or_init(|| already_open))
             .ok_or_else(|| {
                 PyRuntimeError::new_err(format!(
                     "no CPU door is open on surface {surface_id:?}: \
@@ -409,9 +413,16 @@ fn surface_cpu_readback_export_for(
         )
     })?;
     let exchange_client = owned_memory.checked_out_surface.exchange_client();
+    let cpu_readback_export = match owned_memory.cpu_readback_export.get() {
+        Some(already_kept) => already_kept,
+        None => {
+            let opened = exchange_client.open_cpu_readback_export(python, surface_id)?;
+            owned_memory.cpu_readback_export.get_or_init(|| opened)
+        }
+    };
     Ok(SurfaceCpuReadbackExport {
         surface_id: surface_id.to_string(),
-        cpu_readback_export: exchange_client.open_cpu_readback_export(python, surface_id)?,
+        cpu_readback_export: Arc::clone(cpu_readback_export),
         exchange_client: Arc::clone(exchange_client),
     })
 }

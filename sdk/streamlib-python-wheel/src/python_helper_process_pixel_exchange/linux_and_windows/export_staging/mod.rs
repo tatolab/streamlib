@@ -701,10 +701,9 @@ impl HelperProcessGpuExchangeClient {
     ) -> PyResult<CheckedOutExportStaging> {
         let staging_share_id = described.staging_share_id.as_str();
         let staging_kind = residency.named_in_refusals();
-        // The staging's own claim is never released: it is memoised for this
-        // child's lifetime and is escalate-allocated rather than pool-backed,
-        // so the lease pins no producer's slot. A pool-backed staging would
-        // owe a debt here.
+        // The staging's own claim is never released: it is escalate-allocated
+        // rather than pool-backed, so the lease pins no producer's slot. A
+        // pool-backed staging would owe a debt here.
         let (registration, received_fds) = self.check_out_surface(staging_share_id)?;
         refuse_check_out_the_service_declined(
             format_args!("the {staging_kind} staging {staging_share_id:?}"),

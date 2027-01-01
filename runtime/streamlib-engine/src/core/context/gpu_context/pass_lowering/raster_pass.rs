@@ -116,6 +116,9 @@ impl GpuContext {
                         depth_clear_value,
                     )?);
                 }
+                (AccessUsage::ShadingRates, BoundResource::Texture(registration)) => {
+                    draw_bindings.set_shading_rates(registration.texture())?;
+                }
                 (usage, _) => {
                     return Err(Error::GpuError(format!(
                         "{usage} names surface {surface_id:?}, which a raster pass cannot use so"

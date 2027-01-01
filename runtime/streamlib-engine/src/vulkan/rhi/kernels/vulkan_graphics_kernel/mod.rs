@@ -90,6 +90,8 @@ pub(crate) struct PendingState {
     /// The indexed draw taken apart by the meshes it draws, recorded so where
     /// each is counted.
     meshes: Option<Arc<MeshesOfADraw>>,
+    /// The view the draw reads the rate it shades each tile at through.
+    shading_rates: Option<vk::ImageView>,
 }
 
 impl PendingState {
@@ -101,6 +103,7 @@ impl PendingState {
             index_buffer: None,
             index_ranges: None,
             meshes: None,
+            shading_rates: None,
         }
     }
 
@@ -113,6 +116,11 @@ impl PendingState {
     /// recorder counts.
     pub(crate) fn count_apart(&mut self, meshes: Arc<MeshesOfADraw>) {
         self.meshes = Some(meshes);
+    }
+
+    /// Have the draw shade each tile at the rate `view` holds of it.
+    pub(crate) fn shade_at_the_rates_of(&mut self, view: vk::ImageView) {
+        self.shading_rates = Some(view);
     }
 }
 

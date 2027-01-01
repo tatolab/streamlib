@@ -295,15 +295,14 @@ WEARS = {
     "masked": (["Object_18", "Object_16", "Object_20"], "hips001"),
     "plain": (["Object_22", "CP_Glasses002_CPP_0"], "hips002"),
 }
+#: The model gives the last of them no left arm: they wear the metal one of the one before.
+WORN_OF_ANOTHER = {"plain": ("masked", "Object_16")}
 SPINES = ("spine1", "spine2", "spine3")
 FINGERS = ("thumb", "index", "middle", "ring", "pinky")
 
 
-def streetwear(downloads: Path, which) -> Person:
-    """One of the three, standing with their feet on the ground at the middle, 1.8 m tall."""
-    meshes = opened(downloads / f"{STREETWEAR}.glb")
-    rig = next(o for o in bpy.data.objects if o.type == "ARMATURE")
-    names, start = WEARS[which]
+def joints_called(rig, start):
+    """The hips of the person whose joints' names start with `start`, and what each joint from there is called."""
     hips = next(b for b in rig.pose.bones if b.name.startswith(start))
     called: dict[str, str] = {}
     for bone in [hips, *hips.children_recursive]:
@@ -313,6 +312,40 @@ def streetwear(downloads: Path, which) -> Person:
             above = called[bone.parent.name]
             plain += str(int(above[-1]) + 1) if above[:-1] == plain else "1"
         called[bone.name] = plain if plain not in called.values() else bone.name
+    return hips, called
+
+
+def worn_instead(rig, theirs, ours, follows, points, ways):
+    """The `points` and `ways` of the corners of what the one whose joints are called `theirs` wears, as the
+    joints called alike of `ours` carry it. `follows` is how much the corners follow each name."""
+    ours_called, carries = {as_: bone for bone, as_ in ours.items()}, {}
+    for bone, as_ in theirs.items():
+        carries.setdefault(as_, bone)
+    moved, turned = np.zeros_like(points), np.zeros((len(points), 3, 3), "f4")
+    for as_, bone in carries.items():
+        if as_ not in follows:
+            continue
+        carried = np.array(rig.matrix_world @ rig.pose.bones[ours_called[as_]].matrix
+                           @ rig.pose.bones[bone].matrix.inverted() @ rig.matrix_world.inverted())
+        share = follows[as_][:, None]
+        moved += share * (points @ carried[:3, :3].T + carried[:3, 3])
+        turned += share[..., None] * carried[:3, :3]
+    ways = np.einsum("nij,nj->ni", turned, ways)
+    return moved, ways / np.maximum(np.linalg.norm(ways, axis=1, keepdims=True), 1e-9)
+
+
+def streetwear(downloads: Path, which) -> Person:
+    """One of the three, standing with their feet on the ground at the middle, 1.8 m tall."""
+    meshes = opened(downloads / f"{STREETWEAR}.glb")
+    rig = next(o for o in bpy.data.objects if o.type == "ARMATURE")
+    names, start = WEARS[which]
+    hips, called = joints_called(rig, start)
+    whose, of_another = WORN_OF_ANOTHER.get(which, (which, None))
+    # A joint named twice, as a shoulder made of two, is taken for the first of them.
+    theirs = {
+        bone: as_ if as_ in called.values() else re.match(r"([lr] )?[a-z]+", bone).group(0)
+        for bone, as_ in joints_called(rig, WEARS[whose][1])[1].items()
+    }
     joints = {called[b.name]: np.array(rig.matrix_world @ b.head) for b in [hips, *hips.children_recursive]}
     parents = {called[b.name]: called[b.parent.name] for b in hips.children_recursive}
     size = 0.56
@@ -320,31 +353,35 @@ def streetwear(downloads: Path, which) -> Person:
     put = lambda p: (p - middle) * size @ np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]])
     joints = {j: put(p) for j, p in joints.items()}
     bodies: dict[str, list] = {}
-    for name in names:
+    for name in [*names, *([of_another] if of_another else [])]:
         o = meshes[name]
         points, ways, st, faces, vertex = triangles(o)
-        groups = {g.index: called.get(g.name) for g in o.vertex_groups}
+        groups = {g.index: (theirs if name == of_another else called).get(g.name) for g in o.vertex_groups}
         follows = np.zeros((len(o.data.vertices), len(joints)), "f4")
         order = {j: i for i, j in enumerate(joints)}
         for v in o.data.vertices:
             for g in v.groups:
-                if groups[g.group] is not None:
+                if groups[g.group] in order:
                     follows[v.index, order[groups[g.group]]] += g.weight
         follows /= np.maximum(follows.sum(1, keepdims=True), 1e-6)
+        follows = follows[vertex]
+        if name == of_another:
+            points, ways = worn_instead(rig, theirs, called, {j: follows[:, i] for j, i in order.items()}, points, ways)
         look = "Streetwear" if o.data.materials[0].name.split(".")[0] == "material" else "StreetwearParts"
-        bodies.setdefault(look, []).append((put(points), ways @ np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]]), st, faces, follows[vertex]))
+        bodies.setdefault(look, []).append((put(points), ways @ np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]]), st, faces, follows))
     it = Person(joined(bodies), joints, parents)
     it.shift(np.array([0, -min(b[0][:, 1].min() for b in it.bodies.values()), 0]))
     return it
 
 
 def standing(it: Person):
-    """Legs straight down under the hips, feet ahead."""
+    """Legs straight down under the hips, feet ahead and a little outward."""
     for s in "lr":
         it.aim(f"{s} leg", f"{s} knee", (0, -1, 0))
         it.aim(f"{s} knee", f"{s} foot", (0, -1, 0.02))
         way = it.joints[f"{s} toes"] - it.joints[f"{s} foot"]
-        it.aim(f"{s} foot", f"{s} toes", (0.12 * np.sign(it.joints[f"{s} leg"][0]), way[1], -math.hypot(way[0], way[2])))
+        long, out = math.hypot(way[0], way[2]), math.radians(7)
+        it.aim(f"{s} foot", f"{s} toes", (long * math.sin(out) * np.sign(it.joints[f"{s} leg"][0]), way[1], -long * math.cos(out)))
     lowest = min(at[:, 1].min() for _, at, *_ in it.posed())
     it.shift(np.array([0, -lowest, 0]))
     return it
@@ -791,7 +828,7 @@ def suited(downloads: Path) -> Person:
         groups = {g.index: follow.get(g.name) for g in o.vertex_groups}
         for v in o.data.vertices:
             for g in v.groups:
-                if groups[g.group] is not None:
+                if groups[g.group] in order:
                     follows[v.index, order[groups[g.group]]] += g.weight
         follows /= np.maximum(follows.sum(1, keepdims=True), 1e-6)
         held.setdefault(look, []).append((points @ around, ways @ around, st, faces, follows[vertex]))

@@ -42,6 +42,9 @@ impl VulkanStage {
     pub const EARLY_FRAGMENT_TESTS: Self =
         Self(vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS.bits());
     pub const LATE_FRAGMENT_TESTS: Self = Self(vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS.bits());
+    /// Named only on a device that shades tiles at rates of their own.
+    pub const SHADING_RATE_ATTACHMENT: Self =
+        Self(vk::PipelineStageFlags2::FRAGMENT_SHADING_RATE_ATTACHMENT_KHR.bits());
     pub const HOST: Self = Self(vk::PipelineStageFlags2::HOST.bits());
 
     pub fn as_vk(self) -> vk::PipelineStageFlags2 {
@@ -98,6 +101,8 @@ impl VulkanAccess {
         Self(vk::AccessFlags2::ACCELERATION_STRUCTURE_READ_KHR.bits());
     pub const ACCELERATION_STRUCTURE_WRITE: Self =
         Self(vk::AccessFlags2::ACCELERATION_STRUCTURE_WRITE_KHR.bits());
+    pub const SHADING_RATE_ATTACHMENT_READ: Self =
+        Self(vk::AccessFlags2::FRAGMENT_SHADING_RATE_ATTACHMENT_READ_KHR.bits());
     pub const MEMORY_READ: Self = Self(vk::AccessFlags2::MEMORY_READ.bits());
     pub const MEMORY_WRITE: Self = Self(vk::AccessFlags2::MEMORY_WRITE.bits());
 

@@ -117,7 +117,8 @@ impl OneAccessUnderCheck<'_> {
             | AccessUsage::StorageImage { .. }
             | AccessUsage::ColorTarget { .. }
             | AccessUsage::DepthTarget
-            | AccessUsage::DepthTargetOnlyTested => kind == Texture,
+            | AccessUsage::DepthTargetOnlyTested
+            | AccessUsage::ShadingRates => kind == Texture,
             // A geometry buffer made for it is bound as one too.
             AccessUsage::StorageBuffer { .. } => matches!(kind, StorageBuffer | GeometryBuffer),
             AccessUsage::VertexBuffer { .. }
@@ -399,6 +400,7 @@ enum PassSlot {
     IndexBuffer,
     ColorTarget { location: u32 },
     DepthTarget,
+    ShadingRates,
 }
 
 impl PassSlot {
@@ -422,6 +424,7 @@ impl PassSlot {
             AccessUsage::DepthTarget | AccessUsage::DepthTargetOnlyTested => {
                 Some(Self::DepthTarget)
             }
+            AccessUsage::ShadingRates => Some(Self::ShadingRates),
             AccessUsage::IndexBuffer { .. } => Some(Self::IndexBuffer),
             AccessUsage::VertexBuffer { binding, .. } => Some(Self::VertexBuffer { binding }),
             AccessUsage::TransferSource
@@ -439,6 +442,7 @@ impl PassSlot {
             }
             Self::ColorTarget { location } => format!("color target {location}"),
             Self::DepthTarget => "the depth target".to_string(),
+            Self::ShadingRates => "the rates it shades at".to_string(),
             Self::IndexBuffer => "the index buffer".to_string(),
             Self::VertexBuffer { binding } => format!("vertex input binding {binding}"),
         }

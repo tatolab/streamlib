@@ -25,7 +25,7 @@ use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBytes, PyDict};
 
 use crate::bytes_handed_to_python::{
-    float_bytes, index_bytes, meshes_shown_bytes, texels_as_bytes,
+    float_bytes, meshes_shown_bytes, texels_as_bytes, vertices_of_all_corners,
 };
 use crate::drawing_textures::{
     DATA_TEXTURE_WIDTH, DrawingTextures, DrawingView, EarlierLayout, ViewCamera,
@@ -34,7 +34,6 @@ use crate::python_values::{
     PyBounds, PyCameraRow, PyDrawingView, PyMaterialInput, PyPivotAndAxes, PyPose, PyTriple,
     camera_row, named_numbers, py_bounds, py_drawing_view, range_of, triple, tuple_of,
 };
-
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage::{MaterialInputValue, MaterialValue};
 
@@ -579,10 +578,10 @@ impl PyDrawingTextures {
     }
 
     /// The vertex each corner is drawn as, a `uint32` each by the corner's index: the first corner
-    /// that holds all a draw reads of it.
+    /// that holds all a draw reads of it. After them those of the simpler meshes.
     #[getter]
     fn vertex_of_each_corner<'py>(&self, python: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
-        index_bytes(python, &self.textures.vertices.vertex_of_each_corner)
+        vertices_of_all_corners(python, &self.textures)
     }
 
     /// A number no other vertices have, the same as the drawing before's when this drawing kept
@@ -635,9 +634,12 @@ impl PyDrawingTextures {
     /// Each mesh laid out, in order, as four arrays: its first corner, a `uint32`; whether a
     /// draw of the scene shows it in its box alone, 0, anywhere, 1, or nowhere, 2, a byte; the
     /// box's middle and half its widths, six `float64`; and the number of the pose its skin and
-    /// blend shapes hold it in, a `uint64`, 0 for a mesh with neither.
+    /// blend shapes hold it in, a `uint64`, 0 for a mesh with neither. Then each simpler mesh, four
+    /// `float64`: the first corner of the mesh it stands for, where its own corners are in
+    /// `vertex_of_each_corner` and how many, and how far off it lies, as a share of half the
+    /// diagonal of its box; those of one mesh after each other, the finest first.
     #[getter]
-    fn meshes_shown<'py>(&self, python: Python<'py>) -> [Bound<'py, PyBytes>; 4] {
+    fn meshes_shown<'py>(&self, python: Python<'py>) -> [Bound<'py, PyBytes>; 5] {
         meshes_shown_bytes(python, &self.textures)
     }
 
@@ -965,8 +967,7 @@ impl PyDrawingTextures {
     }
 }
 
-/// Each Preview Surface input a Scene reports and edits on a prim bound to the material, as
-/// `(name, how many numbers its value is)`.
+/// Each Preview Surface input a Scene edits by a prim bound to it, as `(name, how many numbers)`.
 #[pyfunction]
 fn editable_material_inputs() -> Vec<(&'static str, usize)> {
     scene_drawing::EDITABLE_INPUTS

@@ -9,9 +9,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use super::super::compute::{DispatchResolvedOnce, resolve_one_dispatch};
-use super::super::graphics::{
-    GraphicsDrawResolvedOnce, resolve_one_graphics_draw, what_a_binding_of_the_kind_takes,
-};
+use super::super::graphics::{GraphicsDrawResolvedOnce, resolve_one_graphics_draw};
 use super::super::handle_lifecycle::{ComputeKernelHold, EscalateHandleRegistry};
 use super::super::surface_bound_kernel_binding::KernelBindingPlannedOverTheListsResources;
 use super::build_of_a_scenes_meshes::BuildOfAScenesMeshesResolvedOnce;
@@ -25,7 +23,7 @@ use super::frame_program_delta_layout::{
 use super::imported_versions_leased::{ImportedVersionLease, ImportedVersionNamedByOneSlot};
 use super::resources_of_a_list::{ResourceDeclared, ResourceKnownAtDeclaration};
 use super::what_a_copy_holds::WhatACopyHolds;
-use super::what_a_selectors_place_takes::HowThePlaceNamesIt;
+use super::what_a_selectors_place_takes::{HowThePlaceNamesIt, WhatASelectorsPlaceTakes};
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestDeclareFrameProgram, EscalateRequestDrawPassDraw, EscalateRequestExtent,
     EscalateRequestExtentRule, EscalateRequestSelectorChooses, PerFrameValueNumber,
@@ -971,7 +969,7 @@ fn refuse_a_binding_naming_what_it_does_not_take(
         else {
             continue;
         };
-        if let Some(why_not) = what_a_binding_of_the_kind_takes(binding.kind)
+        if let Some(why_not) = WhatASelectorsPlaceTakes::of_a_binding(binding.kind)
             .why_it_does_not_take(&known, HowThePlaceNamesIt::AsTheResourceItBinds)
         {
             let what = if binding.element == 0 {

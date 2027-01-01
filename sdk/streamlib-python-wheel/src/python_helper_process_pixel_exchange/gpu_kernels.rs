@@ -212,8 +212,13 @@ const PASS_FIELDS_NAMING_A_RESOURCE: [&str; 5] =
 /// resource: its bindings, color targets and vertex buffers.
 const PASS_FIELDS_HOLDING_ENTRIES: [&str; 3] = ["bindings", "color_targets", "vertex_buffers"];
 /// The fields of a pass holding one entry that may name a resource: its
-/// depth target, index buffer and index ranges.
-const PASS_FIELDS_HOLDING_ONE_ENTRY: [&str; 3] = ["depth_target", "index_buffer", "index_ranges"];
+/// depth target, shading rates, index buffer and index ranges.
+const PASS_FIELDS_HOLDING_ONE_ENTRY: [&str; 4] = [
+    "depth_target",
+    "shading_rates",
+    "index_buffer",
+    "index_ranges",
+];
 
 /// A copy of `pass` with each of its entries that may name a resource, the
 /// pass itself and each of its bindings, targets and geometry buffers,

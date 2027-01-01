@@ -150,6 +150,9 @@ pub struct HostVulkanTexture {
     /// one level of one face. Empty for a flat one-level texture, whose
     /// whole-image view is already its level-0 view.
     cached_level_views: Box<[OnceLock<vk::ImageView>]>,
+    /// Lazy-cached view a draw reads the rate it shades each tile at
+    /// through; only of a texture created to hold rates.
+    cached_shading_rate_view: OnceLock<vk::ImageView>,
     /// How many mip levels the image has; 1 for every texture but a
     /// device-local one created with a chain.
     mip_level_count: u32,
@@ -203,6 +206,7 @@ impl Clone for HostVulkanTexture {
             imported_memory_size: 0,
             cached_image_view: OnceLock::new(),
             cached_level_views: Box::new([]),
+            cached_shading_rate_view: OnceLock::new(),
             mip_level_count: self.mip_level_count,
             shape: self.shape,
             #[cfg(target_os = "macos")]
@@ -244,7 +248,11 @@ impl Drop for HostVulkanTexture {
             if let Some(&view) = self.cached_image_view.get() {
                 unsafe { vk_dev.device().destroy_image_view(view, None) };
             }
-            for level_view in self.cached_level_views.iter() {
+            for level_view in self
+                .cached_level_views
+                .iter()
+                .chain(std::iter::once(&self.cached_shading_rate_view))
+            {
                 if let Some(&view) = level_view.get() {
                     unsafe { vk_dev.device().destroy_image_view(view, None) };
                 }

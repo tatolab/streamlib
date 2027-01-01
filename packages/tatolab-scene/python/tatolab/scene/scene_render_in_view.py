@@ -8,6 +8,10 @@ skin or blend shapes move has its box anew for each pose. One whose shader may p
 box, as a live card's does, is always drawn. What casts a
 shadow, or is copied, is not told by the view, so those draws take no ranges.
 
+A mesh of many triangles is laid out again in fewer, and each view draws the simplest that lies no
+farther off the mesh than a pixel is wide where it stands. Every draw of one view's picture takes the
+same one, so what the color pass draws lies at the depth the depth pass left.
+
 Writing the ranges costs a moving camera more than the few meshes just beside the picture cost to
 draw, so those are drawn too, and the ranges are written again only once a mesh not among them
 comes into view, or much less is left to draw. Where surfaces hide each other, the ranges hold the
@@ -40,8 +44,43 @@ _LEFT_OUT_FROM = 1.0 / 8.0
 #: the order they are laid out, whose neighbors the GPU is handed as one draw.
 _STEPS_A_DOUBLING = 3
 
+#: How far off its mesh a simpler one may lie where it is drawn, in pixels.
+_PIXELS_OFF = 1.0
+
+#: And as a share of how far in front of the eye it stands: at its worst point less than the 7e-4 the
+#: rays looking for its shadow start off the surface drawn, as they meet the mesh itself.
+_SHARE_OF_THE_DISTANCE_OFF = 4e-4
+
 #: The bytes a range takes: its first index and how many, each a `uint32`.
 _RANGE_BYTES = 8
+
+
+class Pieces:
+    """The meshes of a drawing, then the simpler ones that stand for some of them, each a run of
+    corners that follows the one before."""
+
+    def __init__(self, first_corners: "numpy.ndarray", simpler: "numpy.ndarray") -> None:
+        meshes, self.simpler = len(first_corners), simpler
+        #: Which mesh each simpler one stands for.
+        self.stands_for = numpy.searchsorted(first_corners, simpler[:, 0])
+        #: The first corner of each piece.
+        self.first_corners = numpy.append(first_corners, simpler[:, 1].astype(numpy.int64))
+        #: The mesh each shows, and after them that of the corners of none.
+        self.mesh = numpy.concatenate([numpy.arange(meshes), self.stands_for, [meshes]])
+        #: How many finer ones there are of the same mesh, the mesh itself among them.
+        self.step = numpy.zeros(len(self.mesh), dtype=numpy.int64)
+        if len(simpler):
+            firsts = numpy.flatnonzero(numpy.diff(self.stands_for, prepend=-1))
+            self.step[meshes:-1] = numpy.arange(len(simpler)) - numpy.repeat(firsts, numpy.diff(numpy.append(firsts, len(simpler)))) + 1
+
+    def with_the_simpler(self, runs: "list[tuple[int, int]]") -> "list[tuple[int, int]]":
+        """`runs` of whole meshes, and after them those of the simpler ones of each mesh among them."""
+        if not runs or not len(self.simpler):
+            return runs
+        starts, counts = numpy.array(sorted(runs), dtype=numpy.int64).T
+        before = numpy.searchsorted(starts, self.simpler[:, 0], side="right") - 1
+        among = (before >= 0) & (self.simpler[:, 0] < (starts + counts)[before])
+        return [*runs, *map(tuple, self.simpler[among, 1:3].astype(numpy.int64).tolist())]
 
 
 class MeshesShown:
@@ -54,36 +93,68 @@ class MeshesShown:
         #: Where a draw of the scene shows each, and the middle and half the widths of the box it does in.
         self.shown = numpy.zeros(0, dtype=numpy.uint8)
         self.middles = self.halves = numpy.zeros((0, 3))
+        #: The meshes and the simpler ones, the same object while they are laid out alike.
+        self.pieces = Pieces(self.first_corners, numpy.zeros((0, 4)))
+        #: How many pixels high the picture the views show is.
+        self.picture_height = 1080
         #: The vertex each of their corners is drawn as.
         self.vertex_of = VertexOfEachCorner()
         #: The number of the pose a skin or blend shapes hold each in, another for another pose.
         self.poses = numpy.zeros(0, dtype=numpy.uint64)
         # The clip columns last looked through, and what they see and what a little beside it.
-        self._seen: "tuple[Any, tuple[numpy.ndarray, numpy.ndarray]] | None" = None
+        self._seen: "tuple[Any, tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray]] | None" = None
 
     def take_up(self, textures: Any) -> None:
         """Hold the meshes of `textures`, a `DrawingTextures`."""
         if self._of is textures:
             return
         self.vertex_of.take_up(textures)
-        first_corners, shown, boxes, poses = textures.meshes_shown
+        first_corners, shown, boxes, poses, simpler = textures.meshes_shown
         corners = numpy.frombuffer(first_corners, dtype="<u4").astype(numpy.int64)
         if not numpy.array_equal(corners, self.first_corners):
             self.first_corners = corners
+        told = numpy.frombuffer(simpler, dtype="<f8").reshape(-1, 4)
+        if not (
+            numpy.array_equal(told, self.pieces.simpler)
+            and numpy.array_equal(self.pieces.first_corners, numpy.append(self.first_corners, told[:, 1]))
+        ):
+            self.pieces = Pieces(self.first_corners, told)
         self.shown = numpy.frombuffer(shown, dtype=numpy.uint8)
         placed = numpy.frombuffer(boxes, dtype="<f8").reshape(-1, 6)
         self.middles, self.halves = placed[:, :3], placed[:, 3:]
         self.poses = numpy.frombuffer(poses, dtype="<u8")
         self._of, self._seen = textures, None
 
-    def seen_through(self, view: Any) -> "tuple[numpy.ndarray, numpy.ndarray]":
+    def seen_through(self, view: Any) -> "tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray]":
         """Whether `view`, as `DrawingTextures.view` hands it back, may see each mesh, and whether it
         may once it has moved a little; after each, whether it draws the corners of none, which it
-        always does."""
-        clip_columns = view[0]
-        if self._seen is None or self._seen[0] != clip_columns:
-            self._seen = (clip_columns, self._through(numpy.asarray(clip_columns, dtype=float).reshape(4, 4)))
+        always does. Then how many steps simpler it draws each, and those corners none."""
+        seen_by = (view[0], self.picture_height)
+        if self._seen is None or self._seen[0] != seen_by:
+            clip_columns = numpy.asarray(view[0], dtype=float).reshape(4, 4)
+            self._seen = (seen_by, (*self._through(clip_columns), self._steps_simpler(clip_columns)))
         return self._seen[1]
+
+    def _steps_simpler(self, clip_columns: "numpy.ndarray") -> "numpy.ndarray":
+        """How many steps simpler each mesh is drawn, 0 as it is: as many as leave it no farther off
+        than `_PIXELS_OFF` and `_SHARE_OF_THE_DISTANCE_OFF` at the nearest corner of its box."""
+        steps = numpy.zeros(len(self.middles) + 1, dtype=numpy.int64)
+        meshes = self.pieces.stands_for
+        if not len(meshes):
+            return steps
+        _across, down, _along, far = clip_columns
+        fine, of_the_fine = numpy.unique(meshes, return_inverse=True)
+        in_front = self.middles[fine] @ far[:3] + far[3] - self.halves[fine] @ numpy.abs(far[:3])
+        with numpy.errstate(divide="ignore", invalid="ignore"):
+            pixels_a_length = numpy.linalg.norm(down[:3]) * self.picture_height / 2.0
+            # How many times too far off it would be drawn as a point in the middle of its box.
+            too_far = numpy.linalg.norm(self.halves[fine], axis=1) / in_front
+            too_far *= max(pixels_a_length / _PIXELS_OFF, 1.0 / _SHARE_OF_THE_DISTANCE_OFF if far[:3].any() else 0.0)
+            # A mesh the eye is in, or one shown elsewhere than in its box, is drawn as it is.
+            too_far[(in_front <= 0.0) | (self.shown[fine] != _SHOWN_IN_ITS_BOX)] = numpy.inf
+            near_enough = self.pieces.simpler[:, 3] * too_far[of_the_fine] <= 1.0
+        numpy.maximum.at(steps, meshes[near_enough], self.pieces.step[len(self.middles) : -1][near_enough])
+        return steps
 
     def _through(self, clip_columns: "numpy.ndarray") -> "tuple[numpy.ndarray, numpy.ndarray]":
         across, down, along, far = clip_columns
@@ -127,11 +198,14 @@ class MeshesShown:
 
 class RangesInView:
     """The ranges of one index buffer that draw what a view may see of its meshes: one range for each
-    mesh, or part of one, that follows the last in the buffer, holding no index while the view does
-    not see it. So which ranges a draw reads stays while the camera moves, and what they hold alone
+    mesh, or part of one, and each simpler one that follows the last in the buffer, holding no index
+    while the view does not draw it. So which ranges a draw reads stays while the camera moves, and what they hold alone
     is written."""
 
-    def __init__(self, nearest_first: bool = False) -> None:
+    def __init__(self, nearest_first: bool = False, as_they_are: bool = False) -> None:
+        # Whether each mesh is drawn as it is, however far off, as a draw that tells what is under the
+        # pointer draws it.
+        self._as_they_are = as_they_are
         # Whether the ranges up to the run a view orders itself hold the nearest meshes first, which a
         # draw of the whole index buffer alone may then name.
         self._nearest_first = nearest_first
@@ -141,9 +215,9 @@ class RangesInView:
         # ranges in, or `None` for a buffer that holds none of these ranges.
         self._written: "tuple[numpy.ndarray, int, Any] | None" = None
         # The corners the index buffer holds, and the meshes' first corners, the ranges are laid out
-        # from, then each range's mesh, first index and count.
+        # from, then each range's mesh, how many steps simpler it is, first index and count.
         self._laid_out_from: "tuple[Any, list[tuple[int, int]], tuple[int, int] | None] | None" = None
-        self._meshes = self._first_indices = self._counts = numpy.zeros(0, dtype=numpy.int64)
+        self._meshes = self._steps = self._first_indices = self._counts = numpy.zeros(0, dtype=numpy.int64)
         # What `which_ranges` answered of them.
         self._which: "dict[tuple[int, int], dict[str, int]]" = {}
 
@@ -158,14 +232,16 @@ class RangesInView:
         """Have the ranges draw at least what `view` may see of `meshes`, from an index buffer drawing each
         `(first corner, corner count)` of `runs` in order, and always all of the run `whole`, whose
         corners the buffer may hold in another order."""
-        held, laid_out_from = self._laid_out_from, (meshes.first_corners, runs, whole)
-        if held is None or held[0] is not meshes.first_corners or held[1:] != laid_out_from[1:]:
+        held, laid_out_from = self._laid_out_from, (meshes.pieces, runs, whole)
+        if held is None or held[0] is not meshes.pieces or held[1:] != laid_out_from[1:]:
             self._lay_out(*laid_out_from)
             self._laid_out_from = laid_out_from
             self._written = None
         if not len(self._meshes):
             return
-        seen, beside = (each[self._meshes] for each in meshes.seen_through(view))
+        seen, beside, steps_simpler = (each[self._meshes] for each in meshes.seen_through(view))
+        as_simple = (0 if self._as_they_are else steps_simpler) == self._steps
+        seen, beside = seen & as_simple, beside & as_simple
         drawn = int(self._counts @ beside)
         if self._written is not None:
             held_ranges, held_indices, _ = self._written
@@ -175,7 +251,7 @@ class RangesInView:
         if self._nearest_first:
             steps = meshes.nearest_first(view[1])[self._meshes]
             ordered_by_the_view = numpy.searchsorted(self._first_indices, self._index_of_the_run(whole, runs))
-            steps[ordered_by_the_view:] = numpy.inf
+            steps[ordered_by_the_view:][self._steps[ordered_by_the_view:] == 0] = numpy.inf
             order = numpy.argsort(steps, kind="stable")
         ranges = numpy.empty((len(self._meshes), 2), dtype="<u4")
         ranges[:, 0] = self._first_indices
@@ -224,23 +300,25 @@ class RangesInView:
         return 1 + int(numpy.count_nonzero(firsts[1:] != (firsts + counts)[:-1])), int(counts.sum())
 
     def _lay_out(
-        self, first_corners: "numpy.ndarray", runs: "list[tuple[int, int]]", whole: "tuple[int, int] | None"
+        self, pieces: Pieces, runs: "list[tuple[int, int]]", whole: "tuple[int, int] | None"
     ) -> None:
+        first_corners = pieces.first_corners
         starts, counts = numpy.array(runs, dtype=numpy.int64).reshape(-1, 2).T
         first_indices = numpy.cumsum(counts) - counts
-        # The meshes each run draws of, from the one its first corner is in.
-        first_mesh = numpy.maximum(numpy.searchsorted(first_corners, starts, side="right") - 1, 0)
-        end_mesh = numpy.maximum(numpy.searchsorted(first_corners, starts + counts), first_mesh + 1)
+        # The pieces each run draws of, from the one its first corner is in.
+        first_piece = numpy.maximum(numpy.searchsorted(first_corners, starts, side="right") - 1, 0)
+        end_piece = numpy.maximum(numpy.searchsorted(first_corners, starts + counts), first_piece + 1)
         if whole in runs:
             # As the corners of no mesh are, which are always drawn.
-            first_mesh[runs.index(whole)] = len(first_corners)
-            end_mesh[runs.index(whole)] = len(first_corners) + 1
-        drawn = end_mesh - first_mesh
+            first_piece[runs.index(whole)] = len(first_corners)
+            end_piece[runs.index(whole)] = len(first_corners) + 1
+        drawn = end_piece - first_piece
         run = numpy.repeat(numpy.arange(len(drawn)), drawn)
-        self._meshes = numpy.arange(drawn.sum()) - numpy.repeat(numpy.cumsum(drawn) - drawn, drawn) + first_mesh[run]
+        drawn_pieces = numpy.arange(drawn.sum()) - numpy.repeat(numpy.cumsum(drawn) - drawn, drawn) + first_piece[run]
         bounds = numpy.append(first_corners, numpy.iinfo(numpy.int64).max)
-        of_no_mesh = self._meshes == len(first_corners)
-        begins = numpy.where(of_no_mesh, starts[run], numpy.maximum(bounds[self._meshes], starts[run]))
-        ends = numpy.minimum(bounds[numpy.minimum(self._meshes + 1, len(first_corners))], (starts + counts)[run])
+        of_no_mesh = drawn_pieces == len(first_corners)
+        begins = numpy.where(of_no_mesh, starts[run], numpy.maximum(bounds[drawn_pieces], starts[run]))
+        ends = numpy.minimum(bounds[numpy.minimum(drawn_pieces + 1, len(first_corners))], (starts + counts)[run])
         self._first_indices = first_indices[run] + begins - starts[run]
         self._counts, self._which = ends - begins, {}
+        self._meshes, self._steps = pieces.mesh[drawn_pieces], pieces.step[drawn_pieces]

@@ -40,8 +40,7 @@ impl HelperProcessGpuExchangeClient {
         )?;
         // Bound before the checkout, so a failed checkout or a malformed
         // answer still pays the release instead of stranding the allocation.
-        let release_to_parent =
-            self.release_debt_unless_pooled(python, node_output_pool, &surface_id);
+        let release_to_parent = self.release_debt_unless_pooled(node_output_pool, &surface_id);
         let checked_out = python.detach(|| self.check_out_and_import(&surface_id))?;
         let HelperCheckedOutSurface::StorageBuffer(mut checked_out_storage_buffer) = checked_out
         else {

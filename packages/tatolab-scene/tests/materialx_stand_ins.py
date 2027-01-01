@@ -116,7 +116,7 @@ class StandInGpu:
 
 
 #: Every corner of a drawing one mesh's, shown anywhere, as `DrawingTextures.meshes_shown` hands it on.
-SHOWN_ANYWHERE = [bytes(4), bytes([1]), bytes(48), bytes(8)]
+SHOWN_ANYWHERE = [bytes(4), bytes([1]), bytes(48), bytes(8), b""]
 #: What a drawing whose corners are each a vertex of their own says of them.
 NO_VERTEX_SHARED = {"vertices_generation": 1, "vertex_of_each_corner": numpy.arange(4096, dtype="<u4").tobytes()}
 
