@@ -316,6 +316,7 @@ struct Worth {{
 }};
 
 static float3 sent_by[2][MOST_LIGHTS_AT_HAND];
+static float mirrored_wider[MOST_LIGHTS_AT_HAND];
 
 float4 in_channels(uint2 lights) {{
     return float4(lights.x & 0xffffu, lights.x >> 16u, lights.y & 0xffffu, lights.y >> 16u);
@@ -327,15 +328,13 @@ Worth main(float4 position : SV_Position) {{
     Worth found;
     found.scattering = found.mirroring = in_channels(uint2(0xffffffffu, 0xffffffffu));
     found.rest_scattered = float4(0.0, 0.0, 0.0, -1.0);
-    found.rest_mirrored = float4(0.0, 0.0, 0.0, 1.0);
+    found.rest_mirrored = float4(0.0, 0.0, 0.0, -1.0);
     int2 pixel = stands_for(int2(position.xy));
     float nearness = {TRACED_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
     if (nearness <= 0.0 || every_light < 0.5) return found;
     float4 normal_and_roughness = {TRACED_NORMALS_BINDING}.Load(int3(pixel, 0));
     float3 n = normalize(normal_and_roughness.xyz);
-    // Rougher than it is, so a light the surface's own bumps turn to is one of them.
-    float held = clamp(roughness_held(normal_and_roughness.w), 0.0, 1.0);
-    float roughness = min(sqrt(held * held + 0.04), 1.0);
+    float roughness = clamp(roughness_held(normal_and_roughness.w), 0.0, 1.0);
     float depth = depth_of(nearness);
     float3 p = point_at(pixel, depth);
     float3 v = normalize(ray_origin.w > 0.5 ? view.eye - p : -view.forward);
@@ -345,7 +344,10 @@ Worth main(float4 position : SV_Position) {{
     float3 t1, t2;
     fitted_frame(n, v, t1, t2);
     float4 mirrors = mirrored_by(roughness, saturate(dot(n, v)));
+    // Rougher than it is, so a light the surface's own bumps turn to is one of them.
+    float4 mirrors_wider = mirrored_by(min(sqrt(roughness * roughness + 0.04), 1.0), saturate(dot(n, v)));
     find_the_faces_landing_on(n);
+    float all_wider = 0.0;
     float3 all_scattered = float3(0.0, 0.0, 0.0), all_mirrored = all_scattered;
     uint2 untraced = uint2(0u, 0u);
     for (uint word = 0u; word < WORDS_AT_HAND; word++) {{
@@ -354,6 +356,7 @@ Worth main(float4 position : SV_Position) {{
             uint light = word * 32u + firstbitlow(left);
             left &= left - 1u;
             sent_by[0][light] = sent_by[1][light] = float3(0.0, 0.0, 0.0);
+            mirrored_wider[light] = 0.0;
             if (!is_traced<LightsAtHand>(light)) {{
                 untraced[word] |= 1u << (light & 31u);
                 continue;
@@ -364,6 +367,8 @@ Worth main(float4 position : SV_Position) {{
             FaceSeen face = face_seen<LightsAtHand>(light, kind_intensity_cone_size.x > 2.5, p, t1, t2, n);
             sent_by[0][light] = radiance * light_off(face, SCATTERED);
             sent_by[1][light] = radiance * light_off(face, mirrors) * LightsAtHand::texel(light, 5u).w;
+            mirrored_wider[light] = brightness_of(radiance * light_off(face, mirrors_wider)) * LightsAtHand::texel(light, 5u).w;
+            all_wider += mirrored_wider[light];
             all_scattered += sent_by[0][light];
             all_mirrored += sent_by[1][light];
         }}
@@ -381,7 +386,7 @@ Worth main(float4 position : SV_Position) {{
             left &= left - 1u;
             if (brightness_of(sent_by[0][light]) > worth_scattering) scattering[word] |= its_bit;
             else found.rest_scattered.rgb += sent_by[0][light];
-            if (brightness_of(sent_by[1][light]) > worth_mirroring) mirroring[word] |= its_bit;
+            if (brightness_of(sent_by[1][light]) > worth_mirroring || mirrored_wider[light] > {WORTH_MORE_THAN!r} * all_wider) mirroring[word] |= its_bit;
             else found.rest_mirrored.rgb += sent_by[1][light];
         }}
     }}

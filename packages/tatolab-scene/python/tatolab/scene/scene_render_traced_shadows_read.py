@@ -67,6 +67,6 @@ void traced_shadows_reach(float4 position, float depth) {{
     rest_of_the_light[0] = rest.rgb;
     rest = {REST_BINDINGS[1]}.Load(at);
     rest_of_the_light[1] = rest.rgb;
-    worth_up_to = rest.a;
+    worth_at_the_roughness = rest.a;
 }}
 """

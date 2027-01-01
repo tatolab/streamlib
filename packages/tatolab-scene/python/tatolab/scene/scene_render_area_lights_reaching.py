@@ -46,16 +46,27 @@ static const bool A_FACES_SHADOW_IS_IN_THE_ATLAS = true;
 // How much of the light of those lights, scattered and mirrored, arrives.
 static float3 traced_shares[2];
 // The lights at hand that send the surface most of what it scatters, then mirrors, a bit for each,
-// and what the rest of them send it; and the roughness up to which those are all it mirrors.
+// and what the rest of them send it; and the roughness that was found for, below 0 where none was.
 static uint2 worth[2];
 static float3 rest_of_the_light[2];
-static float worth_up_to;
+static float worth_at_the_roughness;
+
 THE_TRACED_SHADOWS_READ
 // The share of what has landed so far that lights not worth their shadow add up to at most: each
 // lands whole.
 static const float WORTH_ITS_SHADOW = 0.002;
 static float3 lit_position;
 static float3 lit_surface_normal;
+
+// Whether a closure facing `n` that mirrors by `roughness`, or scatters where that is below 0, is
+// sent most of its light by the lights found for the flat surface: one bent or polished away from
+// it may be lit by any other.
+bool lit_by_those_worth_it(float3 n, float roughness) {
+    if (worth_at_the_roughness < 0.0) return false;
+    float off = length(n - (dot(n, lit_surface_normal) < 0.0 ? -lit_surface_normal : lit_surface_normal));
+    if (roughness < 0.0) return off < 0.5;
+    return off < 0.1 + 0.4 * roughness && abs(roughness - worth_at_the_roughness) < 0.15;
+}
 
 // Whether a rect or disk light of these numbers is a disk.
 bool is_a_disk(float4 kind_intensity_cone_size) {
@@ -115,7 +126,8 @@ void area_lights_reach(float3 position, float3 surface_normal) {
     landing_on = float3(0.0, 0.0, 0.0);
     worth[0] = worth[1] = uint2(0xffffffffu, 0xffffffffu);
     rest_of_the_light[0] = rest_of_the_light[1] = float3(0.0, 0.0, 0.0);
-    worth_up_to = 1.0;
+    worth_at_the_roughness = -1.0;
+    landing_of_all = false;
     find_the_live_lights();
     reflections_found = images_shown = 0.0;
     it_mirrors = false;
@@ -133,13 +145,16 @@ static const uint WORDS_AT_HAND = (MOST_LIGHTS_AT_HAND + 31u) / 32u;
 static uint faces_at_hand[WORDS_AT_HAND];
 static uint landing_at_hand[WORDS_AT_HAND];
 static float3 landing_on;
+// Whether those are of all the lights and not only of the ones worth adding up.
+static bool landing_of_all;
 
-void find_the_faces_landing_on(float3 n) {
+void find_the_faces_landing_on(float3 n, bool of_all = true) {
+    landing_of_all = of_all;
     uint past = min(view.light_count, MOST_LIGHTS_AT_HAND);
     for (uint word = 0u; word < WORDS_AT_HAND; word++) {
         uint faces = 0u;
         uint landing = 0u;
-        uint worth_it = worth[0][word] | worth[1][word];
+        uint worth_it = of_all ? 0xffffffffu : worth[0][word] | worth[1][word];
         if (past < word * 32u + 32u) worth_it &= past > word * 32u ? (1u << (past - word * 32u)) - 1u : 0u;
         while (worth_it != 0u) {
             uint light = word * 32u + firstbitlow(worth_it);
@@ -218,12 +233,14 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
     fitted_frame(n, v, t1, t2);
     // The turn into the fitted frame and what the table does there, as one matrix for every face.
     float3x3 to_the_cosine = float3x3(fitted.x * t1 + fitted.y * n, t2, fitted.z * t1 + fitted.w * n);
-    if (any(landing_on != n)) find_the_faces_landing_on(n);
+    bool of_all = !lit_by_those_worth_it(n, roughness);
+    if (any(landing_on != n) || (of_all && !landing_of_all)) find_the_faces_landing_on(n, of_all);
     uint which = roughness < 0.0 ? 0u : 1u;
-    traced += rest_of_the_light[which];
-    uint2 worth_it = worth[which];
-    // One much rougher than the surface was taken to be mirrors more of them.
-    if (roughness > worth_up_to + 0.1) worth_it |= worth[0];
+    uint2 worth_it = uint2(0xffffffffu, 0xffffffffu);
+    if (!of_all) {
+        traced += rest_of_the_light[which];
+        worth_it = worth[which];
+    }
     for (uint word = 0u; word < WORDS_AT_HAND; word++) {
         uint to_add = landing_at_hand[word] & worth_it[word];
         while (to_add != 0u) {
