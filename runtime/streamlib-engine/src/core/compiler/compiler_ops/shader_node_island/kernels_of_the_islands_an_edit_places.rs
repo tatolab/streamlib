@@ -7,10 +7,11 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{
-    ImageAShaderNodeReads, ShaderNodeIslandHostedHereComponent,
-    the_host_input_port_a_member_input_is_read_at, the_host_of_the_shader_node_island_of,
-    the_host_the_island_of_a_fused_node_was_placed_on, the_links_into_that_stand,
-    the_shader_node_island_hosted_by, the_shader_nodes_an_edit_reaches,
+    ImageAShaderNodeReads, ShaderNodeImageReadByViewersComponent,
+    ShaderNodeIslandHostedHereComponent, a_viewer_began_reading_the_image_of,
+    a_viewer_reads_the_image_of, the_host_input_port_a_member_input_is_read_at,
+    the_host_of_the_shader_node_island_of, the_host_the_island_of_a_fused_node_was_placed_on,
+    the_links_into_that_stand, the_shader_node_island_hosted_by, the_shader_nodes_an_edit_reaches,
     was_placed_fused_into_the_island_of_another,
 };
 use crate::core::compiler::compiler_ops::shader_node_island_program::{
@@ -21,11 +22,29 @@ use crate::core::compiler::compiler_ops::shader_node_program::{
 };
 use crate::core::graph::{Graph, GraphNodeWithComponents, NodeRunId};
 
-/// Each kernel the islands of `graph` run once a viewer, counted already, reads the Image of
-/// `viewed`, of each island that changes, for the Images the running islands last read. An
-/// island that reads an Image none has read yet is left out: its evaluator compiles its kernels
-/// at its first frame.
+/// Each kernel the islands of `graph` run once a first viewer reads the Image of `viewed`, of each
+/// island that changes, for the Images the running islands last read; none for a node a viewer
+/// reads already. An island that reads an Image none has read yet is left out: its evaluator
+/// compiles its kernels at its first frame.
+///
+/// The viewer is counted only while this reads the islands, so the graph is left telling where
+/// each node is evaluated now: a value set on one of them meanwhile reaches the island that runs.
 pub(crate) fn the_kernels_of_the_islands_once_a_viewer_reads(
+    graph: &mut Graph,
+    viewed: &NodeRunId,
+) -> Vec<ShaderNodeKernelSource> {
+    if a_viewer_reads_the_image_of(graph, viewed) {
+        return Vec::new();
+    }
+    a_viewer_began_reading_the_image_of(graph, viewed);
+    let kernels = the_kernels_of_the_islands_changed_around(graph, viewed);
+    if let Some(viewed) = graph.traversal_mut().v(viewed).first_mut() {
+        viewed.remove::<ShaderNodeImageReadByViewersComponent>();
+    }
+    kernels
+}
+
+fn the_kernels_of_the_islands_changed_around(
     graph: &Graph,
     viewed: &NodeRunId,
 ) -> Vec<ShaderNodeKernelSource> {

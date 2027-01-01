@@ -53,8 +53,8 @@ struct ANodeWaiting {
 
 impl NodesWaitingForTheSourcesOfTheirWiredSettings {
     /// Let each node of `barrier_handles` set up, each delivered the values its unlinked inputs
-    /// read already: now, or, for a node a wire into one of its settings comes into from another
-    /// of them, once the node that wire comes from has set up, delivered again with each value
+    /// read already: now, or, for a node a wire into one of its settings comes into from a node
+    /// still to set up, one of them or of an earlier compile, once the node that wire comes from has set up, delivered again with each value
     /// that wire carried by then as what it is built with. This waits for neither. Nodes whose
     /// wires into their settings come from each other set up together.
     ///
@@ -233,14 +233,15 @@ fn the_state_of_a_node_still_to_set_up(
     graph: &Graph,
     node: &NodeRunId,
 ) -> Option<Arc<ObservableNodeState>> {
-    let state = graph
-        .traversal()
-        .v(node)
-        .first()?
-        .get::<StateComponent>()?
-        .clone_inner();
-    let current = state.current();
-    (current.is_before_setup_completed() || current == NodeState::Restarting).then_some(state)
+    the_state_of(graph, node).filter(|state| {
+        let current = state.current();
+        current.is_before_setup_completed() || current == NodeState::Restarting
+    })
+}
+
+fn the_state_of(graph: &Graph, node: &NodeRunId) -> Option<Arc<ObservableNodeState>> {
+    let node = graph.traversal().v(node).first()?;
+    Some(node.get::<StateComponent>()?.clone_inner())
 }
 
 /// Build each of `nodes` with what the wires into its settings carried, and let it set up; one
@@ -261,22 +262,14 @@ fn build_each_with_what_its_wires_carried_and_let_it_set_up(
         tracing::error!(
             "[{node}] not handed what the wires into its settings carried: {not_handed_over}"
         );
-        if let Some(state) = graph_arc
-            .read()
-            .traversal()
-            .v(&node)
-            .first()
-            .and_then(|node| node.get::<StateComponent>())
-        {
-            state
-                .clone_inner()
-                .fail_with_the_setup_refusal(&not_handed_over);
+        if let Some(state) = the_state_of(&graph_arc.read(), &node) {
+            state.fail_with_the_setup_refusal(&not_handed_over);
         }
     }
 }
 
-/// The nodes of `barrier_handles` to set up next, none of which a wire into one of its settings
-/// waits on another of them for, and the rest; all of them together when each waits on another.
+/// The nodes of `barrier_handles` to set up next, as [`those_whose_sources_have_set_up`] picks
+/// them, and the rest.
 type TheNextWaveAndTheRest = (
     Vec<(NodeRunId, NodeReadyBarrierHandle)>,
     Vec<(NodeRunId, NodeReadyBarrierHandle)>,
@@ -285,16 +278,14 @@ pub(super) fn the_next_wave(
     graph_arc: &RwLock<Graph>,
     barrier_handles: Vec<(NodeRunId, NodeReadyBarrierHandle)>,
 ) -> TheNextWaveAndTheRest {
-    let waiting_on_a_source =
-        the_nodes_a_wire_into_a_setting_waits_on_among(&graph_arc.read(), &barrier_handles);
-    let (later, now): TheNextWaveAndTheRest = barrier_handles
+    let to_set_up = barrier_handles
+        .iter()
+        .map(|(node, _)| node.clone())
+        .collect();
+    let (now, _) = those_whose_sources_have_set_up(&graph_arc.read(), &to_set_up);
+    barrier_handles
         .into_iter()
-        .partition(|(node, _)| waiting_on_a_source.contains(node));
-    if now.is_empty() {
-        (later, Vec::new())
-    } else {
-        (now, later)
-    }
+        .partition(|(node, _)| now.contains(node))
 }
 
 /// Signal each node of `wave` to set up.
@@ -321,24 +312,6 @@ pub(super) fn build_each_with_what_the_wires_into_its_settings_carried(
             }
         }
     }
-}
-
-/// Each of `barrier_handles`' nodes that sets up after another of them.
-fn the_nodes_a_wire_into_a_setting_waits_on_among(
-    graph: &Graph,
-    barrier_handles: &[(NodeRunId, NodeReadyBarrierHandle)],
-) -> HashSet<NodeRunId> {
-    let still_to_set_up: HashSet<&NodeRunId> =
-        barrier_handles.iter().map(|(node, _)| node).collect();
-    barrier_handles
-        .iter()
-        .filter(|(node, _)| {
-            the_sources_a_node_sets_up_after(graph, node)
-                .iter()
-                .any(|source| still_to_set_up.contains(source))
-        })
-        .map(|(node, _)| node.clone())
-        .collect()
 }
 
 /// Each other node a wire into one of the settings of `node` comes from, and each a wire into one

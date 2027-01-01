@@ -125,26 +125,25 @@ fn a_viewer_reads_the_image_of(graph: &Graph, node_id: &NodeRunId) -> bool {
         .is_some_and(|node| node.has::<ShaderNodeImageReadByViewersComponent>())
 }
 
-/// Count one more viewer reading the Image of shader node `node_id`; answers whether none read it
-/// until now, which takes the node out of the island it was fused into once compiled.
-pub(crate) fn a_viewer_began_reading_the_image_of(graph: &mut Graph, node_id: &NodeRunId) -> bool {
+/// Count one more viewer reading the Image of shader node `node_id`, the first of which takes the
+/// node out of the island it was fused into once compiled.
+pub(crate) fn a_viewer_began_reading_the_image_of(graph: &mut Graph, node_id: &NodeRunId) {
     let Some(node) = graph.traversal_mut().v(node_id).first_mut() else {
-        return false;
+        return;
     };
     if let Some(read_by_viewers) = node.get_mut::<ShaderNodeImageReadByViewersComponent>() {
         read_by_viewers.viewers += 1;
-        return read_by_viewers.viewers == 1;
+        return;
     }
     node.insert_component_without_rendering_it(ShaderNodeImageReadByViewersComponent {
         viewers: 1,
         last_viewer_closed: None,
         kernels_prepared: None,
     });
-    true
 }
 
 /// Keep `kernels_prepared`, compiled for the islands the viewers of `node_id`'s Image place anew,
-/// for as long as the node counts as viewed.
+/// for as long as the node counts as viewed, unless another viewer's are kept already.
 pub(crate) fn keep_the_kernels_prepared_while_it_is_viewed(
     graph: &mut Graph,
     node_id: &NodeRunId,
@@ -156,7 +155,9 @@ pub(crate) fn keep_the_kernels_prepared_while_it_is_viewed(
         .first_mut()
         .and_then(|node| node.get_mut::<ShaderNodeImageReadByViewersComponent>())
     {
-        read_by_viewers.kernels_prepared = Some(kernels_prepared);
+        read_by_viewers
+            .kernels_prepared
+            .get_or_insert(kernels_prepared);
     }
 }
 

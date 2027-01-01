@@ -49,41 +49,46 @@ impl ShaderNodeImageReadByAViewer {
         runtime_ctx: &Arc<RuntimeContext>,
         node_run_id: &NodeRunId,
     ) -> Result<Option<Self>> {
-        let leaves_its_island = compiler.scope(|graph, _tx| {
+        let was_fused_as_it_opened = compiler
+            .scope_reading(|graph| was_placed_fused_into_the_island_of_another(graph, node_run_id));
+        let kernels_prepared = was_fused_as_it_opened.then(|| {
+            let kernel_sources = compiler.scope(|graph, _tx| {
+                the_kernels_of_the_islands_once_a_viewer_reads(graph, node_run_id)
+            });
+            ShaderNodeKernelsPrepared::of_the_sources(&runtime_ctx.gpu, &kernel_sources)
+        });
+        let is_a_shader_node = compiler.scope(|graph, tx| {
             if !is_a_shader_node(graph, node_run_id) {
-                return None;
+                return false;
             }
             a_viewer_began_reading_the_image_of(graph, node_run_id);
-            // A viewer opened while another's kernels are compiled waits for the same commit.
-            Some(was_placed_fused_into_the_island_of_another(
-                graph,
-                node_run_id,
-            ))
+            if was_placed_fused_into_the_island_of_another(graph, node_run_id) {
+                if let Some(kernels_prepared) = kernels_prepared {
+                    keep_the_kernels_prepared_while_it_is_viewed(
+                        graph,
+                        node_run_id,
+                        kernels_prepared,
+                    );
+                }
+                tx.log(
+                    PendingOperation::PlaceAnewTheIslandOfAShaderNodeWhoseViewersChanged(
+                        node_run_id.clone(),
+                    ),
+                );
+            }
+            true
         });
-        let Some(leaves_its_island) = leaves_its_island else {
+        if !is_a_shader_node {
             return Ok(None);
-        };
+        }
         let read_by_a_viewer = Self {
             compiler: Arc::clone(compiler),
             project: project.clone(),
             node_run_id: node_run_id.clone(),
         };
-        if leaves_its_island {
-            let kernel_sources = compiler.scope_reading(|graph| {
-                the_kernels_of_the_islands_once_a_viewer_reads(graph, node_run_id)
-            });
-            let kernels_prepared =
-                ShaderNodeKernelsPrepared::of_the_sources(&runtime_ctx.gpu, &kernel_sources);
-            compiler.scope(|graph, tx| {
-                keep_the_kernels_prepared_while_it_is_viewed(graph, node_run_id, kernels_prepared);
-                if was_placed_fused_into_the_island_of_another(graph, node_run_id) {
-                    tx.log(
-                        PendingOperation::PlaceAnewTheIslandOfAShaderNodeWhoseViewersChanged(
-                            node_run_id.clone(),
-                        ),
-                    );
-                }
-            });
+        // A viewer opened beside the one that takes the node out of its island waits for that
+        // commit too, so the node writes its Image for both.
+        if was_fused_as_it_opened {
             compiler.commit(runtime_ctx)?;
         }
         Ok(Some(read_by_a_viewer))

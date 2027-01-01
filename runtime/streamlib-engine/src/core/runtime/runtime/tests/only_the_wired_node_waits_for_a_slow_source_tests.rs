@@ -67,7 +67,7 @@ fn remove(id: Uuid, is_a_source: bool, wires: &[Value]) -> CompGraphOperation {
 
 impl APlayingProject {
     fn new() -> Self {
-        let directory = tempfile::tempdir().expect("a directory");
+        let directory = a_project_directory_this_test_owns();
         let runner = Runner::new().expect("Runner::new");
         let project = an_empty_project_loaded_into(&runner, directory.path(), "slow-source");
         project.start().expect("the project starts");
@@ -183,6 +183,32 @@ fn a_node_behind_a_source_that_waits_itself_sets_up_last_and_once() {
     playing.wait_until_it_is(wired, NodeState::Running);
     std::thread::sleep(A_NODE_IS_WATCHED_FOR);
     assert_eq!(the_kernel_size_of_each_setup(wired), vec![Some(json!(2))]);
+    playing.runner.shut_down().expect("the engine shuts down");
+}
+
+/// Mental-revert: waiting only on the sources its own edit adds sets the node up at once, without
+/// the value.
+#[test]
+#[serial]
+fn a_node_wired_by_a_later_edit_waits_for_the_source_still_setting_up_too() {
+    let playing = APlayingProject::new();
+    let (source, wired) = (Uuid::new_v4(), Uuid::new_v4());
+    write_from_the_source_at_its_setup(source, 7);
+    let held = hold_the_setup_of_each_source();
+    playing.edit(vec![add(source, true, &[])]);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(A_NODE_IS_WATCHED_FOR);
+            drop(held);
+        });
+        playing.edit(vec![add(
+            wired,
+            false,
+            &[a_wire(source, wired, "kernel_size")],
+        )]);
+    });
+    playing.wait_until_it_is(wired, NodeState::Running);
+    assert_eq!(the_kernel_size_of_each_setup(wired), vec![Some(json!(7))]);
     playing.runner.shut_down().expect("the engine shuts down");
 }
 

@@ -330,5 +330,6 @@ fn a_viewer_opened_on_a_fused_shader_node_has_its_shaders_compiled_first() {
     runner.shut_down().expect("the engine shuts down");
 
     assert_eq!(prepared, 2, "the viewed node's shader and the last one's");
-    assert_eq!(compiled, 2, "the frames drawn since compiled more");
+    // The viewed node's was a kernel of its own already, as the last one samples beyond a pixel.
+    assert_eq!(compiled, 1, "the frames drawn since compiled more");
 }
