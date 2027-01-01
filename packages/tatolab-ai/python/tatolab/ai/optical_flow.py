@@ -57,7 +57,7 @@ VIDEO_TEXTURE_FORMAT = "rgba8_unorm"
 MOTION_TEXTURE_FORMAT = "rg16_float"
 
 #: How far compiled RAFT's motion may lie from PyTorch's, as a share of it. On a still picture RAFT
-#: answers only some 0.04 pixels of motion, of which rounding alone is up to 1.5 %: too near the
+#: answers only some 0.04 pixels of motion, of which rounding alone is up to 1.6 %: too near the
 #: 2 % a model is allowed by default.
 COMPILED_MOTION_TOLERANCE = 0.05
 
