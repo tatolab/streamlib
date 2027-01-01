@@ -85,6 +85,7 @@ impl PassKindDeclared {
                 .map(|binding| binding.resource)
                 .chain(draw.color_targets.iter().map(|target| target.resource))
                 .chain(draw.depth_target.iter().map(|target| target.resource))
+                .chain(draw.shading_rates.iter().map(|rates| rates.resource))
                 .chain(draw.vertex_buffers.iter().map(|buffer| buffer.resource))
                 .chain(draw.index_buffer.iter().map(|buffer| buffer.resource))
                 .chain(draw.index_ranges.iter().map(|ranges| ranges.resource))

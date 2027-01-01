@@ -33,6 +33,12 @@ impl HostVulkanDevice {
         self.counts_the_work_of_passes
     }
 
+    /// Whether a draw shades each tile of its picture at a rate read from a
+    /// texture; where not, it shades every pixel.
+    pub(crate) fn shades_tiles_at_rates_of_their_own(&self) -> bool {
+        self.shades_tiles_at_rates_of_their_own
+    }
+
     /// Whether frames can cross as DMA-BUF; never on a software device.
     pub fn supports_dma_buf_export(&self) -> bool {
         self.supports_dma_buf_export

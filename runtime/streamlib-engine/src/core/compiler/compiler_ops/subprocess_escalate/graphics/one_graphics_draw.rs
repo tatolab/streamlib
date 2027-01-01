@@ -29,6 +29,7 @@ use super::geometry_buffers::{
 use super::graphics_kernel_ops::{
     graphics_binding_kind_to_wire, surface_bound_graphics_binding_kind,
 };
+use super::rates_of_one_draw::rates_shaded_at;
 use super::target_of_one_draw::{TargetResolvedOnce, target_load_op, target_resolved_once};
 use super::textures_the_draws_sample::{TexturesSampledByPlace, textures_sampled_and_the_rest};
 use super::uniform_buffer_patched_at::{patched_at_checked, patched_for_one_tick};
@@ -49,8 +50,7 @@ use crate::core::context::{
 };
 use crate::core::error::{Error, Result};
 use crate::core::rhi::{
-    DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsBindingSpec, ScissorRect,
-    SurfaceBoundKernelBindingKind, Viewport,
+    DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsBindingSpec, ScissorRect, Viewport,
 };
 use crate::host_rhi::HostTextureExt as _;
 
@@ -72,6 +72,8 @@ pub(in super::super) struct GraphicsDrawResolvedOnce {
     geometry_checked: GeometryChecked,
     color_targets: Vec<TargetResolvedOnce>,
     depth_target: Option<TargetResolvedOnce>,
+    /// The texture of the rates it shades at, by its place in the list.
+    shading_rates: Option<u32>,
     viewport: Option<Viewport>,
     scissor: Option<ScissorRect>,
     /// The width and height of the render area, which a program following
@@ -260,7 +262,7 @@ impl GraphicsDrawResolvedOnce {
                 (
                     plan.name.as_str(),
                     plan.element,
-                    what_a_binding_of_the_kind_takes(plan.kind),
+                    WhatASelectorsPlaceTakes::of_a_binding(plan.kind),
                 )
             }),
             attachment_formats
@@ -293,20 +295,6 @@ impl GraphicsDrawResolvedOnce {
                 .as_mut()
                 .map(|target| &mut target.resource),
         )
-    }
-}
-
-/// What a binding of `kind` takes.
-pub(in super::super) fn what_a_binding_of_the_kind_takes(
-    kind: SurfaceBoundKernelBindingKind,
-) -> WhatASelectorsPlaceTakes {
-    match kind {
-        SurfaceBoundKernelBindingKind::SampledTexture => WhatASelectorsPlaceTakes::SampledTexture,
-        SurfaceBoundKernelBindingKind::StorageImage => WhatASelectorsPlaceTakes::StorageImage,
-        SurfaceBoundKernelBindingKind::StorageBuffer => WhatASelectorsPlaceTakes::StorageBuffer,
-        SurfaceBoundKernelBindingKind::AccelerationStructure => {
-            WhatASelectorsPlaceTakes::AccelerationStructure
-        }
     }
 }
 
@@ -440,6 +428,7 @@ pub(in super::super) fn resolve_one_graphics_draw<'list>(
         bindings,
         color_targets,
         depth_target,
+        shading_rates,
         vertex_buffers,
         index_buffer,
         index_ranges,
@@ -578,6 +567,7 @@ pub(in super::super) fn resolve_one_graphics_draw<'list>(
         },
         color_targets: color_targets_resolved,
         depth_target,
+        shading_rates: shading_rates.map(|rates| rates.resource),
         viewport,
         scissor,
         extent: (render_area.width, render_area.height),
@@ -956,6 +946,17 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
                 target.array_layer,
             )),
         );
+    }
+
+    if let Some(place) = resolved.shading_rates {
+        let surface_id = surface_id_of(place)?;
+        let registration = textures_resolved.resolve(host_gpu_context, surface_id)?;
+        accesses.extend(rates_shaded_at(
+            host_gpu_context,
+            (surface_id, registration),
+            resolved.extent,
+            bound,
+        )?);
     }
 
     let (viewport, scissor) = match values.and_then(|values| values.viewport_and_scissor) {

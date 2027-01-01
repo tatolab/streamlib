@@ -145,7 +145,7 @@ impl ATensorUnderTest {
         storage_buffer.writable = held_as != TensorHeldAs::Resolved;
         if held_as == TensorHeldAs::ItsOwnOwingItsRelease {
             storage_buffer.release_to_parent = Some(HelperSurfaceReleaseDebt::owed_through(
-                self.parent.clone_ref(python),
+                exchange_client,
                 &self.surface_id,
             ));
         }

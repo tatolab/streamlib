@@ -306,6 +306,7 @@ pub(super) fn a_draw(
             store: EscalateRequestTargetStoreOp::Store,
         }],
         depth_target: None,
+        shading_rates: None,
         vertex_buffers: Vec::new(),
         index_buffer: None,
         index_ranges: None,

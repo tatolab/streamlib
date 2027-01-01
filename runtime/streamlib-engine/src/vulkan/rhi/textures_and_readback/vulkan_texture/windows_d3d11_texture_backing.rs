@@ -101,6 +101,7 @@ impl HostVulkanTexture {
             imported_memory_size: memory_size,
             cached_image_view: OnceLock::new(),
             cached_level_views: Box::new([]),
+            cached_shading_rate_view: OnceLock::new(),
             mip_level_count: 1,
             shape: crate::core::rhi::TextureShape::Flat,
             opaque_handle_kept_between_exports: None,

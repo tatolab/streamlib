@@ -81,6 +81,7 @@ mod queue_submissions_timed_for_a_recording;
 pub(crate) use queue_submissions_timed_for_a_recording::HowARecordingTimesASubmission;
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 mod ray_tracing_device_extensions;
+mod shading_rate_device_extension;
 mod texture_creation;
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 mod vulkan_memory_budget_readings;
@@ -170,6 +171,9 @@ pub struct HostVulkanDevice {
     resets_queries_from_the_host: bool,
     /// Whether the device counts what each pass does.
     counts_the_work_of_passes: bool,
+    /// Whether a draw shades each tile of its picture at a rate read from a
+    /// texture.
+    shades_tiles_at_rates_of_their_own: bool,
     queue_submissions_timed_for_a_recording:
         queue_submissions_timed_for_a_recording::QueueSubmissionsTimedForARecording,
     /// The device itself, once it is made.

@@ -75,10 +75,10 @@ pub use graphics_kernel::{
     CullMode, DepthCompareOp, DepthStencilState, DrawCall, DrawIndexedCall, FrontFace,
     GraphicsBindingDeclaration, GraphicsBindingKind, GraphicsBindingSpec, GraphicsDynamicState,
     GraphicsKernelDescriptor, GraphicsPipelineState, GraphicsPushConstants, GraphicsShaderStage,
-    GraphicsShaderStageFlags, GraphicsStage, IndexType, MultisampleState, PolygonMode,
-    PrimitiveTopology, RasterizationState, ScissorRect, VertexAttributeFormat,
-    VertexInputAttribute, VertexInputBinding, VertexInputRate, VertexInputState, Viewport,
-    derive_bindings_from_spirv_multistage,
+    GraphicsShaderStageFlags, GraphicsStage, IndexType, MultisampleState,
+    PIXELS_ACROSS_A_TILE_OF_ONE_SHADING_RATE, PolygonMode, PrimitiveTopology, RasterizationState,
+    ScissorRect, VertexAttributeFormat, VertexInputAttribute, VertexInputBinding, VertexInputRate,
+    VertexInputState, Viewport, derive_bindings_from_spirv_multistage,
 };
 pub use host_timeline_semaphore::HostTimelineSemaphore;
 pub use index_range::IndexRange;

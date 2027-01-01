@@ -638,6 +638,16 @@ pub(super) fn texture_format_and_usage_of_the_wire(
     let format = parse_texture_format(format)?;
     let usage = parse_texture_usages(usage)?;
     refuse_a_depth_mismatch(format, usage, published)?;
+    if usage.contains(TextureUsages::SHADING_RATE)
+        && (format != TextureFormat::R8Unorm || published == PublishedThroughAPool::Published)
+    {
+        return Err(format!(
+            "a texture of shading rates is {} and never published, and a {} texture was asked for; \
+             acquire it from acquire_texture, or as a pass list's transient",
+            TextureFormat::R8Unorm.wire_name(),
+            format.wire_name()
+        ));
+    }
     Ok((format, usage))
 }
 
@@ -769,6 +779,7 @@ pub(super) fn parse_texture_usages(
             "storage_binding" => TextureUsages::STORAGE_BINDING,
             "render_attachment" => TextureUsages::RENDER_ATTACHMENT,
             "depth_attachment" => TextureUsages::DEPTH_ATTACHMENT,
+            "shading_rate" => TextureUsages::SHADING_RATE,
             other => return Err(format!("unknown texture usage '{other}'")),
         };
         out |= flag;

@@ -904,6 +904,7 @@ def SceneRender(
             constants = PerFrame(push_constants(drawing_textures, view, card_slots, held_face_points.count, drawn_share=finish.drawn_share))
             draw_arguments = {**drawn_this_frame, "index_buffer": uploaded.index_buffer_for("indices", drawing_textures, view)}
             materialx.meshes.take_up(drawing_textures)
+            materialx.meshes.picture_height = frame_height
             scene_shadows.draw_in_turns(gpu, drawing_textures, materialx.meshes, traced_light.finds_every_shadow)
             in_view = uploaded.in_view(gpu, "indices", materialx.meshes, view)
             scene_motion.take_up(

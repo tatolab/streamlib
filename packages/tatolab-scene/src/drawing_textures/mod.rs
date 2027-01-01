@@ -37,6 +37,7 @@ mod materialx_corners;
 mod moved_meshes;
 mod posed_meshes;
 mod preview_surface_corners;
+mod simpler_meshes;
 mod surface_corners;
 mod vertices_shared;
 
@@ -980,6 +981,8 @@ mod instanced_tests;
 mod moved_meshes_tests;
 #[cfg(test)]
 mod see_through_tests;
+#[cfg(test)]
+mod simpler_meshes_tests;
 #[cfg(test)]
 mod skinning_tests;
 #[cfg(test)]

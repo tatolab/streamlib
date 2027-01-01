@@ -95,9 +95,9 @@ from ._built_in_nodes import TensorToTexture as TensorToTexture
 from ._built_in_nodes import TextureFormatConvert as TextureFormatConvert
 from ._built_in_nodes import TextureToTensor as TextureToTensor
 from ._gpu_kernel_request_protocol import GraphicsKernelRequest as GraphicsKernelRequest
-from ._gpu_protocols import AccelerationStructureHandle as AccelerationStructureHandle
+from ._gpu_geometry_protocols import AccelerationStructureHandle as AccelerationStructureHandle
 from ._gpu_protocols import ComputeKernel as ComputeKernel
-from ._gpu_protocols import GeometryBuffer as GeometryBuffer
+from ._gpu_geometry_protocols import GeometryBuffer as GeometryBuffer
 from ._gpu_protocols import GpuContextFullAccess as GpuContextFullAccess
 from ._gpu_protocols import GpuContextLimitedAccess as GpuContextLimitedAccess
 from ._gpu_surface_protocols import GpuSurfaceCheckOutLease as GpuSurfaceCheckOutLease
