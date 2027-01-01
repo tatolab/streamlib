@@ -157,40 +157,41 @@ fn reply_to_one_tick(
             pixel_buffers_read_after_the_reply,
             tensor_completions_after_the_run,
             ..
-        })) => EscalateResponse::Ok(EscalateResponseOk {
-            request_id,
-            texture_layouts_after_the_run: Some(texture_layouts_after_the_run),
-            exported_frames: (!exported_frames.is_empty()).then(|| {
-                exported_frames
-                    .into_iter()
-                    .map(ExportedFrameOfATick::on_the_wire)
-                    .collect()
-            }),
-            batch_number: Some(batch_number),
-            pixel_buffers_read_after_the_reply: (!pixel_buffers_read_after_the_reply.is_empty())
+        })) => {
+            let mut pass_lists = registry.pass_lists_of_the_helper();
+            let gpu_times_of_completed_batches = pass_lists.take_the_gpu_times_for_a_reply();
+            let frames_in_flight = pass_lists.frames_in_flight(sandbox.host_inner());
+            drop(pass_lists);
+            EscalateResponse::Ok(EscalateResponseOk {
+                request_id,
+                texture_layouts_after_the_run: Some(texture_layouts_after_the_run),
+                exported_frames: (!exported_frames.is_empty()).then(|| {
+                    exported_frames
+                        .into_iter()
+                        .map(ExportedFrameOfATick::on_the_wire)
+                        .collect()
+                }),
+                batch_number: Some(batch_number),
+                pixel_buffers_read_after_the_reply: (!pixel_buffers_read_after_the_reply
+                    .is_empty())
                 .then(|| {
                     pixel_buffers_read_after_the_reply
                         .into_iter()
                         .map(|read| read.surface_id)
                         .collect()
                 }),
-            tensor_completions_after_the_run: (!tensor_completions_after_the_run.is_empty())
-                .then_some(tensor_completions_after_the_run),
-            gpu_times_of_completed_batches: Some(
-                registry
-                    .pass_lists_of_the_helper()
-                    .take_the_gpu_times_for_a_reply(),
-            ),
-            cpu_ms_through_the_submit: Some(milliseconds_of(times.cpu_time_until_the_submit)),
-            gpu_wait_ms: Some(milliseconds_of(times.gpu_wait)),
-            binding_resolution_ms: Some(milliseconds_of(binding_resolution)),
-            frames_in_flight: registry
-                .pass_lists_of_the_helper()
-                .frames_in_flight(sandbox.host_inner())
-                .ok()
-                .and_then(|frames_in_flight| u32::try_from(frames_in_flight).ok()),
-            ..Default::default()
-        }),
+                tensor_completions_after_the_run: (!tensor_completions_after_the_run.is_empty())
+                    .then_some(tensor_completions_after_the_run),
+                gpu_times_of_completed_batches: Some(gpu_times_of_completed_batches),
+                cpu_ms_through_the_submit: Some(milliseconds_of(times.cpu_time_until_the_submit)),
+                gpu_wait_ms: Some(milliseconds_of(times.gpu_wait)),
+                binding_resolution_ms: Some(milliseconds_of(binding_resolution)),
+                frames_in_flight: frames_in_flight
+                    .ok()
+                    .and_then(|frames_in_flight| u32::try_from(frames_in_flight).ok()),
+                ..Default::default()
+            })
+        }
         Ok(OneTickAnswered::Dropped { batch_number, .. }) => {
             EscalateResponse::Ok(EscalateResponseOk {
                 request_id,
