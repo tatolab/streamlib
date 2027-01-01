@@ -26,7 +26,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 
@@ -44,6 +44,11 @@ use streamlib_runtime_client_contract::local_api_wire_contract::GraphicsFramesIn
 /// sized before a project names its own is sized for.
 pub(crate) const MOST_GRAPHICS_FRAMES_A_NODE_MAY_HAVE_IN_FLIGHT: usize =
     GraphicsFramesInFlight::MOST as usize;
+
+/// How often a wait for room under the budget reads the frame it waits for
+/// again: one not submitted yet has nothing to wait on, and one whose writes
+/// are seen complete makes room before its queue value lands.
+const A_FRAME_IS_READ_AGAIN_EVERY: Duration = Duration::from_millis(1);
 
 /// One project's budget of graphics frames in flight, and every node's frames
 /// counted against it.
@@ -368,6 +373,61 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
     pub(crate) fn frames_each_node_may_have_in_flight(&self) -> usize {
         self.frames_each_node_may_have_in_flight
             .load(Ordering::Relaxed)
+    }
+
+    /// Wait until `node` may have another frame admitted, up to `longest_wait`:
+    /// until fewer of its frames than the budget still run, and where its
+    /// latest was a member of a tick of the beat at `depth_in_its_tick`, fewer
+    /// ticks at that depth and deeper. A node that waits here before it
+    /// prepares a frame prepares none to have it dropped. Returns at once while
+    /// the project runs behind the step barrier, which drops none, and in a
+    /// project naming one frame in flight, where a frame has to be prepared
+    /// while the one before runs for the GPU to go from one to the next.
+    /// Refused as [`GraphicsFramesInFlightOfOneNode::frames_still_running`]
+    /// refuses.
+    pub(crate) fn wait_until_another_frame_may_run(
+        &self,
+        gpu: &GpuContext,
+        node: &Arc<GraphicsFramesInFlightOfOneNode>,
+        depth_in_its_tick: Option<u32>,
+        longest_wait: Duration,
+    ) -> Result<()> {
+        let waiting_since = Instant::now();
+        let counted: Vec<_> = std::iter::once(Arc::clone(node))
+            .chain(depth_in_its_tick.into_iter().flat_map(|depth| {
+                self.ticks_of_the_beat_at_each_depth
+                    .lock()
+                    .range(depth..)
+                    .map(|(_, ticks)| Arc::clone(ticks))
+                    .collect::<Vec<_>>()
+            }))
+            .collect();
+        loop {
+            let budget = self.frames_each_node_may_have_in_flight();
+            if budget < 2 || self.holds_the_next_step_rather_than_drop() {
+                return Ok(());
+            }
+            let mut holding = None;
+            for frames in &counted {
+                holding = frames.its_oldest_frame_holding_it_at(budget, gpu)?;
+                if holding.is_some() {
+                    break;
+                }
+            }
+            let left = longest_wait.saturating_sub(waiting_since.elapsed());
+            let Some(frame) = holding.filter(|_| !left.is_zero()) else {
+                return Ok(());
+            };
+            let wait = left.min(A_FRAME_IS_READ_AGAIN_EVERY);
+            match frame.submission {
+                Some(submission) => {
+                    gpu.device()
+                        .wait_for_every_queue_submission_in_snapshot(&submission, wait)?;
+                }
+                // Its tick goes to the queue once the others of it are in.
+                None => std::thread::sleep(wait),
+            }
+        }
     }
 
     /// A node's frames, counted against this budget from now on; the node is

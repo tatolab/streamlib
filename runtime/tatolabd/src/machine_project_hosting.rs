@@ -37,6 +37,10 @@ use crate::refusal_on_standard_error::{EXIT_STATUS_OF_A_REFUSAL, write_refusal_t
 /// what it started.
 const PROJECT_ACTIONS_IN_FLIGHT_RETURN_BUDGET: Duration = Duration::from_secs(10);
 
+/// How long the engine teardown waits on the kernels still being built for
+/// projects that closed: long enough for one about to finish.
+const KERNEL_BUILDS_LEFT_RUNNING_RETURN_BUDGET: Duration = Duration::from_millis(250);
+
 /// The most pages one browser host process renders before the next page goes
 /// to a further one: every page's raster and compositing runs on its CEF GPU
 /// process's one scheduler thread, which held 8 pages at 1080p60 to about
@@ -410,8 +414,12 @@ fn exit_status_once_the_engine_is_torn_down(
         }
         EngineTeardownOutcome::LeftBeneathAbandonedNodeThreads(_)
         | EngineTeardownOutcome::StillReferenced(_) => EXIT_STATUS_OF_A_REFUSAL,
-        EngineTeardownOutcome::Dropped if run_outcome.is_err() => EXIT_STATUS_OF_A_REFUSAL,
-        EngineTeardownOutcome::Dropped => 0,
+        EngineTeardownOutcome::Dropped | EngineTeardownOutcome::LeftBeneathKernelBuilds
+            if run_outcome.is_err() =>
+        {
+            EXIT_STATUS_OF_A_REFUSAL
+        }
+        EngineTeardownOutcome::Dropped | EngineTeardownOutcome::LeftBeneathKernelBuilds => 0,
     }
 }
 
@@ -430,7 +438,7 @@ fn refusals_written_once_the_engine_is_torn_down(
         refusals.push(run_refusal);
     }
     match engine_teardown_outcome {
-        EngineTeardownOutcome::Dropped => {}
+        EngineTeardownOutcome::Dropped | EngineTeardownOutcome::LeftBeneathKernelBuilds => {}
         EngineTeardownOutcome::LeftBeneathAbandonedNodeThreads(description)
         | EngineTeardownOutcome::LeftBeneathAProjectTeardownItsWatchdogAbandoned(description)
         | EngineTeardownOutcome::StillReferenced(description) => refusals.push(description.clone()),
@@ -442,6 +450,9 @@ fn refusals_written_once_the_engine_is_torn_down(
 enum EngineTeardownOutcome {
     /// Every engine thread joined, and the engine dropped.
     Dropped,
+    /// The driver still builds a kernel for a project that closed, which
+    /// nothing can cut short, so the process ends beneath it: a clean end.
+    LeftBeneathKernelBuilds,
     LeftBeneathAbandonedNodeThreads(String),
     /// A project's teardown outlived its watchdog and its thread was
     /// abandoned, so the engine is left alive beneath it and the process ends
@@ -501,6 +512,21 @@ fn tear_the_engine_down(
                 teardowns_abandoned_by_their_watchdogs.join("; "),
             )
         };
+    }
+    let kernel_builds_still_running = engine
+        .how_many_kernel_builds_of_closed_projects_still_run_after(
+            KERNEL_BUILDS_LEFT_RUNNING_RETURN_BUDGET,
+        );
+    if kernel_builds_still_running > 0 {
+        tracing::info!(
+            kernel_builds_still_running,
+            "the driver still builds kernels for projects that closed, so this process ends \
+             without waiting on them"
+        );
+        engine.let_go_of_the_process_logging();
+        std::mem::forget(projects_loaded_at_or_after_the_machine_shutdown_request);
+        std::mem::forget(engine);
+        return EngineTeardownOutcome::LeftBeneathKernelBuilds;
     }
     drop(projects_loaded_at_or_after_the_machine_shutdown_request);
 
@@ -603,6 +629,20 @@ mod tests {
         assert_eq!(
             exit_status_once_the_engine_is_torn_down(&Ok(()), &EngineTeardownOutcome::Dropped),
             0
+        );
+        assert_eq!(
+            exit_status_once_the_engine_is_torn_down(
+                &Ok(()),
+                &EngineTeardownOutcome::LeftBeneathKernelBuilds
+            ),
+            0
+        );
+        assert_eq!(
+            exit_status_once_the_engine_is_torn_down(
+                &refused_run,
+                &EngineTeardownOutcome::LeftBeneathKernelBuilds
+            ),
+            EXIT_STATUS_OF_A_REFUSAL
         );
         assert_eq!(
             exit_status_once_the_engine_is_torn_down(&refused_run, &EngineTeardownOutcome::Dropped),

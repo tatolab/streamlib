@@ -10,6 +10,7 @@ use super::{
     escalate_round_trip_answered_whenever_the_parent_gets_to_it, escalate_round_trip_to_parent,
     hand_a_release_handle_to_the_release_worker, pooled_frame_an_acquire_answered, response_field,
 };
+use crate::python_helper_scheduling_loop::{AFrameAnswered, note_the_answer_to_a_frame};
 use crate::python_node_context::{
     Exchanged, PassListTimesTheParentReplied, PythonPassListGpuTimes, ReflectedKernelBinding,
     SubmissionSplit, fixed_extent_rule_wire_entry, gpu_times_of_completed_batches_in,
@@ -732,8 +733,14 @@ impl HelperProcessGpuExchangeClient {
             .and_then(|dropped| dropped.extract::<bool>().ok())
             == Some(true)
         {
+            note_the_answer_to_a_frame(AFrameAnswered::DroppedForWantOfRoom);
             return Err(raised_for_a_dropped_batch(batch_number));
         }
+        note_the_answer_to_a_frame(AFrameAnswered::WithFramesInFlight(
+            field("frames_in_flight")
+                .and_then(|frames| frames.extract::<u32>().ok())
+                .unwrap_or(0),
+        ));
         // Each exported frame is noted before the run's layouts are applied,
         // so the layout and completion value the run names for it land on the
         // descriptor its writes carry downstream.

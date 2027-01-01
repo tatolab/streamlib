@@ -41,7 +41,9 @@ use super::{
     HandleOfAnExportedFrame, PassNamesOfATick, PythonFrameProgram, TICKS_WHOSE_PASS_NAMES_ARE_KEPT,
 };
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
-use crate::python_helper_scheduling_loop::note_a_picture_left_undrawn;
+use crate::python_helper_scheduling_loop::{
+    AFrameAnswered, note_a_picture_left_undrawn, note_the_answer_to_a_frame,
+};
 
 /// How a refusal names a resource a declaration named by `named_by`: a
 /// surface by its id, a texture the engine holds by its kind and name.
@@ -387,6 +389,12 @@ impl PythonFrameProgram {
                 return Err(self.refused(format_args!("tick {tick} was not answered: {failure}")));
             }
         };
+        note_the_answer_to_a_frame(match answered.outcome() {
+            Some(FrameProgramTickOutcome::DroppedAtTheFramesInFlightBudget) => {
+                AFrameAnswered::DroppedForWantOfRoom
+            }
+            _ => AFrameAnswered::WithFramesInFlight(answered.frames_in_flight),
+        });
         if left_a_picture_undrawn(&answered, &pending.imported) {
             note_a_picture_left_undrawn();
         }

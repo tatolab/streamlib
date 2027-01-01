@@ -146,6 +146,7 @@ impl Runner {
                 projects_out_of_the_table_until_their_end_is_recorded: Mutex::new(Vec::new()),
                 gpu_context_created_by_the_first_project_start: Mutex::new(None),
                 threads_ended_projects_abandoned: Default::default(),
+                kernel_builds_left_running: Default::default(),
                 setup_hooks: Mutex::new(SetupHooksOfTheEngine::WaitingForTheGpuContext(Vec::new())),
                 node_interpreter_lend_directory:
                     RuntimeUnitPathTheHostHandsTheEngineOnce::naming("the lend directory"),

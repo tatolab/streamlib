@@ -31,6 +31,15 @@ pub(super) struct RenderGraphOfAPassList {
     registrations_of_each_image: Vec<Vec<TextureRegistration>>,
 }
 
+/// The place among the graph's of each resource the passes named so far, by
+/// what it is and, so that the hundreds of textures each of many draws
+/// samples are looked up without a hash, by its place in the list's table.
+#[derive(Default)]
+struct PlacesOfTheResourcesNamed {
+    by_key: HashMap<GraphResourceKey, usize>,
+    by_place_in_the_list: Vec<Option<usize>>,
+}
+
 impl RenderGraphOfAPassList {
     /// The graph of `passes`, each image entering as its registration reads
     /// now. A pass naming a texture with no image is refused by name.
@@ -39,14 +48,14 @@ impl RenderGraphOfAPassList {
             graph: RenderGraphOfOneCompile::default(),
             registrations_of_each_image: Vec::new(),
         };
-        let mut place_of_each_resource: HashMap<GraphResourceKey, usize> = HashMap::new();
+        let mut places = PlacesOfTheResourcesNamed::default();
         let mut touched_by_more_than_copies: Vec<bool> = Vec::new();
         for named in passes {
             let kind = named.pass.kind_to_the_graph();
             let mut accesses = Vec::with_capacity(named.accesses.len());
             for access in &named.accesses {
                 let resource = built
-                    .place_of_the_resource(&mut place_of_each_resource, access)
+                    .place_of_the_resource(&mut places, access)
                     .ok_or_else(|| {
                         named.refusal_in_this_pass(refusal_of_a_texture_with_no_image(
                             &named.pass,
@@ -97,15 +106,20 @@ impl RenderGraphOfAPassList {
     /// image.
     fn place_of_the_resource(
         &mut self,
-        place_of_each_resource: &mut HashMap<GraphResourceKey, usize>,
+        places: &mut PlacesOfTheResourcesNamed,
         access: &LoweredAccess,
     ) -> Option<usize> {
+        if let Some(place_in_the_list) = access.place_in_the_list
+            && let Some(Some(place)) = places.by_place_in_the_list.get(place_in_the_list)
+        {
+            return Some(*place);
+        }
         let registration = access.resource().texture_registration();
         let key = match registration {
             Some(registration) => key_of_the_image_of(registration)?,
             None => key_of_the_buffer_of(access.resource())?,
         };
-        let place = *place_of_each_resource.entry(key).or_insert_with(|| {
+        let place = *places.by_key.entry(key).or_insert_with(|| {
             self.graph.resources.push(match registration {
                 Some(registration) => an_image_of_the_graph(key, access, registration),
                 None => a_buffer_of_the_graph(key, access),
@@ -121,6 +135,14 @@ impl RenderGraphOfAPassList {
             {
                 registrations.push(registration.clone());
             }
+        }
+        if let Some(place_in_the_list) = access.place_in_the_list {
+            if places.by_place_in_the_list.len() <= place_in_the_list {
+                places
+                    .by_place_in_the_list
+                    .resize(place_in_the_list + 1, None);
+            }
+            places.by_place_in_the_list[place_in_the_list] = Some(place);
         }
         Some(place)
     }
