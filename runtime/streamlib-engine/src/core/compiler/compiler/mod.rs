@@ -63,8 +63,8 @@ use crate::iceoryx2::Iceoryx2Node;
 use graph_written_between_the_runs_of_its_nodes::the_nodes_these_links_are_wired_at;
 use nodes_a_live_edit_restarts_stopped::stop_each_node_restarted;
 use nodes_set_up_after_the_sources_of_their_wired_settings::{
+    NodesWaitingForTheSourcesOfTheirWiredSettings,
     build_each_with_what_the_wires_into_its_settings_carried,
-    let_each_node_set_up_after_the_sources_of_the_wires_into_its_settings,
 };
 
 mod commit_of_the_logged_operations;
@@ -95,6 +95,7 @@ pub(crate) struct Compiler {
     /// The turn each telling of the graph's nodes their places on the beat
     /// takes, a compile's and the step coordinator's alike.
     the_turn_of_each_telling_of_the_places_on_the_beat: OneTellingOfThePlacesOnTheBeatAtATime,
+    nodes_waiting_for_their_sources: NodesWaitingForTheSourcesOfTheirWiredSettings,
 }
 
 impl Default for Compiler {
@@ -128,6 +129,7 @@ impl Compiler {
             abandoned_node_threads: NodeThreadsAProjectAbandoned::default(),
             transaction_held_for_one_commit: Mutex::new(None),
             the_turn_of_each_telling_of_the_places_on_the_beat: Default::default(),
+            nodes_waiting_for_their_sources: Default::default(),
         }
     }
 
@@ -208,6 +210,7 @@ impl Compiler {
         runtime_ctx: &Arc<RuntimeContext>,
         abandoned_node_threads: &Mutex<Vec<AbandonedNodeThreadStillRunning>>,
         turn_of_each_telling: &OneTellingOfThePlacesOnTheBeatAtATime,
+        nodes_waiting_for_their_sources: &NodesWaitingForTheSourcesOfTheirWiredSettings,
     ) -> std::result::Result<(), ACommitFailed> {
         let readers_awaiting_a_promotion: Vec<NodeRunId> = operations
             .iter()
@@ -227,6 +230,7 @@ impl Compiler {
             runtime_ctx,
             abandoned_node_threads,
             turn_of_each_telling,
+            nodes_waiting_for_their_sources,
             &mut result,
             &mut nodes_signaled_to_leave,
         );
@@ -284,6 +288,7 @@ impl Compiler {
         runtime_ctx: &Arc<RuntimeContext>,
         abandoned_node_threads: &Mutex<Vec<AbandonedNodeThreadStillRunning>>,
         turn_of_each_telling: &OneTellingOfThePlacesOnTheBeatAtATime,
+        nodes_waiting_for_their_sources: &NodesWaitingForTheSourcesOfTheirWiredSettings,
         result: &mut CompileResult,
         nodes_signaled_to_leave: &mut NodesSignaledToLeave,
     ) -> Result<Vec<NodeDisplayNameAndId>> {
@@ -391,6 +396,9 @@ impl Compiler {
         the_project_the_compile_belongs_to
             .publish_on_this_projects_topic(RuntimeEvent::CompilerWillCompile);
         result.began_changing_what_runs = true;
+        for leaving in [&node_ids_to_remove, &nodes_restarted.nodes] {
+            nodes_waiting_for_their_sources.end_the_wait_of_each_leaving(leaving);
+        }
 
         links_whose_pin_types_differ::hold_each_link_unwired(
             &mut write_the_graph_between_the_runs_of(&graph_arc, |graph| {
@@ -619,10 +627,12 @@ impl Compiler {
             record_each_promotion_on_its_nodes_metrics(&mut graph_arc.write(), promotion_planned);
         }
 
-        let_each_node_set_up_after_the_sources_of_the_wires_into_its_settings(
-            &graph_arc,
-            barrier_handles,
-        )?;
+        nodes_waiting_for_their_sources
+            .let_each_node_set_up_after_the_sources_of_the_wires_into_its_settings(
+                &graph_arc,
+                runtime_ctx.this_projects_log_route(),
+                barrier_handles,
+            );
 
         // Mark the graph as compiled
         graph_arc.write().mark_compiled();
