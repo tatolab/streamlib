@@ -171,7 +171,8 @@ impl<'a> TextureDescriptor<'a> {
     /// Refuse a mip level count or a shape this texture cannot have: no
     /// level at all, more levels than the full chain halving down to 1x1, a
     /// chain or a cube on a multi-planar format, whose planes have neither
-    /// levels nor faces of their own, and a cube whose faces are not square.
+    /// levels nor faces of their own, a cube whose faces are not square, and
+    /// shading rates in anything but one flat image.
     pub(crate) fn refuse_a_mip_level_count_or_shape_the_texture_cannot_have(
         &self,
     ) -> crate::core::Result<()> {
@@ -209,6 +210,13 @@ impl<'a> TextureDescriptor<'a> {
                 self.label.unwrap_or("(unlabeled)"),
                 self.format.wire_name(),
                 self.format.plane_count()
+            )));
+        }
+        if self.usage.contains(TextureUsages::SHADING_RATE) && !self.shape.is_flat() {
+            return Err(crate::core::Error::GpuError(format!(
+                "texture {}: shading rates are of the tiles of one picture, and this descriptor \
+                 asks for them in a cube or a volume",
+                self.label.unwrap_or("(unlabeled)")
             )));
         }
         if let TextureShape::Volume { depth } = self.shape {
@@ -599,6 +607,9 @@ pub(crate) fn texture_usages_to_wire(usage: TextureUsages) -> Vec<String> {
     }
     if usage.contains(TextureUsages::DEPTH_ATTACHMENT) {
         out.push("depth_attachment".to_string());
+    }
+    if usage.contains(TextureUsages::SHADING_RATE) {
+        out.push("shading_rate".to_string());
     }
     out
 }

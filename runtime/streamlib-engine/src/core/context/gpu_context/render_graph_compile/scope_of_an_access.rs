@@ -67,6 +67,8 @@ pub(crate) enum GraphAccessKind {
     /// A depth target the draw tests against and never writes, loaded and left
     /// as it is.
     DepthTargetOnlyTested,
+    /// The rate a draw shades each tile of its picture at.
+    ShadingRates,
     TransferSource,
     /// Written by a transfer; `discards` where the transfer replaces every
     /// texel of each subresource it names, so what they held is not kept.
@@ -236,6 +238,12 @@ pub(crate) fn scope_of(
             FRAGMENT_TESTS,
             VulkanAccess::DEPTH_STENCIL_ATTACHMENT_READ,
             Some(VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL),
+        ),
+        // In the layout the dispatch that chose the rates leaves them in.
+        GraphAccessKind::ShadingRates => only_reads(
+            VulkanStage::SHADING_RATE_ATTACHMENT,
+            VulkanAccess::SHADING_RATE_ATTACHMENT_READ,
+            Some(VulkanLayout::GENERAL),
         ),
         GraphAccessKind::TransferSource => only_reads(
             VulkanStage::ALL_TRANSFER,

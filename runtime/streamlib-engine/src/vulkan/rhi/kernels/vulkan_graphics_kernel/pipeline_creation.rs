@@ -167,6 +167,7 @@ pub(super) fn create_graphics_pipeline_with_cache(
     state: &GraphicsPipelineState,
     label: &str,
     pipeline_cache_directory_of_its_project: Option<&Path>,
+    shades_tiles_at_rates_of_their_own: bool,
 ) -> Result<vk::Pipeline> {
     // Reject NV12 as a color attachment (planar-format output is not a
     // graphics-pipeline target).
@@ -346,6 +347,23 @@ pub(super) fn create_graphics_pipeline_with_cache(
         .push_next(&mut pipeline_rendering_info);
     if matches!(state.depth_stencil, DepthStencilState::Enabled { .. }) {
         pipeline_info_builder = pipeline_info_builder.depth_stencil_state(&depth_stencil_info);
+    }
+    // Each pixel shaded, unless the draw names a texture of rates, whose rate
+    // of a tile then replaces that.
+    let mut shading_rate = vk::PipelineFragmentShadingRateStateCreateInfoKHR::builder()
+        .fragment_size(vk::Extent2D {
+            width: 1,
+            height: 1,
+        })
+        .combiner_ops([
+            vk::FragmentShadingRateCombinerOpKHR::KEEP,
+            vk::FragmentShadingRateCombinerOpKHR::REPLACE,
+        ])
+        .build();
+    if shades_tiles_at_rates_of_their_own {
+        pipeline_info_builder = pipeline_info_builder
+            .flags(vk::PipelineCreateFlags::RENDERING_FRAGMENT_SHADING_RATE_ATTACHMENT_KHR)
+            .push_next(&mut shading_rate);
     }
     let pipeline_info = pipeline_info_builder.build();
 

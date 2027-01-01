@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 
-use super::super::graphics::what_a_binding_of_the_kind_takes;
 use super::super::handle_lifecycle::{
     ComputeKernelHold, EscalateHandleRegistry, KernelTheHelperRuns,
 };
@@ -415,7 +414,7 @@ impl DispatchResolvedOnce {
                 (
                     plan.name.as_str(),
                     plan.element,
-                    what_a_binding_of_the_kind_takes(plan.kind),
+                    WhatASelectorsPlaceTakes::of_a_binding(plan.kind),
                 )
             }),
             std::iter::empty(),

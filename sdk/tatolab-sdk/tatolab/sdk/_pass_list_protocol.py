@@ -13,7 +13,8 @@ from ._gpu_surface_protocols import GpuSurfaceHandle
 from ._runtime_lend import runtime_backed_protocol
 
 if TYPE_CHECKING:
-    from ._gpu_protocols import AccelerationStructureHandle, ComputeKernel, GeometryBuffer, GraphicsKernel
+    from ._gpu_geometry_protocols import AccelerationStructureHandle, GeometryBuffer
+    from ._gpu_protocols import ComputeKernel, GraphicsKernel
     from .node_output_texture_ring import NodeOutputTextureRing
 
 
@@ -320,6 +321,7 @@ class PassList(Protocol):
         index_ranges: GeometryBuffer | None = None,
         range_count: int | None = None,
         first_range: int = 0,
+        shading_rates: GpuSurfaceHandle | PassListTexture | str | None = None,
         name: str | None = None,
     ) -> None:
         """Add a draw of `kernel` to this list, taking what `kernel.draw()`

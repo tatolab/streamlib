@@ -46,6 +46,7 @@ pub(super) struct GraphicsDrawCall<'call, 'py> {
     pub(super) keep: Option<&'call Bound<'py, PyAny>>,
     pub(super) color_target_mip_levels: Option<Vec<u32>>,
     pub(super) color_target_array_layers: Option<Vec<u32>>,
+    pub(super) shading_rates: Option<&'call Bound<'py, PyAny>>,
 }
 
 /// The index type a draw's signature defaults to; a draw with no index buffer
@@ -226,7 +227,7 @@ impl PythonGraphicsKernel {
                 )));
             }
         }
-        draw_pass_wire_entry(
+        let entry = draw_pass_wire_entry(
             python,
             &HelperProcessGraphicsDraw {
                 kernel_id: &self.kernel_id,
@@ -248,7 +249,16 @@ impl PythonGraphicsKernel {
                 vertex_buffer_surface_ids: &vertex_buffer_surface_ids,
                 indices,
             },
-        )
+        )?;
+        if let Some(shading_rates) = call.shading_rates {
+            let rates = PyDict::new(python);
+            rates.set_item(
+                "resource",
+                bound_surface_id("shading rates", shading_rates)?,
+            )?;
+            entry.set_item("shading_rates", rates)?;
+        }
+        Ok(entry)
     }
 }
 
