@@ -24,6 +24,7 @@ from typing import Any
 from .materialx_textures_left_out import IN_PLACE_OF_A_TEXTURE, stand_in_for, with_stand_ins
 from .scene_render_area_lights_reaching import AREA_LIGHTS_REACHING_SLANG
 from .scene_render_lights_at_hand import LIGHT_RECORDS_SLANG
+from .scene_render_occlusion import SPECULAR_OCCLUSION_SLANG
 
 #: The `cbuffer` the generator keeps a pixel shader's values in.
 PIXEL_UNIFORM_BUFFER = "pixelCB"
@@ -448,15 +449,7 @@ DOME_READ_SLANG = """
 // `scene_render_left_out`.
 static const bool THE_SURROUNDINGS_LIGHT = true;
 
-// How much of the dome's light a surface `visible` of the sky reflects towards the eye, seen at
-// `n_dot_v` with GGX's `alpha`, the roughness squared: a glossy reflection's lobe mostly passes
-// above what occludes the sky around it, so it is dimmed less than the light the surface
-// scatters, the less the smoother the surface and the more squarely it is seen (Lagarde and de
-// Rousiers, "Moving Frostbite to Physically Based Rendering", 2014), and never more.
-float specular_occlusion(float n_dot_v, float visible, float alpha) {
-    return max(visible, saturate(pow(saturate(n_dot_v) + visible, exp2(-16.0 * alpha - 1.0)) - 1.0 + visible));
-}
-
+THE_SPECULAR_OCCLUSION
 float3 domes_reflected(SamplerCube prefiltered, float3 way, float level, float occlusion) {
     if (!THE_SURROUNDINGS_LIGHT) return float3(0.0, 0.0, 0.0);
     float3 light = from_every_way.rgb * occlusion;
@@ -472,7 +465,7 @@ float3 domes_scattered(SamplerCube irradiance, float3 n, float occlusion) {
     if (any(radiance > 0.0)) light += radiance * dome_irradiance_reaching(irradiance, n, occlusion);
     return light;
 }
-"""
+""".replace("THE_SPECULAR_OCCLUSION\n", SPECULAR_OCCLUSION_SLANG)
 
 #: What an entry point reads of its fragment past MaterialX's source.
 _MATERIAL_OF_SLANG = """

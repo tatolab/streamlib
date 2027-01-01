@@ -34,7 +34,7 @@ from tatolab.sdk import log
 
 from .materialx_shaders import PIXEL_UNIFORM_BUFFER, GeneratedMaterialShader, SceneRenderBindings
 from .preview_surface_materialx import READ_FROM_ITS_SLOT
-from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
+from .scene_render_dome_suns import SUNS_SPECULAR_BINDING, may_hold_suns
 from .scene_render_left_out import PARTS, LeftOut
 from .scene_render_lights_at_hand import MOST_LIGHTS_AT_HAND
 from .scene_render_shadows import SHADOW_ATLAS_BINDING
@@ -99,8 +99,7 @@ def what_it_is_without(textures: Any) -> "frozenset[str]":
         "LIGHTS_PAST_THOSE_AT_HAND": len(kinds) > MOST_LIGHTS_AT_HAND,
         "DISK_LIGHTS": "disk" in kinds,
         "CARDS_CAST_SHADOWS": textures.card_shadow_casters[1] > 0,
-        # Only an image a dome lights the scene from has suns to find.
-        _SUNS_OF_THE_DOME: textures.environment is not None,
+        _SUNS_OF_THE_DOME: may_hold_suns(textures.environment),
     }
     return frozenset(name for name, held in holds.items() if not held)
 

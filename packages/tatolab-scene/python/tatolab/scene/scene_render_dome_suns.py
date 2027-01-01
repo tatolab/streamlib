@@ -153,12 +153,17 @@ def suns_of_an_image(light: "numpy.ndarray") -> "tuple[list[DomeSun], numpy.ndar
     return suns, taken_by_sun
 
 
+def may_hold_suns(environment: Any) -> bool:
+    """Whether the image of `environment`, as `DrawingTextures.environment` names it, may hold suns:
+    an 8-bit image's brightest texels are clipped at white, so its light all stays in the dome."""
+    return environment is not None and environment[3] == "rgba16_float"
+
+
 def suns_of(environment: Any, texels: bytes) -> SunsOfAnImage:
     """The suns pulled out of `environment`'s image, as `DrawingTextures.environment` names it,
-    from its `texels`. An 8-bit image's brightest texels are clipped at white, so its light all
-    stays in the dome."""
-    _, width, height, texture_format, _ = environment
-    if texture_format != "rgba16_float":
+    from its `texels`."""
+    _, width, height, _, _ = environment
+    if not may_hold_suns(environment):
         return SunsOfAnImage((), None)
     rgba = numpy.frombuffer(texels, dtype=numpy.float16).reshape(height, width, 4)
     suns, taken_by_sun = suns_of_an_image(rgba[..., :3].astype(numpy.float64))

@@ -25,6 +25,7 @@ from tatolab.scene.scene_render_traced_bounce_shaders import (
     BOUNCE_MET_FRAGMENT_SLANG,
     BOUNCE_OVER_THE_FRAMES_FRAGMENT_SLANG,
     BOUNCE_RAYS_SLANG,
+    BOUNCE_REFLECTED_SLANG,
 )
 from tatolab.scene.scene_render_traced_scene import Casters, placed_where_they_are
 from tatolab.scene.scene_render_traced_surfaces import triangles_told
@@ -276,3 +277,30 @@ def test_the_sky_a_ray_sees_is_told_without_the_suns_their_shadows_tell(tmp_path
     )
 
     assert with_a_sun[:2] == pytest.approx([2.0, 2.0]) and without[:2] == pytest.approx([8.0, 8.0])
+
+
+BOUNCE_REFLECTED_HARNESS = """
+RWStructuredBuffer<float4> cases;
+RWStructuredBuffer<float4> results;
+THE_READ
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {
+    for (int at = 0; at < THE_COUNT; at++) {
+        float4 one = cases[at];
+        results[at] = float4(bounce_reflected(float3(one.x, one.x, one.x), one.y, one.z, one.w).r, 0.0, 0.0, 0.0);
+    }
+}
+"""
+
+
+def test_a_rough_surface_reflects_the_bounced_light_where_the_dome_is_hidden(tmp_path: Path):
+    # The bounced light, the share of the sky left, how squarely the surface is seen and its roughness.
+    cases = [(0.6, 0.0, 1.0, 0.8), (0.6, 0.25, 0.5, 1.0), (0.6, 1.0, 1.0, 0.8), (0.6, 0.0, 1.0, 0.2), (-0.1, 0.25, 0.5, 1.0)]
+    boxed_in, by_a_window, in_the_open, smooth, darker_than_the_average = (
+        each[0]
+        for each in evaluated_on_the_cpu(tmp_path, BOUNCE_REFLECTED_HARNESS.replace("THE_READ", BOUNCE_REFLECTED_SLANG), cases, len(cases))
+    )
+
+    assert boxed_in == pytest.approx(0.6, abs=0.01), "all its reflection is of what is around it"
+    assert by_a_window == pytest.approx(0.6, abs=0.02), "as much as it scatters, where no more of the sky shows"
+    assert in_the_open == 0.0 and smooth == 0.0 and darker_than_the_average == 0.0

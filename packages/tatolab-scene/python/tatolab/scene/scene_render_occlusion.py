@@ -362,6 +362,17 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 }}
 """
 
+#: What occludes a surface's sky, as its glossy reflection takes it.
+SPECULAR_OCCLUSION_SLANG = """// How much of the dome's light a surface `visible` of the sky reflects towards the eye, seen at
+// `n_dot_v` with GGX's `alpha`, the roughness squared: a glossy reflection's lobe mostly passes
+// above what occludes the sky around it, so it is dimmed less than the light the surface
+// scatters, the less the smoother the surface and the more squarely it is seen (Lagarde and de
+// Rousiers, "Moving Frostbite to Physically Based Rendering", 2014), and never more.
+float specular_occlusion(float n_dot_v, float visible, float alpha) {
+    return max(visible, saturate(pow(saturate(n_dot_v) + visible, exp2(-16.0 * alpha - 1.0)) - 1.0 + visible));
+}
+"""
+
 #: The surfaces' reading of the occlusion at its pixel, inserted with its binding's number in
 #: place of `THE_AMBIENT_OCCLUSION_BINDING_NUMBER`.
 AMBIENT_OCCLUSION_READ_SLANG = f"""

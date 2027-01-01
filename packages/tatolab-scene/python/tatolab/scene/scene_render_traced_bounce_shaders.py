@@ -30,6 +30,8 @@ from .scene_render_bounce import (
 )
 from .scene_render_frame_passes import HDR_BRIGHTEST
 from .scene_render_lights_at_hand import LIGHTS_AT_HAND_BINDING
+from .scene_render_occlusion import SPECULAR_OCCLUSION_SLANG
+from .scene_render_reflections import ROUGHNESS_FADED_BY, ROUGHNESS_FADING_FROM
 from .scene_render_what_rays_meet import (
     RAYS_BROUGHT_BACK_BINDING,
     RAYS_MET_BINDING,
@@ -171,6 +173,19 @@ MOST_FRAMES_OF_THE_SKY = 16
 #: where it sees the sky, and takes it as if it saw all of it.
 SEES_MOST_OF_THE_SKY = 0.9
 
+#: The bounced light a rough surface reflects to the eye.
+BOUNCE_REFLECTED_SLANG = f"""
+{SPECULAR_OCCLUSION_SLANG}
+// What hides the dome from a rough surface's reflection, all but the share `sky` of it, sends the
+// reflection the `light` it bounces onto the surface, as much from every way. A smooth surface shows
+// what its own rays meet instead.
+float3 bounce_reflected(float3 light, float sky, float n_dot_v, float roughness) {{
+    float hidden = 1.0 - specular_occlusion(n_dot_v, sky, roughness * roughness);
+    return max(light, 0.0) * min(hidden / max(1.0 - sky, 1e-3), 1.0)
+         * smoothstep({ROUGHNESS_FADING_FROM}, {ROUGHNESS_FADED_BY}, roughness);
+}}
+"""
+
 #: Averages what the rays bring back this frame into what those of the frames before did for the same
 #: surface, and adds the light of the glowing objects, as the scan of the picture does.
 BOUNCE_OVER_THE_FRAMES_FRAGMENT_SLANG = (
@@ -185,6 +200,7 @@ BOUNCE_OVER_THE_FRAMES_FRAGMENT_SLANG = (
 }};
 {GLOWING_OBJECTS_READ_SLANG}
 {ORDER_IN_ITS_BLOCK_SLANG}
+{BOUNCE_REFLECTED_SLANG}
 struct OverTheFrames {{
     float4 bounced : SV_Target0;
     float4 shine : SV_Target1;
@@ -258,10 +274,12 @@ OverTheFrames main(float4 position : SV_Position) {{
     float3 from_the_sky = from_the_domes_images.rgb * sky.rgb * (1.0 - smoothstep({SEES_MOST_OF_THE_SKY}, 1.0, sky.a));
 
     float3 v = direction.w > 0.5 ? normalize(origin.xyz - p) : -normalize(direction.xyz);
+    float roughness = roughness_held(normal_and_roughness.w);
     float3 shine;
-    float3 glow = light_of_the_glowing_objects(p, n, v, roughness_held(normal_and_roughness.w), depth,
+    float3 glow = light_of_the_glowing_objects(p, n, v, roughness, depth,
                                                order_in_its_block(uint2(at_half)), shine);
     found.bounced = float4(min(light + from_the_sky + glow, {HDR_BRIGHTEST!r}), sky.a);
+    shine += bounce_reflected(light + from_the_sky, sky.a, dot(n, v), roughness);
     found.shine.rgb = min(shine, {HDR_BRIGHTEST!r});
     return found;
 }}

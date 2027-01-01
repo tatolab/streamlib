@@ -599,7 +599,7 @@ float unlike_what_the_bounce_was_found_for(int2 at, float depth) {{
 // view, rather than for no picture, or for another surface at the pixel, and the pixel it was found
 // at: along an edge, where the pixel holds what is beside the surface, the one of those around it
 // most like the surface in depth.
-bool bounce_was_found_for(float4 position, float depth, out int2 at) {{
+bool look_for_the_bounce(float4 position, float depth, out int2 at) {{
     at = int2(position.xy);
     uint width, height;
     {BOUNCED_LIGHT_BINDING}.GetDimensions(width, height);
@@ -616,6 +616,20 @@ bool bounce_was_found_for(float4 position, float depth, out int2 at) {{
         at = there;
     }}
     return unlike <= {UNLIKE_ALONG_AN_EDGE} * depth;
+}}
+
+// The same, looked for once however often a fragment asks.
+static float bounce_looked_for_at_depth = -1.0;
+static int2 bounce_found_at;
+static bool bounce_is_found;
+
+bool bounce_was_found_for(float4 position, float depth, out int2 at) {{
+    if (bounce_looked_for_at_depth != depth) {{
+        bounce_is_found = look_for_the_bounce(position, depth, bounce_found_at);
+        bounce_looked_for_at_depth = depth;
+    }}
+    at = bounce_found_at;
+    return bounce_is_found;
 }}
 
 // The light bounced onto that surface, and in alpha the share of its hemisphere the surfaces
