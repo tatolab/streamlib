@@ -19,6 +19,7 @@ __all__ = [
     "JOINT_POSE_NAMESPACE",
     "DrawingTextures",
     "SceneStage",
+    "compressed_images",
     "default_prim_of",
     "editable_material_inputs",
     "first_visible_camera",
@@ -475,6 +476,16 @@ class DrawingTextures:
     def path_of_mesh(self, index: int) -> str | None:
         """The path of the mesh whose corners name `index`, as the pick pass draws `index + 1`;
         `None` for an index no mesh has."""
+
+
+def compressed_images(
+    textures: DrawingTextures, indices: "list[int]", kept_in: "str | Path"
+) -> "list[tuple[int, int, bytes] | None]":
+    """Each image of `textures` that `indices` name, compressed for a graphics card that samples
+    BC7: `(blocks_across, rows_of_blocks, blocks)`, 16 bytes a block, every mip level's after the
+    level before's; `None` for an image better uploaded as its texels. Compressed over every core
+    of the machine and kept in the folder `kept_in`, which an image compressed before is read from.
+    Raises `IndexError` for an index past the images."""
 
 
 def meshes_laid_out(

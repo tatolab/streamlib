@@ -528,7 +528,10 @@ impl HostVulkanDevice {
             unsafe { instance.get_physical_device_features(physical_device) };
         let counts_the_work_of_passes =
             served_device_features.pipeline_statistics_query == vk::TRUE;
+        let samples_block_compressed_textures =
+            served_device_features.texture_compression_bc == vk::TRUE;
         let enabled_device_features = vk::PhysicalDeviceFeatures::builder()
+            .texture_compression_bc(samples_block_compressed_textures)
             .pipeline_statistics_query(counts_the_work_of_passes)
             .shader_storage_image_read_without_format(true)
             .shader_storage_image_write_without_format(true)
@@ -800,6 +803,7 @@ impl HostVulkanDevice {
             resets_queries_from_the_host,
             counts_the_work_of_passes,
             shades_tiles_at_rates_of_their_own,
+            samples_block_compressed_textures,
             queue_submissions_timed_for_a_recording: Default::default(),
             itself: Default::default(),
             has_ray_tracing_pipeline,

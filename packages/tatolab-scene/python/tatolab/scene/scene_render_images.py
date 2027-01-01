@@ -4,14 +4,15 @@
 """The images a Scene Render reads its materials' and lights' textures from, each its own
 texture at its own resolution, with its mip chain.
 
-Each image the drawing reads is written into a texture the CPU reaches, drawn into level 0 of a
-texture with a full mip chain, and the engine fills the levels below it, so a texture seen from
-far away or at a grazing angle is read from the level its pixels cover and does not shimmer. An
-image is uploaded once, the first time a drawing reads its path, and kept while drawings go on
-reading it. The shaders read the images as an array of `MOST_IMAGES` textures, each element the
-image the records name by that index, bound twice: through a sampler that repeats and one that
-clamps. A draw binds only the drawing's images, or one white texel for a drawing of none, and
-the engine fills the elements past them with the first, which no record names.
+Each image has a full mip chain, so a texture seen from far away or at a grazing angle is read from
+the level its pixels cover and does not shimmer. An eight-bit image is kept compressed, every level
+of it copied in, where the card samples compressed images. Any other is written into a texture the
+CPU reaches and drawn into level 0, and the engine fills the levels below it. An image is uploaded
+once, the first time a drawing reads its path, and kept while drawings go on reading it. The shaders
+read the images as an array of `MOST_IMAGES` textures, each element the image the records name by
+that index, bound twice: through a sampler that repeats and one that clamps. A draw binds only the
+drawing's images, or one white texel for a drawing of none, and the engine fills the elements past
+them with the first, which no record names.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from typing import Any
 import numpy
 
 from . import _native
+from .scene_render_compressed_images import Blocks, CompressedImages, uploaded_compressed
 
 #: The numpy type of each channel of an image, by the texture format the drawing names for it.
 IMAGE_CHANNEL_TYPES = {"rgba8_unorm": numpy.uint8, "rgba16_float": numpy.float16}
@@ -124,6 +126,7 @@ class UploadedImages:
 
     def __init__(self, kernels: ImageKernels) -> None:
         self._kernels = kernels
+        self._compressed = CompressedImages()
         self._by_path: "dict[tuple[int, str], Any]" = {}
         self._white: Any = None
 
@@ -136,11 +139,13 @@ class UploadedImages:
         # Keyed by the stage too: another stage decodes its files afresh, so the same path may
         # hold other texels there.
         keys = [(textures.stage_number, path) for path in textures.image_paths[: _native.DrawingTextures.MOST_IMAGES]]
+        # By its key, so a path the records name twice is uploaded once.
+        new = {key: index for index, key in enumerate(keys) if key not in self._by_path}
         uploaded_now: "dict[tuple[int, str], Any]" = {}
         try:
-            for index, key in enumerate(keys):
-                if key not in self._by_path and key not in uploaded_now:
-                    uploaded_now[key] = self._upload(gpu, textures, index)
+            compressed = self._compressed.blocks_of(gpu, textures, list(new.values()))
+            for key, index in new.items():
+                uploaded_now[key] = self._upload(gpu, textures, index, compressed.pop(index, None))
         except BaseException:
             # The images held stay held, so the drawing drawn last keeps drawing.
             for held in uploaded_now.values():
@@ -152,10 +157,12 @@ class UploadedImages:
         images = [self._by_path[key] for key in keys]
         return images or [self._the_white_texel(gpu)]
 
-    def _upload(self, gpu: Any, textures: Any, index: int) -> Any:
-        """Image `index` of `textures` drawn into level 0 of a texture with its full chain, the
-        engine filling the levels below."""
+    def _upload(self, gpu: Any, textures: Any, index: int, blocks: "Blocks | None") -> Any:
+        """Image `index` of `textures` as a texture with its full chain: of its `blocks`, or where
+        it has none, of its texels drawn into level 0, the engine filling the levels below."""
         width, height, texture_format = textures.image(index)
+        if blocks is not None:
+            return uploaded_compressed(gpu, width, height, full_mip_chain(width, height), blocks)
         texels = textures.image_texels(index)
         if (width, height) == (1, 1):
             # Held as 2x2, so it has a chain of two levels: a texture with a chain stays in the

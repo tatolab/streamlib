@@ -160,6 +160,18 @@ class TextureStandIn:
     def unlock(self) -> None:
         self.locked = self.locked_for_writing = False
 
+    def fill_every_level_with_the_blocks_of(self, source: "TextureStandIn") -> None:
+        """What the engine makes of a copy into a block-compressed texture: a pixel of `source` is a
+        block, those of each level after the level before's."""
+        levels = [(max(self.width >> level, 1), max(self.height >> level, 1)) for level in range(self.mip_level_count)]
+        in_blocks = [((width + 3) // 4, (height + 3) // 4) for width, height in levels]
+        across = in_blocks[0][0]
+        rows = -(-sum(width * height for width, height in in_blocks) // across)
+        assert (source.width, source.height, source.format) == (across, rows, "rgba32_float")
+        assert set(self.usage) == {"texture_binding", "copy_dst"}, "nothing draws into blocks"
+        self.blocks = source.pixels.tobytes()
+        self.writes += 1
+
     def close(self) -> None:
         self.closed = True
 
@@ -373,6 +385,9 @@ class GpuStandIn:
         destination.copied_from = source_surface_id
         if source_surface_id in self.pixel_buffers:
             source = self.pixel_buffers[source_surface_id]
+            if destination.format == "bc7_unorm":
+                destination.fill_every_level_with_the_blocks_of(source)
+                return
             assert (source.width, source.height, source.format) == (
                 destination.width,
                 destination.height,

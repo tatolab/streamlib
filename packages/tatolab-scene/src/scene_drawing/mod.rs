@@ -11,6 +11,7 @@ pub(crate) mod blend_shapes;
 mod bound_geometry;
 mod built_in_shapes;
 mod camera_cards;
+pub mod compressed_textures;
 mod decoded_textures;
 mod drawn_materials;
 mod drawn_meshes;

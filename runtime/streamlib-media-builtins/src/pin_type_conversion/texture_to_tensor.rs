@@ -105,7 +105,10 @@ pub fn tensor_element_and_channels_of_one_pixel(
             "float16"
         }
         TextureFormat::Rgba32Float | TextureFormat::R32Float => "float32",
-        TextureFormat::Nv12 | TextureFormat::Depth32Float => return None,
+        TextureFormat::Nv12
+        | TextureFormat::Depth32Float
+        | TextureFormat::Bc7Unorm
+        | TextureFormat::Bc5Unorm => return None,
     };
     Some((element, u64::from(format.channel_count()?)))
 }

@@ -106,14 +106,15 @@ pub const CUBE_FACE_COUNT: u32 = 6;
 
 /// Whether a texture of this format, level count and shape stays in the
 /// process that allocates it: a depth texture is one pass's own attachment,
-/// and a mip chain or a cube is sampled and filled only by that process's
-/// kernels, so none of them takes exportable memory or crosses a process.
+/// a mip chain or a cube is sampled and filled only by that process's
+/// kernels, and a block-compressed texture is only sampled, so none of them
+/// takes exportable memory or crosses a process.
 pub fn texture_never_crosses_a_process(
     format: TextureFormat,
     mip_level_count: u32,
     shape: TextureShape,
 ) -> bool {
-    format.is_depth() || mip_level_count > 1 || !shape.is_flat()
+    format.is_depth() || format.is_block_compressed() || mip_level_count > 1 || !shape.is_flat()
 }
 
 /// The number of mip levels in a full chain for a `width` x `height`
@@ -171,8 +172,9 @@ impl<'a> TextureDescriptor<'a> {
     /// Refuse a mip level count or a shape this texture cannot have: no
     /// level at all, more levels than the full chain halving down to 1x1, a
     /// chain or a cube on a multi-planar format, whose planes have neither
-    /// levels nor faces of their own, a cube whose faces are not square, and
-    /// shading rates in anything but one flat image.
+    /// levels nor faces of their own, a cube whose faces are not square,
+    /// shading rates in anything but one flat image, and a block-compressed
+    /// format in anything but a flat image copied into and sampled.
     pub(crate) fn refuse_a_mip_level_count_or_shape_the_texture_cannot_have(
         &self,
     ) -> crate::core::Result<()> {
@@ -219,6 +221,19 @@ impl<'a> TextureDescriptor<'a> {
                 self.label.unwrap_or("(unlabeled)")
             )));
         }
+        if self.format.is_block_compressed()
+            && !(self.shape.is_flat()
+                && TextureUsages::EVERY_USAGE_A_BLOCK_COMPRESSED_TEXTURE_MAY_CARRY
+                    .contains(self.usage))
+        {
+            return Err(crate::core::Error::GpuError(format!(
+                "texture {}: {} is block-compressed, and a block-compressed texture is one flat \
+                 image that is copied into and sampled; nothing renders into it or writes it as \
+                 a storage image",
+                self.label.unwrap_or("(unlabeled)"),
+                self.format.wire_name()
+            )));
+        }
         if let TextureShape::Volume { depth } = self.shape {
             if depth == 0 {
                 return Err(crate::core::Error::GpuError(format!(
@@ -249,10 +264,10 @@ impl<'a> TextureDescriptor<'a> {
         Ok(())
     }
 
-    /// Refuse more than one mip level, or a cube, for a texture shared across
-    /// processes or APIs, naming the path that shares it: an importer sees
-    /// one flat image, so a texture shared that way has one level and one
-    /// layer.
+    /// Refuse more than one mip level, a cube, or a block-compressed format
+    /// for a texture shared across processes or APIs, naming the path that
+    /// shares it: an importer sees the pixels of one flat image, so a texture
+    /// shared that way has one level and one layer.
     pub(crate) fn refuse_a_mip_chain_or_cube_on_a_shared_texture(
         &self,
         sharing_path: &str,
@@ -262,6 +277,15 @@ impl<'a> TextureDescriptor<'a> {
                 "texture {}: is a cube, and a texture shared across processes or APIs \
                  ({sharing_path}) is one flat image; cubes are device-local textures",
                 self.label.unwrap_or("(unlabeled)")
+            )));
+        }
+        if self.format.is_block_compressed() {
+            return Err(crate::core::Error::GpuError(format!(
+                "texture {}: {} is block-compressed, and a texture shared across processes or \
+                 APIs ({sharing_path}) holds pixels an importer reads; block-compressed \
+                 textures are device-local",
+                self.label.unwrap_or("(unlabeled)"),
+                self.format.wire_name()
             )));
         }
         if self.mip_level_count > 1 {

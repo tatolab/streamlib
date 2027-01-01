@@ -4,6 +4,7 @@
 //! Render Hardware Interface (RHI) - Platform-agnostic GPU abstraction.
 
 pub mod blitter;
+mod blocks_of_every_mip_level;
 mod buffer;
 mod color_converter;
 #[cfg(test)]
@@ -55,6 +56,7 @@ pub use crate::vulkan::rhi::{
     texture_format_the_image_to_image_kernel_samples, the_image_to_image_kernel_samples_as_stored,
 };
 pub use blitter::RhiBlitter;
+pub(crate) use blocks_of_every_mip_level::BlocksOfEveryMipLevel;
 pub use buffer::{Buffer, BufferUsages};
 pub use color_converter::{
     COLOR_CONVERTER_PUSH_CONSTANT_SIZE, ColorConverterPushConstants, RhiColorConverter,

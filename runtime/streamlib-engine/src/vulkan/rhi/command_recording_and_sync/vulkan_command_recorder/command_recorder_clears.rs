@@ -64,6 +64,12 @@ impl RhiCommandRecorderInner {
             ));
         }
         let format = texture.format();
+        if format.is_block_compressed() {
+            return Err(refusal(format!(
+                "{} is block-compressed, and no clear writes its blocks; copy them in instead",
+                format.wire_name()
+            )));
+        }
         let is_depth = format.is_depth();
         if is_depth != matches!(value, WholeTextureClearedTo::Depth(_)) {
             return Err(refusal(format!(

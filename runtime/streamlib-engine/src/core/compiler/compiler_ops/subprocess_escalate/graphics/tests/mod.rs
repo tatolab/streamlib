@@ -60,6 +60,7 @@ mod a_batch_s_reply_splits_its_time_tests;
 mod a_batch_writing_a_shared_storage_buffer_tests;
 #[cfg(target_os = "linux")]
 mod a_batch_written_before_its_queue_signal_lands_tests;
+mod a_block_compressed_texture_tests;
 #[cfg(target_os = "linux")]
 mod a_checkout_is_answered_once_its_surface_is_written_tests;
 #[cfg(target_os = "macos")]

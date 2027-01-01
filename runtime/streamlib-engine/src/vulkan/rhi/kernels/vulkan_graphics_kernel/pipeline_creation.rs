@@ -169,10 +169,10 @@ pub(super) fn create_graphics_pipeline_with_cache(
     pipeline_cache_directory_of_its_project: Option<&Path>,
     shades_tiles_at_rates_of_their_own: bool,
 ) -> Result<vk::Pipeline> {
-    // Reject NV12 as a color attachment (planar-format output is not a
-    // graphics-pipeline target).
+    // Reject NV12 and block-compressed formats as color attachments (neither
+    // planes nor blocks are a graphics-pipeline target).
     for (i, fmt) in state.attachment_formats.color.iter().enumerate() {
-        if matches!(fmt, TextureFormat::Nv12) || fmt.is_depth() {
+        if matches!(fmt, TextureFormat::Nv12) || fmt.is_depth() || fmt.is_block_compressed() {
             return Err(Error::GpuError(format!(
                 "Graphics kernel '{label}': color attachment {i} format {fmt:?} is not a valid render target"
             )));

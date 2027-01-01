@@ -39,6 +39,12 @@ impl HostVulkanDevice {
         self.shades_tiles_at_rates_of_their_own
     }
 
+    /// Whether the device samples block-compressed (BC) textures; where not,
+    /// a texture of such a format is refused at its creation.
+    pub(crate) fn samples_block_compressed_textures(&self) -> bool {
+        self.samples_block_compressed_textures
+    }
+
     /// Whether frames can cross as DMA-BUF; never on a software device.
     pub fn supports_dma_buf_export(&self) -> bool {
         self.supports_dma_buf_export

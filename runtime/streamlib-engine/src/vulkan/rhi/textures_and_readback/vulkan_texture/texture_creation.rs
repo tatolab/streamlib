@@ -164,6 +164,15 @@ impl HostVulkanTexture {
                 vulkan_device.name()
             )));
         }
+        if desc.format.is_block_compressed() && !vulkan_device.samples_block_compressed_textures() {
+            return Err(Error::GpuError(format!(
+                "texture {}: {} is block-compressed, which this device ({}) does not sample \
+                 (textureCompressionBC); upload the picture uncompressed instead",
+                desc.label.unwrap_or("(unlabeled)"),
+                desc.format.wire_name(),
+                vulkan_device.name()
+            )));
+        }
         let vk_format = texture_format_to_vk(desc.format);
         let holds_shading_rates = desc.usage.contains(TextureUsages::SHADING_RATE)
             && vulkan_device.shades_tiles_at_rates_of_their_own();
