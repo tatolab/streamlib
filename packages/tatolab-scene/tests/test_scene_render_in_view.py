@@ -33,9 +33,11 @@ ALONG_MINUS_Z = (
 )
 
 
-def meshes_of(*meshes: "tuple[int, int, tuple[float, ...]]") -> MeshesShown:
+def meshes_of(
+    *meshes: "tuple[int, int, tuple[float, ...]]", simpler: "tuple[tuple[float, ...], ...]" = ()
+) -> MeshesShown:
     """The meshes of a drawing, each its first corner, where it is shown and its box's middle and
-    half its widths."""
+    half its widths, then the `simpler` ones."""
     first_corners, shown, boxes = zip(*meshes) if meshes else ((), (), ())
     held = MeshesShown()
     held.take_up(
@@ -45,6 +47,7 @@ def meshes_of(*meshes: "tuple[int, int, tuple[float, ...]]") -> MeshesShown:
                 bytes(shown),
                 numpy.array(boxes, dtype="<f8").tobytes(),
                 bytes(8 * len(first_corners)),
+                numpy.array(simpler, dtype="<f8").tobytes(),
             ],
             vertices_generation=1,
             vertex_of_each_corner=b"",
@@ -217,3 +220,77 @@ def test_each_pass_of_the_scene_leaves_out_the_mesh_behind_the_camera(tmp_path: 
     for label in ("scene-render-depth", "scene-render-color"):
         assert drawn_by(kernel_labeled(ctx, label).draws[0]) == [0, 1, 2], label
     assert [drawn_by(draw) for draw in matte_kernel(ctx).draws] == [[0, 1, 2]]
+
+
+#: A ball of two simpler ones, 10 away and as good as at the eye, each step farther off it.
+A_BALL = (0, IN_ITS_BOX, (0.0, 0.0, -11.0, 1.0, 1.0, 1.0))
+SIMPLER_BALLS = ((0.0, 24.0, 6.0, 5e-4), (0.0, 30.0, 3.0, 5e-3))
+
+
+def moved_away(by: float) -> Any:
+    """`ALONG_MINUS_Z` from an eye `by` farther back."""
+    return (tuple((*row[:3], row[3] - by * row[2]) for row in ALONG_MINUS_Z[0]), *ALONG_MINUS_Z[1:])
+
+
+@pytest.mark.parametrize(("by", "steps"), [(-9.5, 0), (0.0, 1), (20.0, 2)])
+def test_a_mesh_is_drawn_the_simpler_the_farther_it_stands(by: float, steps: int):
+    meshes = meshes_of(A_BALL, (12, IN_ITS_BOX, A_BALL[2]), simpler=SIMPLER_BALLS)
+
+    assert meshes.seen_through(moved_away(by))[2].tolist() == [steps, 0, 0]
+
+
+def test_a_mesh_shown_anywhere_is_drawn_as_it_is():
+    meshes = meshes_of((0, ANYWHERE, A_BALL[2]), simpler=SIMPLER_BALLS)
+
+    assert meshes.seen_through(moved_away(50.0))[2].tolist() == [0, 0]
+
+
+def test_every_view_s_draws_hold_the_one_as_simple_as_it_is_drawn():
+    meshes = meshes_of(A_BALL, (12, IN_ITS_BOX, A_BALL[2]), simpler=SIMPLER_BALLS)
+    # As the depth pass holds them, all corners in order, and as a material's draw does.
+    for nearest_first, given in ((True, [(0, 33)]), (False, meshes.pieces.with_the_simpler([(0, 12)]))):
+        gpu, ranges = StandInGpu(), RangesInView(nearest_first)
+        count = sum(each for _, each in given)
+        expected = {0.0: [*range(24, 30)], 20.0: [30, 31, 32], -9.5: [*range(12)]}
+        for by, ball in expected.items():
+            ranges.take_up(gpu, meshes, given, moved_away(by))
+            drawn = corners_drawn(gpu.index_buffers[0], given, ranges.which_ranges(0, count))
+            assert sorted(set(drawn) - set(range(12, 24))) == ball
+            assert (set(range(12, 24)) <= set(drawn)) == nearest_first
+
+
+def test_the_simpler_ones_of_whole_meshes_among_the_runs_come_after_them():
+    meshes = meshes_of(A_BALL, (12, IN_ITS_BOX, A_BALL[2]), simpler=(*SIMPLER_BALLS, (12.0, 33.0, 3.0, 1e-3)))
+
+    assert meshes.pieces.with_the_simpler([(12, 12)]) == [(12, 12), (33, 3)]
+    assert meshes.pieces.with_the_simpler([(0, 24)]) == [(0, 24), (24, 6), (30, 3), (33, 3)]
+
+
+A_FINE_BALL = """#usda 1.0
+( upAxis = "Y" )
+def Camera "Camera" { }
+def Sphere "Ball" {
+    double radius = 1
+    double3 xformOp:translate = (0, 0, -DISTANCE)
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+}
+"""
+
+
+def test_the_depth_and_the_color_of_a_far_ball_are_of_the_same_simpler_one(tmp_path: Path):
+    drawn = {}
+    for distance in (3, 60):
+        scene = tmp_path / f"scene-{distance}.usda"
+        scene.write_text(A_FINE_BALL.replace("DISTANCE", str(distance)))
+        each_frame, ctx, states, _, _ = a_scene_render()
+        states.waiting.append(SceneState(str(scene)))
+        each_frame(ctx)
+        of_each = [
+            drawn_by(kernel_labeled(ctx, "scene-render-depth").draws[0]),
+            drawn_by(kernel_labeled(ctx, "scene-render-color").draws[0]),
+            *[drawn_by(draw) for draw in matte_kernel(ctx).draws],
+        ]
+        assert all(sorted(each) == sorted(of_each[0]) for each in of_each)
+        drawn[distance] = len(of_each[0])
+
+    assert 0 < drawn[60] < drawn[3] / 2

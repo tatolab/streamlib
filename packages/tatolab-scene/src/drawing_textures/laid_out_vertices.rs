@@ -18,6 +18,7 @@ use super::displaced_surfaces::{
     front_of,
 };
 use super::posed_meshes::PosedCorners;
+use super::simpler_meshes::{SimplerMeshes, ToSimplify};
 use super::vertices_shared::{Shares, vertex_of_each_corner};
 use super::{DrawnGridKind, FLOATS_PER_CORNER, Texel, corner_count, faces_drawn, is_see_through};
 use crate::scene_drawing::{CornersReadFor, DrawnMesh, SceneDrawing, UpAxis};
@@ -111,6 +112,10 @@ pub struct Vertices {
     pub floats: Vec<f32>,
     /// The vertex each corner is drawn as, by its index: the first corner that holds the same.
     pub vertex_of_each_corner: Vec<u32>,
+    /// The meshes of many triangles again in fewer, but those drawn see-through, whose triangles lie
+    /// over each other in order, those read by their corners' indices, and those whose points stand
+    /// apart only once a height map, blend shapes or the picture's face move them.
+    pub simpler: SimplerMeshes,
     pub generation: u64,
     /// The second texture coordinates of the grids whose materials read a second set, which few do:
     /// two corners to a texel, in the order the grid's corners are laid out.
@@ -192,18 +197,35 @@ impl Vertices {
             (grid.corners.clone(), shares)
         });
         let vertex_of_each_corner = vertex_of_each_corner(&floats, shared);
-        let generation = match earlier {
+        let to_simplify: Vec<ToSimplify> = (grids.iter().zip(drawn).enumerate())
+            .filter(|(index, (grid, (mesh, kind)))| {
+                *index < first_see_through
+                    && matches!(kind, DrawnGridKind::Mesh)
+                    && mesh.blend_shapes.is_none()
+                    && grid.second_coordinates_at.is_none()
+                    && grid.displacement.is_none()
+            })
+            .map(|(_, (grid, (mesh, _)))| ToSimplify {
+                corners: grid.corners.clone(),
+                double_sided: mesh.double_sided,
+            })
+            .collect();
+        let (generation, simpler) = match earlier {
             Some(earlier)
                 if earlier.vertex_of_each_corner == vertex_of_each_corner
                     && earlier.floats == floats =>
             {
-                earlier.generation
+                (earlier.generation, earlier.simpler.clone())
             }
-            _ => VERTICES_LAID_OUT.fetch_add(1, Ordering::Relaxed),
+            _ => (
+                VERTICES_LAID_OUT.fetch_add(1, Ordering::Relaxed),
+                SimplerMeshes::of(&floats, &to_simplify),
+            ),
         };
         Arc::new(Self {
             floats,
             vertex_of_each_corner,
+            simpler,
             generation,
             second_coordinates: second_coordinates.into(),
             grids,
@@ -271,10 +293,12 @@ fn lay_out_corners(
             &*mesh.tangents,
         ),
     };
-    // The point of its mesh each corner is at, or the way a corner its heights move goes.
+    // The point of its mesh each corner is at where a skin or blend shapes move it, the way a corner
+    // its heights move goes, or 0, so corners of two points that hold the same are one vertex.
     let points: &[u32] = match divided {
         Some(DividedCorners { moved_along, .. }) => moved_along,
-        None => &mesh.corner_points,
+        None if mesh.skin.is_some() || mesh.blend_shapes.is_some() => &mesh.corner_points,
+        None => &[],
     };
     let mut local_bounds = Range3d::EMPTY;
     for (layout, &faces) in faces_to_draw.iter().enumerate() {

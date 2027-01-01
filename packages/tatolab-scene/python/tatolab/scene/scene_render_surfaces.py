@@ -93,13 +93,14 @@ CardsLaidOver = Callable[["tuple[int, int]"], "list[FramePass]"]
 @dataclass(eq=False)
 class _Draw:
     """One draw of surfaces of one kind: each surface by its material's index, the corners drawn in
-    order, whether the light behind it is copied ahead of it, the instanced object it draws the
+    order, those `held` in the index buffer for it, its simpler meshes' after them, whether the light behind it is copied ahead of it, the instanced object it draws the
     copies of, where it does, and the place it is laid over in, for see-through surfaces of the
     scene itself, which says what it draws each frame."""
 
     kind: SurfaceKind
     rows: "dict[int, dict[str, Any]]" = field(default_factory=dict)
     corners: "list[tuple[int, int]]" = field(default_factory=list)
+    held: "list[tuple[int, int]]" = field(default_factory=list)
     copied_before: bool = False
     copies_of: "int | None" = None
     place: "Place | None" = None
@@ -686,7 +687,9 @@ class SurfacesSeen:
         planned_anew, places = not self._corners_written, self._places.places
         assert self._seen_of is not None
         if planned_anew:
-            self._runs_in_view = [run for draw in self._draws for run in draw.corners]
+            for draw in self._draws:
+                draw.held = draw.corners if draw.copies_of is not None else self._seen_of[0].pieces.with_the_simpler(draw.corners)
+            self._runs_in_view = [run for draw in self._draws for run in draw.held]
             self._index_buffer_holding(gpu, [*self._runs_in_view, *(run for place in places for run in place.corners), *self._far_sides], self._seen_of[0].vertex_of.vertices)
             self._corners_written = True
         if self._draws:
@@ -753,13 +756,10 @@ class SurfacesSeen:
 
     def _drawn_with(self, gpu: Any, draw: _Draw, taken: _TakenByEveryDraw, first_index: int) -> _Drawn:
         """The pass of `draw`: the one it had while it is drawn with the same."""
-        index_count = sum(count for _, count in draw.corners)
+        index_count = sum(count for _, count in draw.held)
         # A copy stands elsewhere than its object's mesh, so what the view sees of that says nothing.
-        always_drawn = draw.copies_of is not None or draw.place is not None
-        in_view = None if always_drawn else self.ranges_in_view.drawn_from(first_index, index_count)
-        made_with = (
-            taken, self._surfaces.kernel(gpu, draw), self._index_buffer, (first_index, index_count), in_view, self._values_from
-        )
+        in_view = self.ranges_in_view.drawn_from(first_index, index_count) if draw.copies_of is None and draw.place is None else None
+        made_with = (taken, self._surfaces.kernel(gpu, draw), self._index_buffer, (first_index, index_count), in_view, self._values_from)
         if draw.drawn is None or draw.drawn.made_with != made_with:
             draw.drawn = self._drawn(draw, made_with)
         return draw.drawn

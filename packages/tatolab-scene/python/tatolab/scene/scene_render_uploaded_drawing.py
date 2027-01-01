@@ -197,7 +197,7 @@ class UploadedDrawing:
         write takes as long as it is large, and a scene has millions of corners."""
         self._take_up_the_vertices_shared(textures)
         held = self._held[name]
-        runs = corners_in_order(max(textures.corner_count, 3), see_through_farthest_first(textures.see_through, view))
+        runs = corners_in_order(len(self._vertex_of.vertices), see_through_farthest_first(textures.see_through, view))
         ordered = textures.see_through
         self._ordered[name] = (min((first for first, *_ in ordered), default=0), sum(count for _, count, _ in ordered))
         at, changed = what_changed(self._written.get(name, []), runs)
@@ -213,7 +213,7 @@ class UploadedDrawing:
         corners, end = sum(count for _, count in self._written[name]), sum(whole)
         runs = [run for run in ((0, whole[0]), whole, (end, corners - end)) if run[1]]
         ranges.take_up(gpu, meshes, runs, view, whole)
-        return ranges.drawn_from(0, corners)
+        return {**ranges.drawn_from(0, corners), "index_count": corners}
 
     def ranges_in_view(self, name: str) -> RangesInView:
         """The ranges `in_view` draws the index buffer `name` by."""
@@ -266,11 +266,13 @@ class UploadedDrawing:
         # Made here, so a refusal leaves the last drawing drawn. One that fits keeps the order it
         # was last written in, as each view writes its own only where it differs.
         self._take_up_the_vertices_shared(textures)
+        # After the corners laid out, which a draw of the whole drawing draws, those of its simpler meshes.
+        indices = len(self._vertex_of.vertices)
         for name in INDEX_BUFFERS:
-            if name in self._written and self._held[name].byte_size == corners * INDEX_BYTES:
+            if name in self._written and self._held[name].byte_size == indices * INDEX_BYTES:
                 continue
-            as_laid_out = corners_in_order(corners, [])
-            self._buffer(gpu, name, corners * INDEX_BYTES, as_laid_out, lambda: indices_of(as_laid_out, self._vertex_of.vertices), ["index"])
+            as_laid_out = corners_in_order(indices, [])
+            self._buffer(gpu, name, indices * INDEX_BYTES, as_laid_out, lambda: indices_of(as_laid_out, self._vertex_of.vertices), ["index"])
         record_texels = textures.records
         self._keep_the_records_drawn(record_texels)
         records = self._float_texture(gpu, "records", record_texels, textures.record_rows)
