@@ -340,9 +340,12 @@ impl PySceneStage {
         Ok(self.stage.replace_overrides(overrides_usda)?)
     }
 
-    /// Each `(prim, attribute)` that places a prim `overrides_usda` has otherwise than the override
-    /// layer the stage holds, where that is all it changes of the stage, or `None` where anything
-    /// else may change, as for a broken layer.
+    /// See [`scene_stage::SceneStage::move_by_overrides`].
+    fn move_by_overrides(&self, overrides_usda: &str) -> PyResult<bool> {
+        Ok(self.stage.move_by_overrides(overrides_usda)?)
+    }
+
+    /// See [`scene_stage::SceneStage::prims_alone_moved_by_overrides`].
     fn prims_alone_moved_by_overrides(
         &self,
         overrides_usda: &str,
