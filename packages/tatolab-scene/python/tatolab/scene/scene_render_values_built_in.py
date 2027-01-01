@@ -90,7 +90,6 @@ def with_values_built_in(
 
 #: What the shaders read of a scene, by the Slang constant that says whether they do.
 _SUNS_OF_THE_DOME = "THE_DOME_HOLDS_SUNS"
-A_FACES_SHADOW_IS_IN_THE_ATLAS = "A_FACES_SHADOW_IS_IN_THE_ATLAS"
 
 
 def what_it_is_without(textures: Any) -> "frozenset[str]":
@@ -138,10 +137,9 @@ def _written(slang: str, value: Any) -> str:
     return f"{slang}({', '.join(repr(float(number)) for number in value)})"
 
 
-#: The surfaces of one draw: their kind, which of its kernels draws them, each one's material by
-#: its path and what its own shader is written from, and whether rays find every shadow on them a
-#: rect or disk light casts: the picture and the editor view draw the same surfaces in one frame.
-_Drawn = tuple[SurfaceKind, int, "tuple[tuple[str, Any], ...]", bool]
+#: The surfaces of one draw: their kind, which of its kernels draws them, and each one's material by
+#: its path and what its own shader is written from.
+_Drawn = tuple[SurfaceKind, int, "tuple[tuple[str, Any], ...]"]
 
 
 @dataclass
@@ -185,8 +183,6 @@ class ValuesBuiltIn:
         # The drawing drawn, and what its scene is without.
         self._drawing: Any = None
         self._missing: "frozenset[str]" = frozenset()
-        #: Whether rays find the shadow of every rect and disk light on the opaque surfaces drawn next.
-        self.every_face_is_traced = False
         #: The part of the surfaces' shaders to leave out from the next frame on.
         self.left_out: LeftOut = "nothing"
         # The part left out this frame, whether a surface was drawn since the last frame began, whether
@@ -253,12 +249,10 @@ class ValuesBuiltIn:
 
     def _kernel_at_rest(self, gpu: Any, kind: SurfaceKind, number: int, rows: "dict[int, dict[str, Any]]", reading: Any) -> Any:
         built_in = rows.values() if isinstance(kind.shader, MaterialXDocument) else ()
-        traced = self.every_face_is_traced and not kind.see_through
-        missing = self._missing | {A_FACES_SHADOW_IS_IN_THE_ATLAS} if traced else self._missing
-        if not built_in and not missing:
+        if not built_in and not self._missing:
             return reading
-        surface = (kind, number, tuple((row["path"], shader_of(row)) for row in built_in), traced)
-        held, given = self._rested.get(surface), (missing, [row["given"] for row in built_in])
+        surface = (kind, number, tuple((row["path"], shader_of(row)) for row in built_in))
+        held, given = self._rested.get(surface), (self._missing, [row["given"] for row in built_in])
         if held is None or held.given != given:
             self._rested[surface] = _Rested(given, time.monotonic())
             return reading
@@ -272,28 +266,26 @@ class ValuesBuiltIn:
             self._asks_no_more = True
             self._made[surface, self._left_out] += 1
             held.asked_at, held.named = time.monotonic(), self._named(surface)
-            held.request = self._asked_for(gpu, surface, rows, missing, held.named)
+            held.request = self._asked_for(gpu, surface, rows, held.named)
         return reading
 
     def _named(self, surface: _Drawn) -> str:
         """What is built into the kernel of the surfaces of one draw, in words."""
-        _kind, _number, materials, _traced = surface
+        _kind, _number, materials = surface
         named = f"the values of {', '.join(path for path, _written_from in materials)}" if materials else "what the scene holds"
         return named if self._left_out == "nothing" else f"{named} but {PARTS[self._left_out].in_words}"
 
-    def _asked_for(
-        self, gpu: Any, surface: "_Drawn", rows: "dict[int, dict[str, Any]]", missing: "frozenset[str]", named: str
-    ) -> Any:
-        kind, number, materials, _traced = surface
+    def _asked_for(self, gpu: Any, surface: "_Drawn", rows: "dict[int, dict[str, Any]]", named: str) -> Any:
+        kind, number, materials = surface
         shader = self._shader_of(kind)
         if materials:
             first, *others = (self._values_of(kind, row) for row in rows.values())
             told_apart_by = {name for name, value in first.items() if any(other[name] != value for other in others)}
             shader = with_values_built_in(shader, first, told_apart_by)
         arguments = self._arguments_of(kind, number)
-        arguments["samplers"] = samplers_read(arguments["samplers"], missing, self._bindings.specular)
+        arguments["samplers"] = samplers_read(arguments["samplers"], self._missing, self._bindings.specular)
         log.info(f"Scene Render builds {named}, which rested, into the shader of {kind.named}")
         return gpu.request_graphics_kernel(
-            fragment_source=reading_none_of(surface_fragment(kind, shader, self._bindings), missing),
+            fragment_source=reading_none_of(surface_fragment(kind, shader, self._bindings), self._missing),
             **{**arguments, "label": f"{arguments['label']} with {named}"},
         )

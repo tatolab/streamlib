@@ -41,8 +41,6 @@ static const uint NO_FACE_TRACED = 0u;
 static const uint THE_REST_TRACED = 1u;
 static const uint EVERY_FACE_TRACED = 2u;
 static uint traced_faces;
-// Whether the shadow of a rect or disk light may be in the shadow atlas: not where rays found every one.
-static const bool A_FACES_SHADOW_IS_IN_THE_ATLAS = true;
 // How much of the light of those lights, scattered and mirrored, arrives.
 static float3 traced_shares[2];
 THE_TRACED_SHADOWS_READ
@@ -82,20 +80,26 @@ float3 radiance_of_a_face<Records : LightRecords>(uint light, float4 kind_intens
 
 // Whether rays found the shadow of the rect or disk light `light`, which casts one.
 bool is_traced<Records : LightRecords>(uint light) {
-    if (Records::texel(light, 3u).w < 0.0) return false;
-    if (!A_FACES_SHADOW_IS_IN_THE_ATLAS) return true;
-    if (traced_faces == NO_FACE_TRACED) return false;
+    if (traced_faces == NO_FACE_TRACED || Records::texel(light, 3u).w < 0.0) return false;
     return traced_faces == EVERY_FACE_TRACED || texel_of(THE_SHADOW_VIEWS, light).x < 0.0;
 }
+
+// Which loop over the lights adds them up: one for a surface rays found the shadow of every face on,
+// which holds nothing of the shadow atlas, and one for the rest, as an opaque surface seen through a
+// see-through one, whose lights' shadows are read there. One loop for both is slower, whether it
+// reads the atlas or not.
+interface ShadowsFound { static bool on_rays_alone(); }
+struct ByRaysAlone : ShadowsFound { static bool on_rays_alone() { return true; } }
+struct InTheAtlasToo : ShadowsFound { static bool on_rays_alone() { return false; } }
 
 // Whether the surface shadows itself beyond what its triangles do, so a light whose
 // shadow rays found is still to be read in that.
 static const bool SHADOWS_ITSELF = false;
 
 // How much of the rect or disk light `light` its shadow leaves, all of it where rays found that.
-float left_by_the_shadow_of_a_face<Records : LightRecords>(uint light) {
+float left_by_the_shadow_of_a_face<Records : LightRecords, Found : ShadowsFound>(uint light) {
     float3 l = way_to_the_face<Records>(light);
-    float left = !A_FACES_SHADOW_IS_IN_THE_ATLAS || is_traced<Records>(light) ? 1.0
+    float left = Found::on_rays_alone() || is_traced<Records>(light) ? 1.0
                : shadow_reaching(light, lit_position, lit_surface_normal, l, Records::texel(light, 2u).xyz);
     return left;
 }
@@ -147,8 +151,10 @@ void find_the_faces_landing_on(float3 n) {
 // Adds to `reaching` what the rect or disk light `light`, read from `Records`, sends a closure as
 // `area_lights_reaching` says, `kept_at` the rect and disk lights before it and `without_shadows`
 // what those not worth their shadow add up to, `to_the_cosine` taking a way to the cosine's space; to `traced` instead where rays found its shadow.
-void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3x3 to_the_cosine,
-                                            inout float3 without_shadows, inout float3 reaching, inout float3 traced) {
+void add_area_light<Records : LightRecords, Found : ShadowsFound>(
+    uint light, uint kept_at, float3x3 to_the_cosine,
+    inout float3 without_shadows, inout float3 reaching, inout float3 traced
+) {
     float4 kind_intensity_cone_size = Records::texel(light, 0u);
     float3 light_sent = radiance_of_a_face<Records>(light, kind_intensity_cone_size);
     if (images_shown > 0.0) {
@@ -164,7 +170,7 @@ void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3x3 t
         traced += light_sent;
         return;
     }
-    if (!A_FACES_SHADOW_IS_IN_THE_ATLAS && !SHADOWS_ITSELF) {
+    if (Found::on_rays_alone() && !SHADOWS_ITSELF) {
         // One that casts no shadow.
         reaching += light_sent;
         return;
@@ -178,7 +184,7 @@ void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3x3 t
     if ((area_light_shadows_read & its_bit) != 0u) {
         left = area_lights_left_by_their_shadow[kept_at & (AREA_LIGHTS_KEPT - 1u)];
     } else {
-        left = left_by_the_shadow_of_a_face<Records>(light);
+        left = left_by_the_shadow_of_a_face<Records, Found>(light);
         if (its_bit != 0u) area_lights_left_by_their_shadow[kept_at & (AREA_LIGHTS_KEPT - 1u)] = left;
         area_light_shadows_read |= its_bit;
     }
@@ -186,17 +192,10 @@ void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3x3 t
     else reaching += light_sent * left;
 }
 
-// What every rect and disk light lands on the fragment facing `n`, over pi, where `roughness` is
-// below 0, and what it sends the eye along `v` off a GGX surface of `roughness` that reflects all
-// of it otherwise. The lights at hand and those in the texture have a loop each, as one loop that
-// might read either is as slow as one that reads the texture alone.
-float3 area_lights_reaching(float3 n, float3 v, float roughness) {
-    if (!THE_LIGHTS_LIGHT) return float3(0.0, 0.0, 0.0);
-    if (roughness < 0.0 && all(float4(n, 1.0) == last_scattered_by)) return last_scattered;
-    float4 mirrored_by_now = float4(n, roughness);
-    if (roughness >= 0.0 && all(mirrored_by_now == last_mirrored_by) && all(v == last_mirrored_along)) return last_mirrored;
-    images_shown = roughness < 0.0 ? 0.0 : reflections_found * (1.0 - smoothstep(FADING_FROM, FADED_BY, roughness));
-    it_mirrors = roughness >= 0.0;
+// What `area_lights_reaching` says, added up with the shadows `Found`. The lights at hand and those in
+// the texture have a loop each, as one loop that might read either is as slow as one that reads the
+// texture alone.
+float3 area_lights_added_up<Found : ShadowsFound>(float3 n, float3 v, float roughness) {
     float3 reaching = float3(0.0, 0.0, 0.0);
     uint faces = 0u;
     float3 without_shadows = float3(0.0, 0.0, 0.0);
@@ -213,7 +212,7 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
             uint place = firstbitlow(to_add);
             to_add &= to_add - 1u;
             uint kept_at = faces + countbits(faces_at_hand[word] & ((1u << place) - 1u));
-            add_area_light<LightsAtHand>(word * 32u + place, kept_at, to_the_cosine, without_shadows, reaching, traced);
+            add_area_light<LightsAtHand, Found>(word * 32u + place, kept_at, to_the_cosine, without_shadows, reaching, traced);
         }
         faces += countbits(faces_at_hand[word]);
     }
@@ -224,10 +223,26 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
             if (!shines_from_a_face(kind_intensity_cone_size)) continue;
             uint kept_at = faces++;
             if (face_cannot_land<LightsInTheTexture>(light, is_a_disk(kind_intensity_cone_size), lit_position, n)) continue;
-            add_area_light<LightsInTheTexture>(light, kept_at, to_the_cosine, without_shadows, reaching, traced);
+            add_area_light<LightsInTheTexture, Found>(light, kept_at, to_the_cosine, without_shadows, reaching, traced);
         }
     }
-    reaching += without_shadows + traced * traced_shares[roughness < 0.0 ? 0 : 1];
+    return reaching + without_shadows + traced * traced_shares[roughness < 0.0 ? 0 : 1];
+}
+
+// What every rect and disk light lands on the fragment facing `n`, over pi, where `roughness` is
+// below 0, and what it sends the eye along `v` off a GGX surface of `roughness` that reflects all
+// of it otherwise.
+float3 area_lights_reaching(float3 n, float3 v, float roughness) {
+    if (!THE_LIGHTS_LIGHT) return float3(0.0, 0.0, 0.0);
+    if (roughness < 0.0 && all(float4(n, 1.0) == last_scattered_by)) return last_scattered;
+    float4 mirrored_by_now = float4(n, roughness);
+    if (roughness >= 0.0 && all(mirrored_by_now == last_mirrored_by) && all(v == last_mirrored_along)) return last_mirrored;
+    images_shown = roughness < 0.0 ? 0.0 : reflections_found * (1.0 - smoothstep(FADING_FROM, FADED_BY, roughness));
+    it_mirrors = roughness >= 0.0;
+    float3 reaching;
+    [branch]
+    if (traced_faces == EVERY_FACE_TRACED) reaching = area_lights_added_up<ByRaysAlone>(n, v, roughness);
+    else reaching = area_lights_added_up<InTheAtlasToo>(n, v, roughness);
     if (roughness >= 0.0) {
         last_mirrored = reaching;
         last_mirrored_by = mirrored_by_now;

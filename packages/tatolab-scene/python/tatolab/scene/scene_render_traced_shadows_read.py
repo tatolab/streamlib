@@ -27,11 +27,6 @@ TRACED_SHADOWS_READ_SLANG = f"""
 [[vk::binding({TRACED_SHADOWS_BINDING_NUMBER}, 0)]] Sampler2D {SCATTERED_SHARE_BINDING};
 [[vk::binding({TRACED_SHADOWS_BINDING_NUMBER + 1}, 0)]] Sampler2D {MIRRORED_SHARE_BINDING};
 
-// Whether `found`, the depth shares were found at, is that of a surface `depth` ahead.
-bool is_found_at(float found, float depth) {{
-    return found != 0.0 && abs(abs(found) - depth) <= 0.02 * depth + 1e-3;
-}}
-
 // Takes up the shares found for the surface at `position` of the picture, `depth` ahead along the
 // view: none where none were traced for the picture, or for this surface, as one seen through a
 // see-through one in front of it, which reads its lights' shadows from the atlas. Their depth is below
@@ -43,23 +38,7 @@ void traced_shadows_reach(float4 position, float depth) {{
     if (width <= 1u) return;
     int3 pixel = int3(int2(position.xy), 0);
     float4 scattered = {SCATTERED_SHARE_BINDING}.Load(pixel);
-    bool of_this_surface = is_found_at(scattered.a, depth);
-    if (!of_this_surface && depth > 0.0) {{
-        // A fragment standing for a block of pixels lies at its middle, where another surface may be
-        // in front or behind: the block's other pixels are those before it. The nearest in depth is
-        // of the surface.
-        int3 middle = pixel;
-        for (int other = 1; other < 4; other++) {{
-            int3 beside = int3(max(middle.xy - int2(other & 1, other >> 1), 0), 0);
-            float4 there = {SCATTERED_SHARE_BINDING}.Load(beside);
-            if (there.a == 0.0) continue;
-            if (scattered.a != 0.0 && abs(abs(there.a) - depth) >= abs(abs(scattered.a) - depth)) continue;
-            scattered = there;
-            pixel = beside;
-        }}
-        of_this_surface = is_found_at(scattered.a, depth);
-    }}
-    if (A_FACES_SHADOW_IS_IN_THE_ATLAS && !of_this_surface) return;
+    if (scattered.a == 0.0 || abs(abs(scattered.a) - depth) > 0.02 * depth + 1e-3) return;
     traced_faces = scattered.a > 0.0 ? EVERY_FACE_TRACED : THE_REST_TRACED;
     traced_shares[0] = scattered.rgb;
     traced_shares[1] = {MIRRORED_SHARE_BINDING}.Load(pixel).rgb;
