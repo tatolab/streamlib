@@ -25,12 +25,13 @@ const SIDE: u32 = 64;
 const INSTANCES: u32 = 3;
 
 /// The names of every count, as the file states them.
-const COUNTS: [&str; 11] = [
+const COUNTS: [&str; 12] = [
     "draws",
     "instances",
     "picture_width",
     "picture_height",
     "vertices",
+    "vertex_shader_runs",
     "triangles",
     "triangles_after_clipping",
     "pixel_shader_runs",
@@ -161,27 +162,33 @@ fn a_pass_says_what_it_was_given_and_what_the_card_counted_in_it() {
     let [drawn, computed] = [drawn, computed].map(counts_of);
     let instances = u64::from(INSTANCES);
     assert_eq!(
-        drawn[..6],
+        drawn[..5],
         [
             ("draws", 1),
             ("instances", instances),
             ("picture_width", SIDE.into()),
             ("picture_height", SIDE.into()),
             ("vertices", 3 * instances),
-            ("triangles", instances),
         ]
     );
-    // A card may cut a triangle across the picture's edge into more than one, or leave it whole.
-    assert_eq!(drawn[6].0, "triangles_after_clipping");
+    // It runs the shader for each vertex of each instance, and may for one more than once.
+    assert_eq!(drawn[5].0, "vertex_shader_runs");
     assert!(
-        (instances..=instances * 5).contains(&drawn[6].1),
+        (3 * instances..=6 * instances).contains(&drawn[5].1),
+        "{drawn:?}"
+    );
+    assert_eq!(drawn[6], ("triangles", instances));
+    // A card may cut a triangle across the picture's edge into more than one, or leave it whole.
+    assert_eq!(drawn[7].0, "triangles_after_clipping");
+    assert!(
+        (instances..=instances * 5).contains(&drawn[7].1),
         "{drawn:?}"
     );
     // It may run the shader a little past the triangle's edge.
     let pixels = u64::from(SIDE * SIDE) * instances;
-    assert_eq!(drawn[7].0, "pixel_shader_runs");
-    assert!((pixels..=pixels * 5 / 4).contains(&drawn[7].1), "{drawn:?}");
-    assert_eq!(drawn.len(), 8);
+    assert_eq!(drawn[8].0, "pixel_shader_runs");
+    assert!((pixels..=pixels * 5 / 4).contains(&drawn[8].1), "{drawn:?}");
+    assert_eq!(drawn.len(), 9);
     assert_eq!(
         computed[..],
         [

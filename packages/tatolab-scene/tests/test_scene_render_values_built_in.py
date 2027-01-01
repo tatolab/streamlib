@@ -51,8 +51,12 @@ def test_a_material_at_rest_draws_with_its_values_built_in_until_another_value(d
     (waiting,) = drawn_by(materials, gpu, textures)
     assert len(gpu.requests) == 2 and waiting.kernel is reading.kernel, "it draws as before while the kernel is built"
 
+    said = "draws /World/Looks/Parquet with their values built in from this frame on"
+    assert not any(said in line for line in logged)
     gpu.build_all()
     (built_in,) = drawn_by(materials, gpu, textures)
+    drawn_by(materials, gpu, textures)
+    assert sum(said in line for line in logged) == 1, "it says so once, as it first does"
     given = [("surface:metalness", [0.875])]
     (edited,) = drawn_by(materials, gpu, StandInTextures(document, images=IMAGES, given=given))
 

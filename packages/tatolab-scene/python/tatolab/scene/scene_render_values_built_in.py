@@ -139,7 +139,9 @@ class ValuesBuiltIn:
         if asked and all(each.request.state in ("ready", "refused") for each in asked.values()):
             for (_kind, _number, materials), each in asked.items():
                 each.drawn, each.refused = each.request.state == "ready", each.request.state == "refused"
-                if each.refused:
+                if each.drawn:
+                    log.info(f"Scene Render draws {_named(materials)} with their values built in from this frame on")
+                else:
                     log.info(f"Scene Render goes on reading the values of {_named(materials)}: {each.request.refusal}")
         self._asks_no_more = not others_are_built
 

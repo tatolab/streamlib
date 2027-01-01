@@ -3,6 +3,7 @@
 
 mod contents_edits_awaiting_their_answer;
 mod escalate_transport;
+mod graphics_kernel_built_logged;
 mod host_wait_on_the_gpu_logged;
 mod lifecycle_commands_to_one_subprocess;
 mod subprocess_bridge_frame_program_worker;
@@ -15,6 +16,7 @@ use contents_edits_awaiting_their_answer::{
 };
 pub(crate) use escalate_transport::{EscalateTransport, HelperProcessStream};
 use escalate_transport::{shut_down_both_ways, wait_until_the_helper_opens_its_end};
+use graphics_kernel_built_logged::log_a_graphics_kernel_built;
 use host_wait_on_the_gpu_logged::{log_a_host_wait_on_the_gpu, op_of};
 use lifecycle_commands_to_one_subprocess::LifecycleCommandsToOneSubprocess;
 pub(crate) use lifecycle_commands_to_one_subprocess::{
@@ -29,7 +31,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::core::bytes_read_from_a_helper_process::BytesReadFromAHelperProcess;
 use crate::core::context::GpuContextLimitedAccess;
@@ -724,7 +726,7 @@ impl SubprocessBridge {
 }
 
 /// The engine's dispatch of each escalate, against `sandbox` and what the
-/// helper's node reaches, logging each wait on the GPU it made.
+/// helper's node reaches, logging each wait on the GPU it made and each graphics kernel it built.
 fn the_engines_escalate_request_dispatch(
     sandbox: GpuContextLimitedAccess,
     registry: Arc<EscalateHandleRegistry>,
@@ -732,6 +734,7 @@ fn the_engines_escalate_request_dispatch(
     node_run_id: String,
 ) -> EscalateRequestDispatch {
     Arc::new(move |frame| {
+        let began = Instant::now();
         let (answered, waited) = timing_this_threads_host_waits_on_gpu_work(|| {
             naming_whose_work_this_thread_submits(
                 sandbox.host_inner().recorder_of_its_project(),
@@ -740,6 +743,7 @@ fn the_engines_escalate_request_dispatch(
             )
         });
         log_a_host_wait_on_the_gpu(&node_run_id, op_of(frame), waited);
+        log_a_graphics_kernel_built(frame, answered.as_ref(), began.elapsed());
         answered
     })
 }

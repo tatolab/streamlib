@@ -15,6 +15,7 @@ pub(super) enum CountOfAPass {
     PictureWidth,
     PictureHeight,
     Vertices,
+    VertexShaderRuns,
     Triangles,
     TrianglesAfterClipping,
     PixelShaderRuns,
@@ -29,12 +30,13 @@ pub(super) enum CountOfAPass {
 }
 
 impl CountOfAPass {
-    pub(super) const ALL: [Self; 16] = [
+    pub(super) const ALL: [Self; 17] = [
         Self::Draws,
         Self::Instances,
         Self::PictureWidth,
         Self::PictureHeight,
         Self::Vertices,
+        Self::VertexShaderRuns,
         Self::Triangles,
         Self::TrianglesAfterClipping,
         Self::PixelShaderRuns,
@@ -56,6 +58,7 @@ impl CountOfAPass {
             Self::PictureWidth => "picture_width",
             Self::PictureHeight => "picture_height",
             Self::Vertices => "vertices",
+            Self::VertexShaderRuns => "vertex_shader_runs",
             Self::Triangles => "triangles",
             Self::TrianglesAfterClipping => "triangles_after_clipping",
             Self::PixelShaderRuns => "pixel_shader_runs",
@@ -93,6 +96,7 @@ impl CountOfAPass {
             Self::PictureWidth => &mut work.picture_width,
             Self::PictureHeight => &mut work.picture_height,
             Self::Vertices => &mut work.vertices,
+            Self::VertexShaderRuns => &mut work.vertex_shader_runs,
             Self::Triangles => &mut work.triangles,
             Self::TrianglesAfterClipping => &mut work.triangles_after_clipping,
             Self::PixelShaderRuns => &mut work.pixel_shader_runs,
