@@ -32,6 +32,8 @@ def test_light_from_behind_comes_through_wax_and_not_through_paint(
         reported = tatolabd.marker_payloads("PROBE_RESULT")
         for each in reported:
             assert "failure" not in each, each["failure"]
+            if "ray_tracing_unavailable" in each:
+                pytest.skip(each["ray_tracing_unavailable"])
         if reported and reported[-1]["left"][0] > 40.0:
             break
         assert time.monotonic() < deadline, f"no light came through the wax: {reported[-3:]}\n{tatolabd.recent_stderr()}"

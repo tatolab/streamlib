@@ -47,9 +47,10 @@ from .scene_render_what_rays_meet import (
 _FLOATS_FORMAT = "rgba32_float"
 _LIGHT_BINDING, _PLACE_BINDING = "soaked_light_drawn", "soaked_place"
 
-#: How far under the surface the ray starts, by the depth of the surface: past the error of that depth,
-#: and little enough that an ear many meters away is thicker.
-_UNDER_THE_SURFACE_SLANG = "static const float UNDER_THE_SURFACE = 1e-4;"
+#: How far under the surface the ray starts, by the depth of the surface: as far as the shadows' rays
+#: start over it, which is past where a simpler mesh is drawn off the one the rays meet
+#: (`scene_render_in_view`), so the ray never meets the front of the surface it goes into.
+_UNDER_THE_SURFACE_SLANG = "static const float UNDER_THE_SURFACE = 7e-4;"
 
 #: The ray that goes into the surface each pixel shows.
 _GOES_IN_SLANG = of_the_push_constants(SURFACE_OF_A_PIXEL_SLANG) + """

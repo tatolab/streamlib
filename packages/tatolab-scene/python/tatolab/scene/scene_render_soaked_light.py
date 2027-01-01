@@ -54,6 +54,9 @@ SOAKED_LIGHT_TARGETS = {
     WHERE_LIGHT_SOAKED_IN: ("rgba16_float", DRAWN_AND_READ_USAGE),
     SOAKED_LIGHT_ALONG_ROWS: (HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE),
 }
+#: The most light a surface light soaks into draws of each of its two, so that they add up to no more
+#: than a target holds.
+_BRIGHTEST_OF_EACH = HDR_BRIGHTEST / 2
 SOAKED_LIGHT_OUTPUT_FORMATS = [HDR_COLOR_FORMAT, *(SOAKED_LIGHT_TARGETS[name][0] for name in SOAKED_LIGHT_OUTPUTS)]
 
 
@@ -87,10 +90,11 @@ DrawnWithSoakedLight main(VertexToFragment fragment) {{
     // Under what the color's target tells from none, light that soaks in stays where it landed, as does
     // light that travels no distance: what lies beside takes none of it and gives none.
     if (red <= 0.0 || max(share.r, max(share.g, share.b)) < 1e-4) {{
-        result.light.rgb += max({SOAKED_LIGHT}, 0.0) * color * fragment.tint;
+        result.light.rgb = min(result.light.rgb + max({SOAKED_LIGHT}, 0.0) * color * fragment.tint, {HDR_BRIGHTEST!r});
         result.soaked = result.color = result.place = float4(0.0, 0.0, 0.0, 0.0);
         return result;
     }}
+    result.light.rgb = min(result.light.rgb, {_BRIGHTEST_OF_EACH!r});
     result.soaked = float4(min(max({SOAKED_LIGHT}, 0.0) / max(share, 1e-4), {HDR_BRIGHTEST!r}), red);
     result.color = float4(sqrt(saturate(color * fragment.tint * share)), 1.0);
     float depth = min(fragment.camera_depth, {HDR_BRIGHTEST!r});
@@ -216,7 +220,7 @@ float4 main(float4 position : SV_Position) : SV_Target {{
     float4 light = spread_along(pixel, int2(0, 1));
     if (light.a <= 0.0) discard;
     float3 color = {_COLOR_BINDING}.Load(int3(pixel, 0)).rgb;
-    return float4(light.rgb * color * color, 0.0);
+    return float4(min(light.rgb * color * color, {_BRIGHTEST_OF_EACH!r}), 0.0);
 }}
 """
 
