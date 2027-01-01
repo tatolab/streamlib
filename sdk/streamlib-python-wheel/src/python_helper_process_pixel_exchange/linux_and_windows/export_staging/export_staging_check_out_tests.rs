@@ -5,9 +5,15 @@ use pyo3::types::PyModule;
 use streamlib::sdk::engine::host_rhi::{
     HostVulkanBuffer, HostVulkanDevice, HostVulkanTimelineSemaphore,
 };
+use streamlib::sdk::rhi::TextureFormat;
 
 use super::*;
-use crate::python_helper_process_pixel_exchange::HelperCheckedOutSurface;
+use crate::python_gpu_surface_pixel_exchange::{
+    GpuSurfaceOwnedMemory, read_the_frame_into_its_cpu_staging,
+};
+use crate::python_helper_process_pixel_exchange::{
+    HelperAcquiredTexture, HelperCheckedOutSurface, HelperSurfaceReleaseDebt,
+};
 use crate::python_surface_share_service_for_tests::SurfaceShareUnderTest;
 
 const STAGING_WIDTH: u32 = 64;
@@ -578,4 +584,148 @@ fn a_device_export_copy_back_is_not_waited_for_and_records_the_texture_it_leaves
             "a write of the frame carries the value and layout the copy back left it with"
         );
     });
+}
+
+/// A surface a test acquired outside any pool, over a service and a fake
+/// parent that publish one staging for it.
+struct AnAcquiredSurfaceWithAPublishedStaging {
+    _staging: HostVulkanBuffer,
+    _held_registration: streamlib_surface_client::SurfaceShareConnection,
+    _share: SurfaceShareUnderTest,
+    exchange_client: Arc<HelperProcessGpuExchangeClient>,
+}
+
+impl AnAcquiredSurfaceWithAPublishedStaging {
+    fn or_skip(label: &str) -> Option<Self> {
+        let host_device = host_device_or_skip()?;
+        let share = SurfaceShareUnderTest::start(label);
+        let (staging, held_registration) =
+            register_a_copied_staging(&share, &host_device, label, None);
+        Python::initialize();
+        let parent = Python::attach(|python| {
+            let answers = readback_answers(python, label, &host_device, None);
+            answers.set_item("release_handle", python.None()).unwrap();
+            recording_parent_answering(python, &answers)
+        });
+        let exchange_client = share.exchange_client_labeled_importing_on_answered_by(
+            label,
+            Ok(host_device.physical_device_uuid()),
+            parent,
+        );
+        Some(Self {
+            _staging: staging,
+            _held_registration: held_registration,
+            _share: share,
+            exchange_client,
+        })
+    }
+
+    fn a_release_owed_for(&self, surface_id: &str) -> HelperSurfaceReleaseDebt {
+        HelperSurfaceReleaseDebt::owed_through(Arc::clone(&self.exchange_client), surface_id)
+    }
+
+    fn a_handles_memory(
+        &self,
+        surface_id: &str,
+        release_to_parent: Option<HelperSurfaceReleaseDebt>,
+    ) -> Arc<GpuSurfaceOwnedMemory> {
+        GpuSurfaceOwnedMemory::new(
+            HelperCheckedOutSurface::AcquiredDeviceTexture(HelperAcquiredTexture {
+                surface_id: surface_id.to_string(),
+                width: STAGING_WIDTH,
+                height: STAGING_HEIGHT,
+                format: TextureFormat::Rgba8Unorm,
+                release_to_parent,
+                exchange_client: Arc::clone(&self.exchange_client),
+            }),
+            Some(surface_id.to_string()),
+        )
+    }
+}
+
+/// A helper that acquires a texture, writes it on the CPU and lets go of it,
+/// over and over, keeps no mapping of those it let go of.
+#[test]
+fn letting_go_of_an_acquired_surface_unmaps_its_readback_staging() {
+    let Some(acquired) =
+        AnAcquiredSurfaceWithAPublishedStaging::or_skip("staging-of-a-released-surface")
+    else {
+        return;
+    };
+    let surface_id = "acquired-outside-a-pool-under-test";
+    let release = acquired.a_release_owed_for(surface_id);
+    let mapped = Python::attach(|python| {
+        let export = acquired
+            .exchange_client
+            .open_cpu_readback_export(python, surface_id)
+            .expect("the staging checks out");
+        Arc::downgrade(&export)
+    });
+    assert!(
+        mapped.upgrade().is_some(),
+        "the staging stays mapped while the surface is held"
+    );
+
+    drop(release);
+
+    assert!(
+        mapped.upgrade().is_none(),
+        "the staging of a surface let go of is still mapped"
+    );
+}
+
+/// A pool slot's staging serves every frame over the slot, so the release of
+/// one frame leaves it mapped.
+#[test]
+fn letting_go_of_a_pooled_frame_keeps_its_slots_readback_staging() {
+    let Some(acquired) =
+        AnAcquiredSurfaceWithAPublishedStaging::or_skip("staging-of-a-released-pooled-frame")
+    else {
+        return;
+    };
+    let release = acquired.a_release_owed_for("pool-slot-under-test#1");
+    Python::attach(|python| {
+        acquired
+            .exchange_client
+            .open_cpu_readback_export(python, "pool-slot-under-test#1")
+            .expect("the staging checks out");
+    });
+
+    drop(release);
+
+    assert!(
+        acquired
+            .exchange_client
+            .cpu_readback_export_already_open("pool-slot-under-test#2")
+            .is_some(),
+        "the slot's next frame would map its staging anew"
+    );
+}
+
+/// Two handles over one surface share its staging, so the one that acquired
+/// it can be let go of while the other's view still reads it.
+#[test]
+fn a_view_outlives_the_release_of_the_handle_that_acquired_the_surface() {
+    let Some(acquired) =
+        AnAcquiredSurfaceWithAPublishedStaging::or_skip("staging-read-past-the-release")
+    else {
+        return;
+    };
+    let surface_id = "read-past-its-release-under-test";
+    let acquirer =
+        acquired.a_handles_memory(surface_id, Some(acquired.a_release_owed_for(surface_id)));
+    let reader = acquired.a_handles_memory(surface_id, None);
+    Python::attach(|python| {
+        read_the_frame_into_its_cpu_staging(python, &reader).expect("the frame reads in");
+    });
+
+    drop(acquirer);
+
+    let plane = reader
+        .host_visible_pixel_plane()
+        .expect("the reader keeps the staging its view addresses");
+    // SAFETY: the plane maps the staging's STAGING_BYTE_SIZE bytes.
+    let read =
+        unsafe { std::slice::from_raw_parts(plane.base_address, STAGING_BYTE_SIZE as usize) };
+    assert!(read.iter().all(|byte| *byte == ENGINE_COPIED_STAMP));
 }
