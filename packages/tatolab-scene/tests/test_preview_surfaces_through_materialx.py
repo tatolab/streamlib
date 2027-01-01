@@ -20,6 +20,7 @@ import pytest
 
 import tatolab.scene.scene_render_materialx as materialx_module
 from materialx_stand_ins import (
+    NO_VERTEX_SHARED,
     SHOWN_ANYWHERE,
     DRAW_ARGUMENTS,
     StandInGpu,
@@ -266,7 +267,7 @@ def test_the_index_buffer_is_made_again_only_for_other_corners(tmp_path: Path, m
     made: "list[list[tuple[int, int]]]" = []
     indices_of = scene_render_surfaces.indices_of
     monkeypatch.setattr(
-        scene_render_surfaces, "indices_of", lambda corners: made.append(corners) or indices_of(corners)
+        scene_render_surfaces, "indices_of", lambda corners, vertices: made.append(corners) or indices_of(corners, vertices)
     )
     stage = the_surfaces(tmp_path)
     gpu = StandInGpu()
@@ -276,6 +277,7 @@ def test_the_index_buffer_is_made_again_only_for_other_corners(tmp_path: Path, m
     assert len(made) == 1, "the frames after the first make no indices, though the drawing was made again"
 
     surfaces, (held, _in_view) = materials.in_the_picture, gpu.index_buffers
+    vertices = materials.meshes.vertex_of.vertices
     write, drawn = held.write, bytes(held.data)
 
     def fails(data: bytes, offset: int = 0) -> None:
@@ -283,11 +285,11 @@ def test_the_index_buffer_is_made_again_only_for_other_corners(tmp_path: Path, m
 
     held.write = fails
     with pytest.raises(RuntimeError, match="the write failed"):
-        surfaces._index_buffer_holding(gpu, [(3, 3), (0, 3)])
+        surfaces._index_buffer_holding(gpu, [(3, 3), (0, 3)], vertices)
     held.write = write
-    assert surfaces._index_buffer_holding(gpu, [(3, 3), (0, 3)]) is held
+    assert surfaces._index_buffer_holding(gpu, [(3, 3), (0, 3)], vertices) is held
     assert held.indices(0, 6) == (3, 4, 5, 0, 1, 2)
-    surfaces._index_buffer_holding(gpu, made[0])
+    surfaces._index_buffer_holding(gpu, made[0], vertices)
     assert bytes(held.data) == drawn, "a write that failed leaves no corners taken as held"
 
 
@@ -353,7 +355,7 @@ def test_surfaces_past_what_one_kernel_draws_in_a_batch_are_drawn_by_another(tmp
     row = next(row for row in textures.preview_surface_materials if row["path"] == "/Looks/Coated")
     draws, a_draw = DRAWS_OF_ONE_KERNEL_IN_A_BATCH + 2, MOST_SURFACES_A_DRAW
     many = [{**row, "index": 40 * at, "opaque": [(3 * at, 3)]} for at in range(draws * a_draw)]
-    drawing = SimpleNamespace(preview_surface_materials=many, materialx_materials=[], see_through=[], images_read=([], []), meshes_shown=SHOWN_ANYWHERE)
+    drawing = SimpleNamespace(preview_surface_materials=many, materialx_materials=[], see_through=[], images_read=([], []), meshes_shown=SHOWN_ANYWHERE, **NO_VERTEX_SHARED)
 
     passes_until(materials, gpu, drawing, lambda drawn: bool(gpu.requests))
     gpu.requests[0].state = "ready"
@@ -382,7 +384,7 @@ def test_an_input_reading_an_image_past_those_the_shaders_read_is_drawn_as_if_it
     most = _native.DrawingTextures.MOST_IMAGES
     read = {"image": most, "channel": "g", "scale": [0.5] * 4, "bias": [0.25] * 4, "srgb": False, "wrap": ("clamp", "clamp")}
     past = {**row, "inputs": {**row["inputs"], "roughness": read}}
-    drawing = SimpleNamespace(preview_surface_materials=[past], materialx_materials=[], see_through=[], images_read=([], []), meshes_shown=SHOWN_ANYWHERE)
+    drawing = SimpleNamespace(preview_surface_materials=[past], materialx_materials=[], see_through=[], images_read=([], []), meshes_shown=SHOWN_ANYWHERE, **NO_VERTEX_SHARED)
 
     (drawn,) = ready_passes(materials, gpu, drawing)
 

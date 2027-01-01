@@ -45,7 +45,9 @@ def meshes_of(*meshes: "tuple[int, int, tuple[float, ...]]") -> MeshesShown:
                 bytes(shown),
                 numpy.array(boxes, dtype="<f8").tobytes(),
                 bytes(8 * len(first_corners)),
-            ]
+            ],
+            vertices_generation=1,
+            vertex_of_each_corner=b"",
         )
     )
     return held
@@ -54,7 +56,7 @@ def meshes_of(*meshes: "tuple[int, int, tuple[float, ...]]") -> MeshesShown:
 def corners_drawn(buffer: StandInBuffer, runs: "list[tuple[int, int]]", which: "dict[str, int]") -> "list[int]":
     """The corners the ranges `which` of `buffer` draw from an index buffer of `runs`."""
     ranges = numpy.frombuffer(bytes(buffer.data), dtype="<u4").reshape(-1, 2)
-    indices = numpy.frombuffer(indices_of(runs), dtype="<u4")
+    indices = numpy.frombuffer(indices_of(runs, numpy.arange(4096, dtype="<u4")), dtype="<u4")
     read = ranges[which["first_range"] :][: which["range_count"]]
     return [corner for first, count in read.tolist() for corner in indices[first : first + count].tolist()]
 

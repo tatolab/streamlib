@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from materialx_stand_ins import (
+    NO_VERTEX_SHARED,
     SHOWN_ANYWHERE,
     StandInGpu,
     a_document_s_row,
@@ -41,6 +42,7 @@ class Drawing:
         self.images_read: "tuple[list[list[int]], list[int]]" = ([[] for _ in rows], [])
         self.see_through: "list[Any]" = []
         self.meshes_shown = SHOWN_ANYWHERE
+        self.__dict__.update(NO_VERTEX_SHARED)
 
 
 def a_look(folder: Path, name: str, metalness: float, amount: float = 0.5, written: str = PARQUET) -> Path:

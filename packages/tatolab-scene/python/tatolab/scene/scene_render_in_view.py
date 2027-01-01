@@ -19,6 +19,8 @@ from typing import Any
 
 import numpy
 
+from .scene_render_see_through import VertexOfEachCorner
+
 #: How `DrawingTextures.meshes_shown` says where a draw of the scene shows a mesh.
 _SHOWN_IN_ITS_BOX, _SHOWN_NOWHERE = 0, 2
 
@@ -47,6 +49,8 @@ class MeshesShown:
         #: Where a draw of the scene shows each, and the middle and half the widths of the box it does in.
         self.shown = numpy.zeros(0, dtype=numpy.uint8)
         self.middles = self.halves = numpy.zeros((0, 3))
+        #: The vertex each of their corners is drawn as.
+        self.vertex_of = VertexOfEachCorner()
         #: The number of the pose a skin or blend shapes hold each in, another for another pose.
         self.poses = numpy.zeros(0, dtype=numpy.uint64)
         # The clip columns last looked through, and what they see and what a little beside it.
@@ -56,6 +60,7 @@ class MeshesShown:
         """Hold the meshes of `textures`, a `DrawingTextures`."""
         if self._of is textures:
             return
+        self.vertex_of.take_up(textures)
         first_corners, shown, boxes, poses = textures.meshes_shown
         corners = numpy.frombuffer(first_corners, dtype="<u4").astype(numpy.int64)
         if not numpy.array_equal(corners, self.first_corners):

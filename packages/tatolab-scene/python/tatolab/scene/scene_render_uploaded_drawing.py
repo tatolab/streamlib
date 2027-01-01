@@ -17,6 +17,7 @@ from .scene_render_images import CLAMPED_IMAGES_BINDING, IMAGES_BINDING, ImageKe
 from .scene_render_in_view import MeshesShown, RangesInView
 from .scene_render_see_through import (
     INDEX_BYTES,
+    VertexOfEachCorner,
     corners_in_order,
     indices_of,
     see_through_farthest_first,
@@ -64,6 +65,7 @@ class UploadedDrawing:
         self._written: "dict[str, Any]" = {}
         # The pixel buffers each float texture is filled through, by its name.
         self._filled_through: "dict[str, TexelsCopiedInOnTheGpu]" = {}
+        self._vertex_of = VertexOfEachCorner()
         # The ranges of each index buffer that a view draws, by the buffer's name.
         self._in_view = {name: RangesInView() for name in INDEX_BUFFERS}
         # The run of corners each index buffer orders for its view, those of the see-through meshes.
@@ -182,18 +184,25 @@ class UploadedDrawing:
             )
         return held
 
+    def _take_up_the_vertices_shared(self, textures: Any) -> None:
+        """Have the index buffers draw each corner of `textures` as the vertex it shares: where that is
+        another than before, each holds the corners of no view until `index_buffer_for` writes it."""
+        if self._vertex_of.take_up(textures):
+            self._written.update({name: [] for name in INDEX_BUFFERS if name in self._written})
+
     def index_buffer_for(self, name: str, textures: Any, view: Any) -> Any:
         """The index buffer `name` of `INDEX_BUFFERS`, as `upload` made it for `textures`,
         drawing its see-through meshes farthest from `view`'s eye first, and every corner in the
         order it is laid out where it has none. What that order changed is written, and no more: a
         write takes as long as it is large, and a scene has millions of corners."""
+        self._take_up_the_vertices_shared(textures)
         held = self._held[name]
         runs = corners_in_order(max(textures.corner_count, 3), see_through_farthest_first(textures.see_through, view))
         ordered = textures.see_through
         self._ordered[name] = (min((first for first, *_ in ordered), default=0), sum(count for _, count, _ in ordered))
         at, changed = what_changed(self._written.get(name, []), runs)
         if changed:
-            self._write(name, runs, lambda: held.write(indices_of(changed), offset=at * INDEX_BYTES))
+            self._write(name, runs, lambda: held.write(indices_of(changed, self._vertex_of.vertices), offset=at * INDEX_BYTES))
         return held
 
     def in_view(self, gpu: Any, name: str, meshes: MeshesShown, view: Any) -> "dict[str, Any]":
@@ -256,11 +265,12 @@ class UploadedDrawing:
         )
         # Made here, so a refusal leaves the last drawing drawn. One that fits keeps the order it
         # was last written in, as each view writes its own only where it differs.
+        self._take_up_the_vertices_shared(textures)
         for name in INDEX_BUFFERS:
             if name in self._written and self._held[name].byte_size == corners * INDEX_BYTES:
                 continue
             as_laid_out = corners_in_order(corners, [])
-            self._buffer(gpu, name, corners * INDEX_BYTES, as_laid_out, lambda: indices_of(as_laid_out), ["index"])
+            self._buffer(gpu, name, corners * INDEX_BYTES, as_laid_out, lambda: indices_of(as_laid_out, self._vertex_of.vertices), ["index"])
         record_texels = textures.records
         self._keep_the_records_drawn(record_texels)
         records = self._float_texture(gpu, "records", record_texels, textures.record_rows)

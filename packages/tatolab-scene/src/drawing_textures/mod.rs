@@ -38,6 +38,7 @@ mod moved_meshes;
 mod posed_meshes;
 mod preview_surface_corners;
 mod surface_corners;
+mod vertices_shared;
 
 pub use deformations::Deformations;
 pub(crate) use deformations::{
@@ -985,3 +986,5 @@ mod skinning_tests;
 mod tests;
 #[cfg(test)]
 mod texture_coordinates_tests;
+#[cfg(test)]
+mod vertices_shared_tests;

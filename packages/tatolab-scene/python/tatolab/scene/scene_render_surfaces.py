@@ -442,17 +442,16 @@ class SurfacesSeen:
 
     def __init__(self, surfaces: Surfaces, shows_far_sides: bool = True) -> None:
         self._surfaces = surfaces
-        # Whether its glass shows its own far side, which a frame program holds the picture of, the
-        # corners of the glass that may have one, farthest first, and the pass drawing them.
+        # Whether its glass shows its far side, the corners of what may have one, farthest first, and its pass.
         self._shows_far_sides = shows_far_sides
         self._far_sides: "list[tuple[int, int]]" = []
         self._far_sides_drawn: "tuple[Any, FramePass] | None" = None
-        # The index buffer every draw reads its corners from, each from where its own start, and
-        # the runs of corners it holds, none where they are not known.
+        # The index buffer every draw reads its corners from, each from where its own start, the
+        # vertices they are, and the runs of corners it holds, none where they are not known.
         self._index_buffer: Any = None
+        self._vertices_held: Any = None
         self._corners_held: "list[tuple[int, int]]" = []
-        # The ranges of it the view sees, and the meshes and the view they are of.
-        # The scene's own see-through ones, ordered anew for nearly every view, are drawn whatever it sees.
+        # The ranges of it the view sees, the scene's own see-through ones all, and what they are of.
         self.ranges_in_view, self._runs_in_view = RangesInView(), list[tuple[int, int]]()
         self._seen_of: "tuple[MeshesShown, Any] | None" = None
         # The draws whose corners hold whatever the eye does, then those of each place the scene's
@@ -506,7 +505,7 @@ class SurfacesSeen:
         surfaces, self._seen_of = self._surfaces, (meshes, view)
         _clip_columns, eye, forward, _near, _far, _orthographic = view
         planned_from = (
-            surfaces.drawn_otherwise,
+            (surfaces.drawn_otherwise, meshes.vertex_of.changes),
             most_turns,
             frozenset(copies),
             (tuple(eye), tuple(forward)) if see_through else None,
@@ -685,11 +684,11 @@ class SurfacesSeen:
         if self._values_from != self._surfaces.values_changed:
             self._values_from, self._values_of_draws = self._surfaces.values_changed, {}
         planned_anew, places = not self._corners_written, self._places.places
+        assert self._seen_of is not None
         if planned_anew:
             self._runs_in_view = [run for draw in self._draws for run in draw.corners]
-            self._index_buffer_holding(gpu, [*self._runs_in_view, *(run for place in places for run in place.corners), *self._far_sides])
+            self._index_buffer_holding(gpu, [*self._runs_in_view, *(run for place in places for run in place.corners), *self._far_sides], self._seen_of[0].vertex_of.vertices)
             self._corners_written = True
-        assert self._seen_of is not None
         if self._draws:
             self.ranges_in_view.take_up(gpu, self._seen_of[0], self._runs_in_view, self._seen_of[1])
         first_index = 0
@@ -906,23 +905,25 @@ class SurfacesSeen:
         eye_at = where_the_eye_lies(self._surfaces.shader(draw.kind), len(draw.rows))
         return PerFrameAt(values, self._eye, eye_at) if eye_at else PerFrame(values)
 
-    def _index_buffer_holding(self, gpu: Any, corners: "list[tuple[int, int]]") -> Any:
-        """The index buffer drawing each `(first corner, corner count)` of `corners` in order from
-        its start: the one held, only what differs from what it holds written, since a scene has
-        millions of corners, or, where they do not fit, one twice as large as they need, made once."""
+    def _index_buffer_holding(self, gpu: Any, corners: "list[tuple[int, int]]", vertices: Any) -> Any:
+        """The index buffer drawing each `(first corner, corner count)` of `corners`, each as the vertex
+        `vertices` holds for it, in order from its start: the one held, only what differs written, since a
+        scene has millions of corners, or, where they do not fit, one twice as large as they need, made once."""
         held, runs = self._index_buffer, joined_runs(corners)
+        if self._vertices_held is not vertices:
+            self._vertices_held, self._corners_held = vertices, []
         byte_size = sum(count for _, count in runs) * INDEX_BYTES
         if not runs:
             return held
         if held is None or held.byte_size < byte_size:
-            held = gpu.create_geometry_buffer(indices_of(runs).ljust(2 * byte_size, b"\0"), ["index"])
+            held = gpu.create_geometry_buffer(indices_of(runs, vertices).ljust(2 * byte_size, b"\0"), ["index"])
             self._index_buffer = held
         else:
             at, changed = what_changed(self._corners_held, runs)
             if changed:
                 # Not known until the write lands, so one that fails is written again.
                 self._corners_held = []
-                held.write(indices_of(changed), offset=at * INDEX_BYTES)
+                held.write(indices_of(changed, vertices), offset=at * INDEX_BYTES)
         self._corners_held = runs
         return held
 

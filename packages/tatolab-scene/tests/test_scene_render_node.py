@@ -91,7 +91,7 @@ def test_a_stage_is_drawn_into_color_and_depth_from_its_corners_vertex_and_index
         assert 0 < near < far
     assert vertices.byte_size == 6 * binding["stride"]
     assert vertices.floats()[:4] == [-1.0, 0.0, -1.0, 0.0], "the first corner, of mesh 0"
-    assert numpy.frombuffer(bytes(indices.data), dtype="<u4").tolist() == list(range(6))
+    assert numpy.frombuffer(bytes(indices.data), dtype="<u4").tolist() == [0, 1, 2, 0, 2, 5], "sharing two vertices"
     assert bytes(editor_indices.data) == bytes(indices.data), "the editor view's, made with them"
     assert len(render.writes) == 1 and len(depth.writes) == 1
     assert ctx.ready_reports == 1
@@ -438,7 +438,7 @@ def test_an_index_buffer_the_gpu_refuses_leaves_the_last_drawing_drawn_from_the_
     assert len(render.writes) == 2, "the node keeps drawing"
     draws = ctx.gpu_full_access.kernels[0].draws
     assert draws[-1]["index_buffer"] is held_indices and draws[-1]["index_count"] == 6
-    assert numpy.frombuffer(bytes(held_indices.data), dtype="<u4").tolist() == list(range(6))
+    assert numpy.frombuffer(bytes(held_indices.data), dtype="<u4").tolist() == [0, 1, 2, 0, 2, 5]
 
 
 class TallerRecords:
