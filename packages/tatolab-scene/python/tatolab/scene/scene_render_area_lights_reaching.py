@@ -182,6 +182,7 @@ void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3x3 t
 // of it otherwise. The lights at hand and those in the texture have a loop each, as one loop that
 // might read either is as slow as one that reads the texture alone.
 float3 area_lights_reaching(float3 n, float3 v, float roughness) {
+    if (!THE_LIGHTS_LIGHT) return float3(0.0, 0.0, 0.0);
     if (roughness < 0.0 && all(float4(n, 1.0) == last_scattered_by)) return last_scattered;
     float4 mirrored_by_now = float4(n, roughness);
     if (roughness >= 0.0 && all(mirrored_by_now == last_mirrored_by) && all(v == last_mirrored_along)) return last_mirrored;
