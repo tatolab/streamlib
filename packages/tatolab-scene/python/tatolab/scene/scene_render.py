@@ -118,7 +118,7 @@ from .scene_render_frame_program import (
 )
 from .scene_render_opened_stage import OpenedStage
 from .scene_render_description import SCENE_RENDER_DESCRIPTION, SCENE_RENDER_REMOVED_INPUTS
-from .scene_render_uploaded_drawing import UploadedDrawing
+from .scene_render_uploaded_drawing import THE_EDITOR_VIEW, THE_RENDER, UploadedDrawing
 from .scene_render_motion import (
     MOTION_DESCRIPTION,
     MOTION_FORMAT,
@@ -697,8 +697,8 @@ def SceneRender(
             **drawn_this_frame,
             # A pass list binds the points themselves, which the frame program imports.
             "bindings": {**drawn_this_frame["bindings"], "face_points": held_face_points.binding_in_a_pass_list(gpu)},
-            "index_buffer": uploaded.index_buffer_for("editor indices", drawing_textures, view),
         }
+        in_view = uploaded.in_view(gpu, THE_EDITOR_VIEW, drawing_textures, materialx.meshes, view)
         lights = lights_seen.reported(drawing_textures, placement_of)
         cameras = scene_cameras.reported(
             drawing_textures, (width.get(), height.get()), scene_cameras.looked_through(drawing_textures, camera.get()), placement_of
@@ -715,7 +715,7 @@ def SceneRender(
                 *editor_view_light_passes(
                     gpu, frame_kernels.color, frame_parts, editor_targets, view_size, view, drawing_textures,
                     (constants, laid_over_constants), draw_arguments, lit_by,
-                    uploaded.in_view(gpu, "editor indices", materialx.meshes, view),
+                    in_view, uploaded.ranges_in_view(THE_EDITOR_VIEW),
                 ),
                 tone_map_pass(
                     tone_map_kernel,
@@ -742,7 +742,7 @@ def SceneRender(
             for each where none is."""
             depth = editor_targets[DEPTH_ATTACHMENT]
             index, copy = pick_pass.drawn_at(
-                gpu, point, {**draw_arguments, "extent": view_size, "push_constants": constants, "depth_target": depth},
+                gpu, point, {**draw_arguments, **in_view, "extent": view_size, "push_constants": constants, "depth_target": depth},
                 instanced_copies, lambda picks: outlines.pick_passes(view, view_size, pixels_per_point, picks, depth),
             )
             if index < 0:
@@ -893,11 +893,10 @@ def SceneRender(
             camera_world = played_camera.camera_world_for_this_frame(play_camera_time_samples.get(), opened.stage, through)
             view = drawing_textures.view(frame_width, frame_height, opened.framed, camera_world, through, instanced_copies.box)
             constants = PerFrame(push_constants(drawing_textures, view, card_slots, held_face_points.count, drawn_share=finish.drawn_share))
-            draw_arguments = {**drawn_this_frame, "index_buffer": uploaded.index_buffer_for("indices", drawing_textures, view)}
             materialx.meshes.take_up(drawing_textures)
             materialx.meshes.picture_height = frame_height
             scene_shadows.draw_in_turns(gpu, drawing_textures, materialx.meshes, traced_light.finds_every_shadow)
-            in_view = uploaded.in_view(gpu, "indices", materialx.meshes, view)
+            in_view = uploaded.in_view(gpu, THE_RENDER, drawing_textures, materialx.meshes, view)
             scene_motion.take_up(
                 FrameMeasured(view, extent, (opened.state.source, through), played_camera.time_code),
                 length_across(opened.framed),
@@ -906,9 +905,9 @@ def SceneRender(
             wanted |= {DepthShown.PART} if blur > 0 else set()
             frame_before = scene_motion.bindings(*uploaded.records_before(gpu), materialx.numbers_of(drawing_textures, pictures.materials_shown_anew()))
         frame_inputs = FrameInputs(
-            extent, picture_extent, view, drawing_textures, draw_arguments, frame_before, constants, card_slots, held_face_points.count, lit_by,
+            extent, picture_extent, view, drawing_textures, {**drawn_this_frame}, frame_before, constants, card_slots, held_face_points.count, lit_by,
             card_images.landing().beside(pictures.landing()), exposure.get(), light_wrap.get(), shown_on_display.get(), shown_through_view.get(), occlusion_radius(opened.framed),
-            reflections.get() or bounced_light.get(), held_face_points.frames_imported(), in_view, pictures.glowing(lambda path: materialx.numbers_of(drawing_textures, {path})),
+            reflections.get() or bounced_light.get(), held_face_points.frames_imported(), in_view, uploaded.ranges_in_view(THE_RENDER), pictures.glowing(lambda path: materialx.numbers_of(drawing_textures, {path})),
             (haze.get(), linear_light_of(haze_color.get())), ParticlesOfAFrame(newest.particles, time_the_frame_is_for(ctx), drawing_textures.z_up),
         )
         passes_began = time.perf_counter()
@@ -959,7 +958,7 @@ def SceneRender(
         uploaded.drawn()
         report_the_wait_on_the_gpu(ctx, ran)
         report_what_the_frame_drew(
-            plan, drawing_textures.lights, [uploaded.ranges_in_view("indices"), materialx.in_the_picture.ranges_in_view, scene_shadows.in_turns],
+            plan, drawing_textures.lights, [uploaded.ranges_in_view(THE_RENDER), materialx.in_the_picture.ranges_in_view, scene_shadows.in_turns],
         )
         report_how_the_frame_was_handed_over(
             ran,

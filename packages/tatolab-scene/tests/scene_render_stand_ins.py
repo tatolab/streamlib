@@ -793,3 +793,13 @@ def the_bound_images(ctx: ContextStandIn) -> "list[TextureStandIn]":
     """The images the color pass read last, by the index the records name them."""
     color_kernel = ctx.gpu_full_access.kernels[0]
     return color_kernel.draws[-1]["bindings"]["images"]
+
+
+def drawn_by(draw: "dict[str, Any]") -> "list[int]":
+    """The corners `draw` reads through its ranges, each as the vertex it is, in order."""
+    ranges = numpy.frombuffer(bytes(draw["index_ranges"].data), dtype="<u4").reshape(-1, 2)
+    indices = numpy.frombuffer(bytes(draw["index_buffer"].data), dtype="<u4")
+    read = ranges[draw["first_range"] :][: draw["range_count"]].tolist()
+    window = (draw.get("first_index", 0), draw.get("first_index", 0) + draw["index_count"])
+    assert all(window[0] <= first and first + count <= window[1] for first, count in read), "as the engine asks"
+    return [corner for first, count in read for corner in indices[first : first + count].tolist()]

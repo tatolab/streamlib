@@ -15,8 +15,9 @@ same one, so what the color pass draws lies at the depth the depth pass left.
 Writing the ranges costs a moving camera more than the few meshes just beside the picture cost to
 draw, so those are drawn too, and the ranges are written again only once a mesh not among them
 comes into view, or much less is left to draw. Where surfaces hide each other, the ranges hold the
-nearest first, so the GPU drops most of what lies behind before shading it. See-through meshes are all drawn, as those are
-ordered anew for nearly every view, and a range of each would then be written with them."""
+nearest first, so the GPU drops most of what lies behind before shading it. See-through meshes are all drawn, each by a
+range of its own, whose order is that they are laid over each other in: another order writes those ranges, a few bytes a
+mesh, and none of the indices, of which a scene has millions."""
 
 from __future__ import annotations
 
@@ -206,7 +207,7 @@ class RangesInView:
         # Whether each mesh is drawn as it is, however far off, as a draw that tells what is under the
         # pointer draws it.
         self._as_they_are = as_they_are
-        # Whether the ranges up to the run a view orders itself hold the nearest meshes first, which a
+        # Whether the ranges up to those a view orders itself hold the nearest meshes first, which a
         # draw of the whole index buffer alone may then name.
         self._nearest_first = nearest_first
         #: The buffer holding the ranges, `None` until any are written.
@@ -217,9 +218,13 @@ class RangesInView:
         # The corners the index buffer holds, and the meshes' first corners, the ranges are laid out
         # from, then each range's mesh, how many steps simpler it is, first index and count.
         self._laid_out_from: "tuple[Any, list[tuple[int, int]], tuple[int, int] | None] | None" = None
-        self._meshes = self._steps = self._first_indices = self._counts = numpy.zeros(0, dtype=numpy.int64)
+        self._meshes = self._steps = self._first_indices = self._begins = self._counts = numpy.zeros(0, dtype=numpy.int64)
         # What `which_ranges` answered of them.
         self._which: "dict[tuple[int, int], dict[str, int]]" = {}
+        # Which of them are the meshes laid over each other, those meshes in the order they are in, and the
+        # first range of the buffer that holds one; then where in the index buffer they start.
+        self._laid_over, self._in_order, self._laid_over_from = slice(0, 0), list[tuple[int, int]](), 0
+        self._laid_over_at = 0
 
     def take_up(
         self,
@@ -227,16 +232,19 @@ class RangesInView:
         meshes: MeshesShown,
         runs: "list[tuple[int, int]]",
         view: Any,
-        whole: "tuple[int, int] | None" = None,
+        laid_over: "list[tuple[int, int]] | None" = None,
     ) -> None:
         """Have the ranges draw at least what `view` may see of `meshes`, from an index buffer drawing each
-        `(first corner, corner count)` of `runs` in order, and always all of the run `whole`, whose
-        corners the buffer may hold in another order."""
-        held, laid_out_from = self._laid_out_from, (meshes.pieces, runs, whole)
+        `(first corner, corner count)` of `runs` in order, and always all of the meshes `laid_over` names
+        so, one after another in that order. Those are one of the `runs` together."""
+        whole = (min(first for first, _ in laid_over), sum(count for _, count in laid_over)) if laid_over else None
+        held, laid_out_from = self._laid_out_from, (meshes.pieces, runs, whole, len(laid_over or ()))
         if held is None or held[0] is not meshes.pieces or held[1:] != laid_out_from[1:]:
             self._lay_out(*laid_out_from)
             self._laid_out_from = laid_out_from
             self._written = None
+        if laid_over and laid_over != self._in_order:
+            self._order_anew(laid_over)
         if not len(self._meshes):
             return
         seen, beside, steps_simpler = (each[self._meshes] for each in meshes.seen_through(view))
@@ -250,8 +258,9 @@ class RangesInView:
         order: Any = slice(None)
         if self._nearest_first:
             steps = meshes.nearest_first(view[1])[self._meshes]
-            ordered_by_the_view = numpy.searchsorted(self._first_indices, self._index_of_the_run(whole, runs))
-            steps[ordered_by_the_view:][self._steps[ordered_by_the_view:] == 0] = numpy.inf
+            from_the_laid_over = slice(self._laid_over.start if laid_over else len(steps), None)
+            steps[from_the_laid_over][self._steps[from_the_laid_over] == 0] = numpy.inf
+            # Sorted stably, which leaves those laid over each other together and in their order.
             order = numpy.argsort(steps, kind="stable")
         ranges = numpy.empty((len(self._meshes), 2), dtype="<u4")
         ranges[:, 0] = self._first_indices
@@ -264,20 +273,32 @@ class RangesInView:
         else:
             self.buffer.write(written)
         self._written = (beside, drawn, order)
+        if laid_over:
+            first = self._laid_over.start
+            self._laid_over_from = first if isinstance(order, slice) else int(numpy.flatnonzero(order == first)[0])
 
-    @staticmethod
-    def _index_of_the_run(whole: "tuple[int, int] | None", runs: "list[tuple[int, int]]") -> int:
-        """Where in the index buffer drawing `runs` the one of them `whole` starts, or where it ends
-        without one."""
-        before = runs[: runs.index(whole)] if whole is not None and whole in runs else runs
-        return sum(count for _, count in before)
+    def _order_anew(self, laid_over: "list[tuple[int, int]]") -> None:
+        """Have the ranges draw the meshes `laid_over` names one after another in that order, writing
+        those ranges alone where the buffer holds the others."""
+        firsts, counts = numpy.array(laid_over, dtype=numpy.int64).T
+        self._first_indices[self._laid_over] = self._laid_over_at + firsts - firsts.min()
+        self._counts[self._laid_over] = counts
+        self._in_order = laid_over
+        if self._written is None:
+            return
+        # Not known until the write lands, so one that fails has every range written again.
+        written, self._written = self._written, None
+        ranges = numpy.stack([self._first_indices[self._laid_over], counts], axis=1).astype("<u4")
+        self.buffer.write(ranges.tobytes(), offset=self._laid_over_from * _RANGE_BYTES)
+        self._written = written
 
     def which_ranges(self, first_index: int, index_count: int) -> "dict[str, int]":
         """Which of the ranges draw the `index_count` indices from `first_index`, which begin and end
-        with a mesh, as `draw` and a frame's draw counts take them."""
+        with a mesh, and hold all of those laid over each other or none, as `draw` and a frame's draw counts
+        take them."""
         which = self._which.get((first_index, index_count))
         if which is None:
-            first, end = numpy.searchsorted(self._first_indices, [first_index, first_index + index_count]).tolist()
+            first, end = numpy.searchsorted(self._begins, [first_index, first_index + index_count]).tolist()
             which = self._which[first_index, index_count] = {"first_range": first, "range_count": end - first}
         return which
 
@@ -285,6 +306,15 @@ class RangesInView:
         """What a draw of the `index_count` indices from `first_index` takes to draw only those in
         view."""
         return {"index_ranges": self.buffer, **self.which_ranges(first_index, index_count)}
+
+    def drawn_in_turn(self, indices: "tuple[int, int]") -> "dict[str, Any]":
+        """What a draw takes beside the whole index buffer to draw some of the meshes laid over each other alone:
+        those holding the `indices`, the first and how many, of an index buffer that held them in
+        their order, as `laid_over_in_turn` counts them."""
+        first_index, index_count = indices
+        begins = numpy.cumsum(self._counts[self._laid_over]) - self._counts[self._laid_over] + min(first for first, _ in self._in_order)
+        first, end = numpy.searchsorted(begins, [first_index, first_index + index_count]).tolist()
+        return {"index_ranges": self.buffer, "first_range": self._laid_over_from + first, "range_count": end - first}
 
     def draws_and_indices(self, first_range: int, range_count: int) -> "tuple[int, int]":
         """How many draws the engine makes of `range_count` of the ranges from `first_range` as last
@@ -300,7 +330,7 @@ class RangesInView:
         return 1 + int(numpy.count_nonzero(firsts[1:] != (firsts + counts)[:-1])), int(counts.sum())
 
     def _lay_out(
-        self, pieces: Pieces, runs: "list[tuple[int, int]]", whole: "tuple[int, int] | None"
+        self, pieces: Pieces, runs: "list[tuple[int, int]]", whole: "tuple[int, int] | None", laid_over: int
     ) -> None:
         first_corners = pieces.first_corners
         starts, counts = numpy.array(runs, dtype=numpy.int64).reshape(-1, 2).T
@@ -322,3 +352,15 @@ class RangesInView:
         self._first_indices = first_indices[run] + begins - starts[run]
         self._counts, self._which = ends - begins, {}
         self._meshes, self._steps = pieces.mesh[drawn_pieces], pieces.step[drawn_pieces]
+        self._laid_over, self._in_order = slice(0, 0), []
+        if whole in runs:
+            # The one range of the run is as many as there are meshes in it, which `_order_anew` tells.
+            at = int(numpy.flatnonzero(run == runs.index(whole))[0])
+            self._laid_over, self._laid_over_at = slice(at, at + laid_over), int(self._first_indices[at])
+            as_many = numpy.ones(len(self._meshes), dtype=numpy.int64)
+            as_many[at] = laid_over
+            self._first_indices, self._counts, self._meshes, self._steps = (
+                numpy.repeat(each, as_many) for each in (self._first_indices, self._counts, self._meshes, self._steps)
+            )
+        # Where each begins in the index buffer, those laid over each other all where their run does.
+        self._begins = self._first_indices.copy()
