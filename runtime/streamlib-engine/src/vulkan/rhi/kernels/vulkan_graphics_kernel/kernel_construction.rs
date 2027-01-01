@@ -19,6 +19,9 @@ use super::VulkanGraphicsKernelInner;
 use super::descriptor_ring_of_its_own::GraphicsKernelDescriptorRing;
 use crate::vulkan::rhi::kernels::kernel_pipeline_shared_by_its_descriptor_rings::KernelPipelineSharedByItsDescriptorRings;
 
+use super::pipeline_adding_up_what_it_tells::{
+    PipelineAddingUpWhatItTellsOnceBuilt, StagePrintingNothing,
+};
 use super::pipeline_creation::{
     create_descriptor_set_layout, create_graphics_pipeline_with_cache, create_pipeline_layout,
     create_shader_modules, destroy_shader_modules,
@@ -113,10 +116,20 @@ impl VulkanGraphicsKernelInner {
 
         let device = vulkan_device.device();
 
+        let printing_nothing: Vec<_> = descriptor
+            .stages
+            .iter()
+            .map(StagePrintingNothing::of)
+            .collect();
+        let stages: Vec<_> = printing_nothing
+            .iter()
+            .map(StagePrintingNothing::as_a_stage)
+            .collect();
+
         // ---- Vulkan objects -----------------------------------------------------
         // Strict creation order with staged cleanup on each error edge so we
         // never leak partial state.
-        let shader_modules = create_shader_modules(device, descriptor)?;
+        let shader_modules = create_shader_modules(device, &stages, descriptor.label)?;
 
         let descriptor_set_layout =
             match create_descriptor_set_layout(device, descriptor.bindings, descriptor_pool_kind) {
@@ -129,7 +142,7 @@ impl VulkanGraphicsKernelInner {
 
         let pipeline_layout = match create_pipeline_layout(
             device,
-            descriptor_set_layout,
+            &[descriptor_set_layout],
             descriptor.push_constants,
         ) {
             Ok(l) => l,
@@ -143,7 +156,7 @@ impl VulkanGraphicsKernelInner {
         let pipeline = match create_graphics_pipeline_with_cache(
             device,
             &shader_modules,
-            descriptor.stages,
+            &stages,
             pipeline_layout,
             &descriptor.pipeline_state,
             descriptor.label,
@@ -207,6 +220,12 @@ impl VulkanGraphicsKernelInner {
             descriptor_pool_kind,
             descriptor_sets_in_flight: descriptor.descriptor_sets_in_flight,
             shared_pipeline,
+            adding_up_what_it_tells: PipelineAddingUpWhatItTellsOnceBuilt::of(
+                vulkan_device,
+                descriptor,
+                &printing_nothing,
+                pipeline_cache_directory_of_its_project,
+            ),
             descriptor_pool,
             descriptor_sets,
             uniform_block_sizes,

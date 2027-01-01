@@ -3,7 +3,7 @@
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     EndOfASavedRecording, EventsOfASavedRecording, RecordedRun, RecordedRunsOfANode,
-    RecordingUnderWaySoFar, TotalOfARecordedMesh, WhatARecordedTickCountsOnTheWire,
+    RecordingUnderWaySoFar, TotalOfARecordedMesh, TotalOfARecordedShaderNumber, WhatARecordedTickCountsOnTheWire,
 };
 
 use super::*;
@@ -36,6 +36,7 @@ pub(super) fn a_recording(recording_id: &str) -> SavedRecordingOnTheWire {
         }),
         counts_graphics_work: false,
         counts_each_mesh: false,
+        counts_shader_numbers: false,
     }
 }
 
@@ -172,6 +173,32 @@ fn each_mesh_of_a_pass_is_a_row_and_what_has_no_name_leaves_it_blank() {
 MESH             PASS            NODE    TRIANGLES  AFTER CLIPPING  PIXEL SHADER RUNS  PASSES  INSTANCES
 /Street/Sign[2J  material: Road  render  24         4               0                  2       1
                  material: Road  render  2          4               900                2       1
+"
+    );
+}
+
+#[test]
+fn each_number_of_a_pass_is_a_row_and_one_with_no_average_leaves_it_blank() {
+    let total = |pass: &str, average_in_thousandths| TotalOfARecordedShaderNumber {
+        number: "lights".to_owned(),
+        pass: pass.to_owned(),
+        node: "render".to_owned(),
+        node_id: None,
+        counted_in_passes: 2,
+        told: 640,
+        average_in_thousandths,
+        most: 57,
+    };
+    let listed = TotalRecordedShaderNumbersToolResult {
+        numbers: vec![total("glass", None), total("Road", Some(2_050))],
+        more: false,
+    };
+    assert_eq!(
+        rendered_shader_numbers(&listed),
+        "\
+NUMBER  PASS   NODE    AVERAGE  MOST  TIMES TOLD  PASSES
+lights  glass  render           57    640         2
+lights  Road   render  2.050    57    640         2
 "
     );
 }

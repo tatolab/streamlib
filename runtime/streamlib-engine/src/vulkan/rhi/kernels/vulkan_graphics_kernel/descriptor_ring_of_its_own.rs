@@ -78,6 +78,7 @@ impl VulkanGraphicsKernelInner {
             descriptor_pool_kind: self.descriptor_pool_kind,
             descriptor_sets_in_flight: self.descriptor_sets_in_flight,
             shared_pipeline: Arc::clone(&self.shared_pipeline),
+            adding_up_what_it_tells: self.adding_up_what_it_tells.clone(),
             descriptor_pool,
             descriptor_sets,
             uniform_block_sizes: self.uniform_block_sizes.clone(),

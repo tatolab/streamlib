@@ -1,57 +1,66 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The numbers the passes of a recorder's recordings count their rays in, on the card, and the
-//! copies of them the processor reads.
+//! The numbers the shaders of a recorder's passes count in, on the card, and the copies of them the
+//! processor reads: how many rays a pass traced, or what its pixels told.
 
 use super::*;
-use crate::core::rhi::{BINDING_OF_THE_COUNTS, BufferUsages};
-use crate::vulkan::rhi::{HostVulkanBuffer, create_the_set_layout_of_a_ray_count};
+use crate::core::rhi::{
+    BINDING_OF_THE_COUNTS, BufferUsages, COUNTED_OF_A_NUMBER_TOLD, MOST_NUMBERS_A_SHADER_TELLS,
+};
+use crate::vulkan::rhi::{
+    HostVulkanBuffer, VulkanGraphicsKernelInner, create_the_set_layout_of_the_counts,
+};
 
-/// How many bytes one number is.
-const BYTES_OF_A_COUNT: u64 = std::mem::size_of::<u32>() as u64;
+/// The most numbers the shader of one pass counts in.
+const COUNTS_OF_A_PASS: usize = (MOST_NUMBERS_A_SHADER_TELLS * COUNTED_OF_A_NUMBER_TOLD) as usize;
+const BYTES_OF_A_PASS: u64 = std::mem::size_of::<[u32; COUNTS_OF_A_PASS]>() as u64;
 
-pub(super) struct RayCountsOfARecorder {
+const STAGES_THAT_COUNT: vk::PipelineStageFlags2 = vk::PipelineStageFlags2::from_bits_truncate(
+    vk::PipelineStageFlags2::COMPUTE_SHADER.bits()
+        | vk::PipelineStageFlags2::FRAGMENT_SHADER.bits(),
+);
+
+pub(super) struct ShaderCountsOfARecorder {
     device: vulkanalia::Device,
-    /// A number for each pass, as close to one another as a descriptor's offsets may be.
+    /// The numbers of each pass, as close to those of the next as a descriptor's offsets may be.
     on_the_card: HostVulkanBuffer,
     /// Those of the latest submission, one after another.
     read_by_the_processor: HostVulkanBuffer,
-    bytes_between_counts: u64,
+    bytes_between_passes: u64,
     through: DescriptorSetOverTheCounts,
 }
 
-/// A descriptor set over one number, at the offset it is bound with, and what it is made from.
+/// A descriptor set over the numbers of one pass, at the offset it is bound with, and what it is made from.
 struct DescriptorSetOverTheCounts {
     set_layout: vk::DescriptorSetLayout,
     pool: vk::DescriptorPool,
     set: vk::DescriptorSet,
 }
 
-impl RayCountsOfARecorder {
+impl ShaderCountsOfARecorder {
     pub(super) fn for_passes(
         vulkan_device: &Arc<HostVulkanDevice>,
         most_passes: u32,
     ) -> Result<Self> {
         let device = vulkan_device.device().clone();
-        let bytes_between_counts = vulkan_device
-            .min_storage_buffer_offset_alignment()
-            .max(BYTES_OF_A_COUNT);
+        let bytes_between_passes = BYTES_OF_A_PASS
+            .next_multiple_of(vulkan_device.min_storage_buffer_offset_alignment().max(1));
         let on_the_card = HostVulkanBuffer::new_geometry_for(
             vulkan_device,
-            bytes_between_counts * u64::from(most_passes),
+            bytes_between_passes * u64::from(most_passes),
             BufferUsages::STORAGE | BufferUsages::COPY_SRC | BufferUsages::COPY_DST,
         )?;
         let read_by_the_processor = HostVulkanBuffer::new_storage_buffer_host_cached_for_cpu_reads(
             vulkan_device,
-            BYTES_OF_A_COUNT * u64::from(most_passes),
+            BYTES_OF_A_PASS * u64::from(most_passes),
         )?;
         let through = DescriptorSetOverTheCounts::made_for(&device, &on_the_card)?;
         Ok(Self {
             device,
             on_the_card,
             read_by_the_processor,
-            bytes_between_counts,
+            bytes_between_passes,
             through,
         })
     }
@@ -75,7 +84,7 @@ impl RayCountsOfARecorder {
                 vk::AccessFlags2::TRANSFER_WRITE,
             ),
             (
-                vk::PipelineStageFlags2::COMPUTE_SHADER,
+                STAGES_THAT_COUNT,
                 vk::AccessFlags2::SHADER_STORAGE_READ | vk::AccessFlags2::SHADER_STORAGE_WRITE,
             ),
         );
@@ -89,9 +98,9 @@ impl RayCountsOfARecorder {
     ) {
         let regions: Vec<_> = passes
             .map(|pass| vk::BufferCopy {
-                src_offset: u64::from(pass) * self.bytes_between_counts,
-                dst_offset: u64::from(pass) * BYTES_OF_A_COUNT,
-                size: BYTES_OF_A_COUNT,
+                src_offset: u64::from(pass) * self.bytes_between_passes,
+                dst_offset: u64::from(pass) * BYTES_OF_A_PASS,
+                size: BYTES_OF_A_PASS,
             })
             .collect();
         if regions.is_empty() {
@@ -99,10 +108,7 @@ impl RayCountsOfARecorder {
         }
         self.record_a_barrier(
             command_buffer,
-            (
-                vk::PipelineStageFlags2::COMPUTE_SHADER,
-                vk::AccessFlags2::SHADER_STORAGE_WRITE,
-            ),
+            (STAGES_THAT_COUNT, vk::AccessFlags2::SHADER_STORAGE_WRITE),
             (
                 vk::PipelineStageFlags2::COPY,
                 vk::AccessFlags2::TRANSFER_READ,
@@ -132,19 +138,59 @@ impl RayCountsOfARecorder {
         &self,
         kernel: &VulkanComputeKernel,
         pass: u32,
-    ) -> Option<PassCountingItsRays> {
+    ) -> Option<PassCountingInItsShader> {
         kernel
             .host_inner()
-            .counting_its_rays_in(self.through.set, pass * self.bytes_between_counts as u32)
+            .counting_its_rays_in(self.through.set, self.offset_of(pass))
     }
 
-    /// The rays pass `pass` of the latest submission traced. Read once that submission has
-    /// completed, for a pass whose number it copied.
+    /// `kernel` recorded so that it adds up the numbers its pixels tell as pass `pass` of the
+    /// recording, and their names, where they tell any.
+    pub(super) fn adding_up_what_it_tells(
+        &self,
+        kernel: &VulkanGraphicsKernelInner,
+        pass: u32,
+    ) -> Option<(PassCountingInItsShader, Arc<[Arc<str>]>)> {
+        kernel.adding_up_what_it_tells_in(self.through.set, self.offset_of(pass))
+    }
+
+    /// The rays pass `pass` of the latest submission traced. Read as [`Self::counted_by`] is.
     pub(super) fn traced_by(&self, pass: u32) -> u64 {
-        let counts = self.read_by_the_processor.mapped_ptr().cast::<u32>();
-        // SAFETY: the buffer is mapped as long as it lives and holds a number for each pass there
-        // is room for, and the submission writing this one has completed.
-        u64::from(unsafe { counts.add(pass as usize).read_volatile() })
+        self.counted_by(pass)[0].into()
+    }
+
+    /// The numbers `names` of pass `pass` of the latest submission, without one no pixel told. Read
+    /// as [`Self::counted_by`] is.
+    pub(super) fn told_by(&self, pass: u32, names: &[Arc<str>]) -> Vec<NumberToldInAPass> {
+        let counted = self.counted_by(pass);
+        let (counted, _) = counted.as_chunks::<{ COUNTED_OF_A_NUMBER_TOLD as usize }>();
+        names
+            .iter()
+            .zip(counted)
+            .filter(|(_, [times, ..])| *times > 0)
+            .map(|(name, &[times, added_up, most])| NumberToldInAPass {
+                name: Arc::clone(name),
+                times: times.into(),
+                added_up: (u64::from(times) * u64::from(most) <= u32::MAX.into())
+                    .then_some(added_up.into()),
+                most: most.into(),
+            })
+            .collect()
+    }
+
+    /// Read once the latest submission has completed, for a pass whose numbers it copied.
+    fn counted_by(&self, pass: u32) -> [u32; COUNTS_OF_A_PASS] {
+        let counts = self
+            .read_by_the_processor
+            .mapped_ptr()
+            .cast::<[u32; COUNTS_OF_A_PASS]>();
+        // SAFETY: the buffer is mapped as long as it lives and holds the numbers of each pass there
+        // is room for, and the submission writing these has completed.
+        unsafe { counts.add(pass as usize).read_volatile() }
+    }
+
+    fn offset_of(&self, pass: u32) -> u32 {
+        pass * self.bytes_between_passes as u32
     }
 
     fn record_a_barrier(
@@ -166,7 +212,7 @@ impl RayCountsOfARecorder {
     }
 }
 
-impl Drop for RayCountsOfARecorder {
+impl Drop for ShaderCountsOfARecorder {
     fn drop(&mut self) {
         unsafe {
             self.device.destroy_descriptor_pool(self.through.pool, None);
@@ -178,20 +224,20 @@ impl Drop for RayCountsOfARecorder {
 
 impl DescriptorSetOverTheCounts {
     fn made_for(device: &vulkanalia::Device, counts: &HostVulkanBuffer) -> Result<Self> {
-        let set_layout = create_the_set_layout_of_a_ray_count(device)?;
+        let set_layout = create_the_set_layout_of_the_counts(device)?;
         let (pool, set) = a_descriptor_set_of(device, set_layout).inspect_err(|_| unsafe {
             device.destroy_descriptor_set_layout(set_layout, None);
         })?;
-        let one_count = [vk::DescriptorBufferInfo {
+        let counts_of_a_pass = [vk::DescriptorBufferInfo {
             buffer: counts.buffer(),
             offset: 0,
-            range: BYTES_OF_A_COUNT,
+            range: BYTES_OF_A_PASS,
         }];
         let write = vk::WriteDescriptorSet::builder()
             .dst_set(set)
             .dst_binding(BINDING_OF_THE_COUNTS)
             .descriptor_type(vk::DescriptorType::STORAGE_BUFFER_DYNAMIC)
-            .buffer_info(&one_count);
+            .buffer_info(&counts_of_a_pass);
         unsafe { device.update_descriptor_sets(&[write], &[] as &[vk::CopyDescriptorSet]) };
         Ok(Self {
             set_layout,
@@ -207,7 +253,7 @@ fn a_descriptor_set_of(
     set_layout: vk::DescriptorSetLayout,
 ) -> Result<(vk::DescriptorPool, vk::DescriptorSet)> {
     let refused = |what: &str, e: vk::ErrorCode| {
-        Error::GpuError(format!("ray counts of passes: {what}: {e}"))
+        Error::GpuError(format!("what the shaders of passes count: {what}: {e}"))
     };
     let pool_sizes = [vk::DescriptorPoolSize {
         type_: vk::DescriptorType::STORAGE_BUFFER_DYNAMIC,

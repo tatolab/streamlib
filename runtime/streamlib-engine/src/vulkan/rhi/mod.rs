@@ -88,11 +88,15 @@ pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
     ARecordingSubmittedWithOthers, submit_each_recording_with_the_others,
 };
 pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
-    DrawsOfAPass, MeshCountedInAPass, OffscreenPassOfARecording, PassesToCount, WhatAPassWasGiven,
-    WholeTextureClearedTo, WorkKnownWhileRecording, one_barrier_over_the_whole_of,
+    DrawsOfAPass, MeshCountedInAPass, NumberToldInAPass, OffscreenPassOfARecording, PassesToCount,
+    WhatAPassWasGiven, WholeTextureClearedTo, WorkKnownWhileRecording,
+    one_barrier_over_the_whole_of,
 };
 pub use command_recording_and_sync::vulkan_command_recorder::{
     ImageCopyRegion, RhiCommandRecorder,
+};
+pub(crate) use kernels::pipeline_counting_in_its_shader::{
+    PassCountingInItsShader, create_the_set_layout_of_the_counts,
 };
 
 pub use frame_conversion::vulkan_offscreen_compositor::{
@@ -104,9 +108,7 @@ pub(crate) use memory_and_buffers::vulkan_pixel_buffer_pool::VulkanPixelBufferPo
 #[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 pub(crate) use kernels::a_release_while_gpu_work_is_held_back_test_fixture;
 pub(crate) use kernels::kernel_pipeline_shared_by_its_descriptor_rings::KernelOverASharedPipeline;
-pub(crate) use kernels::vulkan_compute_kernel::{
-    COMPUTE_BATCH_DESCRIPTOR_SETS, PassCountingItsRays, create_the_set_layout_of_a_ray_count,
-};
+pub(crate) use kernels::vulkan_compute_kernel::COMPUTE_BATCH_DESCRIPTOR_SETS;
 pub use kernels::vulkan_compute_kernel::{ComputeKernelDispatch, VulkanComputeKernel};
 pub(crate) use streamlib_consumer_rhi::SampledImageReadLayout;
 

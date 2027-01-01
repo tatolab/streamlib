@@ -3,16 +3,18 @@
 
 //! What the GPU counted in each pass of a recorder's latest submission, read from a query around
 //! each: how many vertices and triangles it drew and how often its shaders ran, and from its own
-//! shader how many rays it traced.
+//! shader how many rays it traced, or the numbers its pixels told.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
 
-use super::command_recorder_ray_counts::RayCountsOfARecorder;
+use super::command_recorder_shader_counts::ShaderCountsOfARecorder;
 use super::*;
 use crate::core::rhi::MeshesOfADraw;
-use crate::vulkan::rhi::{DrawCountedByItsMeshes, StructureTracedThrough};
+use crate::vulkan::rhi::{
+    DrawCountedByItsMeshes, StructureTracedThrough, VulkanGraphicsKernelInner,
+};
 use streamlib_runtime_client_contract::local_api_wire_contract::WorkOfAGraphicsPass;
 
 /// What a query of the graphics queue counts, in the order its counts are read.
@@ -41,6 +43,8 @@ pub(crate) struct PassesToCount {
     pub(crate) passes: u32,
     /// Every pass once, and one whose meshes are counted apart once for each of its parts instead.
     pub(crate) parts: usize,
+    /// Whether the numbers their shaders tell are added up too, which has those shaders do more.
+    pub(crate) adds_up_what_shaders_tell: bool,
 }
 
 /// What a pass that draws was given.
@@ -68,10 +72,29 @@ pub(crate) enum WhatAPassWasGiven {
 /// A pass of a recording that is counted.
 struct PassCounted {
     given: WhatAPassWasGiven,
-    counts_its_rays: bool,
+    counted_in_its_shader: CountedInTheShader,
     /// Its queries: one, or one for each part of `meshes`.
     queries: Range<u32>,
     meshes: Option<Arc<MeshesOfADraw>>,
+}
+
+/// What the shader of a pass counts.
+enum CountedInTheShader {
+    Nothing,
+    Rays,
+    /// What its pixels tell, by these names.
+    Numbers(Arc<[Arc<str>]>),
+}
+
+/// A number the pixels of one pass told.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NumberToldInAPass {
+    pub(crate) name: Arc<str>,
+    /// How many times they told it.
+    pub(crate) times: u64,
+    /// All they told. `None` where it may be more than the card adds up to.
+    pub(crate) added_up: Option<u64>,
+    pub(crate) most: u64,
 }
 
 /// What the GPU counted of one mesh in one pass.
@@ -96,6 +119,8 @@ pub(super) struct WorkCountsOfARecorder {
     most_queries: u32,
     /// Those the open recording was made ready for.
     passes_to_count: u32,
+    /// Whether the numbers the shaders of the recordings from the next on tell are added up.
+    adds_up_what_shaders_tell: bool,
     counts: &'static [vk::QueryPipelineStatisticFlags],
     /// Whether the recordings from the next on are counted.
     counts_the_next_recording: bool,
@@ -107,8 +132,8 @@ pub(super) struct WorkCountsOfARecorder {
     /// Whether the last pass of the open recording is still being counted.
     counts_a_pass: bool,
     /// `None` on the compute queue, where no pass that traces rays runs, and where there was no
-    /// memory for them.
-    ray_counts: Option<RayCountsOfARecorder>,
+    /// memory for what shaders count.
+    shader_counts: Option<ShaderCountsOfARecorder>,
 }
 
 impl RhiCommandRecorderInner {
@@ -118,8 +143,11 @@ impl RhiCommandRecorderInner {
         &mut self,
         to_count: Option<PassesToCount>,
     ) -> Result<()> {
-        let Some(PassesToCount { passes, parts }) =
-            to_count.filter(|_| self.vulkan_device.counts_the_work_of_passes())
+        let Some(PassesToCount {
+            passes,
+            parts,
+            adds_up_what_shaders_tell,
+        }) = to_count.filter(|_| self.vulkan_device.counts_the_work_of_passes())
         else {
             if let Some(counts) = &mut self.work_counts {
                 counts.counts_the_next_recording = false;
@@ -134,6 +162,7 @@ impl RhiCommandRecorderInner {
             if passes <= counts.most_passes && queries <= counts.most_queries {
                 counts.counts_the_next_recording = true;
                 counts.passes_to_count = passes;
+                counts.adds_up_what_shaders_tell = adds_up_what_shaders_tell;
                 return Ok(());
             }
             if !counts.passes_of_the_open_recording.is_empty()
@@ -160,12 +189,12 @@ impl RhiCommandRecorderInner {
             .query_count(most_queries)
             .pipeline_statistics(counts.iter().copied().collect())
             .build();
-        let ray_counts = if self.submits_to_the_compute_queue() {
+        let shader_counts = if self.submits_to_the_compute_queue() {
             None
         } else {
-            RayCountsOfARecorder::for_passes(&self.vulkan_device, most_passes)
+            ShaderCountsOfARecorder::for_passes(&self.vulkan_device, most_passes)
                 .inspect_err(|refusal| {
-                    tracing::warn!(%refusal, "a recording lacks the rays the passes of a list traced");
+                    tracing::warn!(%refusal, "a recording lacks what the shaders of a list count");
                 })
                 .ok()
         };
@@ -182,13 +211,14 @@ impl RhiCommandRecorderInner {
             most_passes,
             most_queries,
             passes_to_count: passes,
+            adds_up_what_shaders_tell,
             counts,
             counts_the_next_recording: true,
             counts_the_open_recording: false,
             passes_of_the_open_recording: Vec::new(),
             passes_of_the_latest_submission: Vec::new(),
             counts_a_pass: false,
-            ray_counts,
+            shader_counts,
         });
         Ok(())
     }
@@ -210,8 +240,8 @@ impl RhiCommandRecorderInner {
                     counts.most_queries,
                 );
             }
-            if let Some(ray_counts) = &counts.ray_counts {
-                ray_counts.start_from_zero(self.command_buffer);
+            if let Some(shader_counts) = &counts.shader_counts {
+                shader_counts.start_from_zero(self.command_buffer);
             }
         }
     }
@@ -219,12 +249,15 @@ impl RhiCommandRecorderInner {
     /// Called as the recording ends, its passes all recorded.
     pub(super) fn close_the_work_counts(&self) {
         if let Some(counts) = &self.work_counts
-            && let Some(ray_counts) = &counts.ray_counts
+            && let Some(shader_counts) = &counts.shader_counts
         {
-            let counting_their_rays = (0..)
+            let counting = (0..)
                 .zip(&counts.passes_of_the_open_recording)
-                .filter_map(|(pass, counted)| counted.counts_its_rays.then_some(pass));
-            ray_counts.copy_to_where_the_processor_reads(self.command_buffer, counting_their_rays);
+                .filter(|(_, counted)| {
+                    !matches!(counted.counted_in_its_shader, CountedInTheShader::Nothing)
+                })
+                .map(|(pass, _)| pass);
+            shader_counts.copy_to_where_the_processor_reads(self.command_buffer, counting);
         }
     }
 
@@ -253,7 +286,7 @@ impl RhiCommandRecorderInner {
         }
         counts.passes_of_the_open_recording.push(PassCounted {
             given: given(),
-            counts_its_rays: false,
+            counted_in_its_shader: CountedInTheShader::Nothing,
             queries: query..query + 1,
             meshes: None,
         });
@@ -297,7 +330,7 @@ impl RhiCommandRecorderInner {
         }
         counts.passes_of_the_open_recording.push(PassCounted {
             given: WhatAPassWasGiven::Draws(given),
-            counts_its_rays: false,
+            counted_in_its_shader: CountedInTheShader::Nothing,
             queries: first_query..after_it,
             meshes: Some(Arc::clone(meshes)),
         });
@@ -326,20 +359,42 @@ impl RhiCommandRecorderInner {
     pub(super) fn count_the_rays_of_the_pass_being_counted(
         &mut self,
         kernel: &VulkanComputeKernel,
-    ) -> Option<PassCountingItsRays> {
+    ) -> Option<PassCountingInItsShader> {
         let counts = self
             .work_counts
             .as_mut()
             .filter(|counts| counts.counts_a_pass)?;
         let pass = counts.passes_of_the_open_recording.len() as u32 - 1;
         let counting = counts
-            .ray_counts
+            .shader_counts
             .as_ref()?
             .counting_the_rays_of(kernel, pass)?;
         counts
             .passes_of_the_open_recording
             .last_mut()?
-            .counts_its_rays = true;
+            .counted_in_its_shader = CountedInTheShader::Rays;
+        Some(counting)
+    }
+
+    /// `kernel` recorded so that the numbers its pixels tell are added up in the pass counted last.
+    /// `None` where the recording does not ask for them, and for a kernel whose pixels tell none.
+    pub(super) fn add_up_what_the_pass_counted_last_tells(
+        &mut self,
+        kernel: &VulkanGraphicsKernelInner,
+    ) -> Option<PassCountingInItsShader> {
+        let counts = self
+            .work_counts
+            .as_mut()
+            .filter(|counts| counts.adds_up_what_shaders_tell)?;
+        let pass = counts.passes_counted().checked_sub(1)?;
+        let (counting, names) = counts
+            .shader_counts
+            .as_ref()?
+            .adding_up_what_it_tells(kernel, pass)?;
+        counts
+            .passes_of_the_open_recording
+            .last_mut()?
+            .counted_in_its_shader = CountedInTheShader::Numbers(names);
         Some(counting)
     }
 
@@ -362,9 +417,9 @@ impl RhiCommandRecorderInner {
             .zip(&counts.passes_of_the_latest_submission)
             .map(|(pass, recorded)| {
                 let work = work_of_a_pass(recorded.given, &read.added_up(recorded.queries.clone()));
-                match &counts.ray_counts {
-                    Some(ray_counts) if recorded.counts_its_rays => WorkOfAGraphicsPass {
-                        rays_traced: Some(ray_counts.traced_by(pass)),
+                match (&counts.shader_counts, &recorded.counted_in_its_shader) {
+                    (Some(shader_counts), CountedInTheShader::Rays) => WorkOfAGraphicsPass {
+                        rays_traced: Some(shader_counts.traced_by(pass)),
                         ..with_the_structure_of(recorded.given, work)
                     },
                     _ => work,
@@ -384,6 +439,34 @@ impl RhiCommandRecorderInner {
             .passes_of_the_latest_submission
             .iter()
             .map(|pass| read.of_each_mesh_of(pass))
+            .collect()
+    }
+
+    /// The numbers the pixels of each pass of the latest submission told, in the order recorded, a
+    /// pass whose pixels told none holding none. Empty where
+    /// [`Self::work_counted_in_the_latest_submission`] is, and where none were added up.
+    pub(crate) fn numbers_told_in_the_latest_submission(&self) -> Vec<Vec<NumberToldInAPass>> {
+        let Some(counts) = self
+            .work_counts
+            .as_ref()
+            .filter(|_| self.the_latest_submission_has_completed())
+        else {
+            return Vec::new();
+        };
+        let Some(shader_counts) = counts.shader_counts.as_ref().filter(|_| {
+            counts
+                .passes_of_the_latest_submission
+                .iter()
+                .any(tells_numbers)
+        }) else {
+            return Vec::new();
+        };
+        (0..)
+            .zip(&counts.passes_of_the_latest_submission)
+            .map(|(pass, recorded)| match &recorded.counted_in_its_shader {
+                CountedInTheShader::Numbers(names) => shader_counts.told_by(pass, names),
+                CountedInTheShader::Nothing | CountedInTheShader::Rays => Vec::new(),
+            })
             .collect()
     }
 
@@ -487,6 +570,10 @@ impl CountsOfEachQuery {
             })
             .collect()
     }
+}
+
+fn tells_numbers(pass: &PassCounted) -> bool {
+    matches!(pass.counted_in_its_shader, CountedInTheShader::Numbers(_))
 }
 
 fn add_to(added_up: &mut [u64], counted: &[u64]) {

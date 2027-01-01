@@ -32,6 +32,7 @@ mod project_condition_wire_types;
 mod project_wire_types;
 mod recorded_graphics_work_wire_type;
 mod recorded_meshes_wire_types;
+mod recorded_shader_numbers_wire_types;
 mod recording_comparison_wire_types;
 mod recording_stretch_wire_types;
 mod runtime_health_wire_types;
@@ -182,6 +183,9 @@ pub use project_wire_types::{
 };
 pub use recorded_graphics_work_wire_type::WorkOfAGraphicsPass;
 pub use recorded_meshes_wire_types::{TotalOfARecordedMesh, TotalRecordedMeshesToolResult};
+pub use recorded_shader_numbers_wire_types::{
+    TotalOfARecordedShaderNumber, TotalRecordedShaderNumbersToolResult,
+};
 pub use recording_comparison_wire_types::{
     CompareRecordingsToolResult, ComparedInputValues, ComparedPictures,
     ComparedTimesOfRecordedBlocks, InputValueThatDiffers, PackageThatDiffers,

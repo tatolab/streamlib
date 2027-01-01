@@ -14,11 +14,13 @@ use super::finished_graphics_passes::{
     FinishedGraphicsPasses, ReadsTheGraphicsWorkItTimedForARecording, WhenGraphicsPassesRan,
 };
 use super::finished_node_run::FinishedNodeRun;
+use super::graphics_work_to_count::GraphicsWorkToCount;
 use super::meshes_of_a_recording::MeshesCountedSoFar;
 use super::messages_of_a_node::MarkedMessageOfANode;
 use super::moments_of_a_recording::MomentOfARecording;
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
 use super::readings_of_the_graphics_card::ReadingsOfTheGraphicsCard;
+use super::shader_numbers_of_a_recording::ShaderNumbersToldSoFar;
 
 /// Something a recording holds, handed to it once it finished.
 #[derive(Debug, Clone, PartialEq)]
@@ -81,6 +83,8 @@ pub(super) struct FinishedEventsAwaitingTheirFile {
     counts_the_work_of_passes: bool,
     /// What it counted of each mesh so far, where the recording asks for that.
     meshes_counted: Option<Mutex<MeshesCountedSoFar>>,
+    /// What its shaders told so far, where the recording asks for that.
+    shader_numbers_told: Option<Mutex<ShaderNumbersToldSoFar>>,
     finished: ArrayQueue<FinishedEventOfARecording>,
     submissions_to_the_card: Mutex<SubmissionsToTheCard>,
     no_submission_is_on_the_card: Condvar,
@@ -105,6 +109,7 @@ impl FinishedEventsAwaitingTheirFile {
             recording_began_at_ns,
             counts_the_work_of_passes: false,
             meshes_counted: None,
+            shader_numbers_told: None,
             finished: ArrayQueue::new(most_held),
             submissions_to_the_card: Mutex::default(),
             no_submission_is_on_the_card: Condvar::new(),
@@ -114,40 +119,41 @@ impl FinishedEventsAwaitingTheirFile {
         }
     }
 
-    /// The same, of a recording that asks for what the graphics card counts in each pass where
-    /// `counts` says so.
-    pub(super) fn counting_the_work_of_passes(mut self, counts: bool) -> Self {
-        self.counts_the_work_of_passes = counts;
+    /// The same, of a recording that asks for `graphics_work`.
+    pub(super) fn counting(mut self, graphics_work: GraphicsWorkToCount) -> Self {
+        self.counts_the_work_of_passes = graphics_work.each_pass;
+        self.meshes_counted = graphics_work.each_mesh.then(Mutex::default);
+        self.shader_numbers_told = graphics_work.shader_numbers.then(Mutex::default);
         self
     }
 
-    pub(super) fn counts_the_work_of_passes(&self) -> bool {
-        self.counts_the_work_of_passes
+    /// What the recording asks for of the card's work.
+    pub(super) fn graphics_work(&self) -> GraphicsWorkToCount {
+        GraphicsWorkToCount {
+            each_pass: self.counts_the_work_of_passes,
+            each_mesh: self.meshes_counted.is_some(),
+            shader_numbers: self.shader_numbers_told.is_some(),
+        }
     }
 
-    /// The same, of a recording that asks for what the card counts of each mesh where `counts` says
-    /// so.
-    pub(super) fn counting_each_mesh(mut self, counts: bool) -> Self {
-        self.meshes_counted = counts.then(Mutex::default);
-        self
-    }
-
-    pub(super) fn counts_each_mesh(&self) -> bool {
-        self.meshes_counted.is_some()
-    }
-
-    /// Add up what `ran` counted of each mesh in each pass of the node of `row`, where the
-    /// recording asks for it and had begun.
-    pub(super) fn add_the_meshes_counted(
+    /// Add up what `ran` counted of each mesh, and what the shaders told, in each pass of the node
+    /// of `row`, where the recording asks for it and had begun.
+    pub(super) fn add_the_meshes_and_shader_numbers(
         &self,
         row: RowOfANodeInRecordings,
         ran: &WhenGraphicsPassesRan<'_>,
     ) {
-        let Some(meshes_counted) = &self.meshes_counted else {
-            return;
-        };
         let began_at_ns = ran.started_then_finished_at_ns.first();
-        if began_at_ns.is_some_and(|began_at_ns| *began_at_ns >= self.recording_began_at_ns) {
+        if began_at_ns.is_none_or(|began_at_ns| *began_at_ns < self.recording_began_at_ns) {
+            return;
+        }
+        if let Some(shader_numbers_told) = &self.shader_numbers_told {
+            let mut shader_numbers_told = shader_numbers_told.lock();
+            for (name, numbers) in ran.names.iter().zip(&ran.numbers_told) {
+                shader_numbers_told.add_a_pass(row, name, numbers);
+            }
+        }
+        if let Some(meshes_counted) = &self.meshes_counted {
             let mut meshes_counted = meshes_counted.lock();
             for (name, meshes) in ran.names.iter().zip(&ran.meshes_counted) {
                 meshes_counted.add_a_pass(row, name, meshes);
@@ -158,6 +164,13 @@ impl FinishedEventsAwaitingTheirFile {
     /// What the recording counted of each mesh, once it ended; `None` where it asked for none.
     pub(super) fn take_the_meshes_counted(&self) -> Option<MeshesCountedSoFar> {
         Some(std::mem::take(&mut *self.meshes_counted.as_ref()?.lock()))
+    }
+
+    /// What its shaders told, once the recording ended; `None` where it asked for none.
+    pub(super) fn take_the_shader_numbers_told(&self) -> Option<ShaderNumbersToldSoFar> {
+        Some(std::mem::take(
+            &mut *self.shader_numbers_told.as_ref()?.lock(),
+        ))
     }
 
     /// Hold `event` for the recording's thread, or count it lost when that is behind. One that

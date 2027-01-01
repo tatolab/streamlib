@@ -142,7 +142,7 @@ fn a_recorder_handed_back_unsubmitted_times_a_longer_list_next() {
         return;
     };
     let mut recorder = gpu
-        .an_idle_pass_list_recorder_for(&[], false)
+        .an_idle_pass_list_recorder_for(&[], Default::default())
         .expect("a recorder of the pool");
     if !recorder.time_each_recording_on_the_gpu(1).expect("timing") {
         println!("this queue writes no timestamps — skipping");
@@ -155,7 +155,7 @@ fn a_recorder_handed_back_unsubmitted_times_a_longer_list_next() {
     gpu.hand_a_pass_list_recorder_that_submitted_nothing_back(recorder);
 
     let mut handed_out_again = gpu
-        .an_idle_pass_list_recorder_for(&[], false)
+        .an_idle_pass_list_recorder_for(&[], Default::default())
         .expect("the recorder handed back");
     assert!(
         handed_out_again

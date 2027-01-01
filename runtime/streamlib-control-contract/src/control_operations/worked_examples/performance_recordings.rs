@@ -21,6 +21,7 @@ pub(in crate::control_operations) const START_RECORDING: ControlOperationExample
                 "ends_by_itself_after_seconds": 30,
                 "counts_graphics_work": false,
                 "counts_each_mesh": false,
+                "counts_shader_numbers": false,
             })
         }),
         refusal: None,
@@ -234,6 +235,27 @@ pub(in crate::control_operations) const TOTAL_RECORDED_MESHES: ControlOperationE
                     "triangles": 10_008_000_000_u64,
                     "triangles_after_clipping": 3_911_220,
                     "pixel_shader_runs": 0,
+                }],
+                "more": true,
+            })
+        }),
+        refusal: None,
+    };
+
+pub(in crate::control_operations) const TOTAL_RECORDED_SHADER_NUMBERS: ControlOperationExample =
+    ControlOperationExample {
+        params: || json!({ "recording_id": RECORDING, "pass": "material: Road", "at_most": 1 }),
+        answer: Some(|| {
+            json!({
+                "numbers": [{
+                    "number": "rect and disk lights to choose from",
+                    "pass": "material: Road",
+                    "node": "scene_render",
+                    "node_id": NODE_ID,
+                    "counted_in_passes": 180,
+                    "told": 211_680_000,
+                    "average_in_thousandths": 57_000,
+                    "most": 57,
                 }],
                 "more": true,
             })

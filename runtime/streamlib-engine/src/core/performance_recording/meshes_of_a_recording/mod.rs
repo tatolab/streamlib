@@ -17,27 +17,6 @@ use super::questions_of_a_saved_recording::how_many_rows_to_answer;
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::MeshCountedInAPass;
 
-/// What a recording counts of the graphics card's work, which slows the card.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum GraphicsWorkToCount {
-    #[default]
-    Nothing,
-    EachPass,
-    /// Each pass, and each mesh it draws by itself, which draws in more parts what one draw drew.
-    EachPassAndMesh,
-}
-
-impl GraphicsWorkToCount {
-    /// What a request that asks for the two counts.
-    pub fn asked_for(count_graphics_work: bool, count_each_mesh: bool) -> Self {
-        match (count_graphics_work, count_each_mesh) {
-            (_, true) => Self::EachPassAndMesh,
-            (true, false) => Self::EachPass,
-            (false, false) => Self::Nothing,
-        }
-    }
-}
-
 /// What was counted of one mesh in one pass, added up.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct CountedOfAMesh {
