@@ -816,8 +816,8 @@ pub fn texture_index(
     Some(index)
 }
 
-/// The name of the primvar the primvar reader at `reader` reads, whose `inputs:varname` may itself be
-/// connected to an input of its material, such as `inputs:frame:stPrimvarName`.
+/// The name of the primvar the primvar reader at `reader` reads, whose `inputs:varname` may itself
+/// be connected to an input of its material, such as `inputs:frame:stPrimvarName`.
 pub(super) fn primvar_named_by(stage: &usd::Stage, reader: sdf::Path) -> Option<String> {
     let mut varname = stage.prim(reader).ok()?.attribute("inputs:varname");
     // An interface input a reader's name is connected to holds the name.

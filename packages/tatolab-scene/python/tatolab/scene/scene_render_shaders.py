@@ -238,8 +238,9 @@ float wrapped(float t, float wrap) {
 }
 
 // One material input at the record texel `at`: its value, or its image read where its record places
-// it on the surface, whose first texture coordinates are `st`, made linear where it is sRGB, then scaled and biased, the channel it takes spread over three components.
-// The fourth component is the texel's alpha.
+// it on the surface, whose first texture coordinates are `st`, made linear where it is sRGB, then
+// scaled and biased, the channel it takes spread over three components. The fourth component is the
+// texel's alpha.
 float4 material_input(uint at, float2 st) {
     float4 value = texel_of(records, at);
     if (value.w < 0.5) {
@@ -302,6 +303,15 @@ float2 second_coordinates_at(uint first, uint corner) {
     return corner % 2u == 0u ? two.xy : two.zw;
 }
 
+// Those inside the triangle `triangle_met` of the mesh, where its second and third corners have the
+// shares `share`.
+float2 second_coordinates_inside(uint first, uint triangle_met, float2 share) {
+    uint corner = 3u * triangle_met;
+    return second_coordinates_at(first, corner) * (1.0 - share.x - share.y)
+         + second_coordinates_at(first, corner + 1u) * share.x
+         + second_coordinates_at(first, corner + 2u) * share.y;
+}
+
 uint material_record(int material) {
     return view.first_material_texel + uint(material) * TEXELS_PER_MATERIAL;
 }
@@ -359,6 +369,12 @@ void discard_what_is_not_drawn(VertexToFragment fragment) {
     discard_what_its_material_cuts_away(fragment);
 }
 
+// Whether the alpha of the glass whose record is at `record` cuts it away at `st`: below the cutoff
+// its material holds as a negative share of fading, which that of any other material is not.
+bool cuts_glass_away(uint record, float fade, float2 st) {
+    return fade < 0.0 && material_input(input_texel(record, 7), st).x < -fade;
+}
+
 // Drop a fragment its material cuts away: below its opacity threshold, or, for a blended
 // material whose opacity fades all of its light, where it is wholly transparent. Clear glass is
 // kept, since it still reflects, but where its own alpha cuts it away.
@@ -371,8 +387,7 @@ void discard_what_its_material_cuts_away(VertexToFragment fragment) {
         if (opacity < cut_and_fade.x) discard;
     } else if (opacity <= 0.0 && cut_and_fade.y > 0.5) {
         discard;
-    } else if (cut_and_fade.y < 0.0
-               && material_input(input_texel(record, 7), fragment.texture_coordinates).x < -cut_and_fade.y) {
+    } else if (cuts_glass_away(record, cut_and_fade.y, fragment.texture_coordinates)) {
         discard;
     }
 }
@@ -505,7 +520,8 @@ THE_DEFORMATIONS_SLANG
 // record is at `record`, zero where its material reads one set.
 float2 second_coordinates_of(uint record, uint vertex_index) {
     float4 laid_out = texel_of(records, record + 12u);
-    return laid_out.z > 0.0 ? second_coordinates_at(uint(laid_out.z - 0.5), vertex_index - uint(laid_out.w + 0.5))
+    // Whole numbers up to 2^24: a half added to one past 2^23 would round to its neighbor.
+    return laid_out.z > 0.0 ? second_coordinates_at(uint(laid_out.z) - 1u, vertex_index - uint(laid_out.w))
                             : float2(0.0, 0.0);
 }
 

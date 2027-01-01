@@ -11,12 +11,12 @@ use crate::scene_drawing::{
 };
 
 /// How many texels one material input takes: its value, then the index of its texture in
-/// `images` with where on the surface it is read and how far that is moved, the texture's scale, its
-/// bias, how it is read, and what its coordinates are multiplied by.
+/// `images` with where on the surface it is read and how far that is moved, the texture's scale,
+/// its bias, how it is read, and what its coordinates are multiplied by.
 pub const TEXELS_PER_MATERIAL_INPUT: usize = 6;
 
-/// Where on the surface a material input's texture is read: at the first set of texture coordinates
-/// as they are, which reads no placement, or placed, or at the second set, placed.
+/// Where on the surface a material input's texture is read: at the first set of texture
+/// coordinates as they are, which reads no placement, or placed, or at the second set, placed.
 pub const READ_AT_THE_FIRST_SET: f32 = 0.0;
 const READ_AT_THE_FIRST_SET_PLACED: f32 = 1.0;
 pub const READ_AT_THE_SECOND_SET: f32 = 2.0;
@@ -87,10 +87,10 @@ fn texture_read_texels(read: Option<&TextureRead>) -> [Texel; TEXELS_PER_MATERIA
         of_the_second_set,
         placement,
     } = read.coordinates;
-    let read_at = match placement {
-        _ if of_the_second_set => READ_AT_THE_SECOND_SET,
-        Some(_) => READ_AT_THE_FIRST_SET_PLACED,
-        None => READ_AT_THE_FIRST_SET,
+    let read_at = match (of_the_second_set, placement) {
+        (true, _) => READ_AT_THE_SECOND_SET,
+        (false, Some(_)) => READ_AT_THE_FIRST_SET_PLACED,
+        (false, None) => READ_AT_THE_FIRST_SET,
     };
     let TexturePlacement { across, up, moved } = placement.unwrap_or_default();
     [

@@ -146,6 +146,12 @@ impl CornersReadFor {
         }
     }
 
+    /// Whether the normal map is placed, which a stage can be driven to change from one drawing to
+    /// the next without its geometry changing.
+    pub(super) fn turns_with_the_normal_map(&self) -> bool {
+        self.normal_map_turned.is_some()
+    }
+
     /// `coordinates` as the normal map turns them, `None` where it reads them as they are.
     pub(super) fn turned_for_the_normal_map(
         &self,

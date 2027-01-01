@@ -23,7 +23,7 @@ pub(crate) mod skinning;
 mod surface_heights;
 mod texture_coordinates;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use openusd::gf::Mat4d;
@@ -759,7 +759,8 @@ pub(crate) const DRAWN_TYPES: &[&str] = &[
 
 /// Each mesh's geometry, read once while the stage's geometry stays the same: its triangles, by
 /// the mesh's path, or its prototype's for one inside an instance, and what its corners take from
-/// its material, and its blend shapes' and skin's, by its path. A drawing then only places, weighs and poses them.
+/// its material, and its blend shapes' and skin's, by its path. A drawing then only places, weighs
+/// and poses them.
 #[derive(Debug, Default)]
 pub struct BoundGeometry {
     /// The stage's geometry generation the meshes' were read at.
@@ -769,6 +770,9 @@ pub struct BoundGeometry {
     parts: HashMap<String, Arc<MeshParts>>,
     /// The triangles of each part of each mesh, `None` for one with no faces.
     triangles: HashMap<(String, CornersReadFor), Vec<Option<MeshTriangles>>>,
+    /// The keys of `triangles` under a placed normal map the drawing being made has read. It lets go
+    /// of the others, so a normal map turned every frame leaves no triangles behind.
+    read_under_placed_normal_maps: HashSet<(String, CornersReadFor)>,
     meshes: HashMap<String, (Option<DrawnBlendShapes>, Option<DrawnSkin>)>,
     /// How many deformation texels each mesh inside an instance a drawing left out takes, by its
     /// path, so one with no room for them reads no blend shapes or skin again to leave it out.
@@ -810,6 +814,7 @@ pub(crate) fn drawing_of_the_stage(
         bound.meshes.clear();
         bound.deformation_texels_of_each_left_out.clear();
     }
+    bound.read_under_placed_normal_maps.clear();
     let mut paths = Vec::new();
     stage
         .traverse(usd::PrimPredicate::DEFAULT_PROXIES, |path| {
@@ -916,6 +921,7 @@ pub(crate) fn drawing_of_the_stage(
         bound,
         most_triangles,
     )?;
+    bound.let_go_of_normal_maps_turned_away();
     Ok(drawing)
 }
 

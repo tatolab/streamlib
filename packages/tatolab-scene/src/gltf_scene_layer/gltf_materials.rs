@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use base64::Engine as _;
 
 use super::gltf_material_extensions::{read_material_extensions, transmits_light};
-use super::gltf_texture_placement::{PlacedTexture, TexturePlacement, primvar_of_the_set};
+use super::gltf_texture_placement::{
+    GltfTexturePlacement, PlacedTexture, UsdPlacement, primvar_of_the_set,
+};
 use super::{GLTF_SCENE_ROOT_PRIM, UsdaLayer, quoted};
 use crate::scene_drawing::{TRANSLATED_FROM, TRANSLATED_FROM_GLTF};
 
@@ -150,7 +152,7 @@ pub(super) struct TextureRead<'image> {
     wrap: [&'static str; 2],
     /// Which of the mesh's sets of texture coordinates it is read at, and how they are placed.
     set: u32,
-    placement: Option<TexturePlacement>,
+    placement: Option<GltfTexturePlacement>,
 }
 
 impl<'image> TextureRead<'image> {
@@ -382,14 +384,13 @@ impl UsdaLayer {
     /// glTF's default material, which a primitive without one has: white, fully metallic and
     /// fully rough, as glTF's factors default.
     fn write_the_default_material(&mut self, depth: usize) -> Result<(), String> {
-        let inputs = [
-            "color3f inputs:diffuseColor = (1, 1, 1)".to_owned(),
-            "float inputs:metallic = 1".to_owned(),
-            "float inputs:roughness = 1".to_owned(),
-        ];
         let material = ReadMaterial {
             index: None,
-            inputs: inputs.to_vec(),
+            inputs: vec![
+                "color3f inputs:diffuseColor = (1, 1, 1)".to_owned(),
+                "float inputs:metallic = 1".to_owned(),
+                "float inputs:roughness = 1".to_owned(),
+            ],
             textures: Vec::new(),
         };
         self.write_preview_surface_material(&material, depth)
@@ -457,6 +458,38 @@ impl UsdaLayer {
         })
     }
 
+    /// The `UsdTransform2d` prim `name`, placing the texture coordinates the prim at `read_at`
+    /// reads as `placement` says.
+    fn write_texture_placement(
+        &mut self,
+        name: &str,
+        read_at: &str,
+        placement: UsdPlacement,
+        depth: usize,
+    ) -> Result<(), String> {
+        let UsdPlacement {
+            degrees,
+            scale: [across, up],
+            translation: [along, over],
+        } = placement;
+        self.prim("Shader", name, depth, |layer| {
+            let body = depth + 1;
+            layer.line(body, "uniform token info:id = \"UsdTransform2d\"");
+            layer.line(
+                body,
+                format_args!("float2 inputs:in.connect = <{read_at}.outputs:result>"),
+            );
+            layer.line(body, format_args!("float inputs:rotation = {degrees}"));
+            layer.line(body, format_args!("float2 inputs:scale = ({across}, {up})"));
+            layer.line(
+                body,
+                format_args!("float2 inputs:translation = ({along}, {over})"),
+            );
+            layer.line(body, "float2 outputs:result");
+            Ok(())
+        })
+    }
+
     fn write_texture_read(
         &mut self,
         material_path: &str,
@@ -478,27 +511,7 @@ impl UsdaLayer {
         let placed_at = match texture.placement {
             Some(placement) => {
                 let placed_by = format!("{}Placement", texture.shader);
-                let placement = placement.in_usd();
-                self.prim("Shader", &placed_by, depth, |layer| {
-                    let body = depth + 1;
-                    let ([across, up], [along, over]) = (placement.scale, placement.translation);
-                    layer.line(body, "uniform token info:id = \"UsdTransform2d\"");
-                    layer.line(
-                        body,
-                        format_args!("float2 inputs:in.connect = <{read_at}.outputs:result>"),
-                    );
-                    layer.line(
-                        body,
-                        format_args!("float inputs:rotation = {}", placement.degrees),
-                    );
-                    layer.line(body, format_args!("float2 inputs:scale = ({across}, {up})"));
-                    layer.line(
-                        body,
-                        format_args!("float2 inputs:translation = ({along}, {over})"),
-                    );
-                    layer.line(body, "float2 outputs:result");
-                    Ok(())
-                })?;
+                self.write_texture_placement(&placed_by, &read_at, placement.in_usd(), depth)?;
                 format!("{material_path}/{placed_by}")
             }
             None => read_at,

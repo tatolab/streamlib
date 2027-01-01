@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use super::{TexturePlacement, UsdPlacement};
+use super::{GltfTexturePlacement, UsdPlacement};
 
 /// Where `placement` reads the USD coordinates `st`, as `UsdTransform2d` takes them.
 fn read_at(placement: UsdPlacement, [s, t]: [f32; 2]) -> [f32; 2] {
@@ -17,7 +17,7 @@ fn read_at(placement: UsdPlacement, [s, t]: [f32; 2]) -> [f32; 2] {
 /// half show the lower left quarter of the image, turned clockwise.
 #[test]
 fn the_specifications_example_shows_the_lower_left_quarter_turned_clockwise() {
-    let placement = TexturePlacement {
+    let placement = GltfTexturePlacement {
         offset: [0.0, 1.0],
         rotation: std::f32::consts::FRAC_PI_2,
         scale: [0.5, 0.5],
@@ -41,7 +41,7 @@ fn the_specifications_example_shows_the_lower_left_quarter_turned_clockwise() {
 
 #[test]
 fn an_offset_moves_down_the_image_as_gltfs_v_runs() {
-    let placement = TexturePlacement {
+    let placement = GltfTexturePlacement {
         offset: [0.25, 0.125],
         rotation: 0.0,
         scale: [2.0, 4.0],

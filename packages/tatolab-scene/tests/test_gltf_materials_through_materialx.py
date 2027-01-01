@@ -286,7 +286,8 @@ def test_the_fragment_of_each_material_compiles(name: str, rows, tmp_path: Path)
     ids=["color", "depth", "pick", "glass"],
 )  # fmt: skip
 def test_every_pass_drops_what_glass_s_alpha_cuts_away_before_it_draws(drawn: "str | None", rows):
-    """Fail-without-fix: the cut-away parts of glass stand as glass in the pass."""
+    """What cuts glass away, which `test_scene_render_texture_coordinates.py` evaluates, runs in each
+    pass ahead of what it draws."""
     if drawn is None:
         kind = SurfaceKind(shape_of(rows["Lens"]), True)
         drawn = surface_fragment(kind, generated_shader(kind), BINDINGS)
@@ -296,5 +297,5 @@ def test_every_pass_drops_what_glass_s_alpha_cuts_away_before_it_draws(drawn: "s
     stage = drawn[drawn.rindex("    take_the_texture_coordinates(fragment, ") :]
 
     assert "discard_what_its_material_cuts_away(fragment);" in drawn[dropping:closed]
-    assert "input_texel(record, 7)" in drawn
+    assert "} else if (cuts_glass_away(record, cut_and_fade.y, fragment.texture_coordinates)) {\n        discard;" in drawn
     assert stage.index("discard_what_is_not_drawn(fragment);") < stage.index("return ")

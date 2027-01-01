@@ -25,25 +25,36 @@ pub(super) struct PlacedTexture<'document> {
     /// Which of the mesh's sets of texture coordinates it is read at.
     pub(super) set: u32,
     /// How those are placed on it, `None` for as they are.
-    pub(super) placement: Option<TexturePlacement>,
+    pub(super) placement: Option<GltfTexturePlacement>,
 }
 
 impl<'document> PlacedTexture<'document> {
+    /// `texture`, read at the coordinates `set` but where `transform` names others, and placed on
+    /// them as it says.
+    fn placed(
+        texture: gltf::Texture<'document>,
+        set: u32,
+        transform: Option<(Option<u32>, GltfTexturePlacement)>,
+    ) -> Self {
+        let (set_of_the_transform, placement) = transform.unzip();
+        Self {
+            texture,
+            set: set_of_the_transform.flatten().unwrap_or(set),
+            placement,
+        }
+    }
+
     /// The texture `info` names, where it says.
     pub(super) fn of_the_info(info: &gltf::texture::Info<'document>) -> Self {
-        let transform = info.texture_transform();
-        Self {
-            texture: info.texture(),
-            set: transform
-                .as_ref()
-                .and_then(|transform| transform.tex_coord())
-                .unwrap_or_else(|| info.tex_coord()),
-            placement: transform.map(|transform| TexturePlacement {
+        let transform = info.texture_transform().map(|transform| {
+            let placement = GltfTexturePlacement {
                 offset: transform.offset(),
                 rotation: transform.rotation(),
                 scale: transform.scale(),
-            }),
-        }
+            };
+            (transform.tex_coord(), placement)
+        });
+        Self::placed(info.texture(), info.tex_coord(), transform)
     }
 
     /// `texture`, read at the coordinates `set` as the value `transform` of its info's
@@ -58,19 +69,16 @@ impl<'document> PlacedTexture<'document> {
             .transpose()
             .map_err(|failure| {
                 format!("a texture's {TEXTURE_TRANSFORM_EXTENSION} does not read: {failure}")
-            })?;
-        Ok(Self {
-            texture,
-            set: transform
-                .as_ref()
-                .and_then(|transform| transform.tex_coord)
-                .unwrap_or(set),
-            placement: transform.map(|transform| TexturePlacement {
-                offset: transform.offset.0,
-                rotation: transform.rotation.0,
-                scale: transform.scale.0,
-            }),
-        })
+            })?
+            .map(|transform| {
+                let placement = GltfTexturePlacement {
+                    offset: transform.offset.0,
+                    rotation: transform.rotation.0,
+                    scale: transform.scale.0,
+                };
+                (transform.tex_coord, placement)
+            });
+        Ok(Self::placed(texture, set, transform))
     }
 
     /// The normal map `normal` names, where it says.
@@ -115,7 +123,7 @@ impl<'document> PlacedTexture<'document> {
 /// How `KHR_texture_transform` places a texture: its coordinates are scaled, then turned by
 /// `rotation` radians counter-clockwise, then moved by `offset`, with `v` running down the image.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct TexturePlacement {
+pub(super) struct GltfTexturePlacement {
     offset: [f32; 2],
     rotation: f32,
     scale: [f32; 2],
@@ -129,7 +137,7 @@ pub(super) struct UsdPlacement {
     pub(super) translation: [f32; 2],
 }
 
-impl TexturePlacement {
+impl GltfTexturePlacement {
     /// The same placement of USD's texture coordinates, whose `t` is one less glTF's `v`: the same
     /// scale and turn, and a move that takes the corner they start from with it.
     pub(super) fn in_usd(self) -> UsdPlacement {

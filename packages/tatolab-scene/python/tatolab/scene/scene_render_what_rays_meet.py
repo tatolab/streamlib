@@ -342,9 +342,7 @@ SurfaceMet surface_met(float4 met, float3 along, float slope) {{
     second_st = float2(0.0, 0.0);
     float second_laid_out = texel_of(records, mesh + 12u).z;
     if (second_laid_out > 0.0) {{
-        uint first = uint(second_laid_out - 0.5), corner = 3u * uint(met.z + 0.5);
-        second_st = second_coordinates_at(first, corner) * (1.0 - share.x - share.y)
-                  + second_coordinates_at(first, corner + 1u) * share.x + second_coordinates_at(first, corner + 2u) * share.y;
+        second_st = second_coordinates_inside(uint(second_laid_out) - 1u, uint(met.z + 0.5), share);
     }}
     int material = int(round(texel_of(records, mesh + 7u).x));
     surface.material = material;

@@ -194,8 +194,8 @@ pub(super) fn mesh_corner_count(drawing: &SceneDrawing, mesh: &DrawnMesh) -> usi
         * faces_drawn(mesh, DrawnGridKind::Mesh, is_see_through(drawing, mesh)).len()
 }
 
-/// How many texels the second texture coordinates of `mesh`, one of `drawing`'s, take, as its
-/// geometry has its corners.
+/// How many texels the second texture coordinates of `mesh`, one of `drawing`'s, take, before a
+/// height map divides it.
 pub(crate) fn second_coordinate_texels_of(drawing: &SceneDrawing, mesh: &DrawnMesh) -> usize {
     match mesh.second_texture_coordinates {
         Some(_) => mesh_corner_count(drawing, mesh).div_ceil(2),

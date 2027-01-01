@@ -18,7 +18,7 @@ use super::{DrawnGridKind, MOST_IMAGES, MOST_TRIANGLES, faces_drawn};
 use crate::scene_drawing::{DrawnMesh, SceneDrawing, SurfaceHeights};
 
 /// The most triangles the height maps of a drawing divide its meshes into: 108 MB of vertices.
-const MOST_DISPLACED_TRIANGLES: usize = 500_000;
+pub(super) const MOST_DISPLACED_TRIANGLES: usize = 500_000;
 
 /// How many texels of a height map the side of a divided triangle spans at the least, which is as
 /// fine as its bumps are.

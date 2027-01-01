@@ -261,12 +261,11 @@ fn input_object<'py, T>(
 }
 
 /// One texture read as `{"image", "channel", "scale", "bias", "srgb", "wrap", "second_set",
-/// "placement"}`: the index of its
-/// image in the drawing's images, the channel it takes (`rgb`, `r`, `g`, `b` or `a`), its scale
-/// and bias, whether it is made linear from sRGB first, and how it repeats across and down
-/// (`repeat`, `clamp`, `mirror` or `black`), whether it is read at the second of its material's sets
-/// of texture coordinates, and how those are placed on it, as `TexturePlacement`'s `across`, `up`
-/// and `moved`, or `None` for as they are.
+/// "placement"}`: the index of its image in the drawing's images, the channel it takes (`rgb`,
+/// `r`, `g`, `b` or `a`), its scale and bias, whether it is made linear from sRGB first, how it
+/// repeats across and down (`repeat`, `clamp`, `mirror` or `black`), whether it is read at the
+/// second of its material's sets of texture coordinates, and how those are placed on it, as
+/// `TexturePlacement`'s `across`, `up` and `moved`, or `None` for as they are.
 fn texture_read<'py>(python: Python<'py>, read: &TextureRead) -> PyResult<Bound<'py, PyDict>> {
     let texture = PyDict::new(python);
     texture.set_item("image", read.texture)?;

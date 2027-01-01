@@ -8,6 +8,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use super::displaced_surfaces::MOST_DISPLACED_TRIANGLES;
 use super::{
     FloatTexture, TEXELS_PER_BLEND_SHAPE_POINT, TEXELS_PER_SKINNED_POINT, Texel,
     second_coordinate_texels_of,
@@ -15,8 +16,9 @@ use super::{
 use crate::scene_drawing::{DrawnMesh, SceneDrawing};
 
 /// The deformations texture: every blend shape's offsets and every skinned point's joints and
-/// weights, then the second texture coordinates, with a number no other one has, the same as the drawing before's when it holds the
-/// same, so a reader that uploaded that one need not upload it again.
+/// weights, then the second texture coordinates, with a number no other one has, the same as the
+/// drawing before's when it holds the same, so a reader that uploaded that one need not upload it
+/// again.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Deformations {
     pub texture: FloatTexture,
@@ -34,9 +36,9 @@ static DEFORMATIONS_LAID_OUT: AtomicU64 = AtomicU64::new(0);
 
 impl Deformations {
     /// `texels`, laid out from `drawing`'s geometry and ending in `second_coordinates`, as a
-    /// deformations texture: `earlier`, or its
-    /// number where `drawing`'s meshes or their geometry generation are others, when it holds
-    /// them, so the next drawing of the same is not laid out to compare again.
+    /// deformations texture: `earlier`, or its number where `drawing`'s meshes or their geometry
+    /// generation are others, when it holds them, so the next drawing of the same is not laid out
+    /// to compare again.
     pub(super) fn of_or_kept(
         texels: &[Texel],
         drawing: &SceneDrawing,
@@ -66,8 +68,8 @@ impl Deformations {
     }
 
     /// Whether this holds what `drawing` would lay out: the same meshes of the same geometry
-    /// generation, and the same `second_coordinates`. Which meshes inside instances a drawing has room for can change without the
-    /// geometry changing.
+    /// generation, and the same `second_coordinates`. Which meshes inside instances a drawing has
+    /// room for can change without the geometry changing.
     pub(super) fn is_laid_out_from(
         &self,
         drawing: &SceneDrawing,
@@ -113,15 +115,26 @@ pub(crate) fn deformation_texels_of(mesh: &DrawnMesh) -> usize {
     })
 }
 
-/// How many texels `drawing`'s meshes' blend shapes, skins and second texture coordinates take in
-/// the deformations texture.
+/// The most texels `drawing`'s meshes' blend shapes, skins and second texture coordinates take in
+/// the deformations texture, with the corners height maps add to those read at a second set.
 pub(crate) fn deformation_texel_count(drawing: &SceneDrawing) -> usize {
     let second_coordinates = drawing
         .meshes
         .iter()
         .map(|mesh| second_coordinate_texels_of(drawing, mesh));
+    let divides_second_coordinates = drawing.meshes.iter().any(|mesh| {
+        let material = mesh.material.and_then(|index| drawing.materials.get(index));
+        mesh.second_texture_coordinates.is_some()
+            && material.is_some_and(|material| material.displacement.is_some())
+    });
+    let added_by_height_maps = if divides_second_coordinates {
+        (MOST_DISPLACED_TRIANGLES * 3).div_ceil(2)
+    } else {
+        0
+    };
     deformed_meshes(drawing)
         .map(deformation_texels_of)
         .chain(second_coordinates)
-        .sum()
+        .sum::<usize>()
+        + added_by_height_maps
 }

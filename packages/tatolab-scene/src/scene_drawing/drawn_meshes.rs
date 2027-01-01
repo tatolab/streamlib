@@ -118,11 +118,11 @@ pub fn is_invisible(stage: &usd::Stage, path: &sdf::Path) -> Result<bool, SceneR
     Ok(false)
 }
 
-/// The triangles of the part `part` of the mesh `prim`, whose parts are `parts`, with what
-/// its corners take from its material as `read_for` says, or `None` for one with no
-/// faces. Its triangles and
-/// its blend shapes' and skin's geometry are taken from `bound`, read into it where it holds
-/// none for the mesh, or for one its instances share, so a drawing of the same geometry only places, weighs and poses them.
+/// The triangles of the part `part` of the mesh `prim`, whose parts are `parts`, with what its
+/// corners take from its material as `read_for` says, or `None` for one with no faces. Its
+/// triangles and its blend shapes' and skin's geometry are taken from `bound`, read into it where
+/// it holds none for the mesh, or for one its instances share, so a drawing of the same geometry
+/// only places, weighs and poses them.
 pub fn drawn_mesh(
     stage: &usd::Stage,
     prim: &usd::Prim,
@@ -132,11 +132,14 @@ pub fn drawn_mesh(
     bound: &mut BoundGeometry,
 ) -> Result<Option<DrawnMesh>, SceneRefusal> {
     let path = prim.path().to_string();
-    let triangles = held_or_read(
-        &mut bound.triangles,
-        (meshes_in_instances::shared_path(prim)?, read_for.clone()),
-        || mesh_triangles(prim, parts, &read_for),
-    )?;
+    let key = (meshes_in_instances::shared_path(prim)?, read_for);
+    if key.1.turns_with_the_normal_map() {
+        bound.read_under_placed_normal_maps.insert(key.clone());
+    }
+    let read_for = key.1.clone();
+    let triangles = held_or_read(&mut bound.triangles, key, || {
+        mesh_triangles(prim, parts, &read_for)
+    })?;
     let Some(triangles) = triangles.get(part).cloned().flatten() else {
         return Ok(None);
     };
@@ -175,6 +178,14 @@ pub fn drawn_mesh(
 }
 
 impl BoundGeometry {
+    /// Let go of the triangles held under a placed normal map that the drawing just made read none
+    /// of.
+    pub(super) fn let_go_of_normal_maps_turned_away(&mut self) {
+        let read = &self.read_under_placed_normal_maps;
+        self.triangles
+            .retain(|key, _| !key.1.turns_with_the_normal_map() || read.contains(key));
+    }
+
     /// Each mesh a skin moves and the skeleton it is bound to, by their paths.
     pub(crate) fn skinned_meshes(&self) -> impl Iterator<Item = (&str, &str)> {
         (self.meshes.iter())
@@ -264,7 +275,7 @@ fn mesh_triangles(
     let mut positions = Vec::new();
     let mut corner_normals = Vec::new();
     let mut corner_coordinates = Vec::new();
-    let mut corner_second_coordinates = Vec::new();
+    let mut corner_second_coordinates = read_for.second_primvar.as_ref().map(|_| Vec::new());
     // Each corner's authored tangent, where the mesh authors any.
     let mut corner_tangents = tangents.as_ref().map(|_| Vec::new());
     let mut corner_points = Vec::new();
@@ -314,7 +325,7 @@ fn mesh_triangles(
                 corner_points.push(u32::try_from(point).unwrap_or_default());
                 corner_normals.push(normal);
                 corner_coordinates.push(coordinates_in(&texture_coordinates));
-                if read_for.second_primvar.is_some() {
+                if let Some(corner_second_coordinates) = &mut corner_second_coordinates {
                     corner_second_coordinates.push(coordinates_in(&second_texture_coordinates));
                 }
             }
@@ -340,10 +351,7 @@ fn mesh_triangles(
         positions: positions.into(),
         normals: corner_normals.into(),
         texture_coordinates: corner_coordinates.into(),
-        second_texture_coordinates: read_for
-            .second_primvar
-            .as_ref()
-            .map(|_| corner_second_coordinates.into()),
+        second_texture_coordinates: corner_second_coordinates.map(Into::into),
         tangents,
         corner_points: corner_points.into(),
         display_color,

@@ -128,8 +128,8 @@ pub const MOST_TRIANGLES: usize = 4_000_000;
 /// its own axes, which says how much glass a ray through a clear one crosses; and the mip level its
 /// corners read their material's height map at plus one, 0 where no heights move them, whether
 /// its glow is told in `glowing_parts`, and, where its material reads a second set of texture
-/// coordinates, their first texel in the deformations texture plus one, 0 where it reads one set, and
-/// the first of its corners, which that texel starts with.
+/// coordinates, their first texel in the deformations texture plus one, 0 where it reads one set,
+/// and the first of its corners, which that texel starts with.
 pub const TEXELS_PER_MESH: usize = 13;
 
 /// How many texels one point of one blend shape takes in the deformations texture: its offset,
