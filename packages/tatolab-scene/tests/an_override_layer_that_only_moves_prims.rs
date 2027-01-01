@@ -27,6 +27,11 @@ def Xform "World"
         def SphereLight "Lamp"
         {
         }
+
+        def DomeLight "Debug"
+        {
+            token visibility = "invisible"
+        }
     }
 
     def Xform "Clock"
@@ -180,6 +185,66 @@ fn a_drawing_with_what_an_override_layer_moves_placed_again_is_the_one_laid_out_
         drawn = laid_out(Some(&drawn));
         assert_eq!(placed, drawn, "{overrides}");
     }
+}
+
+#[test]
+fn prims_moved_again_by_the_next_override_layer_stand_where_a_stage_opened_with_it_has_them() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = a_stage(folder.path(), "");
+    stage.drawing().unwrap();
+    let with_the_cup = |bench: u8, cup: u8| {
+        of(
+            "Bench",
+            &format!(
+                "double3 xformOp:translate = ({bench}, 0, 0)\n        over \"Cup\"\n        {{\n            \
+                 double3 xformOp:translate = (0, {cup}, 0)\n            \
+                 uniform token[] xformOpOrder = [\"xformOp:translate\"]\n        }}"
+            ),
+        )
+    };
+    let in_turn = [
+        (of("Bench", AT_TWO), true),
+        (of("Bench", "double3 xformOp:translate = (3, 0, 0)"), true),
+        (with_the_cup(3, 1), true),
+        (with_the_cup(4, 1), true),
+        // One replaced before it is drawn moves the cup the bench holds.
+        (with_the_cup(4, 2), false),
+        (with_the_cup(5, 2), true),
+        (of("Bench", TURNED), true),
+    ];
+    for (overrides, is_drawn) in in_turn {
+        let moved = (stage.prims_alone_moved_by_overrides(&overrides))
+            .unwrap()
+            .unwrap();
+        stage.replace_overrides(&overrides).unwrap();
+        if !is_drawn {
+            continue;
+        }
+        let opened_in = tempfile::tempdir().unwrap();
+        let opened = a_stage(opened_in.path(), &overrides);
+        opened.drawing().unwrap();
+
+        let worlds = |stage: &SceneStage| stage.prims_moved(&moved).unwrap().unwrap().worlds;
+        let now = worlds(&stage);
+
+        assert!(!now.is_empty(), "{overrides}");
+        for (path, world) in &worlds(&opened) {
+            assert_eq!(now.get(path), Some(world), "{path} under {overrides}");
+        }
+    }
+}
+
+#[test]
+fn a_dome_light_that_is_drawn_has_a_move_of_what_holds_it_laid_out_whole() {
+    let folder = tempfile::tempdir().unwrap();
+    let shown = of(
+        "Bench",
+        "over \"Debug\"\n        {\n            token visibility = \"inherited\"\n        }",
+    );
+    let stage = a_stage(folder.path(), &shown);
+    let moved = [("/World/Bench".to_owned(), "xformOp:translate".to_owned())];
+
+    assert!(stage.prims_moved(&moved).unwrap().is_none());
 }
 
 #[test]

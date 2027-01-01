@@ -11,7 +11,7 @@ use openusd::{pcp, sdf, usd};
 
 use super::kept_geometry::LayerOpinions;
 use super::{SceneStage, a_new_geometry_generation, every_composed_path};
-use crate::scene_drawing::{TRANSFORM_OPERATION_NAMESPACE, ancestors_and_self};
+use crate::scene_drawing::{TRANSFORM_OPERATION_NAMESPACE, XFORM_OP_ORDER, ancestors_and_self};
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{
     AN_EMPTY_OVERRIDE_LAYER, REPLACING_OVERRIDE_LAYER_FILE_NAME, layer_path,
@@ -103,7 +103,6 @@ impl SceneStage {
         refuse_an_unreadable_override_layer(layer_path(&candidate)?)?;
         std::fs::rename(&candidate, &self.override_layer_file)
             .map_err(|failure| SceneRefusal::scratch_folder(self.scratch_folder(), failure))?;
-        self.forget_the_moved_prims();
         let layer = self.override_layer_handle()?;
         let before = LayerOpinions::of(&layer.borrow())?;
         layer.reload(true).map_err(SceneRefusal::stage)?;
@@ -111,8 +110,18 @@ impl SceneStage {
         if !now.differs_in_no_geometry_from(&before) {
             self.geometry_generation.set(a_new_geometry_generation());
         }
-        if now.places_differing_from(&before).is_none() {
+        let Some(places) = now.places_differing_from(&before) else {
+            self.forget_the_moved_prims();
             self.forget_the_shared_prims();
+            return Ok(());
+        };
+        for (prim, attribute) in &places {
+            // The prims that move are kept with the order of their operations.
+            if attribute == XFORM_OP_ORDER {
+                self.forget_the_moved_prims();
+            } else {
+                self.note_a_value_set(prim, attribute);
+            }
         }
         Ok(())
     }

@@ -17,8 +17,8 @@ use super::played_animation::{MatrixPlayed, PlayedAnimations};
 use crate::drawing_textures::PrimsMoved;
 use crate::scene_drawing::{
     BoundGeometry, DRAWN_TYPES, FACE_ANCHOR, HEAD_TRANSFORM, OrderEntry, ancestors_and_self,
-    as_it_applies, is_drawn_as_a_mesh, local_transform_in_order, operation_matrix, order_of,
-    places_a_prim, world_transform,
+    as_it_applies, is_drawn_as_a_mesh, is_invisible, local_transform_in_order, operation_matrix,
+    order_of, places_a_prim, world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::defined_prim;
@@ -217,7 +217,9 @@ impl MovedPrims {
                     None
                 }
                 Some(FACE_ANCHOR) => return Ok(None),
-                Some(name) if DRAWN_TYPES.contains(&name) => return Ok(None),
+                Some(name) if DRAWN_TYPES.contains(&name) && !is_invisible(stage, prim.path())? => {
+                    return Ok(None);
+                }
                 _ => None,
             };
             let order = order_of(&prim)?;
@@ -295,8 +297,8 @@ impl SceneStage {
     /// blend shape weighs of the meshes `driven` weighs any of; and the lens of each camera `driven`
     /// changes it of. Those that moved with these before
     /// may be among them. `None` where one of those attributes does something else, or one of those
-    /// prims is or holds a dome light, a face anchor or another prim a drawing reads, which only a
-    /// drawing of the stage places.
+    /// prims is or holds a face anchor, or a dome light or another prim a drawing draws, which only
+    /// a drawing of the stage places.
     pub fn prims_moved(
         &self,
         driven: &[(String, String)],
