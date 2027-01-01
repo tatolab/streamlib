@@ -249,3 +249,10 @@ def test_nothing_is_landed_while_no_surface_leaves_its_lamps(tmp_path: Path) -> 
     assert each_frame(ctx) is not False
 
     assert not {kernel_labeled(ctx, label) for label in (NOTHING_LEFT, FEW_LIGHTS, LANDING)} & set(ctx.gpu_limited_access.batches[-1])
+
+
+def test_the_pass_adding_the_lights_up_reads_the_shadows_no_ray_found() -> None:
+    assert "shadow_atlas" not in FEW_LIGHTS_FRAGMENT_SLANG
+    assert LANDING_FRAGMENT_SLANG.count("float shadow_reaching(") == 1
+    assert "shadow_reaching_of(false, light, world, n, towards_the_light, light_position)" in LANDING_FRAGMENT_SLANG
+    assert "// The shares are of the light before its shadow." not in LANDING_FRAGMENT_SLANG

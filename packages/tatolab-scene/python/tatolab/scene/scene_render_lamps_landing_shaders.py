@@ -11,8 +11,10 @@ up by the surface's own bumps, and takes what the rest send from the first.
 
 from __future__ import annotations
 
-from .scene_render_color_pass_bindings import TRACED_SHADOWS_BINDING_NUMBER
+from .scene_render_color_pass_bindings import SHADOW_VIEWS_BINDING_NUMBER, TRACED_SHADOWS_BINDING_NUMBER
 from .scene_render_frame_passes import HDR_BRIGHTEST
+from .scene_render_shaders import SCENE_RENDER_SHADOW_READ_SLANG
+from .scene_render_shadows import SHADOW_VIEWS_BINDING
 from .scene_render_traced_shadow_shaders import PICKS_FRAGMENT_SLANG, TRACED_NEARNESS_BINDING, TRACED_NORMALS_BINDING
 from .scene_render_traced_shadows_read import TRACED_SHADOWS_READ_SLANG
 
@@ -52,9 +54,11 @@ float3 unpacked_way(float both) {
 }
 """
 
+_THE_LIGHTS_CAST_SHADOWS = "static const bool THE_LIGHTS_CAST_SHADOWS = true;\n"
+
 _LANDING_SLANG = (
     PICKS_FRAGMENT_SLANG[: PICKS_FRAGMENT_SLANG.index("// Four numbers from 0 to 1 for the pixel this frame")]
-    + "static const bool THE_LIGHTS_CAST_SHADOWS = true;\n"
+    + _THE_LIGHTS_CAST_SHADOWS
     + TRACED_SHADOWS_READ_SLANG
     + PACKING_SLANG
     + "".join(f"[[vk::binding({_FIRST_BINDING + at}, 0)]] Sampler2D {name};\n" for at, name in enumerate(LEFT_BINDINGS))
@@ -178,9 +182,23 @@ FewLights main(float4 position : SV_Position) {{
 """
 )
 
+
+def _in_the_shadows_of_the_atlas(slang: str) -> str:
+    """`slang`, which finds rays' shares of light and so leaves its shadows out, reading them as the
+    surfaces do: no ray was traced for what lies behind glass, or came into sight this frame."""
+    views = f"[[vk::binding({SHADOW_VIEWS_BINDING_NUMBER}, 0)]] Sampler2D {SHADOW_VIEWS_BINDING};\n"
+    first = slang.index("// The shares are of the light before its shadow.")
+    reading_none = slang[first : slang.index("}\n", first) + 2]
+    for left_out in (views, _THE_LIGHTS_CAST_SHADOWS):
+        if slang.count(left_out) != 1:
+            raise ValueError(f"the lights' reading holds {left_out!r} {slang.count(left_out)} times")
+        slang = slang.replace(left_out, "")
+    return slang.replace(reading_none, SCENE_RENDER_SHADOW_READ_SLANG)
+
+
 #: Adds to the picture what the lights land on what the surface at each pixel left.
 LANDING_FRAGMENT_SLANG = (
-    _LANDING_SLANG
+    _in_the_shadows_of_the_atlas(_LANDING_SLANG)
     + "".join(
         f"[[vk::binding({_FIRST_BINDING + len(LEFT_BINDINGS) + at}, 0)]] Sampler2D {name};\n"
         for at, name in enumerate((*FEW_BINDINGS, *REST_BINDINGS))
@@ -235,9 +253,10 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     [loop]
     for (uint way = 0u; way < WAYS; way++) {{
         if (all(sends_on[way] <= 0.0)) continue;
-        // A surface bent or polished away from the one they were found for may be lit by any other.
+        // A surface bent or polished away from the one they were found for may be lit by any other,
+        // and where no share was traced each light has a shadow of its own.
         float off = way == 0u ? 0.25 : 0.02 + 0.4 * rough[way];
-        bool alike = found && found_on[way] && length(facing[way] - found_facing[way]) < off
+        bool alike = found && traced_faces != NO_FACE_TRACED && found_on[way] && length(facing[way] - found_facing[way]) < off
                   && abs(rough[way] - found_rough[way]) < 0.1;
         uint2 to_add = few_of[way];
         if (!alike) {{

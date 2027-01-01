@@ -30,6 +30,7 @@ from .scene_render_lamps_landing_shaders import (
     REST_BINDINGS,
 )
 from .scene_render_shaders import SCENE_RENDER_PUSH_CONSTANT_SIZE
+from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_SAMPLER
 from .scene_render_traced_shadow_shaders import TRACED_NEARNESS_BINDING, TRACED_NORMALS_BINDING
 
 #: What the surfaces leave, by what each is read as: what they scatter, with what a film mirrors in
@@ -245,7 +246,7 @@ class LampsLanding:
         self._landing = kernel(
             "lamps-landing", (HDR_COLOR_FORMAT,), LANDING_FRAGMENT_SLANG,
             color_blend={"src_color_factor": "one", "dst_color_factor": "one", "src_alpha_factor": "zero", "dst_alpha_factor": "one"},
-            **of_the_scene,
+            samplers={SHADOW_ATLAS_BINDING: SHADOW_ATLAS_SAMPLER}, **of_the_scene,
         )
         #: What the surfaces leaving the lights' light draw into beside the light.
         self.left = ProgramTargets({name: (format, DRAWN_AND_READ_USAGE) for name, format in zip(LEFT_BINDINGS, LEFT_FORMATS)})
