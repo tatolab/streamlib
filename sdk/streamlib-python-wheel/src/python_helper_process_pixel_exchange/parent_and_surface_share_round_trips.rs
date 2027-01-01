@@ -10,7 +10,6 @@ use std::sync::Arc;
 use pyo3::exceptions::{PyKeyError, PyRuntimeError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-use streamlib::sdk::rhi::split_pool_slot_and_frame_generation;
 use streamlib_consumer_rhi::ConsumerVulkanDevice;
 use streamlib_gpu_frame_import_client::SurfaceShareTransferredHandle;
 
@@ -240,26 +239,25 @@ impl HelperProcessGpuExchangeClient {
             })
     }
 
-    /// Drop this helper's imports of the export stagings of `surface_id`, an
-    /// acquired surface it has let go of: the parent evicts those stagings
-    /// with the surface, and no later surface takes its id. A pool slot's
-    /// stay, for the next frame over the slot.
-    pub(super) fn let_go_of_the_export_stagings_of_a_released_surface(&self, surface_id: &str) {
-        if split_pool_slot_and_frame_generation(surface_id).is_some() {
-            return;
-        }
+    /// Drop this helper's mapping of the CPU-readback staging of `surface_id`,
+    /// an acquired surface it has let go of. A pool slot's stays, for the next
+    /// frame over the slot: it is kept under the slot, never under the id of
+    /// a frame.
+    pub(super) fn let_go_of_the_cpu_readback_staging_of_a_released_surface(
+        &self,
+        surface_id: &str,
+    ) {
         self.write_back_answers_by_pool_slot
             .lock()
             .remove(surface_id);
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
-            // Each is taken out first, so it is freed past its map's lock.
-            let device_export = self.device_exports_by_surface.lock().remove(surface_id);
-            let cpu_readback_export = self
+            // Taken out first, so it is unmapped past the map's lock.
+            let let_go_of = self
                 .cpu_readback_exports_by_pool_slot
                 .lock()
                 .remove(surface_id);
-            drop((device_export, cpu_readback_export));
+            drop(let_go_of);
         }
     }
 

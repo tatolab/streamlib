@@ -200,8 +200,8 @@ impl HelperCheckedOutSurface {
 
 /// The release an acquired surface owes its parent: one `release_handle`
 /// escalate op, which drops the parent registry's strong reference and the
-/// surface-share service entry together. This helper's own imports of the
-/// surface's export stagings go with it.
+/// surface-share service entry together. This helper's own mapping of the
+/// surface's CPU-readback staging goes with it.
 pub(crate) struct HelperSurfaceReleaseDebt {
     pub(super) exchange_client: Arc<HelperProcessGpuExchangeClient>,
     pub(super) handle_id: String,
@@ -229,7 +229,7 @@ impl Drop for HelperSurfaceReleaseDebt {
     fn drop(&mut self) {
         detached_from_any_thread(|| {
             self.exchange_client
-                .let_go_of_the_export_stagings_of_a_released_surface(&self.handle_id)
+                .let_go_of_the_cpu_readback_staging_of_a_released_surface(&self.handle_id)
         });
         attached_from_any_thread(|python| {
             note_a_step_taken(&self.handle_id, THE_RELEASE_HANDED_TO_THE_PARENT);
