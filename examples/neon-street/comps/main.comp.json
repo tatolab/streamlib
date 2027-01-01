@@ -194,7 +194,7 @@
     {
       "source": {
         "node": "68a34542-f064-554d-af14-b91521fbc5d8",
-        "port": "depth"
+        "port": "depth_shown"
       },
       "target": {
         "node": "56f5cfd4-c0e3-57db-a55a-33086708a347",

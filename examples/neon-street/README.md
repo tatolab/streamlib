@@ -77,6 +77,12 @@ into crates and cones stacked in the other's way, seen from behind the first. Pr
 The keys above press the actions by their names, `gas` for the first car and `second_gas` for the second. Map a
 controller to the same names in Perform's Controls to drive with it.
 
+## Record a clip of it
+
+Add an `H264Encoder` (`tatolab-h264`) and wire `film_finish`'s `result` into its `video`. Add an `Mp4TakeWriter`
+(`tatolab-mp4`) and wire the encoder's `encoded_video` into it. Turn its `write_take` on to start a clip, and off to
+end it. The encoder works for as long as it is there, so remove both before you measure the street's speed.
+
 ## The scene
 
 `scenes/neon_street.usda` is in meters with Y up. `scenes/build_street.py` writes it, its textures and

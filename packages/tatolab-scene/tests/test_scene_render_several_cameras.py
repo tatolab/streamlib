@@ -26,19 +26,22 @@ from scene_render_stand_ins import (
 )
 from tatolab.scene import SceneRender, scene_render_labels
 from tatolab.scene.scene_render_cameras_drawn import CameraDrawn, KernelsMadeOnce, PicturedCamera, log
+from tatolab.scene.scene_render_materialx import MaterialXMaterials
 from tatolab.scene.scene_render_uploaded_drawing import UploadedDrawing
 from tatolab.scene.scene_state import SceneState
 from test_scene_render_cameras import a_scene_of_two_cameras
+from test_scene_render_depth_shown import asked_for
+from test_scene_render_focus import A_LENS
 from test_scene_render_instances import with_dots
 from test_scene_render_labels import labeled
 from test_scene_render_shadows import the_lit_room
 
 FIRST, SECOND, THIRD = "scene render", "scene render of camera 2", "scene render of camera 3"
-PICTURES = ("render", "scene_linear", "video_mask", "depth", "motion")
+PICTURES = ("render", "scene_linear", "video_mask", "depth", "depth_shown", "motion")
 
 
 def a_camera(path: str = "", width: int = 64, height: int = 32) -> Any:
-    return PicturedCamera(*(RecordingOutputPin() for _ in range(7)), path, width, height)  # type: ignore[arg-type]
+    return PicturedCamera(*(RecordingOutputPin() for _ in range(8)), path, width, height)  # type: ignore[arg-type]
 
 
 def eyes_drawn_from(ctx: Any) -> "list[tuple[float, ...]]":
@@ -340,6 +343,47 @@ def test_rays_through_one_scene_light_every_camera(tmp_path: Path):
     assert through[0] and len(through[0]) == len(through[1]), "both cameras' rays are traced"
     assert all(structure is built for each in through for structure in each)
     assert len(beside.render.writes) == 3  # type: ignore[attr-defined]
+
+
+def test_each_camera_finds_what_mirrors_show_while_its_own_lens_blurs_through_kernels_asked_for_once(
+    tmp_path: Path, monkeypatch: Any
+):
+    told: "list[bool]" = []
+    plan = MaterialXMaterials.plan
+
+    def planned(self: Any, *given: Any) -> None:
+        told.append(self.surfaces.tell_what_they_mirror)
+        plan(self, *given)
+
+    monkeypatch.setattr(MaterialXMaterials, "plan", planned)
+    scene = tmp_path / "lens.usda"
+    lens = A_LENS[A_LENS.index("def Camera") :]
+    scene.write_text(A_LENS + lens.replace('"Lens"', '"Sharp"').replace("float fStop = 2", ""))
+    blurred = [a_camera("/Lens"), a_camera("/Lens", 48, 48)]
+    cameras = ValueInput(blurred)
+    each_frame, ctx, states, _, _ = a_scene_render(
+        camera=ValueInput("/Sharp"), more_cameras=cameras, reflections=ValueInput(True)
+    )
+    states.waiting.append(SceneState(str(scene)))
+    each_frame(ctx)
+    of_the_pass = asked_for(ctx)
+    asked = [each for each in ctx.gpu_limited_access.requested if each.arguments["label"] in of_the_pass]
+    assert len(asked) == len(of_the_pass) == 3, "one of each, for both"
+    shown = {label: request.build() for label, request in of_the_pass.items()}["scene-render-depth-shown"]
+
+    told.clear()
+    for frames in (1, 2):
+        each_frame(ctx)
+        assert len(shown.draws) == 2 * frames, "the sharp camera draws none"
+    assert ctx.lens_blur.writes[-1] == 0.0 and all(each.lens_blur.writes[-1] > 0 for each in blurred)
+    assert size_of(blurred[1].depth_shown.writes[-1]) == (48, 48)
+    assert told and all(told), "the surfaces every camera draws through go on telling it"
+
+    cameras.value = []
+    each_frame(ctx)
+    told.clear()
+    each_frame(ctx)
+    assert told == [False] and len(shown.draws) == 4
 
 
 def test_a_kernel_is_made_once_and_one_refused_stays_refused():

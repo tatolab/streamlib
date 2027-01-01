@@ -31,6 +31,7 @@ from tatolab.sdk import (
 
 from .scene_render_bounce import BouncedLight
 from .scene_render_cameras import CAMERA_DESCRIPTION, CamerasOfTheScene
+from .scene_render_depth_shown import DepthShown
 from .scene_render_finish import PictureFinish
 from .scene_render_frame_laid_out import (
     THE_FRAME,
@@ -107,6 +108,14 @@ class PicturedCamera:
             Label("Depth"),
         ]
     ]
+    depth_shown: OutputPin[
+        Annotated[
+            Texture,
+            TexturePixelFormats(DEPTH_TEXTURE_FORMAT),
+            Description("How near what each pixel of this camera's picture shows is, as the node's own `depth_shown`"),
+            Label("Depth shown"),
+        ]
+    ]
     motion: OutputPin[
         Annotated[
             Texture,
@@ -116,7 +125,7 @@ class PicturedCamera:
         ]
     ]
     depth_in_focus: OutputPin[
-        Annotated[float, Description("What this camera's `depth` holds at its focus distance"), Label("Depth in focus")]
+        Annotated[float, Description("What this camera's `depth_shown` and `depth` hold at its focus distance"), Label("Depth in focus")]
     ]
     lens_blur: OutputPin[
         Annotated[
@@ -202,7 +211,8 @@ class CameraDrawn:
         self.indices = f"{INDICES}{apart}"
         self.played = CameraTimeSamplesPlayed()
         self._frames_missed = 0
-        self._looked_through: "str | None" = None
+        # The nearness in focus this frame and how far its lens blurs, as `CamerasOfTheScene.focus` finds them.
+        self._focus = (0.0, 0.0)
         self._warned_of: "str | None" = None
 
     def size_drawn(self, pictured: PicturedCamera, share: float) -> "tuple[tuple[int, int], tuple[int, int]]":
@@ -210,15 +220,18 @@ class CameraDrawn:
         picture = (pictured.width, pictured.height)
         return self.parts.finish.extent_drawn(picture, share), picture
 
-    def look(self, gpu: Any, seen: SceneSeen, pictured: PicturedCamera, first: bool) -> FrameInputs:
-        """What this frame of the camera `pictured` names is laid out from; `first`, it draws what every
-        camera reads."""
+    def look(
+        self, gpu: Any, seen: SceneSeen, pictured: PicturedCamera, focus_distance: "float | None", first: bool
+    ) -> FrameInputs:
+        """What this frame of the camera `pictured` names is laid out from, `focus_distance` standing in
+        for the camera's own; `first`, it draws what every camera reads."""
         parts, scene, opened = self.parts, seen.scene, seen.opened
         textures, finish, meshes = scene.textures, parts.finish, parts.materialx.meshes
         extent, picture = self.size_drawn(pictured, seen.drawn_share)
-        through = self._looked_through = seen.cameras.looked_through(textures, pictured.camera)
+        through = seen.cameras.looked_through(textures, pictured.camera)
         camera_world = self.played.camera_world_for_this_frame(seen.plays_time_samples, opened.stage, through)
         view = textures.view(*picture, opened.framed, camera_world, through, parts.copies.box)
+        self._focus = seen.cameras.focus(textures, picture, through, view, focus_distance)
         constants = PerFrame(
             push_constants(textures, view, scene.card_slots, scene.face_point_count, drawn_share=finish.drawn_share)
         )
@@ -257,6 +270,8 @@ class CameraDrawn:
         attachment, since a surface partly see-through drew there and hides nothing behind it. A part
         whose textures the engine cannot hold is drawn without, warned about once."""
         began = time.perf_counter()
+        _, blur = self._focus
+        wanted = wanted | {DepthShown.PART} if blur > 0 else wanted
         drawn_without: "set[str]" = set()
         while True:
             plan, drawn_with = lay_out_the_frame(gpu, self._kernels, self.parts, wanted - drawn_without, frame)
@@ -288,22 +303,19 @@ class CameraDrawn:
             self._warned_of = None
             return CameraFrame(plan, ran, laid_out_ms)
 
-    def hand_on(
-        self, pictured: PicturedCamera, seen: SceneSeen, frame: FrameInputs, focus_distance: "float | None", timestamp_ns: "int | None"
-    ) -> None:
-        """Write the pictures of `frame`, which ran, to the pins of `pictured`."""
+    def hand_on(self, pictured: PicturedCamera, timestamp_ns: "int | None") -> None:
+        """Write the pictures of its frame, which ran, to the pins of `pictured`."""
         parts, exported = self.parts, self.program.exported
         for pin, ring, color in (
             (pictured.render, parts.render.ring, SCENE_RENDER_COLOR),
             (pictured.scene_linear, parts.scene_linear.ring, SCENE_LINEAR_COLOR),
             (pictured.video_mask, parts.video_mask.ring, ColorInfo()),
             (pictured.depth, parts.depth.ring, ColorInfo()),
+            (pictured.depth_shown, (parts.depth_shown if parts.depth_shown.handed_on else parts.depth).ring, ColorInfo()),
             (pictured.motion, parts.motion.ring, ColorInfo()),
         ):
             pin.write(TextureToWrite.of_texture(exported(ring), color), timestamp_ns=timestamp_ns)
-        in_focus, blur = seen.cameras.focus(
-            seen.scene.textures, frame.picture_extent, self._looked_through, frame.view, focus_distance
-        )
+        in_focus, blur = self._focus
         pictured.depth_in_focus.write(in_focus)
         pictured.lens_blur.write(blur)
 
@@ -319,6 +331,7 @@ class CameraDrawn:
         """Hold nothing more of the GPU's, as the camera is drawn no more."""
         uploaded.let_go_of_the_index_buffer(self.indices)
         self.parts.labels.let_go_of(self.parts.camera)
+        self.parts.materialx.mirrored_share_read_by(self.parts.camera, False)
         self.program.let_go()
 
 
@@ -366,13 +379,13 @@ class CamerasDrawn:
             if not anti_aliased:
                 each.parts.finish.turned_off_anti_aliasing()
             try:
-                inputs = each.look(gpu, seen, pictured, first=False)
+                inputs = each.look(gpu, seen, pictured, None, first=False)
                 frame = each.draw(gpu, inputs, seen.wanted, copies_together)
                 if frame is None:
                     each.missed_a_frame()
                     continue
                 ran.append(frame)
-                each.hand_on(pictured, seen, inputs, None, timestamp_ns)
+                each.hand_on(pictured, timestamp_ns)
                 each.played.the_frame_was_published()
             except CameraNotDrawn as refusal:
                 each.missed_a_frame(str(refusal))
@@ -420,6 +433,7 @@ class CamerasDrawn:
             scene_linear=another("scene_linear"),
             video_mask=another("video_mask"),
             depth=another("depth"),
+            depth_shown=DepthShown(ring_as("depth_shown", first.depth_shown.ring), first.depth_shown),
             surfaces=first.materialx.seen_by_another_camera(),
             camera=f"{first.camera}{apart}",
             materialx_values=ValuesAWireChanges(),

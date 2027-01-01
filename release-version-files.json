@@ -72,6 +72,18 @@
     "marked_lines": "x-release-version"
   },
   {
+    "path": "packages/tatolab-mp4/Cargo.toml",
+    "table": "package"
+  },
+  {
+    "path": "packages/tatolab-mp4/pyproject.toml",
+    "table": "project"
+  },
+  {
+    "path": "packages/tatolab-mp4/pyproject.toml",
+    "marked_lines": "x-release-version"
+  },
+  {
     "path": "packages/tatolab-opus/Cargo.toml",
     "table": "package"
   },
