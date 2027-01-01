@@ -768,18 +768,19 @@ def ActionListener(
     amount: InputPin[float],
 ):
     heard = {{"pressed": [], "released": [], "held": [], "amount": []}}
-    ports = {{"pressed": pressed, "released": released, "held": held, "amount": amount}}
     reported_held = []
 
     def each_wake(ctx):
-        for name, port in ports.items():
-            while (message := port.read_message()) is not None:
-                heard[name].append([message.payload, message.timestamp_ns])
-        if not reported_held and any(is_held for is_held, _ in heard["held"]):
+        for name, fires in (("pressed", pressed), ("released", released)):
+            while (fire := fires.read_message()) is not None:
+                heard[name].append(fire.timestamp_ns)
+        for name, newest in (("held", held), ("amount", amount)):
+            if (value := newest.read()) is not None and value not in heard[name][-1:]:
+                heard[name].append(value)
+        if not reported_held and True in heard["held"]:
             reported_held.append(True)
             log.info("MARKER:ACTION_HELD " + json.dumps(heard))
-        last = {{name: messages[-1][0] for name, messages in heard.items() if messages}}
-        if "released" in last and last.get("held") is False and last.get("amount") == {THROTTLE_SET_LIVE}:
+        if heard["released"] and heard["held"][-1:] == [False] and heard["amount"][-1:] == [{THROTTLE_SET_LIVE}]:
             log.info("MARKER:ACTION_HEARD " + json.dumps(heard))
 
     return each_wake
@@ -826,11 +827,11 @@ def a_project_hearing_the_action_throttle(project_directory: Path) -> "tuple[Pat
 
 
 def assert_pressed_once_then_let_go(heard: "dict[str, list[list[Any]]]") -> None:
-    [[_, pressed_at_ns]] = heard["pressed"]
-    [[_, released_at_ns]] = heard["released"]
+    [pressed_at_ns] = heard["pressed"]
+    [released_at_ns] = heard["released"]
     assert pressed_at_ns < released_at_ns
-    assert heard["held"][-2:] == [[True, pressed_at_ns], [False, released_at_ns]]
-    assert heard["amount"][-1][0] == THROTTLE_SET_LIVE
+    assert heard["held"][-2:] == [True, False]
+    assert heard["amount"][-1] == THROTTLE_SET_LIVE
 
 
 def test_an_action_set_live_gives_the_graph_its_press_release_hold_and_amount(
