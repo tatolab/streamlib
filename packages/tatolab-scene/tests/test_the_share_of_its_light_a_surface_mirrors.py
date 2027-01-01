@@ -229,7 +229,10 @@ def test_a_surface_that_cannot_write_its_share_is_drawn_without_it_and_named_onc
     ]
 
 
-def test_a_surface_whose_second_kernel_writing_its_share_is_refused_is_drawn_without_it_again(tmp_path: Path):
+def test_a_surface_whose_second_kernel_writing_its_share_is_refused_is_drawn_without_it_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(scene_render_materialx.log, "warning", lambda message, **_: None)
     gpu, textures = StandInGpu(), StandInTextures(the_parquet(tmp_path))
     materials = a_scene_render_s_materials(gpu)
     ready_passes(materials, gpu, textures)
