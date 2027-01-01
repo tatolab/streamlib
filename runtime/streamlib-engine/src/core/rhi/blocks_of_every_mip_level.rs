@@ -13,9 +13,9 @@ use streamlib_consumer_rhi::{PIXELS_ACROSS_A_BLOCK, PixelFormat};
 /// rows holding each level's blocks straight after the level before's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct BlocksOfEveryMipLevel {
-    width: u32,
-    height: u32,
-    mip_level_count: u32,
+    pub(super) width: u32,
+    pub(super) height: u32,
+    pub(super) mip_level_count: u32,
 }
 
 impl BlocksOfEveryMipLevel {
@@ -71,42 +71,5 @@ impl BlocksOfEveryMipLevel {
             width.div_ceil(PIXELS_ACROSS_A_BLOCK),
             height.div_ceil(PIXELS_ACROSS_A_BLOCK),
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A 10x6 chain is 10x6, 5x3, 2x1 and 1x1 pixels, so 3x2, 2x1, 1x1 and
-    /// 1x1 blocks.
-    #[test]
-    fn a_chain_of_no_whole_blocks_lays_each_level_after_the_one_before() {
-        let blocks = BlocksOfEveryMipLevel {
-            width: 10,
-            height: 6,
-            mip_level_count: 4,
-        };
-        assert_eq!(blocks.pixel_extent(), (3, 4), "10 blocks in rows of 3");
-        let regions: Vec<_> = blocks
-            .region_of_each_level()
-            .map(|region| {
-                (
-                    region.mip_level,
-                    (region.width, region.height),
-                    (region.buffer_row_length, region.buffer_image_height),
-                    region.buffer_offset,
-                )
-            })
-            .collect();
-        assert_eq!(
-            regions,
-            [
-                (0, (10, 6), (12, 8), 0),
-                (1, (5, 3), (8, 4), 6 * 16),
-                (2, (2, 1), (4, 4), 8 * 16),
-                (3, (1, 1), (4, 4), 9 * 16),
-            ]
-        );
     }
 }

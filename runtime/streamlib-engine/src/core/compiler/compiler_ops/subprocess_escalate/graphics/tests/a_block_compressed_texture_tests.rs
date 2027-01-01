@@ -261,7 +261,7 @@ fn a_block_compressed_texture_is_drawn_into_by_nothing_and_filled_only_by_its_bl
     let read_back = sandbox.escalate(|full| {
         full.create_texture_readback("blocks", WIDTH, HEIGHT, TextureFormat::Bc7Unorm)
     });
-    let refusal = read_back.err().expect("blocks are no pixels").to_string();
+    let refusal = read_back.expect_err("blocks are no pixels").to_string();
     assert!(refusal.contains("no pixels to read back"), "{refusal}");
     let refusal = refusal_message(answered(
         &sandbox,

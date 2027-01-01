@@ -5,6 +5,8 @@
 
 pub mod blitter;
 mod blocks_of_every_mip_level;
+#[cfg(test)]
+mod blocks_of_every_mip_level_tests;
 mod buffer;
 mod color_converter;
 #[cfg(test)]
