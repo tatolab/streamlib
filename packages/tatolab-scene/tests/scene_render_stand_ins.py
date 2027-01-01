@@ -55,6 +55,11 @@ over "World"
 }
 """
 
+#: The floor raised and painted, which a drawing of the whole stage alone takes up.
+THE_FLOOR_RAISED_AND_PAINTED = THE_FLOOR_RAISED.replace(
+    "        double3", "        color3f[] primvars:displayColor = [(1, 0, 0)]\n        double3"
+)
+
 
 class ValueInput:
     def __init__(self, value: Any) -> None:
