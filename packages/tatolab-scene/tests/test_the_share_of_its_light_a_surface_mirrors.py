@@ -35,6 +35,7 @@ DOCUMENT_INPUTS = {
     "open_pbr_surface": ("base_color", "base_metalness", "specular_roughness"),
     "gltf_pbr": ("base_color", "metallic", "roughness"),
     "standard_surface": ("base_color", "metalness", "specular_roughness"),
+    "disney_principled": ("baseColor", "metallic", "roughness"),
 }
 
 
@@ -185,6 +186,24 @@ def test_a_puddle_mirrors_as_much_where_what_it_shows_is_dark_as_where_it_is_bri
     assert 0.6 < dark < lit
 
 
+@pytest.mark.parametrize("glow", [0.5, 10.0])
+def test_a_dark_smooth_tube_that_glows_is_no_mirror(tmp_path: Path, glow: float):
+    tube, values = of_the_drawing(
+        "gltf_pbr", base_color=(0.0, 0.0, 0.0), metallic=0.0, roughness=0.1, emissive=(glow,) * 3, emissive_strength=1.0
+    )
+    light, share = light_and_mirrored_share(tube, values, tmp_path)
+    assert light > glow and share < 0.1
+    # Switched off, it is seen by what it mirrors alone.
+    _, off = light_and_mirrored_share(tube, {**values, **{name: (0.0,) * 3 for name in values if name.endswith("emissive")}}, tmp_path)
+    assert off == pytest.approx(1.0, abs=1e-3)
+
+
+def test_the_neon_street_s_own_tubes_are_no_mirrors(tmp_path: Path):
+    hero = Path(__file__).parents[3] / "examples/neon-street/scenes/materials/NeonHero.mtlx"
+    light, share = light_and_mirrored_share(SurfaceKind(MaterialXDocument(str(hero), "look"), False, True), {}, tmp_path)
+    assert light > 1.0 and share < 0.1
+
+
 def test_a_bright_lamp_in_a_surface_mirroring_little_counts_by_its_light(tmp_path: Path):
     plastic, values = of_the_drawing("gltf_pbr", base_color=GRAY, metallic=0.0, roughness=0.1)
     _, lamp = light_and_mirrored_share(plastic, values, tmp_path, reflected=10.0)
@@ -198,6 +217,8 @@ def test_a_lobe_written_otherwise_is_refused_rather_than_taken_for_one_that_mirr
     assert "mirrored_light += occlusion * out.mirrored;" in telling_what_it_mirrors(closure + lobe + given)
     with pytest.raises(MaterialXShaderNotGenerated):
         telling_what_it_mirrors(closure + lobe.replace("Li * comp", "comp * Li") + given)
+    with pytest.raises(MaterialXShaderNotGenerated):
+        telling_what_it_mirrors(closure + lobe + given + "ClosureData closureData = makeClosureData(CLOSURE_TYPE_EMISSION, L);")
     with pytest.raises(MaterialXShaderNotGenerated):
         telling_what_it_mirrors(closure + lobe + given.replace("Li * FG", "FG * Li"))
 
