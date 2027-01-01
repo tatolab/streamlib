@@ -201,11 +201,22 @@ jobs:
           STREAMLIB_VULKAN_SYNC_VALIDATION: "1"
           STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR: "1"
         run: |
-          only=()
-          [ "$ENGINE_GPU_TESTS" = all ] || only=(-E "$ENGINE_GPU_TESTS")
-          cargo nextest run --locked --profile ci-synchronization-validation \
-            -p streamlib-engine --features streamlib-engine/hardware-tests --lib "${only[@]}" \
-            2>&1 | tee -a "$RUNNER_TEMP/rig.log"
+          reports=target/nextest/ci-synchronization-validation
+          rm -f "$reports"/*.xml
+          run_engine_tests() {
+            cargo nextest run --locked --profile ci-synchronization-validation \
+              -p streamlib-engine --features streamlib-engine/hardware-tests --lib "$@" \
+              2>&1 | tee -a "$RUNNER_TEMP/rig.log"
+          }
+          if [ "$ENGINE_GPU_TESTS" = all ]; then
+            run_engine_tests
+          else
+            run_engine_tests -E "$ENGINE_GPU_TESTS"
+            # Few tests log the device the engine selected, which the check below reads, so one
+            # that builds a whole engine runs after those asked for.
+            mv "$reports/junit.xml" "$reports/asked-for.xml"
+            run_engine_tests -E 'test(=core::runtime::runtime::tests::runner_construction_and_description_tests::runner_new_registers_zero_nodes)'
+          fi
 
       - name: The validation layer reports a deliberate error
         if: env.ENGINE_GPU_TESTS != ''
@@ -226,7 +237,7 @@ jobs:
           --skip-line-reasons "$HARDWARE_TEST_SKIP_LINE_REASONS"
           --expected-device NVIDIA
           --synchronization-validation-is-on
-          target/nextest/ci-synchronization-validation/junit.xml
+          target/nextest/ci-synchronization-validation/*.xml
           target/nextest/ci-the-validation-layer-reports-an-error/junit.xml
           2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
