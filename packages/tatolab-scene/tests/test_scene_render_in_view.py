@@ -153,6 +153,24 @@ def test_what_a_view_orders_anew_is_all_drawn_and_leaves_the_ranges_as_they_are(
     assert corners_drawn(buffer, as_ordered, ranges.which_ranges(0, 15)) == [3, 4, 5, 9, 10, 11, 6, 7, 8]
 
 
+def test_the_nearest_meshes_are_drawn_first_and_what_the_view_orders_itself_stays_last():
+    def a_box(ahead: float, long: float = 1.0) -> "tuple[float, ...]":
+        return (0.0, 0.0, -ahead, 1.0, 1.0, long)
+
+    # A wall all along the way, two things beside each other, a near one, two veils and the background.
+    boxes = [a_box(45.0, 45.0), a_box(20.0), a_box(20.5), a_box(5.0), a_box(3.0), a_box(30.0)]
+    meshes = meshes_of(*((3 * at, IN_ITS_BOX, box) for at, box in enumerate(boxes)), (18, ANYWHERE, a_box(0.0)))
+    gpu, ranges = StandInGpu(), RangesInView(nearest_first=True)
+    veils = (12, 6)
+    runs = [(0, 12), veils, (18, 3)]
+
+    ranges.take_up(gpu, meshes, runs, ALONG_MINUS_Z, veils)
+
+    drawn = corners_drawn(gpu.index_buffers[0], runs, ranges.which_ranges(0, 21))
+    assert drawn[::3] == [9, 3, 6, 0, 12, 15, 18]
+    assert ranges.draws_and_indices(0, 6) == (4, 21), "the two beside each other are one draw, and so is all from the veils on"
+
+
 def test_a_drawing_of_no_mesh_draws_every_corner():
     gpu, ranges = StandInGpu(), RangesInView()
 

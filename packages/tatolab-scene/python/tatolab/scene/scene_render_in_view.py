@@ -10,7 +10,8 @@ shadow, or is copied, is not told by the view, so those draws take no ranges.
 
 Writing the ranges costs a moving camera more than the few meshes just beside the picture cost to
 draw, so those are drawn too, and the ranges are written again only once a mesh not among them
-comes into view, or much less is left to draw. See-through meshes are all drawn, as those are
+comes into view, or much less is left to draw. Where surfaces hide each other, the ranges hold the
+nearest first, so the GPU drops most of what lies behind before shading it. See-through meshes are all drawn, as those are
 ordered anew for nearly every view, and a range of each would then be written with them."""
 
 from __future__ import annotations
@@ -34,6 +35,10 @@ _WIDER_ONCE_WRITTEN = 1.0 / 4.0
 
 #: The share of the indices last written that may turn out not to be looked at before they are left out.
 _LEFT_OUT_FROM = 1.0 / 8.0
+
+#: How many steps meshes are ordered by for each doubling of their distance: those of one step stay in
+#: the order they are laid out, whose neighbors the GPU is handed as one draw.
+_STEPS_A_DOUBLING = 3
 
 #: The bytes a range takes: its first index and how many, each a `uint32`.
 _RANGE_BYTES = 8
@@ -95,6 +100,16 @@ class MeshesShown:
         )
         return seen, beside
 
+    def nearest_first(self, eye: Any) -> "numpy.ndarray":
+        """How many steps from `eye` the farthest corner of the box of each mesh is at most, which
+        orders what hides the most behind it first: the near end of a long wall says little of the rest
+        of it. After every mesh shown in its box are those shown elsewhere, and the corners of none."""
+        steps = numpy.full(len(self.middles) + 1, numpy.inf)
+        farthest = numpy.linalg.norm(self.middles - numpy.asarray(eye, dtype=float), axis=1) + numpy.linalg.norm(self.halves, axis=1)
+        in_its_box = (self.shown == _SHOWN_IN_ITS_BOX) & numpy.isfinite(farthest)
+        steps[:-1][in_its_box] = numpy.floor(numpy.log2(numpy.maximum(farthest[in_its_box], 1e-6)) * _STEPS_A_DOUBLING)
+        return steps
+
     def reach(self, planes: "numpy.ndarray", which: Any = slice(None)) -> "numpy.ndarray":
         """How far to the inner side of each of `planes` the box of each mesh reaches, or of those
         `which` picks."""
@@ -116,12 +131,15 @@ class RangesInView:
     not see it. So which ranges a draw reads stays while the camera moves, and what they hold alone
     is written."""
 
-    def __init__(self) -> None:
+    def __init__(self, nearest_first: bool = False) -> None:
+        # Whether the ranges up to the run a view orders itself hold the nearest meshes first, which a
+        # draw of the whole index buffer alone may then name.
+        self._nearest_first = nearest_first
         #: The buffer holding the ranges, `None` until any are written.
         self.buffer: Any = None
-        # Which meshes the ranges the buffer holds draw, and how many indices, or `None` for a
-        # buffer that holds none of these ranges.
-        self._written: "tuple[numpy.ndarray, int] | None" = None
+        # Which meshes the ranges the buffer holds draw, how many indices, and the order it holds the
+        # ranges in, or `None` for a buffer that holds none of these ranges.
+        self._written: "tuple[numpy.ndarray, int, Any] | None" = None
         # The corners the index buffer holds, and the meshes' first corners, the ranges are laid out
         # from, then each range's mesh, first index and count.
         self._laid_out_from: "tuple[Any, list[tuple[int, int]], tuple[int, int] | None] | None" = None
@@ -150,20 +168,33 @@ class RangesInView:
         seen, beside = (each[self._meshes] for each in meshes.seen_through(view))
         drawn = int(self._counts @ beside)
         if self._written is not None:
-            held_ranges, held_indices = self._written
+            held_ranges, held_indices, _ = self._written
             if not (seen & ~held_ranges).any() and drawn >= held_indices * (1.0 - _LEFT_OUT_FROM):
                 return
+        order: Any = slice(None)
+        if self._nearest_first:
+            steps = meshes.nearest_first(view[1])[self._meshes]
+            ordered_by_the_view = numpy.searchsorted(self._first_indices, self._index_of_the_run(whole, runs))
+            steps[ordered_by_the_view:] = numpy.inf
+            order = numpy.argsort(steps, kind="stable")
         ranges = numpy.empty((len(self._meshes), 2), dtype="<u4")
         ranges[:, 0] = self._first_indices
         ranges[:, 1] = self._counts * beside
-        written = ranges.tobytes()
+        written = ranges[order].tobytes()
         # Not known until the write lands, so one that fails is written again.
         self._written = None
         if self.buffer is None or self.buffer.byte_size < len(written):
             self.buffer = gpu.create_geometry_buffer(written.ljust(2 * len(written), b"\0"), ["index"])
         else:
             self.buffer.write(written)
-        self._written = (beside, drawn)
+        self._written = (beside, drawn, order)
+
+    @staticmethod
+    def _index_of_the_run(whole: "tuple[int, int] | None", runs: "list[tuple[int, int]]") -> int:
+        """Where in the index buffer drawing `runs` the one of them `whole` starts, or where it ends
+        without one."""
+        before = runs[: runs.index(whole)] if whole is not None and whole in runs else runs
+        return sum(count for _, count in before)
 
     def which_ranges(self, first_index: int, index_count: int) -> "dict[str, int]":
         """Which of the ranges draw the `index_count` indices from `first_index`, which begin and end
@@ -185,8 +216,9 @@ class RangesInView:
         if self._written is None:
             return 0, 0
         which = slice(first_range, first_range + range_count)
-        counts = self._counts[which] * self._written[0][which]
-        firsts, counts = self._first_indices[which][counts > 0], counts[counts > 0]
+        drawn, _, order = self._written
+        counts = (self._counts * drawn)[order][which]
+        firsts, counts = self._first_indices[order][which][counts > 0], counts[counts > 0]
         if not len(counts):
             return 0, 0
         return 1 + int(numpy.count_nonzero(firsts[1:] != (firsts + counts)[:-1])), int(counts.sum())
