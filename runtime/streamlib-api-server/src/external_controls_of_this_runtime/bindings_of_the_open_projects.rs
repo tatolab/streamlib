@@ -87,6 +87,19 @@ pub(super) enum HeardByTheBindings {
     TheRuntimeStops,
 }
 
+impl HeardByTheBindings {
+    fn reads_the_bindings_or_their_values_again(&self) -> bool {
+        matches!(
+            self,
+            Self::TheOpenProjectsChanged
+                | Self::TheProjectFileChanged(_)
+                | Self::EveryProjectFileMayHaveChanged
+                | Self::TheGraphChanged(_)
+                | Self::ChangesWereLost(_)
+        )
+    }
+}
+
 /// One binding of an open project.
 struct BindingAtWork {
     saved: ExternalControlBinding,
@@ -99,6 +112,8 @@ struct BindingAtWork {
     /// How many of its own sets the project has not announced back yet, whose values are older than
     /// the one it holds.
     own_sets_unheard: usize,
+    /// Whether the value it holds still waits to be set, so whatever the project announces is older.
+    its_value_waits_to_be_set: bool,
     /// Why the input did not take the last value.
     refused_because: Option<String>,
 }
@@ -112,6 +127,7 @@ impl BindingAtWork {
             shown: None,
             sent_lately: VecDeque::new(),
             own_sets_unheard: 0,
+            its_value_waits_to_be_set: false,
             refused_because: None,
         }
     }
@@ -204,7 +220,7 @@ impl BindingAtWork {
             && value.is_some()
         {
             moves.value_announced.clone_from(&value);
-            if self.own_sets_unheard == 0 {
+            if self.own_sets_unheard == 0 && !self.its_value_waits_to_be_set {
                 moves.value = value;
             }
         }
@@ -274,7 +290,7 @@ impl BindingsAtWork {
             let binding = &mut self.bindings[place];
             if is_the_control_moved(&binding.saved.control, &moved.control) {
                 let values = binding.take_a_move(moved, &mut self.held);
-                to_set.extend(self.to_set_for(place, values));
+                to_set.extend(self.what_it_sets(place, values));
             }
         }
         to_set
@@ -292,9 +308,28 @@ impl BindingsAtWork {
                 .iter()
                 .flat_map(|device| binding.take_an_unplugged_device(device, &mut self.held))
                 .collect();
-            to_set.extend(self.to_set_for(place, values));
+            to_set.extend(self.what_it_sets(place, values));
         }
         to_set
+    }
+
+    /// Have each binding of the input `set` is for know that it waits to be set.
+    fn know_that_it_waits(&mut self, set: &InputValueToSetLive) {
+        for at_work in self.those_that_move(set.node, &set.input, set.member.as_deref()) {
+            at_work.its_value_waits_to_be_set = true;
+        }
+    }
+
+    /// Have each binding of the input `set` is for know that it was set, or `refused`.
+    fn know_that_it_was_set(&mut self, set: &InputValueToSetLive, refused: bool) {
+        for at_work in self.those_that_move(set.node, &set.input, set.member.as_deref()) {
+            at_work.its_value_waits_to_be_set = false;
+            if !refused {
+                at_work.own_sets_unheard += 1;
+            } else if let Ok(moves) = &mut at_work.input {
+                moves.value.clone_from(&moves.value_announced);
+            }
+        }
     }
 
     /// Each of its bindings that moves the input `named`, or another number of its value.
@@ -312,7 +347,7 @@ impl BindingsAtWork {
 
     /// The `values` to set that the binding at `place` leads to, each known from now on to every
     /// binding of the same input.
-    fn to_set_for(&mut self, place: usize, values: Vec<Option<Value>>) -> Vec<WhatABindingSets> {
+    fn what_it_sets(&mut self, place: usize, values: Vec<Option<Value>>) -> Vec<WhatABindingSets> {
         let Some(at_work) = self.bindings.get(place) else {
             return Vec::new();
         };
@@ -451,6 +486,9 @@ impl WhatMovesTheBoundInputs {
         heard: HeardByTheBindings,
         values_to_set: &mut BTreeMap<String, ValuesToSetLive>,
     ) -> Option<()> {
+        if heard.reads_the_bindings_or_their_values_again() {
+            self.set_every_value_waiting(values_to_set)?;
+        }
         match heard {
             HeardByTheBindings::Moved { moved, in_project } => {
                 self.moves_waiting.one_was_taken();
@@ -558,6 +596,9 @@ impl WhatMovesTheBoundInputs {
                 }
                 self.set_the_values_waiting(&project_id, waiting)?;
             }
+            if let Some(open) = self.bindings.projects.get_mut(&project_id) {
+                open.at_work.know_that_it_waits(&sets.set);
+            }
             waiting.sets.push(sets);
         }
         Some(())
@@ -605,16 +646,8 @@ impl WhatMovesTheBoundInputs {
             return Some(());
         };
         for ((set, place), refused_because) in sets.iter().zip(places).zip(refused) {
-            for moves_it in
-                open.at_work
-                    .those_that_move(set.node, &set.input, set.member.as_deref())
-            {
-                if refused_because.is_none() {
-                    moves_it.own_sets_unheard += 1;
-                } else if let Ok(moves) = &mut moves_it.input {
-                    moves.value.clone_from(&moves.value_announced);
-                }
-            }
+            open.at_work
+                .know_that_it_was_set(set, refused_because.is_some());
             if let Some(at_work) = open.at_work.bindings.get_mut(place) {
                 at_work.refused_because = refused_because;
             }
@@ -987,6 +1020,35 @@ mod tests {
         fader.take_a_value_read(Some(json!(1.0)));
         assert_eq!(the_last_byte_shown(&mut fader), Some(127));
         assert!(fader.take_a_move(&moved(127), &mut held).is_empty());
+    }
+
+    #[test]
+    fn a_value_announced_while_a_later_one_waits_to_be_set_brings_nothing_back() {
+        let control = a_fader("a mixer");
+        let fader = a_binding_at_work(control.clone(), ExternalControlBehavior::Follow);
+        let mut at_work = BindingsAtWork {
+            bindings: vec![fader],
+            ..BindingsAtWork::default()
+        };
+        let moves_to = |at_work: &mut BindingsAtWork, sent| {
+            let sets = at_work.take_a_move(&moved_to(&control, sent)).pop();
+            let set = sets.expect("the move sets a value").set;
+            at_work.know_that_it_waits(&set);
+            set
+        };
+        let earlier = moves_to(&mut at_work, 60);
+        at_work.know_that_it_was_set(&earlier, false);
+
+        moves_to(&mut at_work, 90);
+        at_work.bindings[0].take_a_value_read(earlier.value.clone());
+        assert_eq!(the_last_byte_shown(&mut at_work.bindings[0]), None);
+        let back = moves_to(&mut at_work, 60);
+        assert_eq!(back.value, earlier.value);
+
+        at_work.know_that_it_was_set(&back, false);
+        at_work.bindings[0].take_a_value_read(back.value);
+        at_work.bindings[0].take_a_value_read(Some(json!(1.0)));
+        assert_eq!(the_last_byte_shown(&mut at_work.bindings[0]), Some(127));
     }
 
     #[test]

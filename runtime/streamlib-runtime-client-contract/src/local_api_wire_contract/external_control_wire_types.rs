@@ -39,12 +39,13 @@ pub enum ExternalControl {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         device: Option<String>,
         /// The MIDI channel, 1 to 16.
-        #[cfg_attr(feature = "json-schema", schemars(range(min = 1)))]
+        #[cfg_attr(feature = "json-schema", schemars(with = "u32", range(min = 1)))]
         channel: u8,
         /// The kind of message it sends.
         message: MidiControlMessageKind,
         /// The controller, note or program number, 0 to 127; absent for `pitch_bend`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "json-schema", schemars(with = "Option<u32>"))]
         number: Option<u8>,
     },
     /// The messages sent to one OSC address.
@@ -144,6 +145,7 @@ pub struct OscListeningOnTheWire {
     /// when the runtime starts again.
     pub listening: bool,
     /// The UDP port.
+    #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
     pub port: u16,
     /// Whether it takes messages from other machines on the network; otherwise only programs on
     /// this one are heard.

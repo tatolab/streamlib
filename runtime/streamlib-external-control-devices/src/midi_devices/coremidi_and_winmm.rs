@@ -219,7 +219,7 @@ fn have_coremidi_tell_of_the_devices() {
     static STARTED: std::sync::Once = std::sync::Once::new();
 
     STARTED.call_once(|| {
-        let (made, is_made) = mpsc::channel();
+        let (made, is_made) = mpsc::channel::<()>();
         let started = std::thread::Builder::new()
             .name("coremidi-devices".to_owned())
             .spawn(move || {

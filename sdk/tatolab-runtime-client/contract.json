@@ -15872,9 +15872,8 @@
           },
           "port": {
             "type": "integer",
-            "format": "uint16",
+            "format": "uint32",
             "minimum": 0,
-            "maximum": 65535,
             "description": "The UDP port."
           },
           "from_other_machines": {
@@ -15974,9 +15973,8 @@
               },
               "channel": {
                 "type": "integer",
-                "format": "uint8",
+                "format": "uint32",
                 "minimum": 1,
-                "maximum": 255,
                 "description": "The MIDI channel, 1 to 16."
               },
               "message": {
@@ -15988,9 +15986,8 @@
                   "integer",
                   "null"
                 ],
-                "format": "uint8",
+                "format": "uint32",
                 "minimum": 0,
-                "maximum": 255,
                 "description": "The controller, note or program number, 0 to 127; absent for `pitch_bend`."
               },
               "kind": {
@@ -16140,7 +16137,6 @@
             "format": "uint32",
             "minimum": 1,
             "description": "How many seconds it waits for a control to be moved or pressed, from 1 to 120; 30 when absent.",
-            "maximum": 120,
             "default": null
           }
         },
@@ -16392,9 +16388,8 @@
               "integer",
               "null"
             ],
-            "format": "uint16",
+            "format": "uint32",
             "minimum": 1,
-            "maximum": 65535,
             "description": "The UDP port, from 1 to 65535; as before when absent, 9000 at first.",
             "default": null
           },
