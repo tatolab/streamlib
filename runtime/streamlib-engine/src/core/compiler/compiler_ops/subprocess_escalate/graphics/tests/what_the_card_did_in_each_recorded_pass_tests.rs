@@ -488,6 +488,10 @@ fn each_mesh_of_a_draw_is_counted_by_itself_and_drawn_as_before() {
     };
     assert_eq!(*all_of_it, (None, 2, 12, *pixels));
     assert!(drawn_apart == drawn_whole, "the same pixels either way");
+
+    let (in_two_places, _) =
+        what_each_mesh_was_drawn_with(&["Both", "Both"], 2).expect("the card counts");
+    assert_eq!(in_two_places, [(Some("Both".to_owned()), 2, 12, *pixels)]);
 }
 
 #[test]

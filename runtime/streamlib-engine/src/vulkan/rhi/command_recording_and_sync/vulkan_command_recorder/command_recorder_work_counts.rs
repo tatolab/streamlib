@@ -445,7 +445,8 @@ impl CountsOfEachQuery {
         added_up
     }
 
-    /// What `pass` counted of each of its meshes, in the order the meshes lie in their buffer.
+    /// What `pass` counted of each of its meshes, by their names: one laid out in several places
+    /// under one name, as for its materials, is counted once.
     fn of_each_mesh_of(&self, pass: &PassCounted) -> Vec<MeshCountedInAPass> {
         let WhatAPassWasGiven::Draws(given) = pass.given else {
             return Vec::new();
@@ -459,15 +460,15 @@ impl CountsOfEachQuery {
         let mut of_each_mesh = BTreeMap::new();
         for (query, part) in pass.queries.clone().zip(&meshes.parts) {
             let (draws, counted) = of_each_mesh
-                .entry(part.mesh)
+                .entry(meshes.named.name_of(part.mesh))
                 .or_insert_with(|| (0, vec![0; self.of_each_query]));
             *draws += 1;
             add_to(counted, self.of_the_query(query));
         }
         of_each_mesh
             .into_iter()
-            .map(|(mesh, (draws, counted))| MeshCountedInAPass {
-                name: Some(Arc::clone(meshes.named.name_of(mesh))),
+            .map(|(name, (draws, counted))| MeshCountedInAPass {
+                name: Some(Arc::clone(name)),
                 work: work_of_a_pass(
                     WhatAPassWasGiven::Draws(DrawsOfAPass {
                         draws,
