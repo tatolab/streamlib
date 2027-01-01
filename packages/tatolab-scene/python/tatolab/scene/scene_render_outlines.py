@@ -360,6 +360,7 @@ class SceneOutlines:
                 OUTLINES_TIMING,
                 kernel,
                 {
+                    "bindings": {},
                     "vertex_buffers": [self._buffer],
                     "vertex_count": _CORNERS_OF_A_LINE,
                     "instance_count": self._count,

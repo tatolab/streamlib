@@ -99,9 +99,9 @@ GroundDrawn grid_at(float2 position) {{
     float size = max(log10(reach * ground.line_width * {FEWEST_PIXELS_A_SQUARE!r}), -6.0);
     float fading = frac(size);
     float square = pow(10.0, ceil(size));
-    float covered = 0.30 * (1.0 - fading) * squares_coverage(at, pixel, square, ground.line_width);
-    covered = max(covered, lerp(0.55, 0.30, fading) * squares_coverage(at, pixel, square * 10.0, ground.line_width));
-    covered = max(covered, 0.55 * squares_coverage(at, pixel, square * 100.0, ground.line_width));
+    float covered = 0.40 * (1.0 - fading) * squares_coverage(at, pixel, square, ground.line_width);
+    covered = max(covered, lerp(0.70, 0.40, fading) * squares_coverage(at, pixel, square * 10.0, ground.line_width));
+    covered = max(covered, 0.70 * squares_coverage(at, pixel, square * 100.0, ground.line_width));
     float4 color = float4({", ".join(map(repr, LINE_COLOR))}, 1.0) * covered;
     // The line along the ground's first direction runs where its second is the origin's.
     float2 off = abs(at - ground.origin);
@@ -187,6 +187,7 @@ class GroundGrid:
                 GROUND_GRID_TIMING,
                 self._kernel,
                 {
+                    "bindings": {},
                     "vertex_count": 3,
                     "extent": extent,
                     "push_constants": constants,
