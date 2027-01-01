@@ -72,6 +72,7 @@ from test_scene_render_stepped_pictures import (
     SELECTED_DEVICE_LOG_LINE,
     await_every_surface_drawn_through_its_shader,
     host_cpu_model,
+    of_a_run_with_every_tick_answered,
     pictures_hashed_once_the_camera_moves,
 )
 
@@ -93,22 +94,25 @@ def test_the_frames_after_the_first_ask_the_engine_nothing_while_each_picture_is
     start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
     tmp_path: Path,
 ):
-    project_directory = tmp_path / "stepped"
-    run = write_a_one_comp_project_of_a_suite_comp_function(
-        project_directory, the_stand_in_scene_drawn_on_a_stepped_clock
-    )
-    write_the_stand_in_scene(project_directory)
-    tatolabd = start_tatolabd_running_project(run)
-    project_id = await_every_surface_drawn_through_its_shader(tatolabd)
-    frames = SceneRenderFramesRecorded(tatolabd.local_api_client(), project_id)
-    pictures = pictures_hashed_once_the_camera_moves(tatolabd, project_id)
-    frames.stop()
-    # The camera plays from the frame it starts at to the last one recorded.
-    frames_it_plays = len(frames.values_of_each_frame(CAMERA_TIME_CODE))
-    assert frames_it_plays >= PICTURES_HASHED, f"the recording holds {frames_it_plays} frames of a playing camera"
-    counts = frames.values_of_each_frame(REQUEST_BYTES)[-frames_it_plays:]
-    tatolabd.interrupt()
-    tatolabd.await_clean_exit()
+    def drawn_by_a_run(project_directory: Path) -> "tuple[TatolabdUnderTest, tuple[list[dict], list[int]]]":
+        run = write_a_one_comp_project_of_a_suite_comp_function(
+            project_directory, the_stand_in_scene_drawn_on_a_stepped_clock
+        )
+        write_the_stand_in_scene(project_directory)
+        tatolabd = start_tatolabd_running_project(run)
+        project_id = await_every_surface_drawn_through_its_shader(tatolabd)
+        frames = SceneRenderFramesRecorded(tatolabd.local_api_client(), project_id)
+        pictures = pictures_hashed_once_the_camera_moves(tatolabd, project_id)
+        frames.stop()
+        # The camera plays from the frame it starts at to the last one recorded.
+        frames_it_plays = len(frames.values_of_each_frame(CAMERA_TIME_CODE))
+        assert frames_it_plays >= PICTURES_HASHED, f"the recording holds {frames_it_plays} frames of a playing camera"
+        counts = frames.values_of_each_frame(REQUEST_BYTES)[-frames_it_plays:]
+        tatolabd.interrupt()
+        tatolabd.await_clean_exit()
+        return tatolabd, (pictures, counts)
+
+    tatolabd, (pictures, counts) = of_a_run_with_every_tick_answered(drawn_by_a_run, tmp_path / "stepped")
 
     assert requests_past_those_for_new_pool_slots(counts[1:]) == [], (
         f"a frame after the first two asked the engine something over the node's socket: {counts}"

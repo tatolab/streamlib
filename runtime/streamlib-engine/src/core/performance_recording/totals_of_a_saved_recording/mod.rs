@@ -8,14 +8,19 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    KindOfARecordedRow, TotalOfRecordedBlocks, TotalRecordedBlocksToolResult,
+    KindOfARecordedRow, TotalOfRecordedBlocks, TotalRecordedBlocksToolResult, WorkOfAGraphicsPass,
 };
 
 use super::SavedPerformanceRecordings;
 use super::one_block_of_a_saved_recording::median_of;
 use super::questions_of_a_saved_recording::how_many_rows_to_answer;
+use super::recording_read_into_memory::messages_between_blocks::BlockByItsPlace;
 use super::recording_read_into_memory::{BlockInMemory, RecordingInMemory, TickOfABlock};
 use super::stretch_of_a_saved_recording::PartOfARecording;
+use super::work_counted_in_a_pass::{
+    median_pixel_shader_runs_for_each_million_pixels, median_work_of, pixels_drawn_into,
+    work_in_all_of,
+};
 use crate::core::Result;
 
 impl SavedPerformanceRecordings {
@@ -50,6 +55,8 @@ pub(super) struct BlocksTogether {
     pub(super) times: Vec<u64>,
     /// The tick each was on, in the order of `times`.
     pub(super) ticks: Vec<Option<TickOfABlock>>,
+    /// What the graphics card did in each that says so, with its place in `times`.
+    pub(super) works: Vec<(usize, WorkOfAGraphicsPass)>,
     pub(super) lasted_ns_in_the_part: u64,
     /// Which of them each of those inside was in, and from when to when it was on the part.
     those_inside: Vec<(u32, u64, u64)>,
@@ -62,16 +69,35 @@ impl BlocksTogether {
         self.those_inside
             .chunk_by(|(one, ..), (other, ..)| one == other)
             .map(|inside_of_one| {
-                let mut counted_to = 0;
-                let mut time = 0;
-                for (_, from_ns, to_ns) in inside_of_one {
-                    time += to_ns.saturating_sub(counted_to.max(*from_ns));
-                    counted_to = counted_to.max(*to_ns);
-                }
-                time
+                time_any_of_them_covers(
+                    inside_of_one
+                        .iter()
+                        .map(|(_, from_ns, to_ns)| (*from_ns, *to_ns)),
+                )
             })
             .sum()
     }
+}
+
+/// How long at least one of `stretches` was under way, each from when to when, in the order they
+/// began.
+pub(super) fn time_any_of_them_covers(stretches: impl Iterator<Item = (u64, u64)>) -> u64 {
+    let mut counted_to = 0;
+    let mut time = 0;
+    for (from_ns, to_ns) in stretches {
+        time += to_ns.saturating_sub(counted_to.max(from_ns));
+        counted_to = counted_to.max(to_ns);
+    }
+    time
+}
+
+/// For each of the names of `recording`, the first that reads the same.
+pub(super) fn first_of_each_name(recording: &RecordingInMemory) -> Vec<u32> {
+    let mut first_of_each = HashMap::with_capacity(recording.names.len());
+    (0..)
+        .zip(&recording.names)
+        .map(|(index, name)| *first_of_each.entry(&**name).or_insert(index))
+        .collect()
 }
 
 /// Where a block taken is: those it is among, and how many of them were taken before it.
@@ -148,19 +174,18 @@ struct WhatBlocksShare {
 struct TakenTogether<'a> {
     recording: &'a RecordingInMemory,
     part: PartOfARecording,
-    /// For each of the recording's names, the first that reads the same.
-    first_of_each_name: Vec<u32>,
+    /// As [`first_of_each_name`] tells it.
+    first_of_each_name: &'a [u32],
     together: Vec<BlocksTogether>,
     of_each: HashMap<WhatBlocksShare, u32>,
 }
 
 impl<'a> TakenTogether<'a> {
-    fn of(recording: &'a RecordingInMemory, part: PartOfARecording) -> Self {
-        let mut first_of_each = HashMap::with_capacity(recording.names.len());
-        let first_of_each_name = (0..)
-            .zip(&recording.names)
-            .map(|(index, name)| *first_of_each.entry(&**name).or_insert(index))
-            .collect();
+    fn of(
+        recording: &'a RecordingInMemory,
+        part: PartOfARecording,
+        first_of_each_name: &'a [u32],
+    ) -> Self {
         Self {
             recording,
             part,
@@ -170,10 +195,10 @@ impl<'a> TakenTogether<'a> {
         }
     }
 
-    /// Take `block`, unless it only touches the part; answers those it is among.
+    /// Take `block`, the one at `at`, unless it only touches the part; answers those it is among.
     fn take(
         &mut self,
-        row: u32,
+        at: BlockByItsPlace,
         around_it: WhatIsAroundABlock,
         block: &BlockInMemory,
     ) -> Option<PlaceOfATakenBlock> {
@@ -185,6 +210,7 @@ impl<'a> TakenTogether<'a> {
             WhatIsAroundABlock::Blocks { place, .. } => Some(place.its),
             WhatIsAroundABlock::OneLeftOut => return None,
         };
+        let row = at.row;
         let shared = WhatBlocksShare {
             row: self.recording.row_of_the_node_of(row).unwrap_or(row),
             kind: self.recording.rows[row as usize].kind,
@@ -198,6 +224,7 @@ impl<'a> TakenTogether<'a> {
                 inside_of,
                 times: Vec::new(),
                 ticks: Vec::new(),
+                works: Vec::new(),
                 lasted_ns_in_the_part: 0,
                 those_inside: Vec::new(),
             });
@@ -206,6 +233,11 @@ impl<'a> TakenTogether<'a> {
         let (from_ns, to_ns) = self.part.what_it_holds_of(block);
         let blocks = &mut self.together[its as usize];
         let taken_before_it = blocks.times.len() as u32;
+        blocks.works.extend(
+            self.recording
+                .work_of(at)
+                .map(|work| (blocks.times.len(), work)),
+        );
         blocks.times.push(block.lasted_ns);
         blocks.ticks.push(block.tick_of_the_recording());
         blocks.lasted_ns_in_the_part += to_ns - from_ns;
@@ -234,8 +266,13 @@ impl<'a> TakenTogether<'a> {
     ) -> Option<BlocksOfOneDepth<'a>> {
         let recording = self.recording;
         let mut depths = Vec::<BlocksOfOneDepth<'a>>::new();
-        for blocks in &recording.rows[row as usize].blocks_by_depth {
-            let blocks = self.part.those_around_it(blocks);
+        for (depth, of_its_depth) in recording.rows[row as usize]
+            .blocks_by_depth
+            .iter()
+            .enumerate()
+        {
+            let around_the_part = self.part.places_of_those_around_it(of_its_depth);
+            let blocks = &of_its_depth[around_the_part.clone()];
             let mut finds = FindsWhatIsAround {
                 depths: runs
                     .into_iter()
@@ -243,9 +280,12 @@ impl<'a> TakenTogether<'a> {
                     .map(|depth| (depth, 0))
                     .collect(),
             };
-            let among = blocks
-                .iter()
-                .map(|block| self.take(row, finds.around(block), block))
+            let among = around_the_part
+                .zip(blocks)
+                .map(|(index, block)| {
+                    let at = recording.place_of(row, depth, index);
+                    self.take(at, finds.around(block), block)
+                })
                 .collect();
             depths.push(BlocksOfOneDepth { blocks, among });
         }
@@ -258,16 +298,19 @@ fn totals_in(
     part: PartOfARecording,
     at_most: usize,
 ) -> TotalRecordedBlocksToolResult {
-    answered(recording, blocks_taken_together(recording, part), at_most)
+    let together = blocks_taken_together(recording, part, &first_of_each_name(recording));
+    answered(recording, together, at_most)
 }
 
 /// The blocks of `recording` that ran on `part` of it, those of one name, node and kind inside of
-/// the same others together.
+/// the same others together; `first_of_each_name` is what the function of that name answers, which
+/// reads every name of the recording.
 pub(super) fn blocks_taken_together(
     recording: &RecordingInMemory,
     part: PartOfARecording,
+    first_of_each_name: &[u32],
 ) -> Vec<BlocksTogether> {
-    let mut taken = TakenTogether::of(recording, part);
+    let mut taken = TakenTogether::of(recording, part, first_of_each_name);
     let mut runs_of_each_node = HashMap::new();
     for (row, held) in (0..).zip(&recording.rows) {
         match held.kind {
@@ -368,6 +411,23 @@ fn answered(
                     .saturating_sub(blocks.time_of_those_inside()),
                 longest_lasted_ns: blocks.times.iter().copied().max().unwrap_or(0),
                 median_lasted_ns: median_of(&mut blocks.times),
+                median_graphics_work: median_work_of(
+                    blocks.works.iter().map(|(_, work)| work),
+                    blocks.times.len(),
+                ),
+                median_pixel_shader_runs_for_each_million_pixels:
+                    median_pixel_shader_runs_for_each_million_pixels(
+                        blocks
+                            .works
+                            .iter()
+                            .map(|(_, work)| (work.pixel_shader_runs, pixels_drawn_into(work))),
+                    ),
+                graphics_work_in_all: work_in_all_of(blocks.works.iter().map(|(_, work)| work)),
+                bytes_uploaded_in_all: blocks
+                    .works
+                    .iter()
+                    .filter_map(|(_, work)| work.bytes_uploaded)
+                    .reduce(u64::saturating_add),
             }
         })
         .collect();

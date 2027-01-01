@@ -8,7 +8,8 @@ use crate::core::performance_recording::blocks_and_values_of_a_node::{
 use crate::core::performance_recording::finished_engine_work::EngineWork;
 use crate::core::performance_recording::finished_events_awaiting_their_file::FinishedEventOfARecording;
 use crate::core::performance_recording::recording_read_into_memory::tests::{
-    a_block_or_value, a_recording_of, a_run, beat, engine_work, lasting, messages_lost, passes_of,
+    a_block_or_value, a_recording_of, a_run, beat, counted_passes, engine_work, lasting,
+    messages_lost, passes_of,
 };
 
 /// Two runs of a node with a `sort` in each, an `upload` in the second's, and a step after both.
@@ -252,4 +253,73 @@ fn a_step_of_no_length_is_on_a_stretch_when_its_run_is() {
             ("stage/node 0".to_owned(), None)
         ]
     );
+}
+
+#[test]
+fn passes_of_one_name_are_answered_with_the_middle_one_of_each_count() {
+    let recording = a_recording_of(
+        &[(100, 7), (200, 90), (300, 8)]
+            .map(|(from_ns, triangles)| counted_passes(beat(1), from_ns, triangles, 64)),
+        1_000,
+    );
+    let totals = totals(&recording, 0, 1_000);
+    let counted = |name| named(&totals, name).median_graphics_work.unwrap();
+    assert_eq!(counted("lighting").triangles, Some(8));
+    assert_eq!(counted("lighting").compute_shader_runs, None);
+    assert_eq!(counted("particles").compute_shader_runs, Some(64));
+}
+
+/// Fail-without-fix: the middle one of uneven uploads, times how many there were, is not what the
+/// node uploaded.
+#[test]
+fn what_uploads_of_one_name_carried_is_added_up() {
+    let uploads = [(100, 1_000), (200, 5), (300, 10)].map(|(from_ns, bytes)| {
+        let mut upload = passes_of(0, beat(1), &[(from_ns, 10)]);
+        if let FinishedEventOfARecording::GraphicsPasses(upload) = &mut upload {
+            upload.passes[0].name = "texture upload".to_owned();
+            upload.passes[0].work_counted = Some(WorkOfAGraphicsPass {
+                bytes_uploaded: Some(bytes),
+                ..WorkOfAGraphicsPass::default()
+            });
+        }
+        upload
+    });
+    let and_a_pass = [&uploads[..], &[counted_passes(beat(1), 400, 7, 64)]].concat();
+    let totals = totals(&a_recording_of(&and_a_pass, 1_000), 0, 1_000);
+    let uploaded = |name| named(&totals, name).bytes_uploaded_in_all;
+    assert_eq!(uploaded("texture upload"), Some(1_015));
+    assert_eq!(uploaded("lighting"), None);
+}
+
+/// Fail-without-fix: the pass that built once in ten read as building that much each time.
+#[test]
+fn a_pass_that_built_nothing_counts_as_none_beside_one_that_did() {
+    let ten_passes_building_on = |builds_on: fn(u64) -> bool| {
+        let passes: Vec<_> = (0..10)
+            .map(|at| {
+                let mut pass = passes_of(0, beat(at as i64), &[(at * 100, 10)]);
+                if let FinishedEventOfARecording::GraphicsPasses(pass) = &mut pass {
+                    pass.passes[0].name = "rays' structures".to_owned();
+                    pass.passes[0].work_counted = builds_on(at).then(|| WorkOfAGraphicsPass {
+                        triangles_built_for_rays: Some(1_200_000),
+                        ..WorkOfAGraphicsPass::default()
+                    });
+                }
+                pass
+            })
+            .collect();
+        let totals = totals(&a_recording_of(&passes, 1_000), 0, 1_000);
+        let total = named(&totals, "rays' structures");
+        [total.median_graphics_work, total.graphics_work_in_all]
+            .map(|work| work.and_then(|work| work.triangles_built_for_rays))
+    };
+    assert_eq!(
+        ten_passes_building_on(|_| true),
+        [Some(1_200_000), Some(12_000_000)]
+    );
+    assert_eq!(
+        ten_passes_building_on(|at| at == 0),
+        [Some(0), Some(1_200_000)]
+    );
+    assert_eq!(ten_passes_building_on(|_| false), [None, None]);
 }

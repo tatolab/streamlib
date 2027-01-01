@@ -568,6 +568,8 @@ static float3 last_mirrored_along;
 // the image itself.
 static float reflections_found;
 static float images_shown;
+// Whether the closure being lit mirrors, and so is sent as much of each light as the light says.
+static bool it_mirrors;
 // What the last closure that scatters was sent, and the normal it scattered by with 1 after it, or 0
 // before any did: a surface and the fuzz on it scatter by one normal.
 static float3 last_scattered;
@@ -638,6 +640,7 @@ void area_lights_reach(float3 position, float3 surface_normal) {
     landing_on = float3(0.0, 0.0, 0.0);
     find_the_live_lights();
     reflections_found = images_shown = 0.0;
+    it_mirrors = false;
     last_mirrored = float3(0.0, 0.0, 0.0);
     last_mirrored_by = float4(0.0, 0.0, 0.0, -1.0);
     last_mirrored_along = float3(0.0, 0.0, 0.0);
@@ -682,6 +685,7 @@ void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3x3 t
         float4 stood_on = Records::texel(light, 6u);
         if (stood_on.z < 0.5 && stood_on.x > 0.5) light_sent *= 1.0 - images_shown;
     }
+    if (it_mirrors) light_sent *= Records::texel(light, 5u).w;
     if (all(light_sent <= 0.0)) return;
     light_sent *= light_off(face_seen<Records>(light, kind_intensity_cone_size.x > 2.5, lit_position,
                                                 to_the_cosine[0], to_the_cosine[1], to_the_cosine[2]), SCATTERED);
@@ -716,6 +720,7 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
     float4 mirrored_by_now = float4(n, roughness);
     if (roughness >= 0.0 && all(mirrored_by_now == last_mirrored_by) && all(v == last_mirrored_along)) return last_mirrored;
     images_shown = roughness < 0.0 ? 0.0 : reflections_found * (1.0 - smoothstep(FADING_FROM, FADED_BY, roughness));
+    it_mirrors = roughness >= 0.0;
     float3 reaching = float3(0.0, 0.0, 0.0);
     uint faces = 0u;
     float3 without_shadows = float3(0.0, 0.0, 0.0);
@@ -911,6 +916,7 @@ def scene_render_fragment(
     dome_reflection_occlusion: str = "1.0",
     dome_scatter_occlusion: str = "1.0",
     tint: "str | None" = None,
+    second_coordinates: "str | None" = None,
 ) -> str:
     """`shader`'s pixel shader as a Scene Render fragment stage after the color pass's shared
     `prelude` and `declarations`: each texture read from the drawing's images at the index
@@ -926,6 +932,8 @@ def scene_render_fragment(
     of MaterialX's light list, and an entry point taking the prelude's `VertexToFragment` that
     drops what the color pass drops, runs `entry_lines` and keeps
     light below the brightest the pass keeps, colored by `tint`, Slang of the fragment, where it is given.
+    A second set of texture coordinates is read from `second_coordinates`, Slang of the fragment, where
+    the drawing lays one out for it.
     An unlit surface's shader reads none of the scene's light. Raises `MaterialXShaderNotGenerated` where the
     generator wrote its environment lighting, its light loop or its entry point otherwise than
     this expects."""
@@ -956,6 +964,8 @@ def scene_render_fragment(
     )
     fields = re.findall(r"\b(\w+)\s*:\s*\w+\s*;", shader.vertex_data_struct)
     handed_on = _VERTEX_DATA_FROM_THE_COLOR_PASS
+    if second_coordinates is not None:
+        handed_on = {**handed_on, "texcoord_1": second_coordinates}
     if RELIEF_HEIGHTS in shader.textures:
         handed_on = {**handed_on, "texcoord_0": _TEXCOORD_UNDER_A_RELIEF}
     unfilled = [field for field in fields if field not in handed_on]
@@ -971,7 +981,7 @@ def scene_render_fragment(
         entry,
         "float4 main(VertexToFragment fragment) : SV_Target\n{\n"
         # What a cut-out's opacity image is read with.
-        + "    st_slopes = slopes_of(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));\n"
+        + "    take_the_texture_coordinates(fragment, drawn_share());\n"
         + "    image_level_bias = log2(drawn_share());\n"
         + "    discard_what_is_not_drawn(fragment);\n"
         + light_reaches

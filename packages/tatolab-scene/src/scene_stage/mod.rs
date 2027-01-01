@@ -41,6 +41,7 @@ use kept_geometry::{LayerOpinions, leaves_the_geometry_as_it_is};
 pub use crate::scene_drawing::prim_pose::PrimPose;
 pub use driven_value::DrivenValue;
 pub use played_animation::AnimationSpan;
+pub use sounds::{PlacedSound, Playback};
 
 /// The file kinds a Scene node opens, by extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -986,3 +987,4 @@ mod moved_lenses;
 mod moved_meshes;
 mod moved_poses;
 mod played_animation;
+mod sounds;

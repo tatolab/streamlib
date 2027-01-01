@@ -105,11 +105,36 @@ pub(in crate::core::performance_recording) fn sent_outside_a_run(
     message: u64,
     at_ns: u64,
 ) -> FinishedEventOfARecording {
+    a_marked_message(
+        RENDER.0,
+        WhatBecameOfAMessage::Sent(MessageOnItsLink(message)),
+        at_ns,
+    )
+}
+
+/// The message numbered `message` read by the node of `row` outside its runs.
+pub(in crate::core::performance_recording) fn read_outside_a_run(
+    row: u32,
+    message: u64,
+    at_ns: u64,
+) -> FinishedEventOfARecording {
+    a_marked_message(
+        row,
+        WhatBecameOfAMessage::Read(MessageOnItsLink(message)),
+        at_ns,
+    )
+}
+
+fn a_marked_message(
+    row: u32,
+    what_became_of_it: WhatBecameOfAMessage,
+    at_ns: u64,
+) -> FinishedEventOfARecording {
     FinishedEventOfARecording::MarkedMessage(Box::new(MarkedMessageOfANode {
-        row: RENDER,
+        row: RowOfANodeInRecordings(row),
         marked: MarkedMessage {
             at_ns: BEGAN_AT_NS + at_ns,
-            what_became_of_it: WhatBecameOfAMessage::Sent(MessageOnItsLink(message)),
+            what_became_of_it,
             channel: Arc::from("frames"),
             input: None,
         },
@@ -132,10 +157,43 @@ pub(in crate::core::performance_recording) fn passes_of(
                 name: "pass".to_owned(),
                 began_at_ns: BEGAN_AT_NS + began_at_ns,
                 elapsed_ns: *elapsed_ns,
+                work_counted: None,
             })
             .collect(),
         clocks_off_by_at_most_ns: 0,
     }))
+}
+
+/// Two passes of the first node on `tick`, from `from_ns` on, `lighting` drawing `triangles` and
+/// `particles` running its shader `shader_runs` times.
+pub(in crate::core::performance_recording) fn counted_passes(
+    tick: Option<TickOfARecordedRun>,
+    from_ns: u64,
+    triangles: u64,
+    shader_runs: u64,
+) -> FinishedEventOfARecording {
+    let drew = WorkOfAGraphicsPass {
+        draws: Some(1),
+        picture_width: Some(1_920),
+        triangles: Some(triangles),
+        ..WorkOfAGraphicsPass::default()
+    };
+    let computed = WorkOfAGraphicsPass {
+        compute_shader_runs: Some(shader_runs),
+        ..WorkOfAGraphicsPass::default()
+    };
+    let mut passes = passes_of(0, tick, &[(from_ns, 10), (from_ns + 10, 10)]);
+    if let FinishedEventOfARecording::GraphicsPasses(passes) = &mut passes {
+        for (pass, (name, work)) in passes
+            .passes
+            .iter_mut()
+            .zip([("lighting", drew), ("particles", computed)])
+        {
+            pass.name = name.to_owned();
+            pass.work_counted = Some(work);
+        }
+    }
+    passes
 }
 
 /// A block of the render node's own code, or a value it reported.
@@ -305,6 +363,7 @@ fn every_kind_of_event_is_read_back_on_a_row_of_its_kind() {
                 name: "Bloom".to_owned(),
                 began_at_ns: BEGAN_AT_NS + 30,
                 elapsed_ns: 5,
+                work_counted: None,
             }],
             clocks_off_by_at_most_ns: 0,
         }))
@@ -552,4 +611,34 @@ fn a_node_none_of_whose_runs_ended_in_the_recording_is_known_by_its_id() {
     );
     assert_eq!(recording.rows[1].kind, KindOfARecordedRow::Node);
     assert_eq!(recording.rows[1].node_id, Some(NODE_ID.to_string()));
+}
+
+/// Fail-without-fix: find a pass's work by when it ran and its name, and both answer the same.
+#[test]
+fn passes_moved_to_one_moment_keep_their_own_work() {
+    // One submission of both, which the card took up while the one before it still ran.
+    let mut overlapping = counted_passes(beat(1), 10, 2, 64);
+    if let (
+        FinishedEventOfARecording::GraphicsPasses(first),
+        FinishedEventOfARecording::GraphicsPasses(second),
+    ) = (&mut overlapping, counted_passes(beat(1), 30, 9, 64))
+    {
+        first.passes.extend(second.passes);
+    }
+    let recording = a_recording_of(&[passes_of(0, beat(1), &[(0, 100)]), overlapping], 1_000);
+    let row = recording
+        .rows
+        .iter()
+        .position(|row| row.name == "graphics card")
+        .unwrap() as u32;
+    let triangles_of_each: Vec<_> = (0..)
+        .zip(&recording.rows[row as usize].blocks_by_depth[0])
+        .filter(|(_, block)| recording.names[block.name as usize] == "lighting")
+        .map(|(index, block)| {
+            assert_eq!((block.began_after_ns, block.lasted_ns), (100, 0));
+            let work = recording.work_of(recording.place_of(row, 0, index));
+            work.unwrap().triangles.unwrap()
+        })
+        .collect();
+    assert_eq!(triangles_of_each, [2, 9]);
 }

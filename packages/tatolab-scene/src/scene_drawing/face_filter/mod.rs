@@ -111,16 +111,20 @@ pub struct DrawnFace {
     pub front_plane: [f64; 4],
 }
 
-/// How many stage units a centimeter is.
-fn units_per_centimeter(stage: &usd::Stage) -> f64 {
-    let meters_per_unit = stage
+/// How many meters one of the stage's units is.
+pub(crate) fn meters_per_unit(stage: &usd::Stage) -> f64 {
+    stage
         .stage_metadata("metersPerUnit")
         .ok()
         .flatten()
         .and_then(|value| f64::try_from(value).ok())
         .filter(|meters| meters.is_finite() && *meters > 0.0)
-        .unwrap_or(METERS_PER_UNIT_DEFAULT);
-    0.01 / meters_per_unit
+        .unwrap_or(METERS_PER_UNIT_DEFAULT)
+}
+
+/// How many stage units a centimeter is.
+fn units_per_centimeter(stage: &usd::Stage) -> f64 {
+    0.01 / meters_per_unit(stage)
 }
 
 /// The canonical face's point `attachment` names, the head's center for one it does not name.
@@ -275,6 +279,7 @@ pub fn drawn_head_occluder(
             .map(|&normal| super::tangent_perpendicular_to(normal))
             .collect(),
         texture_coordinates: vec![[0.0; 2]; positions.len()].into(),
+        second_texture_coordinates: None,
         positions: positions.into(),
         normals: normals.into(),
         material: None,

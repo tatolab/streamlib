@@ -99,7 +99,7 @@ float3 matte_light(VertexToFragment fragment, float metal, bool lamps_reach, out
     return light;
 }}
 {_ENTRY}
-    st_slopes = slopes_of(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
+    take_the_texture_coordinates(fragment, drawn_share());
     discard_what_is_not_drawn(fragment);
     float3 base, glow;
     float3 light = matte_light(fragment, 0.0, true, base, glow);

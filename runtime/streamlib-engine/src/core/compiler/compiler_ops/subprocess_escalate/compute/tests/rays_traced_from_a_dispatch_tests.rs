@@ -14,7 +14,10 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateGeometryBufferUsage, EscalateRequestBuildSceneOfTriangleMeshes,
     EscalateRequestCreateGeometryBuffer, EscalateRequestPlaceTheMeshesOfAScene,
 };
-use crate::vulkan::rhi::TlasInstanceDesc;
+use crate::vulkan::rhi::{
+    KernelOverASharedPipeline, RhiCommandRecorder, TlasInstanceDesc, VulkanComputeKernel,
+    WhatAPassWasGiven,
+};
 
 /// Casts one ray per pixel down `-Z` and paints what it finds: white for a
 /// ray that hit the scene, black for one that missed.
@@ -154,6 +157,116 @@ fn a_dispatch_traces_rays_through_the_structure_it_binds_by_name() {
         };
         assert_eq!(*pixel, expected, "pixel {}, {}", index % 64, index / 64);
     }
+}
+
+/// Traces three rays for each pixel of the picture's left half and none for the rest.
+fn three_rays_for_each_pixel_on_the_left() -> String {
+    let once =
+        "query.TraceRayInline(scene_geometry, RAY_FLAG_NONE, 0xff, ray);\n    query.Proceed();";
+    let three_times = format!("for (uint n = 0; n < 3 && invocation.x < 32; n++) {{ {once} }}");
+    TRACE_ONE_INLINE_RAY_PER_PIXEL_SLANG
+        .replace(once, &three_times)
+        .replace("bool hit = ", "bool hit = invocation.x < 32 && ")
+}
+
+/// Fail-without-fix: count how often the shader ran, add up the passes of a recording, or start a
+/// recording from what the one before it counted, and one of these numbers is wrong.
+#[test]
+fn a_pass_counts_the_rays_its_shader_traced_in_the_recordings_that_ask() {
+    let Some(scene) = a_scene_traced_inline_if_served() else {
+        println!("a pass counting its rays: no ray queries here — skipping");
+        return;
+    };
+    let context = scene.sandbox.host_inner();
+    let vulkan_device = &context.device().inner;
+    if !vulkan_device.counts_the_work_of_passes() {
+        println!("a pass counting its rays: this card does not count — skipping");
+        return;
+    }
+    let one_for_each = context.compute_kernel_by_id(&scene.kernel_id).unwrap();
+    let three_on_the_left = context
+        .compute_kernel_by_id(&register_slang_kernel(
+            &scene.sandbox,
+            &three_rays_for_each_pixel_on_the_left(),
+        ))
+        .unwrap();
+    let the_other_half = context
+        .compute_kernel_by_id(&register_slang_kernel(
+            &scene.sandbox,
+            &TRACE_ONE_INLINE_RAY_PER_PIXEL_SLANG
+                .replace("== COMMITTED_TRIANGLE_HIT", "!= COMMITTED_TRIANGLE_HIT"),
+        ))
+        .unwrap();
+    let structure = context
+        .acceleration_structure_by_id(&scene.top_level_id)
+        .unwrap();
+    // Leaves the picture in the layout a dispatch writes it in.
+    scene.trace_through(
+        &scene.top_level_id,
+        EscalateComputeBindingKind::AccelerationStructure,
+    );
+    let mut recorder = RhiCommandRecorder::new(vulkan_device, "counting rays").unwrap();
+    let mut rays_of = |counts: bool, passes: &[(&VulkanComputeKernel, [u32; 2])]| {
+        recorder
+            .host_inner_mut()
+            .count_the_work_of_each_pass(counts.then_some(passes.len() as u32))
+            .unwrap();
+        recorder.begin().unwrap();
+        for (kernel, [across, down]) in passes {
+            let mut dispatch = kernel.begin_dispatch();
+            dispatch.set_acceleration_structure(0, &structure).unwrap();
+            dispatch
+                .set_storage_image(1, scene.traced[0].texture())
+                .unwrap();
+            let counted = recorder
+                .host_inner_mut()
+                .begin_counting_a_pass(|| WhatAPassWasGiven::Workgroups(1));
+            recorder
+                .record_staged_dispatch(dispatch, 0, *across, *down, 1)
+                .unwrap();
+            recorder.host_inner_mut().end_counting_a_pass(counted);
+        }
+        recorder.submit_and_wait().unwrap();
+        let works = recorder
+            .host_inner_mut()
+            .work_of_each_pass_of_the_latest_submission();
+        works
+            .iter()
+            .map(|work| work.rays_traced)
+            .collect::<Vec<_>>()
+    };
+
+    // Painted otherwise first, a picture a counting shader leaves alone shows.
+    let left_half_painted: Vec<_> = (0..64).map(|column| column < 32).collect();
+    for counting in [&*one_for_each, &*three_on_the_left] {
+        rays_of(false, &[(&*the_other_half, [8, 8])]);
+        assert_ne!(columns_painted(&scene), left_half_painted);
+        rays_of(true, &[(counting, [8, 8])]);
+        assert_eq!(columns_painted(&scene), left_half_painted);
+    }
+
+    let whole = [(&*one_for_each, [8, 8]), (&*three_on_the_left, [8, 8])];
+    assert_eq!(rays_of(true, &whole), [Some(64 * 64), Some(32 * 64 * 3)]);
+    assert_eq!(rays_of(false, &whole), []);
+    assert_eq!(rays_of(true, &[(&*one_for_each, [2, 1])]), [Some(128)]);
+    assert_eq!(rays_of(true, &whole), [Some(64 * 64), Some(32 * 64 * 3)]);
+    // More passes than there was room for, of kernels sharing one pipeline.
+    let sharing: Vec<_> = (0..70)
+        .map(|_| {
+            one_for_each
+                .sharing_the_pipeline_with_a_descriptor_ring_of_its_own()
+                .unwrap()
+        })
+        .collect();
+    let many: Vec<_> = (1..)
+        .zip(&sharing)
+        .map(|(place, kernel)| (kernel, [place % 8 + 1, 1]))
+        .collect();
+    let expected: Vec<_> = many
+        .iter()
+        .map(|(_, [across, _])| Some(64 * u64::from(*across)))
+        .collect();
+    assert_eq!(rays_of(true, &many), expected);
 }
 
 #[test]

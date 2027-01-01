@@ -110,7 +110,7 @@
     <input name="texcoord" type="vector2" nodename="glow_picture_at" />
   </image>
   <constant name="glow_tint" type="color3">
-    <input name="value" type="color3" value="40, 40, 40" />
+    <input name="value" type="color3" value="2.5, 2.5, 2.5" />
   </constant>
   <multiply name="glow" type="color3">
     <input name="in1" type="color3" nodename="glow_picture" />

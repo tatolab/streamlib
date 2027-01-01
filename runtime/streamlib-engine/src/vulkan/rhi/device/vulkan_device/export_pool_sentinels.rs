@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 
-use vma::Alloc as _;
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 use vulkanalia_vma as vma;
@@ -11,10 +10,10 @@ use vulkanalia_vma as vma;
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::device::drm_modifier_probe;
 
-use super::HostVulkanDevice;
 use super::export_memory_pools::{
     MappedOpaqueHandleBufferHostAccessPattern, VmaExportPoolPinnedToOneMemoryType,
 };
+use super::{AllocatorNotingWhatItHolds, HostVulkanDevice};
 
 /// Internal anti-decay sentinel for an export-capable VMA pool.
 ///
@@ -24,7 +23,7 @@ use super::export_memory_pools::{
 /// `Arc<HostVulkanDevice>` so it can be stored on the device itself
 /// without creating a reference cycle.
 pub(super) struct ExportPoolSentinel {
-    allocator: Arc<vma::Allocator>,
+    allocator: Arc<AllocatorNotingWhatItHolds>,
     pub(super) resource: ExportPoolSentinelResource,
     pub(super) allocation: vma::Allocation,
     /// Diagnostic label for the pool this sentinel covers.
@@ -111,13 +110,17 @@ pub(super) fn make_export_pool_buffer_sentinel(
         ..Default::default()
     };
 
-    let (buffer, allocation) = unsafe { pinned_pool.pool.create_buffer(buffer_info, &alloc_opts) }
-        .map_err(|e| {
-            Error::GpuError(format!(
-                "export pool '{label}' sentinel buffer allocation failed \
+    let (buffer, allocation) = unsafe {
+        device
+            .allocator()
+            .create_buffer_from(&pinned_pool.pool, buffer_info, &alloc_opts)
+    }
+    .map_err(|e| {
+        Error::GpuError(format!(
+            "export pool '{label}' sentinel buffer allocation failed \
                  (size={EXPORT_POOL_SENTINEL_BYTES}): {e}"
-            ))
-        })?;
+        ))
+    })?;
 
     Ok(ExportPoolSentinel {
         allocator: Arc::clone(device.allocator()),
@@ -182,14 +185,18 @@ fn make_export_pool_image_sentinel(
         ..Default::default()
     };
 
-    let (image, allocation) = unsafe { pinned_pool.pool.create_image(image_info, &alloc_opts) }
-        .map_err(|e| {
-            Error::GpuError(format!(
-                "export pool '{label}' sentinel image allocation failed \
+    let (image, allocation) = unsafe {
+        device
+            .allocator()
+            .create_image_from(&pinned_pool.pool, image_info, &alloc_opts)
+    }
+    .map_err(|e| {
+        Error::GpuError(format!(
+            "export pool '{label}' sentinel image allocation failed \
                  ({EXPORT_POOL_SENTINEL_IMAGE_EXTENT_IN_PIXELS}x\
                  {EXPORT_POOL_SENTINEL_IMAGE_EXTENT_IN_PIXELS} {format:?}): {e}"
-            ))
-        })?;
+        ))
+    })?;
 
     Ok(ExportPoolSentinel {
         allocator: Arc::clone(device.allocator()),

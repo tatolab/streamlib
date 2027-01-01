@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
-use vulkanalia_vma as vma;
 
 use crate::core::{Error, Result};
 
@@ -35,6 +34,9 @@ use crate::vulkan::rhi::{
     VulkanValidationMessageCounts,
 };
 
+mod allocator_noting_what_it_holds;
+pub(crate) use allocator_noting_what_it_holds::AllocatorNotingWhatItHolds;
+pub(crate) use allocator_noting_what_it_holds::CardMemoryByUse;
 mod compute_beside_graphics;
 pub(crate) use compute_beside_graphics::WhatASubmissionUses;
 #[cfg(target_os = "windows")]
@@ -166,6 +168,8 @@ pub struct HostVulkanDevice {
     latest_reading_of_both_clocks: gpu_clock_on_the_machines_clock::LatestReadingOfBothClocks,
     /// Whether the device resets a query with no command buffer.
     resets_queries_from_the_host: bool,
+    /// Whether the device counts what each pass does.
+    counts_the_work_of_passes: bool,
     queue_submissions_timed_for_a_recording:
         queue_submissions_timed_for_a_recording::QueueSubmissionsTimedForARecording,
     /// The device itself, once it is made.
@@ -218,7 +222,7 @@ pub struct HostVulkanDevice {
     /// The compute queue's latest submission each other queue has waited for.
     compute_submission_waited_for_on_each_queue: [AtomicU64; HostVulkanSubmissionQueue::COUNT],
     /// VMA allocator for all GPU memory allocation. Option for controlled drop order.
-    allocator: Option<Arc<vma::Allocator>>,
+    allocator: Option<Arc<AllocatorNotingWhatItHolds>>,
     /// Dropped by hand before `allocator`, which a pool holds.
     #[cfg(target_os = "linux")]
     dma_buf_export_pools: DmaBufExportPools,
@@ -593,7 +597,7 @@ pub struct PixelBufferUploadFinalTextureLayout {
 
 impl HostVulkanDevice {
     /// Get the VMA allocator for GPU memory management.
-    pub fn allocator(&self) -> &Arc<vma::Allocator> {
+    pub(crate) fn allocator(&self) -> &Arc<AllocatorNotingWhatItHolds> {
         self.allocator
             .as_ref()
             .expect("VMA allocator not initialized")

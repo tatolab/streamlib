@@ -40,3 +40,5 @@ Every third-party asset this example uses, where it comes from and its license. 
 | Peeling Painted Wall | Material | Dimitrios Savva | [Poly Haven](https://polyhaven.com/a/peeling_painted_wall) | CC0 |
 
 The street's own shapes, its umbrellas, its signs, its road's puddles and what its moving signs show are made for this example by Tatolab, with the materials above, by `scenes/build_street.py` and, with Blender, `scenes/street_shapes_in_blender.py` and `scenes/street_models_in_blender.py`. The signs' words are drawn in IPA Gothic and Inter.
+
+The sounds in `scenes/sounds` are made for this example by Tatolab, by `scenes/street_sounds.py`: the effects, the engines, the crowd, the bar's music and the voices on the phone and over the loudspeakers from ones generated with [ElevenLabs](https://elevenlabs.io), and the motorbike's lowest note, the hum of the neon, the crossing's signal and the screens' beeps from tones it makes.

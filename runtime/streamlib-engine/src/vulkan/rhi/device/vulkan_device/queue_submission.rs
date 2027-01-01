@@ -9,6 +9,7 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
 use crate::core::{Error, Result};
+use crate::vulkan::rhi::WorkKnownWhileRecording;
 use crate::vulkan::rhi::command_recording_and_sync::vulkan_queue_submission_completion::{
     HostVulkanQueueSubmissionCompletionTimelines, HostVulkanQueueSubmissionsSnapshot,
     HostVulkanSubmissionQueue,
@@ -95,6 +96,26 @@ impl HostVulkanDevice {
         submits: &[vk::SubmitInfo2],
         fence: vk::Fence,
     ) -> Result<HostVulkanQueueSubmissionsSnapshot> {
+        unsafe {
+            self.submit_known_work_to_queue_as(
+                named,
+                WorkKnownWhileRecording::default(),
+                queue,
+                submits,
+                fence,
+            )
+        }
+    }
+
+    /// [`Self::submit_to_queue_as`] of work a recording of a project says `work_known` of.
+    pub(crate) unsafe fn submit_known_work_to_queue_as(
+        &self,
+        named: &str,
+        work_known: WorkKnownWhileRecording,
+        queue: vk::Queue,
+        submits: &[vk::SubmitInfo2],
+        fence: vk::Fence,
+    ) -> Result<HostVulkanQueueSubmissionsSnapshot> {
         let Some(submission_queue) = self.submission_queue_for(queue) else {
             return Err(Error::GpuError(format!(
                 "queue submission to {queue:?}, a queue this device did not hand out"
@@ -106,7 +127,7 @@ impl HostVulkanDevice {
                 submits,
                 fence,
                 WhatASubmissionUses::Unsaid,
-                HowARecordingTimesASubmission::AsOneSliceNamed(named),
+                HowARecordingTimesASubmission::AsOneSlice { named, work_known },
             )
         }
     }

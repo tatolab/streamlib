@@ -445,6 +445,26 @@ fn an_import_is_removed_only_once_nothing_references_it_and_undo_puts_it_back() 
 }
 
 #[test]
+fn undoing_an_imports_removal_puts_back_its_large_textures() {
+    let mut imports = CellImportingArm::new();
+    let texture = vec![7u8; 64 * 1024];
+    std::fs::write(imports.arm.directory().join("steel.png"), &texture).unwrap();
+    imports.import_the_arm();
+    let arm = imports.arm.project();
+    imports
+        .cell
+        .repository
+        .remove_dependency(&a_person(), None, arm)
+        .unwrap()
+        .into_applied_transaction();
+    let imported_texture = imports.cell.directory().join("imports/robot-arm/steel.png");
+    assert!(!imported_texture.exists());
+
+    imports.cell.undo();
+    assert_eq!(std::fs::read(imported_texture).unwrap(), texture);
+}
+
+#[test]
 fn undo_of_an_import_takes_its_folder_out_and_redo_puts_it_back_from_history() {
     let mut imports = CellImportingArm::new();
     imports.import_the_arm();

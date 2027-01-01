@@ -79,9 +79,11 @@ impl HostVulkanDevice {
                     },
                     || {
                         unsafe {
-                            export_pool
-                                .pool
-                                .create_image(*image_create_info, allocation_options)
+                            self.allocator().create_image_from(
+                                &export_pool.pool,
+                                *image_create_info,
+                                allocation_options,
+                            )
                         }
                         .map_err(describe_the_allocators_refusal)
                     },
@@ -161,9 +163,11 @@ impl HostVulkanDevice {
                     },
                     || {
                         unsafe {
-                            export_pool
-                                .pool
-                                .create_buffer(*buffer_create_info, allocation_options)
+                            self.allocator().create_buffer_from(
+                                &export_pool.pool,
+                                *buffer_create_info,
+                                allocation_options,
+                            )
                         }
                         .map_err(describe_the_allocators_refusal)
                     },

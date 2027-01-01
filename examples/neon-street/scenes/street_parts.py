@@ -514,17 +514,24 @@ class Street:
             for code, value in (held or {}).items():
                 op.Set(kind(*map(float, value)), code)
 
-    def sized(self, path, size):
-        UsdGeom.Xformable(self.stage.GetPrimAtPath(f"/Street/Moving/{path}")).AddScaleOp().Set(Gf.Vec3f(size, size, size))
+    def sized(self, path, size, sizes=None):
+        """Scale the object at `path` by `size`, and by `sizes`, each by its time code."""
+        scaled = UsdGeom.Xformable(self.stage.GetPrimAtPath(f"/Street/Moving/{path}")).AddScaleOp()
+        scaled.Set(Gf.Vec3f(size, size, size))
+        for code, now in (sizes or {}).items():
+            scaled.Set(Gf.Vec3f(now, now, now), code)
 
-    def rect_light(self, name, center, wide, high, facing, color, radiance):
-        """A light of the size of a glowing face, just ahead of it, facing along `facing` in degrees about Y."""
+    def rect_light(self, name, center, wide, high, facing, color, radiance, mirrored=True):
+        """A light of the size of a glowing face, just ahead of it, facing along `facing` in degrees about Y. What
+        is wet shows no shine of one that is not `mirrored`."""
         it = UsdLux.RectLight.Define(self.stage, f"/Street/Lights/{self.number(name)}")
         it.CreateWidthAttr(wide)
         it.CreateHeightAttr(high)
         it.CreateNormalizeAttr(False)
         it.CreateIntensityAttr(2.4 * radiance)
         it.CreateColorAttr(Gf.Vec3f(*color))
+        if not mirrored:
+            it.CreateSpecularAttr(0.0)
         it.AddTranslateOp().Set(Gf.Vec3d(*center))
         it.AddRotateXYZOp().Set(Gf.Vec3f(0, facing, 0))
 
@@ -559,7 +566,7 @@ class Street:
         if light:
             self.rect_light(name, c + front * 0.012, wide, high, turn, color, radiance)
 
-    def hanging_sign(self, look, side, y, z, wide, high, color, radiance, deep=0.16, out=0.12, back=True):
+    def hanging_sign(self, look, side, y, z, wide, high, color, radiance, deep=0.16, out=0.12, back=True, light=True):
         """A box sign standing out from a wall, lit on both faces, the near one toward the camera."""
         wall = LEFT if side < 0 else RIGHT
         x = wall - side * (out + wide / 2)
@@ -567,17 +574,17 @@ class Street:
         for bar in (0.3, -0.3):
             inner, outer = sorted((wall, x))
             self.of("Metal").box((inner, y + bar * high - 0.02, z - 0.02), (outer, y + bar * high + 0.02, z + 0.02))
-        self.lit_face(look, look, (x, y, z + deep / 2 + 0.004), wide, high, 180, color, radiance)
+        self.lit_face(look, look, (x, y, z + deep / 2 + 0.004), wide, high, 180, color, radiance, light=light)
         if back:
             self.lit_face(look, look, (x, y, z - deep / 2 - 0.004), wide, high, 0, color, radiance, light=False)
 
-    def wall_sign(self, look, side, y, z, long, high, color, radiance, deep=0.12):
+    def wall_sign(self, look, side, y, z, long, high, color, radiance, deep=0.12, light=True):
         """A box sign flat on a wall."""
         wall = LEFT if side < 0 else RIGHT
         x = wall - side * deep
         low, high_x = sorted((wall, x))
         self.of("Metal").box((low, y - high / 2 - 0.03, z - long / 2 - 0.03), (high_x, y + high / 2 + 0.03, z + long / 2 + 0.03))
-        self.lit_face(look, look, (x - side * 0.004, y, z), long, high, 90 if side > 0 else -90, color, radiance)
+        self.lit_face(look, look, (x - side * 0.004, y, z), long, high, 90 if side > 0 else -90, color, radiance, light=light)
 
     def wall(self, side, look, openings, top, start=NEAR, end=FAR):
         """A wall with openings `(z0, z1, y0, y1)`, each with its sides, 0.22 deep."""

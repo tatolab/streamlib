@@ -8,7 +8,7 @@ use std::ops::RangeInclusive;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     BlockAtTheOtherEndOfMessages, KindOfARecordedRow, MARK_OF_A_POINT, RanAtTheSameTime,
-    WhatARecordedTickCountsOnTheWire,
+    WhatARecordedTickCountsOnTheWire, WorkOfAGraphicsPass,
 };
 
 use super::SavedPerformanceRecordings;
@@ -56,6 +56,8 @@ pub struct BlockOfARecording {
     pub core_it_began_on: Option<u32>,
     /// The core its thread was on as it ended.
     pub core_it_ended_on: Option<u32>,
+    /// What the graphics card did in it.
+    pub graphics_work: Option<WorkOfAGraphicsPass>,
     /// The time half of the blocks of its name took no longer than.
     pub median_lasted_ns: u64,
     /// How many blocks `of_its_name` holds.
@@ -139,9 +141,7 @@ fn block_in(
         began_after_ns: block.began_after_ns,
         lasted_ns: block.lasted_ns,
         tick: block.tick(),
-        tick_counts: WHAT_TICKS_COUNT
-            .into_iter()
-            .find(|counts| counts.number_in_a_stretch() == block.tick_counts),
+        tick_counts: what_a_tick_counts(block.tick_counts),
         beat_epoch: block.beat_epoch,
         began_after_its_tick_ns: TickOfAnEpoch::of(block)
             .and_then(|tick| when_a_tick_began(recording, tick))
@@ -149,6 +149,7 @@ fn block_in(
         processor_time_ns: block.processor_time.ns(),
         core_it_began_on: cores.it_began_on.map(u32::from),
         core_it_ended_on: cores.it_ended_on.map(u32::from),
+        graphics_work: recording.work_of(recording.place_of(row, depth as usize, index)),
         median_lasted_ns: median_of(
             &mut of_its_name
                 .iter()
@@ -220,6 +221,13 @@ fn blocks_named_as<'a>(
         .collect();
     named.sort_by_key(|(block, _)| block.began_after_ns);
     named
+}
+
+/// What a tick a stretch's blocks number `number` counts.
+pub(super) fn what_a_tick_counts(number: u8) -> Option<WhatARecordedTickCountsOnTheWire> {
+    WHAT_TICKS_COUNT
+        .into_iter()
+        .find(|counts| counts.number_in_a_stretch() == number)
 }
 
 /// The time half of `times` are no longer than, which are put in another order; 0 for none.

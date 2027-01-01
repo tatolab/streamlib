@@ -3,6 +3,26 @@
   "links": [
     {
       "source": {
+        "node": "4e3084fe-9ad7-509a-a867-62b0484415e8",
+        "port": "stage"
+      },
+      "target": {
+        "node": "a3ba7b01-8a85-53f3-8417-f836480a0a2b",
+        "port": "scene"
+      }
+    },
+    {
+      "source": {
+        "node": "a3ba7b01-8a85-53f3-8417-f836480a0a2b",
+        "port": "audio"
+      },
+      "target": {
+        "node": "dd7c68e8-4c08-5a13-ab89-3f22978f4ba0",
+        "port": "audio"
+      }
+    },
+    {
+      "source": {
         "node": "1fb4ab02-bfac-5945-a13c-caaa3d98c3a1",
         "port": "image"
       },
@@ -114,6 +134,16 @@
     {
       "source": {
         "node": "4e3084fe-9ad7-509a-a867-62b0484415e8",
+        "port": "stage"
+      },
+      "target": {
+        "node": "16b05646-e384-5378-9512-f358e1c82ec6",
+        "port": "scene"
+      }
+    },
+    {
+      "source": {
+        "node": "16b05646-e384-5378-9512-f358e1c82ec6",
         "port": "stage"
       },
       "target": {
@@ -469,6 +499,41 @@
       "type": "tatolab.scene:Scene"
     },
     {
+      "id": "16b05646-e384-5378-9512-f358e1c82ec6",
+      "input_values": {
+        "shape": {
+          "asset": "47d7f762-8b2f-5dbe-8d7f-d0b29cefe350"
+        },
+        "place_at": [
+          1.0,
+          0.0,
+          0.0,
+          -7.3,
+          0.0,
+          1.0,
+          0.0,
+          3.0,
+          0.0,
+          0.0,
+          1.0,
+          -7.2,
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "name": "glass_signs",
+      "studio": {
+        "contract": 1,
+        "position": [
+          300,
+          -640
+        ]
+      },
+      "type": "tatolab.scene.model:Model"
+    },
+    {
       "id": "c818cd08-06c3-5316-90dd-c17576e5ce20",
       "input_values": {
         "count": 9000,
@@ -733,7 +798,7 @@
         "width": 1920,
         "height": 1080,
         "exposure": 1.7,
-        "haze": 0.008,
+        "haze": 0.0032,
         "material_pictures.0.material": "/Street/Looks/Tower",
         "material_pictures.0.input": "emissiveColor",
         "material_pictures.1.material": "/Street/Looks/ScreenWall",
@@ -752,6 +817,30 @@
         ]
       },
       "type": "tatolab.scene.scene_render:SceneRender"
+    },
+    {
+      "id": "a3ba7b01-8a85-53f3-8417-f836480a0a2b",
+      "name": "street_sound",
+      "studio": {
+        "contract": 1,
+        "position": [
+          620,
+          -200
+        ]
+      },
+      "type": "tatolab.scene.scene_sound:SceneSound"
+    },
+    {
+      "id": "dd7c68e8-4c08-5a13-ab89-3f22978f4ba0",
+      "name": "speaker",
+      "studio": {
+        "contract": 1,
+        "position": [
+          920,
+          -300
+        ]
+      },
+      "type": "tatolab.speaker:SpeakerSink"
     },
     {
       "id": "56f5cfd4-c0e3-57db-a55a-33086708a347",

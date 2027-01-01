@@ -146,7 +146,19 @@ pub(crate) fn submit_each_recording_with_the_others(
     let how_a_recording_times_them = if any_wrote_marks {
         HowARecordingTimesASubmission::ByTimestampsOfItsOwn
     } else {
-        HowARecordingTimesASubmission::AsOneSliceNamed(&first.label)
+        HowARecordingTimesASubmission::AsOneSlice {
+            named: &first.label,
+            work_known: recordings
+                .iter()
+                .map(|recording| {
+                    recording
+                        .recorder
+                        .host_inner()
+                        .work_known
+                        .of_the_recording()
+                })
+                .sum(),
+        }
     };
     let submitted = unsafe {
         vulkan_device.submit_to_queue_beside_the_other_queues(

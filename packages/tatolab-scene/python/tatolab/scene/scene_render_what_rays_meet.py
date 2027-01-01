@@ -338,7 +338,12 @@ SurfaceMet surface_met(float4 met, float3 along, float slope) {{
     float2 share = unpacked(met.w);
     float2 st = unpacked(told.y) * (1.0 - share.x - share.y) + unpacked(told.z) * share.x + unpacked(told.w) * share.y;
     st *= exp2(float(packed >> 20u) - {LEAST_DOUBLINGS}.0);
-    st_slopes = float4(slope, 0.0, 0.0, slope);
+    st_slopes = second_st_slopes = float4(slope, 0.0, 0.0, slope);
+    second_st = float2(0.0, 0.0);
+    float second_laid_out = texel_of(records, mesh + 12u).z;
+    if (second_laid_out > 0.0) {{
+        second_st = second_coordinates_inside(uint(second_laid_out) - 1u, uint(met.z + 0.5), share);
+    }}
     int material = int(round(texel_of(records, mesh + 7u).x));
     surface.material = material;
     surface.color = texel_of(records, mesh + 8u).xyz;

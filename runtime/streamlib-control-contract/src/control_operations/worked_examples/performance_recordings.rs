@@ -19,6 +19,7 @@ pub(in crate::control_operations) const START_RECORDING: ControlOperationExample
                 "project_id": PROJECT_ID,
                 "path": RECORDING_FILE,
                 "ends_by_itself_after_seconds": 30,
+                "counts_graphics_work": false,
             })
         }),
         refusal: None,
@@ -212,6 +213,71 @@ pub(in crate::control_operations) const TOTAL_RECORDED_BLOCKS: ControlOperationE
                     },
                 ],
                 "more": true,
+            })
+        }),
+        refusal: None,
+    };
+
+pub(in crate::control_operations) const LIST_LATE_PICTURES: ControlOperationExample =
+    ControlOperationExample {
+        params: || json!({ "recording_id": RECORDING, "at_most": 1 }),
+        answer: Some(|| {
+            json!({
+                "row": 4,
+                "node": "scene_render",
+                "picture_count": 180,
+                "median_gap_ns": 16_667_020,
+                "late_after_ns": 25_000_530,
+                "late_picture_count": 3,
+                "late_pictures": [
+                    {
+                        "finished_after_ns": 2_450_118_300_u64,
+                        "gap_ns": 66_702_110,
+                        "tick": 8_412,
+                        "tick_counts": "beat",
+                        "beat_epoch": 1,
+                        "its_tick_began_after_ns": 2_391_004_120_u64,
+                        "nodes_ran_for_ns": 58_120_400,
+                        "processor_time_of_the_runs_that_ended_ns": 13_020_450,
+                        "graphics_card_ran_passes_for_ns": 9_870_200,
+                        "waited_on_the_graphics_card_for_ns": 1_204_000,
+                        "shaders_compiled_for_ns": 41_300_870,
+                        "ran_the_longest": [
+                            {
+                                "name": "scene_render",
+                                "kind": "node",
+                                "row": 4,
+                                "node": "scene_render",
+                                "block_count": 4,
+                                "lasted_ns_in_all": 55_480_113,
+                            },
+                            {
+                                "name": "material: Road",
+                                "kind": "shader_compiles",
+                                "row": 9,
+                                "node": "scene_render",
+                                "block_count": 1,
+                                "lasted_ns_in_all": 41_300_870,
+                            },
+                            {
+                                "name": "material: Road",
+                                "kind": "graphics_passes",
+                                "row": 6,
+                                "node": "scene_render",
+                                "block_count": 1,
+                                "lasted_ns_in_all": 9_870_200,
+                            },
+                            {
+                                "name": "wait",
+                                "kind": "waits",
+                                "row": 8,
+                                "node": "scene_render",
+                                "block_count": 1,
+                                "lasted_ns_in_all": 1_204_000,
+                            },
+                        ],
+                    },
+                ],
             })
         }),
         refusal: None,

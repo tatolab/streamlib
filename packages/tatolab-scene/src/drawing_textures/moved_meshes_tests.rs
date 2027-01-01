@@ -12,8 +12,8 @@ use super::glowing_objects::FLOATS_PER_GLOWING_PART;
 use super::tests::{a_material, a_triangle};
 use super::*;
 use crate::scene_drawing::{
-    DrawnBlendShapes, DrawnLight, DrawnLightKind, DrawnMesh, DrawnSkin, INFLUENCES_PER_POINT,
-    MaterialShading,
+    DrawnBlendShapes, DrawnLight, DrawnLightKind, DrawnMaterial, DrawnMesh, DrawnSkin,
+    INFLUENCES_PER_POINT, MaterialShading,
 };
 
 /// Each mesh, light or camera of `worlds` moved there.
@@ -368,6 +368,7 @@ fn a_moved_light_is_placed_as_it_comes_to_stand_on_a_glow_and_leaves_one() {
                 cone_softness: 0.0,
                 casts_shadow: true,
                 shadow_softness: 1.0,
+                mirrored: 1.0,
                 texture: None,
             }],
             ..SceneDrawing::default()
@@ -423,4 +424,56 @@ fn a_moved_light_is_placed_as_it_comes_to_stand_on_a_glow_and_leaves_one() {
         None,
         "its size is what its brightness was worked out from"
     );
+}
+
+/// Mental-revert: told by the first glowing surface the light lies over instead of the nearest, a
+/// sign in front of lit windows is mirrored as a black hole, as its light and its picture each
+/// leave its reflection to the other.
+#[test]
+fn a_light_over_two_glows_shines_as_the_one_it_is_nearest_to() {
+    let glowing = |color: [f32; 3]| DrawnMaterial {
+        emissive: MaterialInput::Value(color),
+        ..a_material(MaterialInput::Value(1.0), 0.0)
+    };
+    let placed_at = |path: &str, material: usize, z: f64| {
+        let mut mesh = a_triangle(path, Some(material));
+        mesh.world = Mat4d::translation([0.0, 0.0, z]);
+        mesh
+    };
+    let stood_on = |meshes: Vec<DrawnMesh>| {
+        let drawing = SceneDrawing {
+            meshes,
+            materials: vec![glowing([2.0; 3]), glowing([6.0; 3])],
+            lights: vec![DrawnLight {
+                path: "/World/Light".to_owned(),
+                kind: DrawnLightKind::Rect {
+                    width: 1.0,
+                    height: 1.0,
+                },
+                world: Mat4d::rotation_y(std::f64::consts::PI)
+                    * Mat4d::translation([0.3, 0.3, 0.01]),
+                color: [1.0; 3],
+                intensity: 3.0,
+                cone_angle_degrees: None,
+                cone_softness: 0.0,
+                casts_shadow: true,
+                shadow_softness: 1.0,
+                mirrored: 1.0,
+                texture: None,
+            }],
+            ..SceneDrawing::default()
+        };
+        let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+        let texel = textures.first_light_texel + light_records::TEXEL_OF_THE_IMAGE_OR_GLOW;
+        <[f32; 4]>::try_from(&textures.records.texels[texel * 4..][..4]).expect("four floats")
+    };
+    let (windows, sign) = (
+        placed_at("/World/Windows", 0, -0.05),
+        placed_at("/World/Sign", 1, 0.0),
+    );
+    assert_eq!(
+        stood_on(vec![windows.clone(), sign.clone()]),
+        [0.0, 0.5, 0.0, 2.0]
+    );
+    assert_eq!(stood_on(vec![sign, windows]), [0.0, 0.5, 0.0, 2.0]);
 }

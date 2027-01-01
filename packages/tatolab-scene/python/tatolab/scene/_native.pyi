@@ -21,7 +21,12 @@ __all__ = [
     "SceneStage",
     "default_prim_of",
     "editable_material_inputs",
+    "first_visible_camera",
+    "gain_of_the_sound_at",
     "gltf_animation_length",
+    "sound_samples",
+    "sounds_of",
+    "time_and_length_units",
 ]
 
 #: The namespace of the attribute a blend shape's weight is read from and a wire drives:
@@ -217,7 +222,7 @@ class SceneStage:
         does not read, or a value no input takes, and the stage keeps the ones it had. Hands back
         the path of each one's prim, in order."""
 
-    def drawing_textures(self, told_apart: list[str] = []) -> DrawingTextures:
+    def drawing_textures(self, told_apart: list[str] = ...) -> DrawingTextures:
         """What a renderer draws of the stage, laid out as Scene Render's shaders read it, the
         materials drawn alike as one but those at the paths `told_apart`. Raises `ValueError` for a
         scene with more to draw than a Scene Render draws."""
@@ -252,6 +257,8 @@ class DrawingTextures:
     FACE_GRID_CELLS: ClassVar[int]
     """How many cells a face's grid has along each side."""
     TEXELS_PER_MATERIAL_INPUT: ClassVar[int]
+    READ_AT_THE_FIRST_SET: ClassVar[float]
+    READ_AT_THE_SECOND_SET: ClassVar[float]
     TEXELS_PER_MATERIAL: ClassVar[int]
     TEXELS_PER_LIGHT: ClassVar[int]
     TEXELS_PER_BLEND_SHAPE_POINT: ClassVar[int]
@@ -313,7 +320,9 @@ class DrawingTextures:
         "inputs", "opacity", "opacity_mode", "glass", "opaque", "see_through", "copied"}`, the meshes
         bound to no material as one at index -1: `model` the MaterialX node it draws through,
         `UsdPreviewSurface` or `gltf_pbr`; each input under that node's name for it as its value's
-        numbers or its texture read, `{"image", "channel", "scale", "bias", "srgb", "wrap"}`;
+        numbers or its texture read, `{"image", "channel", "scale", "bias", "srgb", "wrap",
+        "second_set", "placement"}`, `placement` `None` or how its coordinates are moved, `(across,
+        up, moved)`, a pair each;
         `opacity` its number, or `None` where a texture feeds it; `glass` whether what is behind it
         shows bent through it; `opaque` each opaque mesh's `(first corner, corner count)`,
         `see_through` each see-through mesh's `(first corner, corner count, (x, y, z))`, and
@@ -328,7 +337,7 @@ class DrawingTextures:
     def deformations(self) -> bytes:
         """The deformations texture's texels, four little-endian floats each, row by row: every
         blend shape's offset of each point and of its normal, then every skinned point's joints and
-        their weights."""
+        their weights, then each corner's second texture coordinates, two corners a texel."""
     @property
     def deformation_rows(self) -> int: ...
     @property
@@ -459,6 +468,28 @@ class DrawingTextures:
         """The path of the mesh whose corners name `index`, as the pick pass draws `index + 1`;
         `None` for an index no mesh has."""
 
+
+def sounds_of(stage: SceneStage) -> "list[dict[str, Any]]":
+    """Each sound of `stage`, its `SpatialAudio` prims that name a file, in prim order: its `path`,
+    `file`, whether it is `spatial`, `loops`, is played `from_the_stage_start` and
+    `stops_at_the_end_time`, its `start`, `end` and `media_offset` in seconds, its `gain`, whether
+    the `gain_changes` over time, and `full_volume_within`, in meters or `None`. Those under an
+    invisible or inactive prim, and those inside an instance, are left out."""
+
+def gain_of_the_sound_at(stage: SceneStage, path: str, time_code: float) -> float:
+    """How loud the sound at `path` of `stage` is played at `time_code`."""
+
+def first_visible_camera(stage: SceneStage) -> "str | None":
+    """The path of the first visible camera of `stage`, or `None` for a stage without one."""
+
+def time_and_length_units(stage: SceneStage) -> tuple[float, float]:
+    """How many time codes a second of the time line of `stage` holds, and how many meters one of
+    its units is."""
+
+def sound_samples(path: str) -> tuple[int, int, bytes]:
+    """The MP3 or WAV file at `path` as `(samples a second, channels, samples)`: the samples are
+    little-endian 32-bit floats, one of each channel after another. Raises `ValueError` for a file
+    that does not decode."""
 
 def gltf_animation_length(path: str) -> "float | None":
     """How long the first animation of the glTF or GLB file at `path` is, in seconds, or `None`

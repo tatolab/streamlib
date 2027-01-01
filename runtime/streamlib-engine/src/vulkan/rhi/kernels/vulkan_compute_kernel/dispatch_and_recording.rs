@@ -7,10 +7,14 @@ use parking_lot::{Mutex, MutexGuard};
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
-use crate::core::rhi::ComputeBindingKind;
+use crate::core::rhi::{ComputeBindingKind, DESCRIPTOR_SET_OF_THE_RAY_COUNT};
 use crate::core::{Error, Result};
 
-use super::{BindingResource, ComputeDispatchSlot, PendingState, VulkanComputeKernelInner};
+use super::pipeline_counting_rays::PipelineRecordedThrough;
+use super::{
+    BindingResource, ComputeDispatchSlot, PassCountingItsRays, PendingState,
+    VulkanComputeKernelInner,
+};
 
 impl VulkanComputeKernelInner {
     /// Run the kernel: write all staged descriptors, record bind+push+dispatch,
@@ -66,6 +70,7 @@ impl VulkanComputeKernelInner {
             slot.command_buffer,
             slot.descriptor_set,
             &pending,
+            None,
             group_count_x,
             group_count_y,
             group_count_z,
@@ -137,6 +142,7 @@ impl VulkanComputeKernelInner {
     pub(crate) fn record(
         &self,
         command_buffer: vk::CommandBuffer,
+        counting_its_rays: Option<PassCountingItsRays>,
         group_count_x: u32,
         group_count_y: u32,
         group_count_z: u32,
@@ -147,6 +153,7 @@ impl VulkanComputeKernelInner {
             command_buffer,
             self.record_descriptor_set,
             &pending,
+            counting_its_rays,
             group_count_x,
             group_count_y,
             group_count_z,
@@ -160,6 +167,7 @@ impl VulkanComputeKernelInner {
         command_buffer: vk::CommandBuffer,
         batch_descriptor_set: usize,
         staged: &PendingState,
+        counting_its_rays: Option<PassCountingItsRays>,
         group_count_x: u32,
         group_count_y: u32,
         group_count_z: u32,
@@ -180,6 +188,7 @@ impl VulkanComputeKernelInner {
             command_buffer,
             descriptor_set,
             staged,
+            counting_its_rays,
             group_count_x,
             group_count_y,
             group_count_z,
@@ -213,32 +222,50 @@ impl VulkanComputeKernelInner {
         command_buffer: vk::CommandBuffer,
         descriptor_set: vk::DescriptorSet,
         pending: &PendingState,
+        counting_its_rays: Option<PassCountingItsRays>,
         group_count_x: u32,
         group_count_y: u32,
         group_count_z: u32,
     ) -> Result<()> {
         self.flush_descriptor_writes(descriptor_set, pending)?;
+        let PipelineRecordedThrough {
+            pipeline,
+            pipeline_layout,
+        } = counting_its_rays.map_or(
+            PipelineRecordedThrough {
+                pipeline: self.shared_pipeline.pipeline,
+                pipeline_layout: self.shared_pipeline.pipeline_layout,
+            },
+            |counting| counting.through,
+        );
 
         unsafe {
-            self.device.cmd_bind_pipeline(
-                command_buffer,
-                vk::PipelineBindPoint::COMPUTE,
-                self.shared_pipeline.pipeline,
-            );
+            self.device
+                .cmd_bind_pipeline(command_buffer, vk::PipelineBindPoint::COMPUTE, pipeline);
 
             self.device.cmd_bind_descriptor_sets(
                 command_buffer,
                 vk::PipelineBindPoint::COMPUTE,
-                self.shared_pipeline.pipeline_layout,
+                pipeline_layout,
                 0,
                 &[descriptor_set],
                 &[],
             );
+            if let Some(counting) = counting_its_rays {
+                self.device.cmd_bind_descriptor_sets(
+                    command_buffer,
+                    vk::PipelineBindPoint::COMPUTE,
+                    pipeline_layout,
+                    DESCRIPTOR_SET_OF_THE_RAY_COUNT,
+                    &[counting.descriptor_set],
+                    &[counting.byte_offset_of_the_count],
+                );
+            }
 
             if self.push_constant_size > 0 {
                 self.device.cmd_push_constants(
                     command_buffer,
-                    self.shared_pipeline.pipeline_layout,
+                    pipeline_layout,
                     vk::ShaderStageFlags::COMPUTE,
                     0,
                     &pending.push_constants,

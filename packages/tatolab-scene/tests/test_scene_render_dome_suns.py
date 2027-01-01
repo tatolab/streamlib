@@ -318,7 +318,7 @@ def test_lights_and_suns_share_the_tiles_by_how_much_light_they_send_the_scene()
 
     assert chosen_suns == [0], "the bright sun outshines every light, the faint one none"
     assert [light.index for light in chosen_lights] == list(range(MOST_SHADOW_TILES - 1, 0, -1))
-    assert counting_for(lights, [bright], (1.0, 1.0, 1.0), meshes)[4] == pytest.approx(44.0 / 4.0 / 100.0)
+    assert counting_for(lights, [bright], (1.0, 1.0, 1.0), meshes)[0][4] == pytest.approx(44.0 / 4.0 / 100.0)
 
 
 #: The dome's light in its suns' shadows evaluated on the CPU, over cubes that send the same light

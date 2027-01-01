@@ -4,13 +4,13 @@
 //! Two saved recordings side by side: the pictures each finished, how long each node, step and
 //! pass took in both, and the input values that differed as they began.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::Value;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     CompareRecordingsToolResult, ComparedInputValues, ComparedPictures,
     ComparedTimesOfRecordedBlocks, InputValueThatDiffers, KindOfARecordedRow,
-    PicturesOfANodeTogether, TimesOfRecordedBlocks,
+    PicturesOfANodeTogether, TimesOfRecordedBlocks, WorkOfAGraphicsPass,
 };
 
 use super::one_block_of_a_saved_recording::{
@@ -21,7 +21,12 @@ use super::questions_of_a_saved_recording::how_many_rows_to_answer;
 use super::recording_read_into_memory::{RecordingInMemory, TickOfABlock};
 use super::stretch_of_a_saved_recording::PartOfARecording;
 use super::totals_of_a_saved_recording::{
-    BlocksTogether, blocks_taken_together, the_longest_each_after_what_it_is_inside_of,
+    BlocksTogether, blocks_taken_together, first_of_each_name,
+    the_longest_each_after_what_it_is_inside_of,
+};
+use super::work_counted_in_a_pass::{
+    median_pixel_shader_runs_for_each_million_pixels, median_work_of, pixels_drawn_into,
+    work_in_all_of, work_of_both,
 };
 use super::{InputValuesOfANodeAsARecordingBegan, SavedPerformanceRecordings};
 use crate::core::Result;
@@ -259,14 +264,26 @@ struct BlocksOfOneSide {
     times: Vec<u64>,
     /// The place in `times` of each tick.
     of_each_tick: HashMap<TickOfABlock, usize>,
+    /// What the graphics card did in those of each tick that say so, by its place in `times`.
+    works: BTreeMap<usize, WorkOfAGraphicsPass>,
+    /// How many pixels the pictures drawn into on each of those ticks have in all, by the same
+    /// place; `None` where one's is not known.
+    pixels: BTreeMap<usize, Option<u64>>,
     block_count: u32,
     lasted_ns_in_all: u64,
 }
 
 impl BlocksOfOneSide {
-    /// Take blocks that lasted `times`, each on its place of `ticks`.
-    fn take(&mut self, times: &[u64], ticks: &[Option<TickOfABlock>]) {
-        for (lasted_ns, tick) in times.iter().zip(ticks) {
+    /// Take blocks that lasted `times`, each on its place of `ticks`, in which the graphics card did
+    /// `works`, each with its place.
+    fn take(
+        &mut self,
+        times: &[u64],
+        ticks: &[Option<TickOfABlock>],
+        works: &[(usize, WorkOfAGraphicsPass)],
+    ) {
+        let mut works = works.iter().peekable();
+        for (block, (lasted_ns, tick)) in times.iter().zip(ticks).enumerate() {
             let place = match tick {
                 Some(tick) => *self.of_each_tick.entry(*tick).or_insert(self.times.len()),
                 None => self.times.len(),
@@ -274,6 +291,23 @@ impl BlocksOfOneSide {
             match self.times.get_mut(place) {
                 Some(together) => *together += lasted_ns,
                 None => self.times.push(*lasted_ns),
+            }
+            if let Some((_, work)) = works.next_if(|(of_block, _)| *of_block == block) {
+                self.works
+                    .entry(place)
+                    .and_modify(|together| *together = work_of_both(together, work))
+                    .or_insert(*work);
+                if work.pixel_shader_runs.is_some() {
+                    let pixels = pixels_drawn_into(work);
+                    self.pixels
+                        .entry(place)
+                        .and_modify(|together| {
+                            *together = together
+                                .zip(pixels)
+                                .map(|(one, other)| one.saturating_add(other));
+                        })
+                        .or_insert(pixels);
+                }
             }
         }
         self.block_count += times.len() as u32;
@@ -287,6 +321,14 @@ impl BlocksOfOneSide {
             ninety_ninth_lasted_ns: the_time_this_many_in_a_hundred_are_within(&mut self.times, 99),
             median_lasted_ns: median_of(&mut self.times),
             longest_lasted_ns,
+            graphics_work_in_all: work_in_all_of(self.works.values()),
+            median_graphics_work: median_work_of(self.works.values(), self.times.len()),
+            median_pixel_shader_runs_for_each_million_pixels:
+                median_pixel_shader_runs_for_each_million_pixels(
+                    self.pixels
+                        .iter()
+                        .map(|(place, pixels)| (self.works[place].pixel_shader_runs, *pixels)),
+                ),
         })
     }
 }
@@ -323,9 +365,10 @@ impl<'a> BlocksOfTwoRecordings<'a> {
             inside_of,
             times,
             ticks,
+            works,
             lasted_ns_in_the_part,
             ..
-        } in blocks_taken_together(recording, part)
+        } in blocks_taken_together(recording, part, &first_of_each_name(recording))
         {
             let row_of_its_node = recording.row_of_the_node_of(row);
             let name_of_its_node = row_of_its_node.map(|node| &*recording.rows[node as usize].name);
@@ -353,7 +396,7 @@ impl<'a> BlocksOfTwoRecordings<'a> {
             });
             place_of_each.push(place);
             let side = side_of(&mut self.together[place as usize]);
-            side.take(&times, &ticks);
+            side.take(&times, &ticks, &works);
             side.lasted_ns_in_all += lasted_ns_in_the_part;
         }
         Ok(())

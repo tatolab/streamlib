@@ -36,6 +36,7 @@ fn a_lamp(path: &str, corners: Vec<[f32; 3]>, world: Mat4d) -> DrawnMesh {
     DrawnMesh {
         normals: vec![[0.0, 0.0, 1.0]; corners.len()].into(),
         texture_coordinates: vec![[0.0; 2]; corners.len()].into(),
+        second_texture_coordinates: None,
         tangents: vec![FLAT_GRID_TANGENT; corners.len()].into(),
         corner_points: (0..corners.len() as u32).collect::<Vec<_>>().into(),
         positions: corners.into(),
@@ -194,6 +195,7 @@ fn a_copied_object_names_itself_and_what_does_not_glow_by_itself_is_left_out() {
             cone_softness: 0.0,
             casts_shadow: true,
             shadow_softness: 1.0,
+            mirrored: 1.0,
             texture: None,
         }],
         ..a_scene(vec![lamp("/Lamp")], MaterialInput::Value(LAMP))

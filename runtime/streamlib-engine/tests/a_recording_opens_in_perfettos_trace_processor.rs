@@ -128,7 +128,7 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
         std::thread::sleep(Duration::from_millis(10));
     }
 
-    let started = runner.start_recording(project.project_id(), Some(30))?;
+    let started = runner.start_recording(project.project_id(), Some(30), false)?;
     let runs_before = RUNS_OF_THE_SOURCE.load(Ordering::Relaxed);
     std::thread::sleep(Duration::from_secs(2));
     let runs_while_recorded = RUNS_OF_THE_SOURCE.load(Ordering::Relaxed) - runs_before;

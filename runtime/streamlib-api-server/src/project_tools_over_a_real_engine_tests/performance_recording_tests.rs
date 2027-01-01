@@ -134,6 +134,11 @@ async fn a_saved_recording_is_managed_and_each_change_is_told() {
         json!({ "picture_count": 0, "pictures_base64": "", "tick_count": 0, "ticks_base64": "" })
     );
     assert_eq!(
+        call("list_late_pictures", json!({ "recording_id": recording })).await,
+        json!({ "picture_count": 0, "median_gap_ns": 0, "late_after_ns": 0,
+                "late_picture_count": 0, "late_pictures": [] })
+    );
+    assert_eq!(
         call(
             "total_recorded_blocks",
             json!({ "recording_id": recording })

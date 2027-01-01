@@ -5,7 +5,6 @@
 //! nothing reads left out, the rest answered for by their own places, and one
 //! compile shared by every tick whose surfaces enter in the same states.
 
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::a_retained_program_s_batches_tests::read_until_no_list_runs;
@@ -13,21 +12,15 @@ use super::retained_frame_program_under_test::{
     BLUE, BLUE_RGBA, GREEN, GREEN_RGBA, HelperDeclaringPrograms, MAGENTA_RGBA, YELLOW_RGBA, a_copy,
     a_delta_of, a_draw, a_draw_pass, a_drawn_sampled_and_copied_shape, a_fixed_square, a_program,
     a_registered_texture, a_registered_texture_of_levels, a_surface, enabled_by, paint_once,
-    refusal_of,
+    recordings_and_the_helper_of, refusal_of,
 };
-use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_sandbox_test_fixture::a_gpu_sandbox;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestFrameProgramResource, EscalateRequestTextureHeldByTheEngine,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseFrameProgramRetained;
-use crate::core::context::{
-    GpuContextLimitedAccess, PooledTextureHandle, ProjectClock, ProjectClockSpec, TextureAccessLeft,
-};
-use crate::core::performance_recording::tests::{
-    recordings_saved_in, slices_of_the_file_at, the_show,
-};
+use crate::core::context::{PooledTextureHandle, TextureAccessLeft};
+use crate::core::performance_recording::tests::{slices_of_the_file_at, the_show};
 use crate::core::rhi::VulkanLayout;
-use crate::core::runtime::LoadedProjectTag;
 use crate::iceoryx2::{
     FrameProgramPassEnableBits, FrameProgramTickAnswered, FrameProgramTickOutcome,
     FrameProgramTickRefusal,
@@ -449,18 +442,7 @@ fn each_pass_of_a_tick_is_in_a_recording_of_its_project() {
     const NODE: &str = "recorded_pass_node";
     let directory =
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().expect("a directory");
-    let recordings = recordings_saved_in(directory.path());
-    let recorder = recordings.recorder_of_the_project("show");
-    recorder.row_of_the_node(&NODE.into(), None, "painter");
-    let project_clock = Arc::new(ProjectClock::starting_now(ProjectClockSpec::real()));
-    recorder.tell_the_helpers_reading(&project_clock);
-    let gpu = a_gpu_sandbox().host_inner().view_for_one_loaded_project(
-        LoadedProjectTag::numbered_for_a_test(1),
-        None,
-        directory.path(),
-        recorder,
-    );
-    let helper = HelperDeclaringPrograms::of_the_node_over(NODE, GpuContextLimitedAccess::new(gpu));
+    let (recordings, helper, _project_clock) = recordings_and_the_helper_of(NODE, directory.path());
     let _seen = a_registered_texture(&helper.sandbox, "recorded-seen", SIDE);
     let kept = helper.declare_ok(a_program(
         "recorded pass",

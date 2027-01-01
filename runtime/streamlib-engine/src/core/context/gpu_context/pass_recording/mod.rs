@@ -18,7 +18,7 @@ use super::render_graph_compile::AttachmentStart;
 use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
 use crate::vulkan::rhi::{
     AttachmentStore, BarrierBatch, OffscreenAttachmentStart, OffscreenColorTarget,
-    OffscreenDepthTarget, OffscreenPassOfARecording, RhiCommandRecorder,
+    OffscreenDepthTarget, OffscreenPassOfARecording, RhiCommandRecorder, WhatAPassWasGiven,
 };
 
 impl PlannedPassList {
@@ -75,9 +75,18 @@ impl PlannedPassList {
                 }
                 None => {
                     let pass = passes_of_the_graph[compiled.order[place]];
-                    record_one_pass(recorder, pass, &barriers)
-                        .map_err(|refusal| pass.named.refusal_in_this_pass(refusal))?;
-                    if pass.named.pass.is_timed_on_its_own() {
+                    let is_timed_on_its_own = pass.named.pass.is_timed_on_its_own();
+                    let counted = is_timed_on_its_own
+                        .then(|| {
+                            recorder
+                                .host_inner_mut()
+                                .begin_counting_a_pass(|| what_the_pass_was_given(&pass.named.pass))
+                        })
+                        .flatten();
+                    let recorded = record_one_pass(recorder, pass, &barriers);
+                    recorder.host_inner_mut().end_counting_a_pass(counted);
+                    recorded.map_err(|refusal| pass.named.refusal_in_this_pass(refusal))?;
+                    if is_timed_on_its_own {
                         recorder.record_a_gpu_timestamp_mark();
                         timed_in_the_order_marked.push(pass.place_among_the_timed);
                     }
@@ -111,6 +120,24 @@ impl PassToRecord<'_> {
         self.slot.ok_or_else(|| {
             Error::GpuError("the pass was given no slot of its kernel's descriptor ring".into())
         })
+    }
+}
+
+/// What `pass`, which draws nothing, was given, as a recording that counts its work says.
+fn what_the_pass_was_given(pass: &LoweredPass) -> WhatAPassWasGiven {
+    match pass {
+        LoweredPass::Compute(compute) => WhatAPassWasGiven::Workgroups(
+            compute
+                .group_count
+                .iter()
+                .map(|count| u64::from(*count))
+                .fold(1, u64::saturating_mul),
+        ),
+        LoweredPass::Raster(_)
+        | LoweredPass::Copy(_)
+        | LoweredPass::MipChainFill(_)
+        | LoweredPass::Clear(_)
+        | LoweredPass::MeshesBuiltAgain(_) => WhatAPassWasGiven::NothingCounted,
     }
 }
 

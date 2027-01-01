@@ -21,6 +21,9 @@ pub enum SceneRefusal {
     /// The file is there but is not a scene the parser reads.
     #[error("the scene file {} could not be read: {reason}", path.display())]
     Unreadable { path: PathBuf, reason: String },
+    /// A sound file does not decode.
+    #[error("the sound file {} could not be read: {reason}", path.display())]
+    SoundUnreadable { path: PathBuf, reason: String },
     /// The override layer's text is not USDA the parser reads.
     #[error("the scene's override layer could not be read: {reason}")]
     OverridesUnreadable { reason: String },

@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import time
 
-from tatolab.sdk import OutputPin
+from tatolab.sdk import OutputPin, performance
 
 from . import _native
 from .scene_render_opened_stage import OpenedStage
@@ -61,7 +61,8 @@ class FileAnimation:
     def look(self, now_ns: int, play: bool, speed: float, loop: bool, time: "float | None") -> "float | None":
         """Where on the file's time line it is drawn at `now_ns`, in seconds, or `None` for the
         file as it rests, until it first plays. `time`, where given, is how far in it is;
-        otherwise it goes on at `speed` while it plays, and stays where it is while it does not."""
+        otherwise it goes on at `speed` while it plays, and stays where it is while it does not. How far
+        in it is goes into a recording too: given again as the `time`, it is drawn there again."""
         last, self._last_looked_at_ns = self._last_looked_at_ns, now_ns
         if self._span is None:
             return None
@@ -74,7 +75,10 @@ class FileAnimation:
                     self.position + speed * (now_ns - last) / NANOSECONDS_PER_SECOND, loop
                 )
             self._begun = True
-        return self._span[0] + self.position if self._begun else None
+        if not self._begun:
+            return None
+        performance.report_value("animation time", self.position)
+        return self._span[0] + self.position
 
     def _within(self, seconds: float, loop: bool) -> float:
         """`seconds` within the animation: round again past either end where it loops, else held

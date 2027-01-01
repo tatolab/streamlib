@@ -236,7 +236,6 @@ fn sampled_image_binding_dispatches_with_raw_view() {
                 required_flags: vk::MemoryPropertyFlags::DEVICE_LOCAL,
                 ..Default::default()
             };
-            use vulkanalia_vma::Alloc;
             let (image, alloc) =
                 unsafe { allocator.create_image(info, &alloc_opts) }.expect("create_image");
             let view_info = vk::ImageViewCreateInfo::builder()

@@ -5,7 +5,6 @@
 
 use std::sync::Arc;
 
-use vma::Alloc as _;
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 use vulkanalia_vma as vma;

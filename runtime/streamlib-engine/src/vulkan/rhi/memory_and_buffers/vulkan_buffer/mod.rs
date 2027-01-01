@@ -127,7 +127,6 @@ enum HostVisibleAllocationIntent {
     /// CPU-read memory the GPU writes — private staging on a HOST_CACHED
     /// type wherever the device has one, never write-combined, never
     /// exported.
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
     RandomReadPrivate,
 }
 
@@ -152,7 +151,6 @@ impl HostVisibleAllocationIntent {
                 vma::AllocationCreateFlags::MAPPED
                     | vma::AllocationCreateFlags::HOST_ACCESS_SEQUENTIAL_WRITE
             }
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
             Self::RandomReadPrivate => {
                 vma::AllocationCreateFlags::MAPPED | vma::AllocationCreateFlags::HOST_ACCESS_RANDOM
             }
@@ -163,7 +161,6 @@ impl HostVisibleAllocationIntent {
         match self {
             Self::SequentialWriteExportable => vk::MemoryPropertyFlags::empty(),
             Self::SequentialWritePrivate => vk::MemoryPropertyFlags::empty(),
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
             Self::RandomReadPrivate => vk::MemoryPropertyFlags::HOST_CACHED,
         }
     }

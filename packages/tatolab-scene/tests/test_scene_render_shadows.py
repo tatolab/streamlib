@@ -130,6 +130,17 @@ def test_a_light_too_faint_beside_the_brightest_casts_no_shadow():
     assert [light.index for light in chosen] == [0], "nor does one as bright but far from the scene"
 
 
+@pytest.mark.parametrize(("kind", "casts"), [(SPHERE, True), (RECT, False)])
+def test_a_lamp_faint_in_the_scene_casts_a_shadow_over_what_it_lights_nearby(kind: int, casts: bool):
+    street = numpy.array([[float(x), 0.0, 0.0, 1.0] for x in range(100)])
+    sky_lamp = ShadowedLight(0, SPHERE, 10_000.0, 0.8, 0.1, numpy.array([50.0, 40.0, 0.0]), numpy.array([0.0, -1.0, 0.0]))
+    headlight = ShadowedLight(1, kind, 5.0, 0.8, 0.5, numpy.array([0.0, 0.7, 0.0]), numpy.array([1.0, 0.0, 0.0]))
+
+    chosen, _ = casting_shadows([sky_lamp, headlight], street)
+
+    assert [light.index for light in chosen] == ([0, 1] if casts else [0])
+
+
 def test_a_lamp_counts_for_the_room_around_it_however_wide_the_sky_is():
     room = [[x, 0.0, z, 0.5] for x in range(-3, 4) for z in range(-3, 4)]
     sky = [[0.0, 0.0, 0.0, 6000.0]]
@@ -359,6 +370,18 @@ def test_a_light_s_own_shadow_attributes_turn_it_off_and_soften_its_edges(tmp_pa
     assert hard.softness == 0.0
     assert [light.casts_shadow for light in (plain, softer, hard, turned_off)] == [True, True, True, False]
     assert casting_shadows([turned_off], ONE_MESH)[0] == []
+
+
+def test_a_light_s_record_holds_how_much_of_it_surfaces_mirror(tmp_path: Path):
+    mirrored = []
+    for authored in ("", "float inputs:specular = 0", "float inputs:specular = 0.25", "float inputs:specular = -1"):
+        room = tmp_path / "shining_room.usda"
+        room.write_text(A_LIT_ROOM_USDA.replace("float inputs:radius = 0.1", f"float inputs:radius = 0.1\n{authored}"))
+        textures = _native.SceneStage(str(room), "", str(tmp_path / "scratch")).drawing_textures()
+        records = numpy.frombuffer(textures.records, dtype="<f4").reshape(-1, 4)
+        mirrored.append(float(records[textures.first_light_texel + 5, 3]))
+
+    assert mirrored == [1.0, 0.0, 0.25, 0.0]
 
 
 def test_a_light_whose_shadow_is_off_takes_no_tiles_from_the_rest():

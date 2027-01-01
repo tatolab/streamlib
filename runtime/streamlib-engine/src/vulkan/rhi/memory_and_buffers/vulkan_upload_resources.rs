@@ -21,9 +21,15 @@ use std::sync::Arc;
 use vulkanalia::vk;
 use vulkanalia::vk::{DeviceV1_0, Handle, HasBuilder};
 
+use crate::core::rhi::TextureFormat;
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 use crate::vulkan::rhi::device::vulkan_device::HostVulkanDevice;
+
+/// How many bytes `width` by `height` pixels of `format` are, tightly packed.
+pub(crate) fn bytes_of_an_uploaded_picture(format: TextureFormat, width: u32, height: u32) -> u64 {
+    u64::from(width) * u64::from(height) * u64::from(format.bytes_per_pixel())
+}
 
 /// Owns a private `VkCommandPool` + `VkCommandBuffer` + `VkFence` for
 /// amortized buffer-to-image uploads. Construction allocates the

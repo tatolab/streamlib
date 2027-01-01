@@ -4,8 +4,8 @@
 use super::*;
 use crate::scene_drawing::{
     DrawnBackground, DrawnCamera, DrawnCard, DrawnLight, DrawnLightKind, DrawnMaterial, DrawnMesh,
-    DrawnTexture, MaterialShading, OpacityMode, SpecularInputs, TextureChannel, TextureRead,
-    TextureTexels, TextureWrap,
+    DrawnTexture, MaterialShading, OpacityMode, SpecularInputs, TextureChannel,
+    TextureCoordinatesRead, TextureRead, TextureTexels, TextureWrap,
 };
 use openusd::gf::Vec3d;
 
@@ -21,6 +21,7 @@ pub(super) fn a_read_of(texture: usize, channel: TextureChannel) -> TextureRead 
         bias: [0.0, 0.0, -1.0, 0.0],
         srgb: true,
         wrap: [TextureWrap::Clamp, TextureWrap::Mirror],
+        coordinates: TextureCoordinatesRead::default(),
     }
 }
 
@@ -34,6 +35,7 @@ pub(super) fn a_drawing() -> SceneDrawing {
             positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].into(),
             normals: vec![[0.0, 0.0, 1.0]; 3].into(),
             texture_coordinates: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]].into(),
+            second_texture_coordinates: None,
             tangents: vec![FLAT_GRID_TANGENT; 3].into(),
             material: Some(0),
             display_color: [0.5, 0.5, 0.5],
@@ -56,6 +58,7 @@ pub(super) fn a_drawing() -> SceneDrawing {
             occlusion: Some(a_read_of(0, TextureChannel::R)),
             displacement: None,
             texture_coordinates_primvar: "st".to_owned(),
+            second_texture_coordinates_primvar: None,
             specular: SpecularInputs::default(),
             shading: MaterialShading::PreviewSurfaceInMaterialX,
         }],
@@ -87,6 +90,7 @@ pub(super) fn a_drawing() -> SceneDrawing {
             cone_softness: 0.0,
             casts_shadow: true,
             shadow_softness: 1.0,
+            mirrored: 1.0,
             texture: None,
         }],
         ..SceneDrawing::default()
@@ -105,6 +109,7 @@ pub(super) fn a_triangle(path: &str, material: Option<usize>) -> DrawnMesh {
         positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].into(),
         normals: vec![[0.0, 0.0, 1.0]; 3].into(),
         texture_coordinates: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]].into(),
+        second_texture_coordinates: None,
         tangents: vec![FLAT_GRID_TANGENT; 3].into(),
         material,
         display_color: [0.5, 0.5, 0.5],
@@ -132,6 +137,7 @@ pub(super) fn a_material(opacity: MaterialInput<f32>, opacity_threshold: f32) ->
         occlusion: None,
         displacement: None,
         texture_coordinates_primvar: "st".to_owned(),
+        second_texture_coordinates_primvar: None,
         specular: SpecularInputs::default(),
         shading: MaterialShading::PreviewSurfaceInMaterialX,
     }

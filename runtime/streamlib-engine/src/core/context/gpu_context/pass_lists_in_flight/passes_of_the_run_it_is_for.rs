@@ -66,6 +66,7 @@ pub(super) fn record_the_passes_of_a_list(
             names,
             started_then_finished_at_ns: ran.at_ns,
             clocks_off_by_at_most_ns: ran.off_by_at_most_ns,
+            work_counted: recorder.work_of_each_pass_of_the_latest_submission(),
         });
     } else {
         tracing::warn!(

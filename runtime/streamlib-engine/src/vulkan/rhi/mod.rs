@@ -32,6 +32,7 @@ pub use device::host_marker::HostMarker;
 pub(crate) use device::host_waits_on_gpu_work::{
     this_threads_host_waits_on_gpu_work, timing_this_threads_host_waits_on_gpu_work,
 };
+pub(crate) use device::vulkan_device::CardMemoryByUse;
 pub use device::vulkan_device::PixelBufferUploadFinalTextureLayout;
 pub use device::vulkan_device::{HostVulkanDevice, RayTracingPipelineProperties};
 pub(crate) use device::vulkan_device::{
@@ -86,11 +87,12 @@ pub(crate) use command_recording_and_sync::vulkan_command_recorder::RhiCommandRe
 pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
     ARecordingSubmittedWithOthers, submit_each_recording_with_the_others,
 };
+pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
+    DrawsOfAPass, OffscreenPassOfARecording, WhatAPassWasGiven, WholeTextureClearedTo,
+    WorkKnownWhileRecording, one_barrier_over_the_whole_of,
+};
 pub use command_recording_and_sync::vulkan_command_recorder::{
     ImageCopyRegion, RhiCommandRecorder,
-};
-pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
-    OffscreenPassOfARecording, WholeTextureClearedTo, one_barrier_over_the_whole_of,
 };
 
 pub use frame_conversion::vulkan_offscreen_compositor::{
@@ -102,7 +104,9 @@ pub(crate) use memory_and_buffers::vulkan_pixel_buffer_pool::VulkanPixelBufferPo
 #[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 pub(crate) use kernels::a_release_while_gpu_work_is_held_back_test_fixture;
 pub(crate) use kernels::kernel_pipeline_shared_by_its_descriptor_rings::KernelOverASharedPipeline;
-pub(crate) use kernels::vulkan_compute_kernel::COMPUTE_BATCH_DESCRIPTOR_SETS;
+pub(crate) use kernels::vulkan_compute_kernel::{
+    COMPUTE_BATCH_DESCRIPTOR_SETS, PassCountingItsRays, create_the_set_layout_of_a_ray_count,
+};
 pub use kernels::vulkan_compute_kernel::{ComputeKernelDispatch, VulkanComputeKernel};
 pub(crate) use streamlib_consumer_rhi::SampledImageReadLayout;
 

@@ -30,6 +30,7 @@ mod project_clock_spec;
 mod project_code_check_wire_types;
 mod project_condition_wire_types;
 mod project_wire_types;
+mod recorded_graphics_work_wire_type;
 mod recording_comparison_wire_types;
 mod recording_stretch_wire_types;
 mod runtime_health_wire_types;
@@ -178,6 +179,7 @@ pub use project_wire_types::{
     ReadProjectFileToolResult, RefusedProjectActionOnTheWire, RemoveProjectToolResult,
     SuggestedOperationCall, UpdateDependencyToolResult,
 };
+pub use recorded_graphics_work_wire_type::WorkOfAGraphicsPass;
 pub use recording_comparison_wire_types::{
     CompareRecordingsToolResult, ComparedInputValues, ComparedPictures,
     ComparedTimesOfRecordedBlocks, InputValueThatDiffers, PicturesOfANodeTogether,
@@ -185,8 +187,9 @@ pub use recording_comparison_wire_types::{
 };
 pub use recording_stretch_wire_types::{
     BlockAtTheOtherEndOfMessages, BlockFoundInARecording, FindRecordedBlockToolResult,
-    KindOfARecordedRow, ListRecordedLogLinesToolResult, MARK_OF_A_BLOCK_THAT_RAISED,
-    MARK_OF_A_BLOCK_WHOSE_PROCESS_DIED, MARK_OF_A_POINT, RanAtTheSameTime,
+    KindOfARecordedRow, LatePictureOfARecording, ListLatePicturesToolResult,
+    ListRecordedLogLinesToolResult, MARK_OF_A_BLOCK_THAT_RAISED,
+    MARK_OF_A_BLOCK_WHOSE_PROCESS_DIED, MARK_OF_A_POINT, RanAtTheSameTime, RanBeforeALatePicture,
     ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult,
     RecordedLogLine, RowOfARecording, TotalOfRecordedBlocks, TotalRecordedBlocksToolResult,
 };

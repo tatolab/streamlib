@@ -150,6 +150,10 @@ pub fn drawn_light(
             .filter(|softness| softness.is_finite())
             .unwrap_or(1.0)
             .max(0.0),
+        mirrored: number(prim, "inputs:specular")
+            .filter(|share| share.is_finite())
+            .unwrap_or(1.0)
+            .max(0.0),
         texture: None,
     }))
 }

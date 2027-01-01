@@ -3,6 +3,7 @@
 
 //! Compute dispatch, submission with timeline semaphores, and waiting for completion.
 
+use super::command_recorder_work_counts::WhatAPassWasGiven;
 use super::*;
 
 /// One offscreen pass checked against its kernel, for the recording that
@@ -31,7 +32,14 @@ impl RhiCommandRecorderInner {
     ) -> Result<()> {
         self.expect_recording("record_dispatch")?;
         self.keep_a_kernel_recorded(AKernelBeingRecorded::Compute(kernel));
-        kernel.record(self.command_buffer, group_x, group_y, group_z)
+        let counting_its_rays = self.count_the_rays_of_the_pass_being_counted(kernel);
+        kernel.record(
+            self.command_buffer,
+            counting_its_rays,
+            group_x,
+            group_y,
+            group_z,
+        )
     }
 
     /// Record one staged dispatch into the recorder's command buffer, through
@@ -47,9 +55,11 @@ impl RhiCommandRecorderInner {
     ) -> Result<()> {
         self.expect_recording("record_staged_dispatch")?;
         self.keep_a_kernel_recorded(AKernelBeingRecorded::Compute(dispatch.kernel()));
+        let counting_its_rays = self.count_the_rays_of_the_pass_being_counted(dispatch.kernel());
         dispatch.record_into_batch_descriptor_set(
             self.command_buffer,
             batch_descriptor_set,
+            counting_its_rays,
             group_x,
             group_y,
             group_z,
@@ -113,8 +123,11 @@ impl RhiCommandRecorderInner {
             .kernel
             .begin_the_rendering_scope_of(self.command_buffer, &first.checked, stores);
         for pass in passes {
+            let counted =
+                self.begin_counting_a_pass(|| WhatAPassWasGiven::Draws(pass.checked.draws()));
             pass.kernel
                 .record_the_draw_of(self.command_buffer, &pass.checked);
+            self.end_counting_a_pass(counted);
             self.record_a_gpu_timestamp_mark();
         }
         first.kernel.end_the_rendering_scope(self.command_buffer);
@@ -414,6 +427,7 @@ impl RhiCommandRecorderInner {
             *state = ended_as;
         }
         self.record_the_closing_gpu_timestamp();
+        self.close_the_work_counts();
         unsafe { self.device.end_command_buffer(self.command_buffer) }.map_err(|e| {
             Error::GpuError(format!(
                 "RhiCommandRecorder '{}': end_command_buffer: {e}",
@@ -433,6 +447,8 @@ impl RhiCommandRecorderInner {
         self.submission_in_flight = how;
         self.note_the_submission_on_the_kernels_it_recorded();
         self.note_the_submission_wrote_its_gpu_timestamps();
+        self.note_the_submission_counts_its_passes();
+        self.work_known.note_the_submission();
     }
 
     /// Wait out the latest submission, made with others' and signaling no
