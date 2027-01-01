@@ -160,3 +160,9 @@ test("a number with an exclusive minimum refuses that minimum and takes anything
   );
   assert.deepEqual(controlContractIssues("ProjectClockSpec", { mode: "stepped", step_ns: 1000, pace: null }, "read"), []);
 });
+
+test("a number with a maximum takes that maximum and refuses anything above it", () => {
+  const onChannel = (channel) => controlContractIssues("ExternalControl", { kind: "midi", channel, message: "pitch_bend" }, "read").length;
+  assert.equal(onChannel(16), 0);
+  assert.notEqual(onChannel(17), 0);
+});

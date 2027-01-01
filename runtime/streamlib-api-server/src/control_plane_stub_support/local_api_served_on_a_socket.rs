@@ -25,8 +25,15 @@ pub(crate) fn serve_the_control_plane_router_at(
         .expect("the local API socket binds in a fresh directory")
         .serve_router(
             |local_api_stopping_token| {
-                build_router(operations_on_the_loaded_projects, local_api_stopping_token)
-                    .local_api_socket_router
+                build_router(
+                    operations_on_the_loaded_projects,
+                    crate::external_controls_of_this_runtime::ExternalControlsOfThisRuntime::new(
+                        None,
+                        local_api_stopping_token.clone(),
+                    ),
+                    local_api_stopping_token,
+                )
+                .local_api_socket_router
             },
             &tokio::runtime::Handle::current(),
         )

@@ -152,6 +152,18 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   subscribe_recording_changes(params?: ControlOperations["subscribe_recording_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_recording_changes"]["result"]>;
   /**
+   * List the MIDI devices connected and whether OSC is listened for.
+   */
+  list_external_controls(params?: ControlOperations["list_external_controls"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_external_controls"]["result"]>;
+  /**
+   * Wait for a person to move a control, and answer which one it was.
+   */
+  learn_external_control(params?: ControlOperations["learn_external_control"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["learn_external_control"]["result"]>;
+  /**
+   * Turn listening for OSC messages on or off.
+   */
+  set_osc_listening(params: ControlOperations["set_osc_listening"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_osc_listening"]["result"]>;
+  /**
    * List every project the runtime holds, by project id, with its location and state.
    */
   list_open_projects(params?: ControlOperations["list_open_projects"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_open_projects"]["result"]>;

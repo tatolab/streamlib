@@ -19,6 +19,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     MCP_STREAMABLE_HTTP_ROUTE_PATH,
 };
 
+use crate::external_controls_of_this_runtime::ExternalControlsOfThisRuntime;
 use crate::loopback_http_listener::ControlWebSocketRouteForTheLoopbackListener;
 
 /// The route a client asks whether the local API answers.
@@ -26,12 +27,14 @@ const HEALTH_ROUTE_PATH: &str = "/health";
 
 pub(crate) fn build_router(
     operations_on_the_loaded_projects: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
+    external_controls: Arc<ExternalControlsOfThisRuntime>,
     local_api_stopping_token: CancellationToken,
 ) -> LocalApiRouters {
     let local_api_mcp_server_handler = crate::mcp::LocalApiMcpServerHandler::new(
         Arc::clone(&operations_on_the_loaded_projects),
         local_api_stopping_token.clone(),
-    );
+    )
+    .hearing_external_controls_with(external_controls);
     let local_api_mcp_service =
         crate::mcp::local_api_mcp_streamable_http_service(local_api_mcp_server_handler.clone());
     // Method, path, status and latency for every request, at DEBUG so a client

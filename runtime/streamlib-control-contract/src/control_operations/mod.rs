@@ -20,8 +20,9 @@ use crate::control_operation_requests::{
     DescribeNodeTypesRequest, DescribeRuntimeRequest, DiscoverRequest,
     DuplicateProjectBeforeChangeRequest, DuplicateProjectRequest, ExportRecordingRequest,
     FindRecordedBlockRequest, GraphRequest, ImportAssetRequest, ImportGraphGeneratorRequest,
-    ImportProjectRequest, ListAssetsRequest, ListAudioCaptureDevicesRequest, ListCompsRequest,
-    ListDependenciesRequest, ListLatePicturesRequest, ListNodeTypesRequest,
+    ImportProjectRequest, LearnExternalControlRequest, ListAssetsRequest,
+    ListAudioCaptureDevicesRequest, ListCompsRequest, ListDependenciesRequest,
+    ListExternalControlsRequest, ListLatePicturesRequest, ListNodeTypesRequest,
     ListOpenProjectsRequest, ListPinTypesRequest, ListProjectFilesRequest,
     ListProjectNodeUiElementsRequest, ListProjectViewsRequest, ListRecordedLogLinesRequest,
     ListRecordedRunsRequest, ListRecordingsRequest, ListSamplesRequest,
@@ -34,20 +35,22 @@ use crate::control_operation_requests::{
     RemoveNoteRequest, RenameNodeRequest, RenameProjectRequest, ReplaceAssetRequest,
     ReportPresentationRequest, SetAssetSettingsRequest, SetCompDisplayNameRequest,
     SetGroupFieldsRequest, SetNodeInputValueRequest, SetNodeTypeGroupRequest, SetNoteFieldsRequest,
-    SetProjectClockScaleRequest, SetProjectCoverRequest, SetProjectDescriptionRequest,
-    SetProjectOcioRequest, SetProjectTimeHeldRequest, SetStudioFieldsRequest,
-    StartRecordingRequest, StopRecordingRequest, SubscribeFinishedPicturesRequest,
-    SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
-    SubscribeLivePerformanceRequest, SubscribeProjectActionChangesRequest,
-    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
-    SubscribeRecordingChangesRequest, TotalRecordedBlocksRequest, TotalRecordedMeshesRequest,
-    TotalRecordedRunsByNodeRequest, TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest,
-    UpdateDependencyRequest, UseDependencyCompRequest, WriteProjectFileRequest,
+    SetOscListeningRequest, SetProjectClockScaleRequest, SetProjectCoverRequest,
+    SetProjectDescriptionRequest, SetProjectOcioRequest, SetProjectTimeHeldRequest,
+    SetStudioFieldsRequest, StartRecordingRequest, StopRecordingRequest,
+    SubscribeFinishedPicturesRequest, SubscribeGraphChangesRequest,
+    SubscribeInputValueChangesRequest, SubscribeLivePerformanceRequest,
+    SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
+    SubscribeProjectLogRecordsRequest, SubscribeRecordingChangesRequest,
+    TotalRecordedBlocksRequest, TotalRecordedMeshesRequest, TotalRecordedRunsByNodeRequest,
+    TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest, UpdateDependencyRequest,
+    UseDependencyCompRequest, WriteProjectFileRequest,
 };
 
 mod assets_and_comps;
 mod dependencies;
 mod discovery_and_subscriptions;
+mod external_controls;
 mod graph_edits;
 mod node_types;
 mod pending_changes;
@@ -72,6 +75,7 @@ pub use discovery_and_subscriptions::{
     SubscribeLivePerformance, SubscribeProjectActionChanges, SubscribeProjectChanges,
     SubscribeProjectLogRecords,
 };
+pub use external_controls::{LearnExternalControl, ListExternalControls, SetOscListening};
 pub use graph_edits::{
     AddGroup, AddNode, AddNote, CheckLink, CheckLinkCandidates, CollapseSelectionIntoSubgraph,
     Connect, Disconnect, ImportGraphGenerator, Redo, RemoveGroup, RemoveNode, RemoveNote,
@@ -108,7 +112,7 @@ pub const CONTROL_CONTRACT_VERSION: u32 = 7;
 
 /// The contract's revision: raised by an addition, or by a break of a version no release has
 /// served yet, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 54;
+pub const CONTROL_CONTRACT_REVISION: u32 = 55;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,
@@ -157,6 +161,9 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<ReadRecordedBlock>(),
     ControlOperationDeclaration::of::<ChangeRecordingLimits>(),
     ControlOperationDeclaration::of::<SubscribeRecordingChanges>(),
+    ControlOperationDeclaration::of::<ListExternalControls>(),
+    ControlOperationDeclaration::of::<LearnExternalControl>(),
+    ControlOperationDeclaration::of::<SetOscListening>(),
     ControlOperationDeclaration::of::<ListOpenProjects>(),
     ControlOperationDeclaration::of::<Graph>(),
     ControlOperationDeclaration::of::<Transact>(),
@@ -312,6 +319,12 @@ pub enum ControlOperationCall {
     ChangeRecordingLimits(ChangeRecordingLimitsRequest),
     /// A `subscribe_recording_changes` call.
     SubscribeRecordingChanges(SubscribeRecordingChangesRequest),
+    /// A `list_external_controls` call.
+    ListExternalControls(ListExternalControlsRequest),
+    /// A `learn_external_control` call.
+    LearnExternalControl(LearnExternalControlRequest),
+    /// A `set_osc_listening` call.
+    SetOscListening(SetOscListeningRequest),
     /// A `list_open_projects` call.
     ListOpenProjects(ListOpenProjectsRequest),
     /// A `graph` call.
@@ -626,6 +639,15 @@ impl ControlOperationCall {
             ChangeRecordingLimits::METHOD_NAME => {
                 the_request_of::<ChangeRecordingLimits>(params).map(Self::ChangeRecordingLimits)
             }
+            ListExternalControls::METHOD_NAME => {
+                the_request_of::<ListExternalControls>(params).map(Self::ListExternalControls)
+            }
+            LearnExternalControl::METHOD_NAME => {
+                the_request_of::<LearnExternalControl>(params).map(Self::LearnExternalControl)
+            }
+            SetOscListening::METHOD_NAME => {
+                the_request_of::<SetOscListening>(params).map(Self::SetOscListening)
+            }
             SubscribeRecordingChanges::METHOD_NAME => {
                 the_request_of::<SubscribeRecordingChanges>(params)
                     .map(Self::SubscribeRecordingChanges)
@@ -878,6 +900,9 @@ impl ControlOperationCall {
             Self::ListLatePictures(_) => ListLatePictures::METHOD_NAME,
             Self::ReadRecordedBlock(_) => ReadRecordedBlock::METHOD_NAME,
             Self::ChangeRecordingLimits(_) => ChangeRecordingLimits::METHOD_NAME,
+            Self::ListExternalControls(_) => ListExternalControls::METHOD_NAME,
+            Self::LearnExternalControl(_) => LearnExternalControl::METHOD_NAME,
+            Self::SetOscListening(_) => SetOscListening::METHOD_NAME,
             Self::SubscribeRecordingChanges(_) => SubscribeRecordingChanges::METHOD_NAME,
             Self::ListOpenProjects(_) => ListOpenProjects::METHOD_NAME,
             Self::Graph(_) => Graph::METHOD_NAME,

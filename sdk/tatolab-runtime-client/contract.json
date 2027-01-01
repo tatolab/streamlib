@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 54
+    "x-contract-revision": 55
   },
   "methods": [
     {
@@ -2894,6 +2894,268 @@
       ],
       "x-effect": "reads_only",
       "x-agent-tool-listing": "reached_through_call_operation"
+    },
+    {
+      "name": "list_external_controls",
+      "summary": "List the MIDI devices connected and whether OSC is listened for.",
+      "description": "`midi_devices` are the ones connected now, each by the name its system gives it: one that `sends` has controls to learn, and one that `takes` can show a value on a motor fader or a light. `midi_unavailable_because` says why this machine has no MIDI at all. `osc` is whether and where OSC messages are listened for; `not_listening_because` says why none is heard though it was turned on.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ListExternalControlsRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "list_external_controls_result",
+        "schema": {
+          "$ref": "#/components/schemas/ListExternalControlsToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "list_external_controls_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {}
+            }
+          ],
+          "result": {
+            "name": "list_external_controls_result",
+            "value": {
+              "midi_devices": [
+                {
+                  "name": "X-TOUCH MINI",
+                  "sends": true,
+                  "takes": true
+                }
+              ],
+              "osc": {
+                "listening": false,
+                "port": 9000,
+                "from_other_machines": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "learn_external_control",
+      "summary": "Wait for a person to move a control, and answer which one it was.",
+      "description": "Ask the person to turn a knob, move a fader or press a pad or a button, then call this: it answers the first `control` moved or pressed within `seconds`, `null` when none was. A knob or a fader is answered once it has moved a little, so one that only trembles is not. OSC messages are heard only once `set_osc_listening` turned them on. Nothing is changed. Refused when no MIDI device can be read and OSC is not listened for.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/LearnExternalControlRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "learn_external_control_result",
+        "schema": {
+          "$ref": "#/components/schemas/LearnExternalControlToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "learn_external_control_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "seconds": 20
+              }
+            }
+          ],
+          "result": {
+            "name": "learn_external_control_result",
+            "value": {
+              "control": {
+                "kind": "midi",
+                "device": "X-TOUCH MINI",
+                "channel": 11,
+                "message": "control_change",
+                "number": 1
+              },
+              "acted_as_a_button": false,
+              "sent": 0.5
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "set_osc_listening",
+      "summary": "Turn listening for OSC messages on or off.",
+      "description": "OSC messages are not listened for until a person turns this on, so ask before you do. Messages come over UDP to `port`, from programs on this machine alone unless `from_other_machines`, which takes them from anyone on the network: OSC has no password. It holds from now on and across the runtime's restarts, for every project. Answers `osc` as it stands. Refused when the port cannot be listened on, such as one another program holds, leaving it as it was.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/SetOscListeningRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "set_osc_listening_result",
+        "schema": {
+          "$ref": "#/components/schemas/SetOscListeningToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "changes",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "set_osc_listening_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "listening": true,
+                "port": 9000
+              }
+            }
+          ],
+          "result": {
+            "name": "set_osc_listening_result",
+            "value": {
+              "osc": {
+                "listening": true,
+                "port": 9000,
+                "from_other_machines": false
+              }
+            }
+          }
+        }
+      ]
     },
     {
       "name": "list_open_projects",
@@ -15283,6 +15545,291 @@
       "SubscribeRecordingChangesResult": {
         "type": "object",
         "description": "What `subscribe_recording_changes` answers: nothing but that the connection is subscribed."
+      },
+      "ListExternalControlsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "`list_external_controls`' params: none."
+      },
+      "ListExternalControlsToolResult": {
+        "type": "object",
+        "properties": {
+          "midi_devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MidiDeviceOnTheWire"
+            },
+            "description": "The MIDI devices connected now, by name."
+          },
+          "midi_unavailable_because": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why this machine's MIDI devices cannot be read; absent when they can."
+          },
+          "osc": {
+            "$ref": "#/components/schemas/OscListeningOnTheWire",
+            "description": "Whether and where OSC messages are listened for."
+          }
+        },
+        "required": [
+          "midi_devices",
+          "osc"
+        ],
+        "description": "The result of `list_external_controls`."
+      },
+      "MidiDeviceOnTheWire": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name its system gives it, which its controls name it by."
+          },
+          "sends": {
+            "type": "boolean",
+            "description": "Whether it sends messages, so its controls are heard."
+          },
+          "takes": {
+            "type": "boolean",
+            "description": "Whether it takes messages, so a motor fader or a light of it can show a value."
+          }
+        },
+        "required": [
+          "name",
+          "sends",
+          "takes"
+        ],
+        "description": "A MIDI device connected to this machine."
+      },
+      "OscListeningOnTheWire": {
+        "type": "object",
+        "properties": {
+          "listening": {
+            "type": "boolean",
+            "description": "Whether it was turned on. It is off until someone turns it on, and stays as it was left\nwhen the runtime starts again."
+          },
+          "port": {
+            "type": "integer",
+            "format": "uint16",
+            "minimum": 0,
+            "maximum": 65535,
+            "description": "The UDP port."
+          },
+          "from_other_machines": {
+            "type": "boolean",
+            "description": "Whether it takes messages from other machines on the network; otherwise only programs on\nthis one are heard."
+          },
+          "not_listening_because": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why nothing is heard though it was turned on, such as a port another program holds."
+          }
+        },
+        "required": [
+          "listening",
+          "port",
+          "from_other_machines"
+        ],
+        "description": "Whether this runtime listens for OSC messages, and where."
+      },
+      "LearnExternalControlRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 1,
+            "description": "How many seconds it waits for a control to be moved or pressed, from 1 to 120; 30 when absent.",
+            "maximum": 120,
+            "default": null
+          }
+        },
+        "description": "`learn_external_control`'s params."
+      },
+      "LearnExternalControlToolResult": {
+        "type": "object",
+        "properties": {
+          "control": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExternalControl"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The control that was moved or pressed; `null` when none was in the time given."
+          },
+          "acted_as_a_button": {
+            "type": "boolean",
+            "description": "Whether it acted as a button or a pad rather than a knob or a fader."
+          },
+          "sent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The number it sent last: from 0 to 1 for a MIDI control, as sent for an OSC address."
+          }
+        },
+        "required": [
+          "acted_as_a_button"
+        ],
+        "description": "The result of `learn_external_control`."
+      },
+      "ExternalControl": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "device": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The device by the name its system gives it; absent, any device."
+              },
+              "channel": {
+                "type": "integer",
+                "format": "uint8",
+                "minimum": 1,
+                "maximum": 16,
+                "description": "The MIDI channel, 1 to 16."
+              },
+              "message": {
+                "$ref": "#/components/schemas/MidiControlMessageKind",
+                "description": "The kind of message it sends."
+              },
+              "number": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint8",
+                "minimum": 0,
+                "maximum": 127,
+                "description": "The controller, note or program number, 0 to 127; absent for `pitch_bend`."
+              },
+              "kind": {
+                "type": "string",
+                "const": "midi"
+              }
+            },
+            "required": [
+              "kind",
+              "channel",
+              "message"
+            ],
+            "description": "A control of a MIDI device."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "address": {
+                "type": "string",
+                "description": "The address, such as `/mixer/fader/1`."
+              },
+              "argument": {
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0,
+                "description": "Which of the message's arguments is read, from 0.",
+                "default": 0
+              },
+              "kind": {
+                "type": "string",
+                "const": "osc"
+              }
+            },
+            "required": [
+              "kind",
+              "address"
+            ],
+            "description": "The messages sent to one OSC address."
+          }
+        ],
+        "description": "One control outside a project, as `learn_external_control` answers it."
+      },
+      "MidiControlMessageKind": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "control_change",
+            "description": "A knob, a fader or a button, by its controller number."
+          },
+          {
+            "type": "string",
+            "const": "note",
+            "description": "A key or a pad, by its note number."
+          },
+          {
+            "type": "string",
+            "const": "pitch_bend",
+            "description": "A pitch wheel or a motor fader, of which a channel has one."
+          },
+          {
+            "type": "string",
+            "const": "program_change",
+            "description": "A foot switch or a button that picks a program, by its program number; it sends nothing\nwhen let go."
+          }
+        ],
+        "description": "What a MIDI control sends, by the kind of its messages."
+      },
+      "SetOscListeningRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "listening": {
+            "type": "boolean",
+            "description": "Whether OSC messages are listened for."
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint16",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "The UDP port, from 1 to 65535; as before when absent, 9000 at first.",
+            "default": null
+          },
+          "from_other_machines": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether messages from other machines on the network are taken, which lets any of them move what a person joined to an OSC address; as before when absent, only this machine's at first.",
+            "default": null
+          }
+        },
+        "required": [
+          "listening"
+        ],
+        "description": "`set_osc_listening`'s params."
+      },
+      "SetOscListeningToolResult": {
+        "type": "object",
+        "properties": {
+          "osc": {
+            "$ref": "#/components/schemas/OscListeningOnTheWire",
+            "description": "Whether and where OSC messages are listened for now."
+          }
+        },
+        "required": [
+          "osc"
+        ],
+        "description": "The result of `set_osc_listening`."
       },
       "ListOpenProjectsRequest": {
         "type": "object",

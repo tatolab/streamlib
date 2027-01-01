@@ -2771,6 +2771,165 @@ export type SubscribeRecordingChangesRequest = Record<string, never>;
 export type SubscribeRecordingChangesResult = { [key: string]: unknown };
 
 /**
+ * `list_external_controls`' params: none.
+ */
+export type ListExternalControlsRequest = Record<string, never>;
+
+/**
+ * The result of `list_external_controls`.
+ */
+export interface ListExternalControlsToolResult {
+  /**
+   * The MIDI devices connected now, by name.
+   */
+  midi_devices: Array<MidiDeviceOnTheWire>;
+  /**
+   * Why this machine's MIDI devices cannot be read; absent when they can.
+   */
+  midi_unavailable_because?: string | null;
+  /**
+   * Whether and where OSC messages are listened for.
+   */
+  osc: OscListeningOnTheWire;
+}
+
+/**
+ * A MIDI device connected to this machine.
+ */
+export interface MidiDeviceOnTheWire {
+  /**
+   * The name its system gives it, which its controls name it by.
+   */
+  name: string;
+  /**
+   * Whether it sends messages, so its controls are heard.
+   */
+  sends: boolean;
+  /**
+   * Whether it takes messages, so a motor fader or a light of it can show a value.
+   */
+  takes: boolean;
+}
+
+/**
+ * Whether this runtime listens for OSC messages, and where.
+ */
+export interface OscListeningOnTheWire {
+  /**
+   * Whether it was turned on. It is off until someone turns it on, and stays as it was left
+   * when the runtime starts again.
+   */
+  listening: boolean;
+  /**
+   * The UDP port.
+   */
+  port: number;
+  /**
+   * Whether it takes messages from other machines on the network; otherwise only programs on
+   * this one are heard.
+   */
+  from_other_machines: boolean;
+  /**
+   * Why nothing is heard though it was turned on, such as a port another program holds.
+   */
+  not_listening_because?: string | null;
+}
+
+/**
+ * `learn_external_control`'s params.
+ */
+export interface LearnExternalControlRequest {
+  /**
+   * How many seconds it waits for a control to be moved or pressed, from 1 to 120; 30 when absent.
+   */
+  seconds?: number | null;
+}
+
+/**
+ * The result of `learn_external_control`.
+ */
+export interface LearnExternalControlToolResult {
+  /**
+   * The control that was moved or pressed; `null` when none was in the time given.
+   */
+  control?: ExternalControl | null;
+  /**
+   * Whether it acted as a button or a pad rather than a knob or a fader.
+   */
+  acted_as_a_button: boolean;
+  /**
+   * The number it sent last: from 0 to 1 for a MIDI control, as sent for an OSC address.
+   */
+  sent?: number | null;
+}
+
+/**
+ * One control outside a project, as `learn_external_control` answers it.
+ */
+export type ExternalControl = ({
+  /**
+   * The device by the name its system gives it; absent, any device.
+   */
+  device?: string | null;
+  /**
+   * The MIDI channel, 1 to 16.
+   */
+  channel: number;
+  /**
+   * The kind of message it sends.
+   */
+  message: MidiControlMessageKind;
+  /**
+   * The controller, note or program number, 0 to 127; absent for `pitch_bend`.
+   */
+  number?: number | null;
+  kind: "midi";
+}) | {
+  /**
+   * The address, such as `/mixer/fader/1`.
+   */
+  address: string;
+  /**
+   * Which of the message's arguments is read, from 0.
+   */
+  argument?: number;
+  kind: "osc";
+};
+
+/**
+ * What a MIDI control sends, by the kind of its messages.
+ */
+export type MidiControlMessageKind = "control_change" | "note" | "pitch_bend" | "program_change";
+
+/**
+ * `set_osc_listening`'s params.
+ */
+export interface SetOscListeningRequest {
+  /**
+   * Whether OSC messages are listened for.
+   */
+  listening: boolean;
+  /**
+   * The UDP port, from 1 to 65535; as before when absent, 9000 at first.
+   */
+  port?: number | null;
+  /**
+   * Whether messages from other machines on the network are taken, which lets any of them move what a person joined to an OSC address; as before when absent, only this machine's at first.
+   */
+  from_other_machines?: boolean | null;
+}
+
+/**
+ * The result of `set_osc_listening`.
+ */
+export interface SetOscListeningToolResult {
+  /**
+   * Whether and where OSC messages are listened for now.
+   */
+  osc: OscListeningOnTheWire;
+}
+
+/**
  * `list_open_projects`'s params: none.
  */
 export type ListOpenProjectsRequest = Record<string, never>;
@@ -10178,6 +10337,16 @@ export interface ControlContractComponents {
   ChangeRecordingLimitsToolResult: ChangeRecordingLimitsToolResult;
   SubscribeRecordingChangesRequest: SubscribeRecordingChangesRequest;
   SubscribeRecordingChangesResult: SubscribeRecordingChangesResult;
+  ListExternalControlsRequest: ListExternalControlsRequest;
+  ListExternalControlsToolResult: ListExternalControlsToolResult;
+  MidiDeviceOnTheWire: MidiDeviceOnTheWire;
+  OscListeningOnTheWire: OscListeningOnTheWire;
+  LearnExternalControlRequest: LearnExternalControlRequest;
+  LearnExternalControlToolResult: LearnExternalControlToolResult;
+  ExternalControl: ExternalControl;
+  MidiControlMessageKind: MidiControlMessageKind;
+  SetOscListeningRequest: SetOscListeningRequest;
+  SetOscListeningToolResult: SetOscListeningToolResult;
   ListOpenProjectsRequest: ListOpenProjectsRequest;
   ListOpenProjectsToolResult: ListOpenProjectsToolResult;
   ListOpenProjectsToolResultProject: ListOpenProjectsToolResultProject;
@@ -10905,6 +11074,39 @@ export interface ControlOperations {
   subscribe_recording_changes: {
     params: SubscribeRecordingChangesRequest;
     result: SubscribeRecordingChangesResult;
+  };
+  /**
+   * List the MIDI devices connected and whether OSC is listened for.
+   *
+   * `midi_devices` are the ones connected now, each by the name its system gives it: one that `sends` has controls to learn, and one that `takes` can show a value on a motor fader or a light. `midi_unavailable_because` says why this machine has no MIDI at all. `osc` is whether and where OSC messages are listened for; `not_listening_because` says why none is heard though it was turned on.
+   *
+   * Since contract version 7, experimental.
+   */
+  list_external_controls: {
+    params: ListExternalControlsRequest;
+    result: ListExternalControlsToolResult;
+  };
+  /**
+   * Wait for a person to move a control, and answer which one it was.
+   *
+   * Ask the person to turn a knob, move a fader or press a pad or a button, then call this: it answers the first `control` moved or pressed within `seconds`, `null` when none was. A knob or a fader is answered once it has moved a little, so one that only trembles is not. OSC messages are heard only once `set_osc_listening` turned them on. Nothing is changed. Refused when no MIDI device can be read and OSC is not listened for.
+   *
+   * Since contract version 7, experimental.
+   */
+  learn_external_control: {
+    params: LearnExternalControlRequest;
+    result: LearnExternalControlToolResult;
+  };
+  /**
+   * Turn listening for OSC messages on or off.
+   *
+   * OSC messages are not listened for until a person turns this on, so ask before you do. Messages come over UDP to `port`, from programs on this machine alone unless `from_other_machines`, which takes them from anyone on the network: OSC has no password. It holds from now on and across the runtime's restarts, for every project. Answers `osc` as it stands. Refused when the port cannot be listened on, such as one another program holds, leaving it as it was.
+   *
+   * Since contract version 7, experimental.
+   */
+  set_osc_listening: {
+    params: SetOscListeningRequest;
+    result: SetOscListeningToolResult;
   };
   /**
    * List every project the runtime holds, by project id, with its location and state.
@@ -11859,7 +12061,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 54;
+export declare const CONTROL_CONTRACT_REVISION: 55;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];
