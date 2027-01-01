@@ -460,13 +460,20 @@ NEARNESS_BEHIND_THE_GLASS = "nearness behind the glass"
 
 class PassTargets:
     """The textures a picture's passes draw into, all at one size and acquired together, each
-    under its name in `kinds` with its format and usage."""
+    under its name in `kinds` with its format and usage; those of `once_asked_for` from when one is
+    first asked for, for as long as the others."""
 
-    def __init__(self, kinds: "dict[str, tuple[str, list[str]]]") -> None:
+    def __init__(
+        self, kinds: "dict[str, tuple[str, list[str]]]", once_asked_for: "dict[str, tuple[str, list[str]]]" = {}
+    ) -> None:
         self.kinds = kinds
+        self.once_asked_for = once_asked_for
         self.held: "dict[str, Any]" = {}
+        self._gpu: Any = None
 
     def __getitem__(self, name: str) -> Any:
+        if name not in self.held and name in self.once_asked_for and self.size is not None:
+            self.held[name] = self._gpu.acquire_texture(*self.size, *self.once_asked_for[name], stays_in_the_node=True)
         return self.held[name]
 
     @property
@@ -479,6 +486,7 @@ class PassTargets:
     def fit(self, gpu: Any, width: int, height: int) -> None:
         """Hold every texture at `width` x `height`, acquired anew only where the size changed.
         Raises `RuntimeError` when the GPU refuses one, still holding what it held."""
+        self._gpu = gpu
         if self.size == (width, height):
             return
         acquired: "dict[str, Any]" = {}

@@ -1,0 +1,241 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""The light that soaks into skin, wax and the like is kept apart from the light its surface mirrors,
+spread over that surface alone, as far as the profile it is spread by says, and a scene without such a
+surface draws and holds nothing for it."""
+
+from __future__ import annotations
+
+import math
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import numpy
+import pytest
+from materialx_stand_ins import TARGETS, StandInGpu, StandInTextures, a_scene_render_s_materials, ready_passes, view_from
+from tatolab.scene.scene_render_frame_passes import HDR_COLOR, PassTargets
+from tatolab.scene.scene_render_materialx import BINDINGS
+from tatolab.scene.scene_render_soaked_light import (
+    ALONG_COLUMNS_FRAGMENT_SLANG,
+    ALONG_ROWS_FRAGMENT_SLANG,
+    COLOR_OF_THE_SOAKED_LIGHT,
+    LIGHT_SOAKED_IN,
+    SOAKED_LIGHT_ALONG_ROWS,
+    SOAKED_LIGHT_OUTPUT_FORMATS,
+    SOAKED_LIGHT_TARGETS,
+    WHERE_LIGHT_SOAKED_IN,
+    SoakedLight,
+)
+from tatolab.scene.scene_render_surface_shaders import MaterialXDocument, SurfaceKind, generated_shader, surface_fragment
+
+SURFACE = """<?xml version="1.0"?>
+<materialx version="1.39">
+  <THE_MODEL name="surface" type="surfaceshader">
+    THE_INPUTS
+  </THE_MODEL>
+  <surfacematerial name="parquet" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="surface" />
+  </surfacematerial>
+</materialx>
+"""
+
+
+#: A camera five ahead of the surfaces, facing them.
+VIEW = (((1.0, 0.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0.0, 0.0, -1.001, 4.9), (0.0, 0.0, -1.0, 5.0)), *view_from((0.0, 0.0, 5.0))[1:])
+
+
+def a_document(tmp_path: Path, inputs: "dict[str, float]", model: str = "open_pbr_surface") -> Path:
+    document = tmp_path / f"{model}{len(list(tmp_path.iterdir()))}.mtlx"
+    written = "".join(f'<input name="{name}" type="float" value="{value}" />' for name, value in inputs.items())
+    document.write_text(SURFACE.replace("THE_MODEL", model).replace("THE_INPUTS", written))
+    return document
+
+
+def skin(tmp_path: Path) -> Path:
+    return a_document(tmp_path, {"subsurface_weight": 1.0})
+
+
+@pytest.mark.parametrize(
+    ("model", "inputs", "soaks"),
+    [
+        ("open_pbr_surface", {"subsurface_weight": 0.3}, True),
+        ("open_pbr_surface", {"subsurface_weight": 0.0}, False),
+        ("open_pbr_surface", {}, False),
+        ("standard_surface", {"subsurface": 1.0}, True),
+        ("standard_surface", {}, False),
+        ("disney_principled", {"subsurface": 0.5}, True),
+        ("gltf_pbr", {}, False),
+    ],
+)
+def test_light_soaks_into_the_materials_that_say_so(tmp_path: Path, model: str, inputs: "dict[str, float]", soaks: bool):
+    document = str(a_document(tmp_path, inputs, model))
+    assert generated_shader(SurfaceKind(MaterialXDocument(document, None), False)).soaks == soaks
+    assert not generated_shader(SurfaceKind(MaterialXDocument(document, None), True)).soaks, "a see-through one"
+
+
+def test_light_soaks_into_a_material_the_stage_gives_a_share_of_it(tmp_path: Path):
+    gpu = StandInGpu()
+    textures = StandInTextures(a_document(tmp_path, {}), given=[("surface:subsurface_weight", [0.5])])
+    (surface, *_spread) = ready_passes(a_scene_render_s_materials(gpu), gpu, textures, view=VIEW)
+    assert LIGHT_SOAKED_IN in surface.arguments["color_targets"]
+
+
+def test_a_soaking_surface_s_shader_compiles(tmp_path: Path):
+    slangc = shutil.which("slangc")
+    if slangc is None:
+        pytest.skip("slangc is not on PATH to compile the fragments with")
+    kind = SurfaceKind(MaterialXDocument(str(skin(tmp_path)), None), False)
+    fragments = (surface_fragment(kind, generated_shader(kind), BINDINGS), ALONG_ROWS_FRAGMENT_SLANG, ALONG_COLUMNS_FRAGMENT_SLANG)
+    for number, fragment in enumerate(fragments):
+        (tmp_path / f"{number}.slang").write_text(fragment)
+        command = [slangc, f"{number}.slang", "-entry", "main", "-stage", "fragment", "-target", "spirv", "-o", f"{number}.spv"]
+        compiled = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
+        assert compiled.returncode == 0, compiled.stderr[-4000:]
+
+
+@pytest.fixture(autouse=True)
+def _targets_hold_the_soaked_light(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in SOAKED_LIGHT_TARGETS:
+        monkeypatch.setitem(TARGETS, name, name)
+
+
+def test_the_light_is_spread_right_after_the_opaque_surfaces(tmp_path: Path):
+    gpu, both = StandInGpu(), {"opaque": [(0, 6)], "see_through": [(12, 6, (0.0, 0.0, 0.0))]}
+    surface, along_rows, along_columns, see_through = ready_passes(
+        a_scene_render_s_materials(gpu), gpu, StandInTextures(skin(tmp_path), **both), view=VIEW
+    )
+
+    drawn_apart = [LIGHT_SOAKED_IN, COLOR_OF_THE_SOAKED_LIGHT, WHERE_LIGHT_SOAKED_IN]
+    assert surface.arguments["color_targets"] == [TARGETS[HDR_COLOR], *drawn_apart]
+    assert not set(drawn_apart) & set(surface.arguments["keep"]), "the first drawn into them clears the frame before's"
+    asked_for = next(each.arguments for each in gpu.requests if each.built is surface.kernel)
+    assert asked_for["color_attachment_formats"] == SOAKED_LIGHT_OUTPUT_FORMATS
+
+    assert along_rows.arguments["color_targets"] == [SOAKED_LIGHT_ALONG_ROWS]
+    assert along_columns.arguments["color_targets"] == along_columns.arguments["keep"] == [TARGETS[HDR_COLOR]]
+    assert SOAKED_LIGHT_ALONG_ROWS in along_columns.arguments["bindings"].values()
+    assert see_through.arguments["color_targets"][0] == TARGETS[HDR_COLOR]
+    assert {each.enabled_by for each in (surface, along_rows, along_columns)} == {SoakedLight.FLAG}
+
+
+def test_every_soaking_surface_after_the_first_is_drawn_beside_it(tmp_path: Path):
+    gpu, textures = StandInGpu(), StandInTextures(skin(tmp_path))
+    wax = a_document(tmp_path, {"subsurface": 1.0}, "standard_surface")
+    textures.materialx_materials.append({**textures.materialx_materials[0], "index": 2, "path": "/Wax", "document": str(wax)})
+    first, second, *spread = ready_passes(a_scene_render_s_materials(gpu), gpu, textures, view=VIEW)
+    assert LIGHT_SOAKED_IN not in first.arguments["keep"]
+    assert LIGHT_SOAKED_IN in second.arguments["keep"]
+    assert len(spread) == 2, "spread once for them all"
+
+
+def test_a_scene_light_soaks_into_nothing_of_asks_for_nothing(tmp_path: Path):
+    gpu = StandInGpu()
+    (surface,) = ready_passes(a_scene_render_s_materials(gpu), gpu, StandInTextures(a_document(tmp_path, {})))
+    assert surface.arguments["color_targets"] == [TARGETS[HDR_COLOR]]
+    assert surface.enabled_by is None
+    assert len(gpu.requests) == 1
+
+
+def test_a_target_held_once_asked_for_is_of_the_others_size_and_let_go_of_with_them():
+    held: "list[Any]" = []
+
+    class Texture:
+        def __init__(self, width: int, height: int) -> None:
+            self.width, self.height, self.closed = width, height, False
+
+        def close(self) -> None:
+            self.closed = True
+
+    class Gpu:
+        def acquire_texture(self, width: int, height: int, *_: Any, **__: Any) -> Texture:
+            held.append(Texture(width, height))
+            return held[-1]
+
+    targets = PassTargets({"light": ("rgba16_float", [])}, once_asked_for={"soaked": ("rgba16_float", [])})
+    targets.fit(Gpu(), 64, 32)
+    assert len(held) == 1
+    soaked = targets["soaked"]
+    assert (soaked.width, soaked.height) == (64, 32)
+    assert targets["soaked"] is soaked
+    targets.fit(Gpu(), 32, 32)
+    assert soaked.closed and len(held) == 3
+
+
+#: A wall a hundred pixels to a unit, seen straight on: lit left of x = 64, light soaking into all but
+#: what is right of x = 100, its red, green and blue coming out from `FARTHEST` of a unit and less.
+FARTHEST = 0.06
+HARNESS = """
+struct Rays { float4 origin; float4 origin_x; float4 origin_y; float4 direction; float4 direction_x; float4 direction_y; };
+static const Rays rays = { float4(0.0), float4(0.64, 0.0, 0.0, 0.0), float4(0.0, 0.64, 0.0, 0.0), float4(0.0, 0.0, 1.0, 0.0), float4(0.0), float4(0.0) };
+struct Lit {
+    float4 Load(int3 at) { return at.x > 100 ? float4(0.0) : float4(float3(at.x < EDGE ? 1.0 : 0.0), FARTHEST); }
+    void GetDimensions(out uint width, out uint height) { width = height = 128u; }
+};
+struct Placed { float4 Load(int3 at) { return float4(2.0, 0.0, 0.5, 0.1); } };
+static const Lit soaked_light_drawn = {};
+static const Placed soaked_place = {};
+THE_CODE
+RWStructuredBuffer<float4> results;
+[shader("compute")] [numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {
+    for (int x = 0; x < 128; x++) results[x] = spread_along(int2(x, 64), int2(1, 0));
+}
+"""
+CPP_MAIN = """
+#include <cstdio>
+int main() {
+    static float4 written[128];
+    GlobalParams_0 globals{};
+    globals.results_0.data = written;
+    globals.results_0.count = 128;
+    _evaluate(nullptr, nullptr, &globals);
+    for (auto& each : written) std::printf("%g %g %g %g\\n", each.x, each.y, each.z, each.w);
+    return 0;
+}
+"""
+
+
+def spread_over_the_wall(tmp_path: Path, edge: int) -> "numpy.ndarray":
+    """What each pixel of a row of the wall, lit left of `edge`, shows once the light is spread."""
+    slangc = shutil.which("slangc")
+    compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
+    if slangc is None or compiler is None:
+        pytest.skip("slangc and a C++ compiler evaluate it on the processor")
+    code = ALONG_ROWS_FRAGMENT_SLANG[ALONG_ROWS_FRAGMENT_SLANG.index("static const int MOST_READ") :]
+    code = code[: code.index("float4 main(")]
+    harness = HARNESS.replace("THE_CODE", code).replace("EDGE", str(edge)).replace("FARTHEST", str(FARTHEST))
+    (tmp_path / "spread.slang").write_text(harness)
+    translate = [slangc, "spread.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "spread.cpp"]
+    translated = subprocess.run(translate, cwd=tmp_path, capture_output=True, text=True)
+    assert translated.returncode == 0, translated.stderr
+    cpp = tmp_path / "spread.cpp"
+    cpp.write_text(cpp.read_text() + CPP_MAIN)
+    built = subprocess.run([compiler, "-std=c++17", "-w", "-o", "spread", "spread.cpp"], cwd=tmp_path, capture_output=True, text=True)
+    assert built.returncode == 0, built.stderr[-4000:]
+    run = subprocess.run([str(tmp_path / "spread")], capture_output=True, text=True, check=True)
+    return numpy.array([[float(number) for number in line.split()] for line in run.stdout.splitlines()])
+
+
+def comes_out_past(x: float, d: float) -> float:
+    """The share of light that goes in along a line and comes out farther than `x` to one side of it, of
+    all that comes out on that side, by the profile (e^(-r/d) + e^(-r/3d)) / (8 pi d r)."""
+    angles = (numpy.arange(4000) + 0.5) / 4000 * math.pi / 2
+    left = lambda u: numpy.exp(-u / numpy.cos(angles)).mean()  # noqa: E731
+    return 0.25 * left(x / d) + 0.75 * left(x / (3 * d))
+
+
+def test_light_reaches_as_far_into_the_dark_as_the_profile_says(tmp_path: Path):
+    shown = spread_over_the_wall(tmp_path, edge=64)
+    for pixel in (64, 66, 70, 76, 84):
+        past_the_edge = (pixel + 0.5 - 64) / 100
+        expected = [0.5 * comes_out_past(past_the_edge, FARTHEST * share) for share in (1.0, 0.5, 0.1)]
+        assert shown[pixel, :3] == pytest.approx(expected, abs=0.02), f"pixel {pixel}"
+
+
+def test_light_stays_on_the_surface_it_soaks_into(tmp_path: Path):
+    shown = spread_over_the_wall(tmp_path, edge=128)
+    assert shown[:101, :3] == pytest.approx(1.0), "a wall lit alike stays so up to its edge"
+    assert not shown[101:].any(), "and lights nothing past it"

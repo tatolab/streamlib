@@ -35,6 +35,7 @@ from .materialx_shaders import (
     the_document_at,
     with_its_images_values,
 )
+from .materialx_soaked_light import soaks, with_the_soaked_light_apart
 
 #: The read of an image at the footprint the flat surface has, in place of `IMAGE_READ`.
 _IMAGE_READ_UNDER_A_RELIEF = """static float image_level_bias = 0.0;
@@ -78,13 +79,17 @@ _PLACED_BY = {
 
 
 def generated_material_shader(
-    document: Path, material_name: "str | None" = None, see_through: bool = False
+    document: Path, material_name: "str | None" = None, see_through: bool = False, given_to_soak: bool = False
 ) -> GeneratedMaterialShader:
     """The pixel shader MaterialX's Slang generator writes for `material_name` in `document`, or
     its first material, with `see_through` the share of what is behind it the surface covers in alpha, with the relief of its height map, every input of its nodes and the image
-    each of its textures is read from a value, so another draws without another shader."""
+    each of its textures is read from a value, so another draws without another shader. An opaque material light soaks into, as it says or is
+    `given_to_soak`, keeps that light apart."""
     doc = the_document_at(document)
     shader = generated_shader_of(doc, str(document), material_name, every_input_a_value=True, see_through=see_through)
+    material = next(m for m in doc.getMaterialNodes() if material_name is None or m.getName() == material_name)
+    if not see_through and soaks(material, shader.pixel_source, given_to_soak):
+        shader = with_the_soaked_light_apart(shader)
     return with_its_images_values(with_the_documents_relief(shader, doc, document, material_name, log.warning))
 
 

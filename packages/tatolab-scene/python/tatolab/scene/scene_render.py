@@ -81,8 +81,7 @@ from .scene_render_frame_passes import (
     HDR_COLOR_FORMAT,
     NEARNESS,
     NEARNESS_BEHIND_THE_GLASS,
-    NORMALS,
-    NORMALS_FORMAT,
+    NORMALS, NORMALS_FORMAT,
     SHOWN_AS_IT_ARRIVES,
     SHOWN_AS_IT_ARRIVES_FORMAT,
     SHOWN_BEHIND_THE_GLASS,
@@ -115,6 +114,7 @@ from .scene_render_frame_program import (
     SceneFrameProgram,
 )
 from .scene_render_opened_stage import OpenedStage
+from .scene_render_soaked_light import SOAKED_LIGHT_TARGETS
 from .scene_render_description import SCENE_RENDER_DESCRIPTION, SCENE_RENDER_REMOVED_INPUTS
 from .scene_render_uploaded_drawing import UploadedDrawing
 from .scene_render_motion import (
@@ -496,7 +496,7 @@ def SceneRender(
         BEHIND_THE_GLASS: light_targets[HDR_COLOR],
         SHOWN_BEHIND_THE_GLASS: light_targets[SHOWN_AS_IT_ARRIVES],
     }
-    editor_targets = PassTargets({**light_targets, **behind_the_glass})
+    editor_targets = PassTargets({**light_targets, **behind_the_glass}, once_asked_for=SOAKED_LIGHT_TARGETS)
     # The stage camera's picture adds the depth and normals pass's targets, its nearness copied out
     # as `depth`: held by its frame program at the picture's size, ahead of every part's.
     frame_targets = ProgramTargets(
@@ -509,7 +509,7 @@ def SceneRender(
             SHOWN_AS_IT_ARRIVES: light_targets[SHOWN_AS_IT_ARRIVES],
             VIDEO_LIGHT: light_targets[VIDEO_LIGHT],
             CARD_LIGHT: (CARD_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
-            **behind_the_glass,
+            **behind_the_glass, **SOAKED_LIGHT_TARGETS,
             NEARNESS_BEHIND_THE_GLASS: (DEPTH_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE),
         },
         of_the_picture=(CARD_LIGHT,),

@@ -36,7 +36,7 @@ from materialx_stand_ins import (
     values_of_the_draw,
     view_from,
 )
-from tatolab.scene import _native, scene_render_surfaces
+from tatolab.scene import _native, scene_render_see_through
 from tatolab.scene.preview_surface_materialx import (
     MOST_SURFACES_A_DRAW,
     SurfaceShape,
@@ -266,9 +266,9 @@ def test_an_edited_input_reaches_the_shader_s_values_without_another_shader(tmp_
 
 def test_the_index_buffer_is_made_again_only_for_other_corners(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     made: "list[list[tuple[int, int]]]" = []
-    indices_of = scene_render_surfaces.indices_of
+    indices_of = scene_render_see_through.indices_of
     monkeypatch.setattr(
-        scene_render_surfaces, "indices_of", lambda corners, vertices: made.append(corners) or indices_of(corners, vertices)
+        scene_render_see_through, "indices_of", lambda corners, vertices: made.append(corners) or indices_of(corners, vertices)
     )
     stage = the_surfaces(tmp_path)
     gpu = StandInGpu()
@@ -286,11 +286,11 @@ def test_the_index_buffer_is_made_again_only_for_other_corners(tmp_path: Path, m
 
     held.write = fails
     with pytest.raises(RuntimeError, match="the write failed"):
-        surfaces._index_buffer_holding(gpu, [(3, 3), (0, 3)], vertices)
+        surfaces._indices.hold(gpu, [(3, 3), (0, 3)], vertices)
     held.write = write
-    assert surfaces._index_buffer_holding(gpu, [(3, 3), (0, 3)], vertices) is held
+    assert surfaces._indices.hold(gpu, [(3, 3), (0, 3)], vertices) is held
     assert held.indices(0, 6) == (3, 4, 5, 0, 1, 2)
-    surfaces._index_buffer_holding(gpu, made[0], vertices)
+    surfaces._indices.hold(gpu, made[0], vertices)
     assert bytes(held.data) == drawn, "a write that failed leaves no corners taken as held"
 
 

@@ -65,14 +65,20 @@ _ENTRY_POINT_DRAWING_LIGHT = re.compile(
 )
 
 
+def renamed_entry_point(source: str, name: str) -> str:
+    """`source`, a fragment stage returning the light it draws, with its entry point a function `name`
+    for another entry point to call."""
+    light_only, entries = _ENTRY_POINT_DRAWING_LIGHT.subn(f"float4 {name}(VertexToFragment fragment)", source)
+    if entries != 1:
+        raise ValueError("the fragment stage has no one entry point returning the light it draws")
+    return light_only
+
+
 def laid_over_the_video(source: str) -> str:
     """`source`, a fragment stage returning the light of a see-through surface, premultiplied by its
     coverage in alpha, laid over the camera cards behind it as over the set: it hides as much of
     their video as of the light."""
-    light_only, entries = _ENTRY_POINT_DRAWING_LIGHT.subn("float4 light_drawn(VertexToFragment fragment)", source)
-    if entries != 1:
-        raise ValueError("the fragment stage has no one entry point returning the light it draws")
-    return f"""{light_only}
+    return f"""{renamed_entry_point(source, "light_drawn")}
 {COLOR_PASS_OUTPUTS_SLANG}
 Drawn main(VertexToFragment fragment) {{
     float4 seen = light_drawn(fragment);

@@ -26,6 +26,7 @@ from .materialx_shaders import (
     SceneRenderBindings,
     scene_render_fragment,
 )
+from .materialx_soaked_light import are_given_to_soak
 from .preview_surface_materialx import (
     DOME_REFLECTION_OCCLUSION,
     DOME_SCATTER_OCCLUSION,
@@ -45,14 +46,17 @@ from .scene_render_color_pass_outputs import laid_over_the_video
 from .scene_render_environment import SPECULAR_LEVELS
 from .scene_render_glass import GLASS_SLANG, showing_what_is_behind_it
 from .scene_render_shaders import SCENE_RENDER_OCCLUSION_READ_SLANG, SCENE_RENDER_SHARED_SLANG
+from .scene_render_soaked_light import with_the_soaked_light_drawn_apart
 from .scene_render_traced_shadows_read import reading_no_traced_shadows
 
 
 class MaterialXDocument(NamedTuple):
-    """The document a material draws through, and the material of it, or `None` for its first."""
+    """The document a material draws through, and the material of it, or `None` for its first, and
+    whether the stage has light soak into it, whatever its document says."""
 
     document: str
     material: "str | None"
+    given_to_soak: bool = False
 
 
 class Matte(NamedTuple):
@@ -86,7 +90,9 @@ class SurfaceKind(NamedTuple):
 
 def shader_of(row: "dict[str, Any]") -> "SurfaceShape | MaterialXDocument":
     """What the shader of the surface `row` is written from."""
-    return MaterialXDocument(row["document"], row["material"]) if "document" in row else shape_of(row)
+    if "document" not in row:
+        return shape_of(row)
+    return MaterialXDocument(row["document"], row["material"], are_given_to_soak(row["given"]))
 
 
 def kinds_of(rows: "list[dict[str, Any]]") -> "dict[int, list[SurfaceKind]]":
@@ -137,7 +143,9 @@ def generated_shader(kind: SurfaceKind) -> GeneratedMaterialShader:
     """The pixel shader MaterialX writes for the surfaces of `kind`."""
     if isinstance(kind.shader, MaterialXDocument):
         return with_a_slot_for_each_surface(
-            generated_material_shader(Path(kind.shader.document), kind.shader.material, kind.see_through)
+            generated_material_shader(
+                Path(kind.shader.document), kind.shader.material, kind.see_through, kind.shader.given_to_soak
+            )
         )
     assert isinstance(kind.shader, SurfaceShape)
     return generated_preview_surface_shader(
@@ -158,7 +166,9 @@ def surface_fragment(kind: SurfaceKind, shader: GeneratedMaterialShader, binding
         )
     else:
         fragment = preview_surface_fragment(shader, bindings, kind.draws_glass)
-    return laid_over_the_video(reading_no_traced_shadows(fragment)) if kind.see_through else fragment
+    if kind.see_through:
+        return laid_over_the_video(reading_no_traced_shadows(fragment))
+    return with_the_soaked_light_drawn_apart(fragment) if shader.soaks else fragment
 
 
 def preview_surface_fragment(
