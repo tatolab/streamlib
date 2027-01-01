@@ -132,6 +132,8 @@ class TracedReflections:
         `constants` the block they read, and `haze` that of the air, as its passes take it. `None` where rays do
         not find them."""
         if self._surfaces is None or before[0] is None:
+            # Counted from the first frame with them, as the bounced light's are.
+            self._frame = 0
             return None
         self._frame += 1
         return ReflectionsOfAFrame(self, self._surfaces, drawn, extent, view, before, scene_bindings, constants, haze, self._frame)

@@ -211,4 +211,6 @@ class TracedBounce:
         """A frame was drawn, `with_it` bounced light or without, and is the one before the next."""
         self._extent_before = self._extent_planned if with_it and self.finds_it else None
         self._extent_planned = None
-        self._frame += 1
+        # Counted from the first frame with it, never by how many were drawn before, so the same steps
+        # send the same rays on every run.
+        self._frame = self._frame + 1 if with_it else 0

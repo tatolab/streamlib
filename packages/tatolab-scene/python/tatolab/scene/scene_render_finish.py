@@ -719,6 +719,7 @@ class PictureFinish:
         self._history_extent = None
         self._planned = None
         self._jitter = None
+        self._frame = 0
 
     def not_anti_aliased_this_frame(self) -> None:
         """This frame is not anti-aliased: the color pass draws unmoved."""
