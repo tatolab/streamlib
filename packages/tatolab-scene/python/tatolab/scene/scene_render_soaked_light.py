@@ -212,7 +212,7 @@ float4 main(float4 position : SV_Position) : SV_Target {{
 """
 
 #: The light laid over the picture's, whose coverage stays.
-_ADDED = {
+ADDED = {
     "src_color_factor": "one",
     "dst_color_factor": "one",
     "src_alpha_factor": "zero",
@@ -247,7 +247,7 @@ class SoakedLight:
                 )
                 for source, label, blended in (
                     (ALONG_ROWS_FRAGMENT_SLANG, "scene-render-soaked-light-along-rows", {}),
-                    (ALONG_COLUMNS_FRAGMENT_SLANG, "scene-render-soaked-light-along-columns", {"color_blend": _ADDED}),
+                    (ALONG_COLUMNS_FRAGMENT_SLANG, "scene-render-soaked-light-along-columns", {"color_blend": ADDED}),
                 )
             ]
         for request in self._requests:

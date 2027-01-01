@@ -672,12 +672,13 @@ class SurfacesSeen:
         copies: "Mapping[int, CopiesOfAnObject]",
         nearness_behind_the_glass: Any,
         cards_laid_over: CardsLaidOver,
+        light_from_behind: "list[FramePass]" = [],
     ) -> "list[FramePass]":
         """The draws `plan` planned, over `targets`' color at its depth, seen from `eye`: those of
-        opaque surfaces, then those of the solid parts of cut-out ones, which hide what is behind them,
-        then those laying see-through ones over what is behind them, each turn of
-        them after the cards `cards_laid_over` draws in it. Each naming a flag runs where `enabled`
-        holds it on."""
+        opaque surfaces, `light_from_behind` and what spreads the light soaked into them, then those of
+        the solid parts of cut-out ones, which hide what is behind them, then those laying see-through
+        ones over what is behind them, each turn of them after the cards `cards_laid_over` draws in it.
+        Each naming a flag runs where `enabled` holds it on."""
         taken = self._taken_by_every_draw(
             gpu, draw_arguments, targets, extent, constants, bound_beside, nearness_behind_the_glass
         )
@@ -716,7 +717,7 @@ class SurfacesSeen:
         starts_at, self.enabled = first_index, {}
         if soaks_in_view is not None:
             self.enabled[SoakedLight.FLAG] = soaks_in_view
-            opaque += self._surfaces.soaked_light.passes(targets, extent, self._seen_of[1])
+            opaque += light_from_behind + self._surfaces.soaked_light.passes(targets, extent, self._seen_of[1])
         for number, place in enumerate(places):
             if place.flag is not None:
                 self.enabled[place.flag] = place.used

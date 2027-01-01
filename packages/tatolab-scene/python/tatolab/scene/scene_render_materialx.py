@@ -126,6 +126,11 @@ class MaterialXMaterials:
         self.meshes.take_up(textures)
         seen.plan(gpu, self.surfaces.see_through, view, copies, turns, self.meshes)
 
+    @property
+    def light_soaks_in(self) -> bool:
+        """Whether light soaks into any surface of the drawing as the last frame planned drew it."""
+        return any(map(self.surfaces.soaks, set(self.surfaces.kinds.values())))
+
     def placed_again(self, before: Any, now: Any) -> None:
         """`now`, drawn from now on, is the drawing `before` with some of its meshes, lights or cameras
         moved: its materials are the same."""
