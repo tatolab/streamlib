@@ -5,7 +5,7 @@
 
 export const CONTROL_CONTRACT_VERSION = 7;
 
-export const CONTROL_CONTRACT_REVISION = 55;
+export const CONTROL_CONTRACT_REVISION = 56;
 
 export const CONTROL_OPERATION_METHOD_NAMES = Object.freeze([
   "discover",
@@ -47,6 +47,7 @@ export const CONTROL_OPERATION_METHOD_NAMES = Object.freeze([
   "set_external_control_binding",
   "remove_external_control_binding",
   "set_osc_listening",
+  "report_external_control_move",
   "list_open_projects",
   "graph",
   "transact",
@@ -167,6 +168,7 @@ export const CONTROL_EXPERIMENTAL_OPERATION_METHOD_NAMES = Object.freeze([
   "set_external_control_binding",
   "remove_external_control_binding",
   "set_osc_listening",
+  "report_external_control_move",
   "graph",
   "set_project_ocio",
   "list_color_spaces",

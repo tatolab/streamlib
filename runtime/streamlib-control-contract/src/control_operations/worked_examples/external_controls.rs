@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::{CLAMP_NODE, COMMIT, PROJECT_DIRECTORY, TRANSACTION};
+use super::{CLAMP_NODE, COMMIT, PROJECT_DIRECTORY, PROJECT_ID, TRANSACTION};
 use crate::control_operation::ControlOperationExample;
 
 const BINDING: &str = "d3c5a7e9-1b2f-4a6c-8e0d-5f7b9a1c3e24";
@@ -54,6 +54,13 @@ pub(in crate::control_operations) const LEARN_EXTERNAL_CONTROL: ControlOperation
                 "sent": 0.5,
             })
         }),
+        refusal: None,
+    };
+
+pub(in crate::control_operations) const REPORT_EXTERNAL_CONTROL_MOVE: ControlOperationExample =
+    ControlOperationExample {
+        params: || json!({ "project_id": PROJECT_ID, "control": { "kind": "event", "name": "goal" } }),
+        answer: Some(|| json!({ "project_id": PROJECT_ID })),
         refusal: None,
     };
 

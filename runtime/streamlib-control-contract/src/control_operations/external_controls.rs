@@ -1,11 +1,12 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The operations on what a person moves or presses outside a project: MIDI devices and OSC.
+//! The operations on what a person moves or presses outside a project: MIDI devices, OSC, keys and
+//! named events.
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ExternalControlBindingTransactionToolResult, LearnExternalControlToolResult,
-    ListExternalControlsToolResult, SetOscListeningToolResult,
+    ListExternalControlsToolResult, ReportExternalControlMoveToolResult, SetOscListeningToolResult,
 };
 
 use super::{EVERY_SURFACE, worked_examples};
@@ -16,7 +17,7 @@ use crate::control_operation::{
 };
 use crate::control_operation_requests::{
     LearnExternalControlRequest, ListExternalControlsRequest, RemoveExternalControlBindingRequest,
-    SetExternalControlBindingRequest, SetOscListeningRequest,
+    ReportExternalControlMoveRequest, SetExternalControlBindingRequest, SetOscListeningRequest,
 };
 
 /// `list_external_controls`: list the MIDI devices connected, whether OSC is listened for, and a
@@ -49,7 +50,7 @@ impl ControlOperation for LearnExternalControl {
     const METHOD_NAME: &'static str = "learn_external_control";
     const ONE_LINE_DOC: &'static str =
         "Wait for a person to move a control, and answer which one it was.";
-    const AGENT_USAGE_NOTE: &'static str = "Ask the person to turn a knob, move a fader or press a pad or a button, then call this: it answers the first `control` moved or pressed within `seconds`, `null` when none was. A knob or a fader is answered once it has moved a little, so one that only trembles is not. OSC messages are heard only once `set_osc_listening` turned them on. Nothing is changed. Refused when no MIDI device can be read and OSC is not listened for.";
+    const AGENT_USAGE_NOTE: &'static str = "Ask the person to turn a knob, move a fader or press a pad or a button, then call this: it answers the first `control` moved or pressed within `seconds`, `null` when none was. A knob or a fader is answered once it has moved a little, so one that only trembles is not. OSC messages are heard only once `set_osc_listening` turned them on, and a key or an event once a program reports it with `report_external_control_move`, as Studio does for its keys. Nothing is changed. Nothing is heard from a MIDI device while `list_external_controls` says why MIDI is unavailable.";
     const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;
@@ -58,6 +59,27 @@ impl ControlOperation for LearnExternalControl {
     const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
         ControlOperationAgentToolListing::ReachedThroughCallOperation;
     const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::LEARN_EXTERNAL_CONTROL);
+}
+
+/// `report_external_control_move`: press or let go of a key, or send an event, in one project.
+pub struct ReportExternalControlMove;
+
+impl ControlOperation for ReportExternalControlMove {
+    type Request = ReportExternalControlMoveRequest;
+    type Result = ReportExternalControlMoveToolResult;
+    const METHOD_NAME: &'static str = "report_external_control_move";
+    const ONE_LINE_DOC: &'static str =
+        "Press or let go of a key, or send an event, in one open project.";
+    const AGENT_USAGE_NOTE: &'static str = "Tell an open project that a key was pressed or let go, or that an event happened, such as a goal in a game. It moves what the project's bindings join to that `control`, as a MIDI control does, and answers each `learn_external_control` waiting. Report a key once with `position` 1 as it is pressed, never as it repeats, and once with 0 as it is let go; one never let go stays held. An event is sent once each time it happens. On one connection reports are taken in the order sent. Each move is a live value, never saved. Answers once it is taken, whether or not anything is joined to the control. Refused for a project that is not open, for a `position` outside 0 to 1, and for a MIDI control or an OSC address, which the runtime hears itself.";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Running;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::Changes;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ReachedThroughCallOperation;
+    const EXAMPLE: Option<ControlOperationExample> =
+        Some(worked_examples::REPORT_EXTERNAL_CONTROL_MOVE);
 }
 
 /// `set_osc_listening`: turn listening for OSC messages on or off.
@@ -79,7 +101,8 @@ impl ControlOperation for SetOscListening {
     const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::SET_OSC_LISTENING);
 }
 
-/// `set_external_control_binding`: join a MIDI control or an OSC address to an input of a project.
+/// `set_external_control_binding`: join a control to an input or a named action of a
+/// project.
 pub struct SetExternalControlBinding;
 
 impl ControlOperation for SetExternalControlBinding {
@@ -87,8 +110,8 @@ impl ControlOperation for SetExternalControlBinding {
     type Result = ExternalControlBindingTransactionToolResult;
     const METHOD_NAME: &'static str = "set_external_control_binding";
     const ONE_LINE_DOC: &'static str =
-        "Join a MIDI control or an OSC address to an input of a project.";
-    const AGENT_USAGE_NOTE: &'static str = "Join a control to an input, saved in the project as one transaction that undo reverses, and working as soon as the project is open. Take `control` from `learn_external_control`. A knob or a fader suits `follow`, a button or a pad `toggle`, `hold` or `fire`. Setting a binding again under its UUID replaces it whole. One control may have many bindings, and one input many. A binding whose node or input the project no longer has is kept and moves nothing, and `list_external_controls` says so in `input_does_not_follow_because`; an input a wire feeds and a setting its node reads only as it starts do not follow. Each move is a live value, never saved. Answers the `binding` as the project saves it, with the `transaction` and the `commit`. Refused for a control there is none of, such as a MIDI channel 17.";
+        "Join a MIDI control, an OSC address, a key or an event to an input or a named action.";
+    const AGENT_USAGE_NOTE: &'static str = "Join a control to an input or a named action, saved in the project as one transaction that undo reverses, and working as soon as the project is open. Take `control` from `learn_external_control`, or name a key or an event yourself. An action, such as `jump`, reaches every Action node that carries its name, so the graph is built on what a control means and the control can change. A knob or a fader suits `follow`, a button or a pad `toggle`, `hold` or `fire`. Setting a binding again under its UUID replaces it whole. One control may have many bindings, and one input many. A binding whose node or input the project no longer has is kept and moves nothing, and `list_external_controls` says so in `input_does_not_follow_because`; an input a wire feeds and a setting its node reads only as it starts do not follow. Each move is a live value, never saved. Answers the `binding` as the project saves it, with the `transaction` and the `commit`. Refused for a control there is none of, such as a MIDI channel 17, and for an action or an event with no name.";
     const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Project;

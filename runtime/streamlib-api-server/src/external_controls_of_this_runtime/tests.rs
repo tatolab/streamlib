@@ -89,6 +89,44 @@ fn a_learn_answers_a_press_at_once_and_never_a_release() {
     );
 }
 
+#[test]
+fn a_learn_answers_the_keys_pressed_together_or_a_modifier_let_go_alone() {
+    let key = |code: &str, shift, position| ExternalControlMove {
+        control: ExternalControl::Key {
+            code: code.to_owned(),
+            ctrl: false,
+            shift,
+            alt: false,
+            meta: false,
+        },
+        position,
+        is_a_press_with_no_release: false,
+        source: None,
+    };
+    let learned_from = |moves: &[ExternalControlMove]| {
+        let mut heard = ControlsHeardSinceALearnBegan::default();
+        moves
+            .iter()
+            .find_map(|moved| heard.the_control_learned_from(moved))
+            .and_then(|learned| learned.control)
+    };
+    let shift_pressed = key("ShiftLeft", true, 1.0);
+    let w_pressed = key("KeyW", true, 1.0);
+    let shift_let_go = key("ShiftLeft", false, 0.0);
+    assert_eq!(
+        learned_from(&[
+            key("Enter", false, 0.0),
+            shift_pressed.clone(),
+            w_pressed.clone()
+        ]),
+        Some(w_pressed.control)
+    );
+    assert_eq!(
+        learned_from(&[shift_pressed, shift_let_go.clone()]),
+        Some(shift_let_go.control)
+    );
+}
+
 fn turned_on_at(port: u16) -> OscListeningAsked {
     OscListeningAsked {
         listening: true,
@@ -141,10 +179,7 @@ async fn an_osc_fader_is_learned_once_osc_is_turned_on() {
     }
     send_an_osc_fader_at(0.25, port).await;
     send_an_osc_fader_at(0.5, port).await;
-    let learned = learning
-        .await
-        .expect("the learn does not panic")
-        .expect("OSC is heard");
+    let learned = learning.await.expect("the learn does not panic");
     assert_eq!(
         learned.control,
         Some(ExternalControl::Osc {
@@ -175,8 +210,7 @@ async fn a_learn_answers_no_control_when_its_time_is_up_or_the_runtime_stops() {
         .expect("a free port is listened on");
     let learned = external_controls
         .learn_a_control(Duration::from_millis(1))
-        .await
-        .expect("OSC is heard");
+        .await;
     assert_eq!(learned.control, None);
     assert_eq!(
         external_controls
@@ -189,8 +223,7 @@ async fn a_learn_answers_no_control_when_its_time_is_up_or_the_runtime_stops() {
     stopping.cancel();
     let learned = external_controls
         .learn_a_control(Duration::from_secs(600))
-        .await
-        .expect("OSC is heard");
+        .await;
     assert_eq!(learned.control, None);
 }
 

@@ -162,6 +162,10 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("set_osc_listening", params, callOptions);
   }
 
+  report_external_control_move(params, callOptions) {
+    return this.call("report_external_control_move", params, callOptions);
+  }
+
   list_open_projects(params = {}, callOptions) {
     return this.call("list_open_projects", params, callOptions);
   }

@@ -68,6 +68,7 @@ impl OscListening {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn is_listening(&self) -> bool {
         self.socket_heard
             .as_ref()

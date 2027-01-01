@@ -786,12 +786,10 @@ def ActionListener(
 """
 
 
-def test_an_action_set_live_gives_the_graph_its_press_release_hold_and_amount(
-    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
-    tmp_path: Path,
-):
+def a_project_hearing_the_action_throttle(project_directory: Path) -> "tuple[Path, str]":
+    """A project whose node hears each port of one Action, and the Action's UUID."""
     project_directory = a_project_with_one_node_of_its_own(
-        tmp_path / "an-action",
+        project_directory,
         "action_listener",
         A_REACTIVE_NODE_THAT_REPORTS_AN_ACTION_PRESSED_PUSHED_AND_LET_GO,
     )
@@ -824,7 +822,22 @@ def test_an_action_set_live_gives_the_graph_its_press_release_hold_and_amount(
     (project_directory / "comps" / "main.comp.json").write_text(
         json.dumps(comp_document, indent=2) + "\n", encoding="utf-8"
     )
+    return project_directory, action
 
+
+def assert_pressed_once_then_let_go(heard: "dict[str, list[list[Any]]]") -> None:
+    [[_, pressed_at_ns]] = heard["pressed"]
+    [[_, released_at_ns]] = heard["released"]
+    assert pressed_at_ns < released_at_ns
+    assert heard["held"][-2:] == [[True, pressed_at_ns], [False, released_at_ns]]
+    assert heard["amount"][-1][0] == THROTTLE_SET_LIVE
+
+
+def test_an_action_set_live_gives_the_graph_its_press_release_hold_and_amount(
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
+    tmp_path: Path,
+):
+    project_directory, action = a_project_hearing_the_action_throttle(tmp_path / "an-action")
     tatolabd = start_tatolabd_running_project(
         TatolabRunOfAProject(working_directory=project_directory)
     )
@@ -852,8 +865,52 @@ def test_an_action_set_live_gives_the_graph_its_press_release_hold_and_amount(
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
-    [[_, pressed_at_ns]] = heard["pressed"]
-    [[_, released_at_ns]] = heard["released"]
-    assert pressed_at_ns < released_at_ns
-    assert heard["held"][-2:] == [[True, pressed_at_ns], [False, released_at_ns]]
-    assert heard["amount"][-1][0] == THROTTLE_SET_LIVE
+    assert_pressed_once_then_let_go(heard)
+
+
+def test_a_key_joined_to_an_action_presses_it_until_it_is_let_go(
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
+    tmp_path: Path,
+):
+    project_directory, _ = a_project_hearing_the_action_throttle(tmp_path / "a-key")
+    tatolabd = start_tatolabd_running_project(
+        TatolabRunOfAProject(working_directory=project_directory)
+    )
+    project_id = tatolabd.await_the_latest_project_loaded(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
+    local_api = tatolabd.local_api_client()
+    local_api.await_every_node_running(project=project_id, timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
+    space = {"kind": "key", "code": "Space"}
+    local_api.control_call(
+        "set_external_control_binding",
+        {
+            "project_directory": str(project_directory),
+            "control": space,
+            "target": {"kind": "action", "action": "throttle"},
+            "behavior": "hold",
+            "low": THROTTLE_SET_LIVE,
+            "high": 1.0,
+        },
+    )
+    deadline = time.monotonic() + PROJECT_LOAD_TIMEOUT_SECONDS
+    while True:
+        [binding] = local_api.control_call(
+            "list_external_controls", {"project_directory": str(project_directory)}
+        )["bindings"]
+        if "input_does_not_follow_because" not in binding:
+            break
+        assert time.monotonic() < deadline, binding
+        time.sleep(0.05)
+
+    def report_space_at(position: float) -> None:
+        local_api.control_call(
+            "report_external_control_move",
+            {"project_id": project_id, "control": space, "position": position},
+        )
+
+    report_space_at(1.0)
+    tatolabd.await_marker("ACTION_HELD")
+    report_space_at(0.0)
+    heard = tatolabd.await_marker("ACTION_HEARD")
+    tatolabd.interrupt()
+    tatolabd.await_clean_exit()
+    assert_pressed_once_then_let_go(heard)

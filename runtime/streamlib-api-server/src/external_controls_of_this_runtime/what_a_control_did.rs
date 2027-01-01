@@ -84,7 +84,10 @@ impl WhoPressesAControl {
                 message: MidiControlMessageKind::Note,
                 ..
             } => moved.position > 0.0,
-            ExternalControl::Midi { .. } | ExternalControl::Osc { .. } => position >= PRESSED_FROM,
+            ExternalControl::Midi { .. }
+            | ExternalControl::Osc { .. }
+            | ExternalControl::Key { .. }
+            | ExternalControl::Event { .. } => position >= PRESSED_FROM,
         };
         if is_pressed {
             self.sources
@@ -148,10 +151,38 @@ fn how_far_along(binding: &ExternalControlBinding, sent: f64) -> f64 {
     ((sent - low) / (high - low)).clamp(0.0, 1.0)
 }
 
-/// Whether the control `bound` is the one `moved`, which a binding naming no MIDI device is on
-/// any.
-pub(super) fn is_the_control_moved(bound: &ExternalControl, moved: &ExternalControl) -> bool {
-    match (bound, moved) {
+/// Whether `moved` is a move of the control `bound`. A binding naming no MIDI device is on any. A
+/// key is pressed with at least the modifiers the binding names, so W still walks while Shift is
+/// held, and is let go whichever are held by then.
+pub(super) fn is_the_control_moved(bound: &ExternalControl, moved: &ExternalControlMove) -> bool {
+    match (bound, &moved.control) {
+        (
+            ExternalControl::Key {
+                code,
+                ctrl,
+                shift,
+                alt,
+                meta,
+            },
+            ExternalControl::Key {
+                code: moved_code,
+                ctrl: ctrl_held,
+                shift: shift_held,
+                alt: alt_held,
+                meta: meta_held,
+            },
+        ) => {
+            let is_let_go = moved.position == 0.0;
+            let held_as_named = [
+                (ctrl, ctrl_held),
+                (shift, shift_held),
+                (alt, alt_held),
+                (meta, meta_held),
+            ]
+            .into_iter()
+            .all(|(named, held)| !named || *held);
+            code == moved_code && (is_let_go || held_as_named)
+        }
         (
             ExternalControl::Midi {
                 device: None,
@@ -166,6 +197,6 @@ pub(super) fn is_the_control_moved(bound: &ExternalControl, moved: &ExternalCont
                 ..
             },
         ) => (channel, message, number) == (moved_channel, moved_message, moved_number),
-        _ => bound == moved,
+        (bound, moved) => bound == moved,
     }
 }

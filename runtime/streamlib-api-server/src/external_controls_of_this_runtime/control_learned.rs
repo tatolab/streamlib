@@ -24,6 +24,8 @@ const MOST_CONTROLS_FOLLOWED_BY_ONE_LEARN: usize = 1024;
 #[derive(Default)]
 pub(super) struct ControlsHeardSinceALearnBegan {
     first_and_last_heard_at: HashMap<ExternalControl, (f64, f64)>,
+    /// The modifier key pressed last, by its code, until another key is pressed with it.
+    modifier_pressed_alone: Option<String>,
 }
 
 impl ControlsHeardSinceALearnBegan {
@@ -51,6 +53,11 @@ impl ControlsHeardSinceALearnBegan {
         {
             return (moved.position > 0.0).then_some(true);
         }
+        if let ExternalControl::Key { code, .. } = &moved.control {
+            return self
+                .is_a_key_pressed_on_purpose(code, moved.position > 0.0)
+                .then_some(true);
+        }
         let heard = &mut self.first_and_last_heard_at;
         let Some((first, last)) = heard.get_mut(&moved.control) else {
             if moved.position == 1.0 {
@@ -66,7 +73,29 @@ impl ControlsHeardSinceALearnBegan {
         ((moved.position - *first).abs() > FURTHEST_A_CONTROL_TREMBLES)
             .then_some(was_let_go_and_is_pressed)
     }
+
+    /// A modifier is learned once let go, as it may be held for the key pressed next.
+    fn is_a_key_pressed_on_purpose(&mut self, code: &str, is_pressed: bool) -> bool {
+        if !is_pressed {
+            return self.modifier_pressed_alone.as_deref() == Some(code);
+        }
+        let is_a_modifier = MODIFIER_KEY_CODES.contains(&code);
+        self.modifier_pressed_alone = is_a_modifier.then(|| code.to_owned());
+        !is_a_modifier
+    }
 }
+
+/// The modifier keys, by `KeyboardEvent.code`.
+const MODIFIER_KEY_CODES: [&str; 8] = [
+    "ControlLeft",
+    "ControlRight",
+    "ShiftLeft",
+    "ShiftRight",
+    "AltLeft",
+    "AltRight",
+    "MetaLeft",
+    "MetaRight",
+];
 
 struct OneLearn {
     heard: ControlsHeardSinceALearnBegan,

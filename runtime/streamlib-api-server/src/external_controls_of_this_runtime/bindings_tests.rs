@@ -9,6 +9,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 use uuid::Uuid;
 
+use super::action_a_control_moves::ActionAControlMoves;
 use super::input_a_control_moves::{InputAControlMoves, InputNamed};
 use super::what_a_control_did::{
     HoldOfATarget, PressOrRelease, WhatAControlDid, WhoHoldsEachTarget, WhoPressesAControl,
@@ -234,13 +235,154 @@ fn a_target_is_held_until_the_last_binding_and_source_holding_it_lets_go() {
 
 #[test]
 fn a_binding_naming_no_device_follows_any() {
-    assert!(is_the_control_moved(&a_pad(None), &a_pad(Some("one"))));
-    assert!(is_the_control_moved(
-        &a_pad(Some("one")),
-        &a_pad(Some("one"))
-    ));
+    let moved = ExternalControlMove {
+        control: a_pad(Some("one")),
+        ..a_press_of_the_pad(1.0, None)
+    };
+    assert!(is_the_control_moved(&a_pad(None), &moved));
+    assert!(is_the_control_moved(&a_pad(Some("one")), &moved));
+    assert!(!is_the_control_moved(&a_pad(Some("two")), &moved));
+}
+
+fn a_key(code: &str, shift: bool) -> ExternalControl {
+    ExternalControl::Key {
+        code: code.to_owned(),
+        ctrl: false,
+        shift,
+        alt: false,
+        meta: false,
+    }
+}
+
+#[test]
+fn a_key_is_pressed_with_the_modifiers_its_binding_names_and_let_go_with_any() {
+    let moved = |shift, position| ExternalControlMove {
+        control: a_key("KeyW", shift),
+        ..a_press_of_the_pad(position, None)
+    };
+    let (walk, run) = (a_key("KeyW", false), a_key("KeyW", true));
+    assert!(is_the_control_moved(&walk, &moved(false, 1.0)));
+    assert!(
+        is_the_control_moved(&walk, &moved(true, 1.0)),
+        "a key still walks while Shift is held"
+    );
+    assert!(is_the_control_moved(&run, &moved(true, 1.0)));
+    assert!(!is_the_control_moved(&run, &moved(false, 1.0)));
+    assert!(
+        is_the_control_moved(&run, &moved(false, 0.0)),
+        "Shift let go first leaves the key held"
+    );
     assert!(!is_the_control_moved(
-        &a_pad(Some("two")),
-        &a_pad(Some("one"))
+        &a_key("KeyS", false),
+        &moved(false, 1.0)
     ));
+}
+
+/// A node that carries the action `action`, whose amount is fed by a wire when `is_wired`.
+fn a_node_of_the_action(node: u128, action: &str, is_wired: bool) -> Value {
+    let input = |name: &str, pin_type: &str, value: Value, comes_from: &str| {
+        json!({
+            "name": name, "pin_type": { "type": pin_type }, "annotations": {}, "flow": "value",
+            "value": value, "value_comes_from": comes_from,
+        })
+    };
+    let amount_comes_from = if is_wired { "wire" } else { "default" };
+    json!({
+        "id": Uuid::from_u128(node), "name": format!("node-{node}"), "type": "nodes:AnAction",
+        "ports": {
+            "inputs": [
+                input("action", "string", json!(action), "saved"),
+                input("press", "trigger", Value::Null, "default"),
+                input("release", "trigger", Value::Null, "default"),
+                input("move_to", "float", json!(0.0), amount_comes_from),
+            ],
+            "outputs": [],
+        },
+        "components": {},
+    })
+}
+
+fn the_action_jump(
+    behavior: ExternalControlBehavior,
+    high: Option<Value>,
+    nodes: &[Value],
+) -> Result<ActionAControlMoves, String> {
+    let nodes: Vec<GraphNodeOnTheWire> = nodes
+        .iter()
+        .map(|node| serde_json::from_value(node.clone()).expect("the node reads"))
+        .collect();
+    let binding = ExternalControlBinding {
+        target: ExternalControlTarget::Action {
+            action: "jump".to_owned(),
+        },
+        high,
+        ..a_binding(behavior)
+    };
+    ActionAControlMoves::find(&nodes, &binding, "jump")
+}
+
+/// Each node, input and value the action sets after `did`.
+fn the_sets(
+    action: &mut ActionAControlMoves,
+    behavior: ExternalControlBehavior,
+    did: WhatAControlDid,
+) -> Vec<(u128, String, Option<Value>)> {
+    action
+        .the_sets_after(behavior, did)
+        .into_iter()
+        .map(|set| (set.node.as_u128(), set.input, set.value))
+        .collect()
+}
+
+#[test]
+fn an_action_held_is_pressed_and_let_go_on_every_node_that_carries_it() {
+    let hold = ExternalControlBehavior::Hold;
+    let mut in_a_placed_comp = a_node_of_the_action(9, "walk", false);
+    in_a_placed_comp["fragment"] = json!({
+        "nodes": [a_node_of_the_action(3, "jump", true)], "links": [],
+    });
+    let nodes = [
+        a_node_of_the_action(1, "jump", false),
+        a_node_of_the_action(2, "walk", false),
+        in_a_placed_comp,
+    ];
+    let mut jump = the_action_jump(hold, None, &nodes).expect("two nodes carry it");
+    let held = |hold| WhatAControlDid {
+        hold: Some(hold),
+        ..moved_to(1.0)
+    };
+    let fired = |node, input: &str| (node, input.to_owned(), None);
+    let pushed = |amount: f64| (1, "move_to".to_owned(), Some(json!(amount)));
+    assert_eq!(
+        the_sets(&mut jump, hold, held(HoldOfATarget::Begins)),
+        [fired(1, "press"), fired(3, "press"), pushed(1.0)]
+    );
+    assert_eq!(
+        the_sets(&mut jump, hold, held(HoldOfATarget::Ends)),
+        [fired(1, "release"), fired(3, "release"), pushed(0.0)]
+    );
+    assert!(the_action_jump(hold, None, &nodes[1..2]).is_err());
+}
+
+#[test]
+fn an_action_is_toggled_by_each_press_and_only_pushed_by_a_fader() {
+    let (toggle, follow) = (
+        ExternalControlBehavior::Toggle,
+        ExternalControlBehavior::Follow,
+    );
+    let nodes = [a_node_of_the_action(1, "jump", false)];
+    let pressed = WhatAControlDid {
+        press: Some(PressOrRelease::Pressed),
+        ..moved_to(1.0)
+    };
+    let mut jump = the_action_jump(toggle, None, &nodes).expect("a node carries it");
+    for input in ["press", "release", "press"] {
+        assert_eq!(the_sets(&mut jump, toggle, pressed)[0].1, input);
+    }
+    let mut throttle =
+        the_action_jump(follow, Some(json!(2.0)), &nodes).expect("a node carries it");
+    assert_eq!(
+        the_sets(&mut throttle, follow, moved_to(0.25)),
+        [(1, "move_to".to_owned(), Some(json!(0.5)))]
+    );
 }

@@ -11,9 +11,10 @@ use streamlib_control_contract::{
     ControlOperation, DEFAULT_SECONDS_A_CONTROL_IS_LEARNED_FOR,
     LONGEST_SECONDS_A_CONTROL_IS_LEARNED_FOR, LearnExternalControlRequest, ListExternalControls,
     ListExternalControlsRequest, RemoveExternalControlBinding, RemoveExternalControlBindingRequest,
-    SetExternalControlBinding, SetExternalControlBindingRequest, SetOscListeningRequest,
+    ReportExternalControlMoveRequest, SetExternalControlBinding, SetExternalControlBindingRequest,
+    SetOscListeningRequest,
 };
-use streamlib_external_control_devices::the_midi_devices_connected;
+use streamlib_external_control_devices::{ExternalControlMove, the_midi_devices_connected};
 use streamlib_project_repository::{
     AppliedProjectTransaction, ProjectOperation, ProjectSettingsAction, ProjectSettingsOperation,
     ProjectTransactionAuthor,
@@ -21,7 +22,7 @@ use streamlib_project_repository::{
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ExternalControl, ExternalControlBinding, ExternalControlBindingListed,
     ExternalControlBindingTransactionToolResult, LearnExternalControlToolResult,
-    ListExternalControlsToolResult, SetOscListeningToolResult,
+    ListExternalControlsToolResult, ReportExternalControlMoveToolResult, SetOscListeningToolResult,
 };
 
 use uuid::Uuid;
@@ -52,6 +53,7 @@ impl ControlOperationDispatcher {
                 held.sends && device.as_ref().is_none_or(|device| *device == held.name)
             }),
             ExternalControl::Osc { .. } => osc.listening && osc.not_listening_because.is_none(),
+            ExternalControl::Key { .. } | ExternalControl::Event { .. } => true,
         };
         let bindings = match project_directory {
             None => Vec::new(),
@@ -220,12 +222,58 @@ impl ControlOperationDispatcher {
                  {LONGEST_SECONDS_A_CONTROL_IS_LEARNED_FOR} seconds"
             )));
         }
-        self.external_controls
+        Ok(self
+            .external_controls
             .learn_a_control(Duration::from_secs(seconds.into()))
-            .await
-            .map_err(|no_control_can_be_heard| {
-                ControlOperationRefusal::failed(no_control_can_be_heard.to_string())
-            })
+            .await)
+    }
+
+    pub(crate) fn report_external_control_move(
+        &self,
+        ReportExternalControlMoveRequest {
+            project_id,
+            control,
+            position,
+            source,
+        }: ReportExternalControlMoveRequest,
+    ) -> Result<ReportExternalControlMoveToolResult, ControlOperationRefusal> {
+        let is_a_press_with_no_release = match &control {
+            ExternalControl::Key { .. } => false,
+            ExternalControl::Event { .. } => true,
+            ExternalControl::Midi { .. } | ExternalControl::Osc { .. } => {
+                return Err(ControlOperationRefusal::failed(
+                    "the runtime hears MIDI controls and OSC messages itself, so only a `key` or an \
+                     `event` is reported"
+                        .to_owned(),
+                ));
+            }
+        };
+        let position = position.unwrap_or(1.0);
+        if !(0.0..=1.0).contains(&position) {
+            return Err(ControlOperationRefusal::failed(format!(
+                "`position` is {position}, and it is from 0 to 1"
+            )));
+        }
+        let project = self
+            .operations_on_the_loaded_projects
+            .list_open_projects()
+            .into_iter()
+            .find(|open| open.project_id == project_id)
+            .and_then(|open| open.project_location)
+            .ok_or_else(|| {
+                ControlOperationRefusal::failed(format!("no project `{project_id}` is open"))
+            })?
+            .project;
+        self.external_controls.take_a_move(
+            ExternalControlMove {
+                control,
+                position,
+                is_a_press_with_no_release,
+                source,
+            },
+            Some(project),
+        );
+        Ok(ReportExternalControlMoveToolResult { project_id })
     }
 
     pub(crate) async fn set_osc_listening(

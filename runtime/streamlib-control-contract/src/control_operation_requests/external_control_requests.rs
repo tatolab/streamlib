@@ -13,7 +13,8 @@ use uuid::Uuid;
 
 use super::{
     AUTHOR_ARGUMENT_DESCRIPTION, IDEMPOTENCY_KEY_ARGUMENT_DESCRIPTION,
-    PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION, ProjectTransactionAuthorArgument,
+    PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION, PROJECT_ID_ARGUMENT_DESCRIPTION,
+    ProjectTransactionAuthorArgument,
 };
 
 /// The longest `learn_external_control` waits, in seconds.
@@ -45,6 +46,33 @@ pub struct LearnExternalControlRequest {
         description = "How many seconds it waits for a control to be moved or pressed, from 1 to 120; 30 when absent."
     )]
     pub seconds: Option<u32>,
+}
+
+/// `report_external_control_move`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReportExternalControlMoveRequest {
+    /// The one project it moves anything in.
+    #[schemars(description = PROJECT_ID_ARGUMENT_DESCRIPTION)]
+    pub project_id: String,
+    /// The key or the event.
+    #[schemars(
+        description = "The key or the event: `{\"kind\": \"key\", \"code\": \"KeyW\", \"shift\": true}` with the modifiers held now, or `{\"kind\": \"event\", \"name\": \"goal\"}`."
+    )]
+    pub control: ExternalControl,
+    /// Where it is.
+    #[serde(default)]
+    #[schemars(
+        range(min = 0, max = 1),
+        description = "From 0 to 1, 1 when absent: a key is 1 as it is pressed and 0 as it is let go. An event is a press each time, and its number is how far it pushes what `follow`s it."
+    )]
+    pub position: Option<f64>,
+    /// Who or what moved it.
+    #[serde(default)]
+    #[schemars(
+        description = "Who or what moved it, by a name that stays the same from a press to its release, so one person letting go ends no other's hold; absent, someone at this computer."
+    )]
+    pub source: Option<String>,
 }
 
 /// `set_osc_listening`'s params.
@@ -87,12 +115,12 @@ pub struct SetExternalControlBindingRequest {
     pub control: ExternalControl,
     /// What it moves.
     #[schemars(
-        description = "What it moves: `{\"kind\": \"input\", \"node\": …, \"input\": …}`, the node by the `id` `graph` lists it under, at any level. `member` names one member of a bundle, and `component` one number of a vector, a color or a rectangle, such as `y`."
+        description = "What it moves: `{\"kind\": \"input\", \"node\": …, \"input\": …}`, the node by the `id` `graph` lists it under, at any level. `member` names one member of a bundle, and `component` one number of a vector, a color or a rectangle, such as `y`. Or a named action, `{\"kind\": \"action\", \"action\": \"jump\"}`: every Action node that carries the name."
     )]
     pub target: ExternalControlTarget,
     /// What a move or a press does.
     #[schemars(
-        description = "What a move or a press does: `follow`, the input is as far between `low` and `high` as the control is between its ends; `toggle`, each press changes it from one to the other; `hold`, it is `high` while the control is pressed; `fire`, each press fires a Trigger input."
+        description = "What a move or a press does: `follow`, the input is as far between `low` and `high` as the control is between its ends; `toggle`, each press changes it from one to the other; `hold`, it is `high` while the control is pressed; `fire`, each press fires a Trigger input. An action is pressed and let go by `hold`, pressed by one press and let go by the next by `toggle`, tapped by `fire`, and only pushed, from `low` to `high`, by `follow`."
     )]
     pub behavior: ExternalControlBehavior,
     /// The input's value at the control's low end.

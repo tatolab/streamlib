@@ -127,6 +127,25 @@ fn a_binding_no_control_could_move_is_refused() {
             ..a_knob_bound(1)
         },
         a_knob_bound(128),
+        ExternalControlBinding {
+            control: ExternalControl::Event {
+                name: " ".to_owned(),
+            },
+            ..a_knob_bound(1)
+        },
+        ExternalControlBinding {
+            target: ExternalControlTarget::Action {
+                action: String::new(),
+            },
+            ..a_knob_bound(1)
+        },
+        ExternalControlBinding {
+            target: ExternalControlTarget::Action {
+                action: "jump".to_owned(),
+            },
+            high: Some(true.into()),
+            ..a_knob_bound(1)
+        },
     ] {
         assert!(matches!(
             set(&mut repository, &refused),

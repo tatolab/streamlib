@@ -75,9 +75,21 @@ async fn bound(
     (node, input): (&str, &str),
     how: Value,
 ) -> Value {
+    let control = json!({ "kind": "osc", "address": address, "argument": 0 });
+    bound_to(served, project, control, (node, input), how).await
+}
+
+/// Bind `control` to the input `input` of `node`, answering what was saved.
+async fn bound_to(
+    served: &ControlServedWithAnMcpClient,
+    project: &ProjectWithGraphDocuments,
+    control: Value,
+    (node, input): (&str, &str),
+    how: Value,
+) -> Value {
     let mut request = json!({
         "project_directory": project.path(),
-        "control": { "kind": "osc", "address": address, "argument": 0 },
+        "control": control,
         "target": { "kind": "input", "node": node, "input": input },
     });
     request
@@ -266,4 +278,70 @@ async fn a_binding_says_why_its_input_does_not_follow_and_is_refused_when_it_doe
             .is_some_and(|words| words.contains("begins with `/`")),
         "{refused}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_and_an_event_reported_move_the_inputs_of_the_project_they_name() {
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_whose_main_comp_holds_a_mixer();
+    let (project_id, served) = engine
+        .the_comp_main_of_the_project_started_and_served(&project)
+        .await;
+    bound_to(
+        &served,
+        &project,
+        json!({ "kind": "key", "code": "KeyW" }),
+        (MIXER_NODE_UUID, "frame_width"),
+        json!({ "behavior": "hold", "low": 640, "high": 1920 }),
+    )
+    .await;
+    bound_to(
+        &served,
+        &project,
+        json!({ "kind": "event", "name": "goal" }),
+        (MIXER_NODE_UUID, "gain"),
+        json!({ "behavior": "follow", "low": 0.0, "high": 4.0 }),
+    )
+    .await;
+    every_binding_follows(&served, &project).await;
+
+    let report = async |project_id: &str, control: Value, position: f64| {
+        served
+            .control_call(
+                "report_external_control_move",
+                json!({ "project_id": project_id, "control": control, "position": position }),
+            )
+            .await
+    };
+    let w = |shift: bool| json!({ "kind": "key", "code": "KeyW", "shift": shift });
+    let goal = || json!({ "kind": "event", "name": "goal" });
+    for (control, position, input, reads) in [
+        (w(true), 1.0, "frame_width", json!(1920)),
+        (w(false), 0.0, "frame_width", json!(640)),
+        (goal(), 0.5, "gain", json!(2.0)),
+        (goal(), 1.0, "gain", json!(4.0)),
+    ] {
+        let taken = report(&project_id, control, position).await;
+        assert_eq!(taken["result"]["project_id"], project_id, "{taken}");
+        engine.the_mixer_reads(&project_id, input, reads).await;
+    }
+
+    for (named, control, position, why) in [
+        ("another", goal(), 1.0, "no project `another` is open"),
+        (&project_id, goal(), 1.5, "from 0 to 1"),
+        (
+            &project_id,
+            json!({ "kind": "osc", "address": "/fader" }),
+            1.0,
+            "hears MIDI controls and OSC messages itself",
+        ),
+    ] {
+        let refused = report(named, control, position).await;
+        assert!(
+            refused["error"]["message"]
+                .as_str()
+                .is_some_and(|words| words.contains(why)),
+            "{refused}"
+        );
+    }
 }

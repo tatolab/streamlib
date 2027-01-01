@@ -461,6 +461,9 @@ impl ControlOperationDispatcher {
                 .set_osc_listening(request)
                 .await
                 .map(ControlOperationAnswer::SetOscListening),
+            ControlOperationCall::ReportExternalControlMove(request) => self
+                .report_external_control_move(request)
+                .map(ControlOperationAnswer::ReportExternalControlMove),
             ControlOperationCall::ListOpenProjects(ListOpenProjectsRequest {}) => self
                 .list_open_projects()
                 .await

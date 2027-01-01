@@ -47,7 +47,8 @@ pub use external_control_wire_types::{
     DEFAULT_OSC_PORT, ExternalControl, ExternalControlBehavior, ExternalControlBinding,
     ExternalControlBindingListed, ExternalControlBindingTransactionToolResult,
     ExternalControlTarget, LearnExternalControlToolResult, ListExternalControlsToolResult,
-    MidiControlMessageKind, MidiDeviceOnTheWire, OscListeningOnTheWire, SetOscListeningToolResult,
+    MidiControlMessageKind, MidiDeviceOnTheWire, OscListeningOnTheWire,
+    ReportExternalControlMoveToolResult, SetOscListeningToolResult,
 };
 pub use finished_picture_wire_types::{
     FinishedPicturesOnTheWire, NodeOfOneTickOnTheWire, PicturesFinishedOnTheWire,

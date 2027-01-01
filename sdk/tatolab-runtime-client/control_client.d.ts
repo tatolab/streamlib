@@ -160,7 +160,7 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   learn_external_control(params?: ControlOperations["learn_external_control"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["learn_external_control"]["result"]>;
   /**
-   * Join a MIDI control or an OSC address to an input of a project.
+   * Join a MIDI control, an OSC address, a key or an event to an input or a named action.
    */
   set_external_control_binding(params: ControlOperations["set_external_control_binding"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_external_control_binding"]["result"]>;
   /**
@@ -171,6 +171,10 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    * Turn listening for OSC messages on or off.
    */
   set_osc_listening(params: ControlOperations["set_osc_listening"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_osc_listening"]["result"]>;
+  /**
+   * Press or let go of a key, or send an event, in one open project.
+   */
+  report_external_control_move(params: ControlOperations["report_external_control_move"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["report_external_control_move"]["result"]>;
   /**
    * List every project the runtime holds, by project id, with its location and state.
    */

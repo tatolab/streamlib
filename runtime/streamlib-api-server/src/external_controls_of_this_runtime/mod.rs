@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The one service that hears what a person moves or presses outside a project, whichever way it
-//! arrives: this machine's MIDI devices, and the OSC messages sent to the port a person turned on.
+//! arrives: this machine's MIDI devices, the OSC messages sent to the port a person turned on, and
+//! the keys and events a program reports over the local API.
 
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
@@ -24,6 +25,7 @@ use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+mod action_a_control_moves;
 mod bindings_of_the_open_projects;
 #[cfg(test)]
 mod bindings_tests;
@@ -32,6 +34,7 @@ mod input_a_control_moves;
 mod osc_listening;
 #[cfg(test)]
 mod tests;
+mod what_a_binding_moves;
 mod what_a_control_did;
 
 use bindings_of_the_open_projects::{
@@ -40,13 +43,6 @@ use bindings_of_the_open_projects::{
 use control_learned::ControlsBeingLearned;
 pub(crate) use osc_listening::OscListeningAsked;
 use osc_listening::{OscListening, OscNotListenedFor};
-
-/// Why no control can be learned.
-#[derive(Debug, thiserror::Error)]
-#[error(
-    "no control can be heard: OSC messages are not listened for, and no MIDI device can be read: {0}"
-)]
-pub(crate) struct NoControlCanBeHeard(MidiDevicesUnavailable);
 
 /// The MIDI devices, open only while something wants them heard, since on Windows an open device
 /// is kept from every other program.
@@ -185,31 +181,27 @@ impl ExternalControlsOfThisRuntime {
         Ok(osc.on_the_wire())
     }
 
-    /// The first control moved or pressed on purpose within `at_most`.
+    /// The first control moved or pressed on purpose within `at_most`, whichever way it arrives.
     pub(crate) async fn learn_a_control(
         self: &Arc<Self>,
         at_most: Duration,
-    ) -> Result<LearnExternalControlToolResult, NoControlCanBeHeard> {
+    ) -> LearnExternalControlToolResult {
         let mut learned = self.moves_heard.controls_being_learned.learn_one();
         let opens_the_devices = Arc::clone(self);
-        let midi_wanted = tokio::task::spawn_blocking(move || opens_the_devices.want_midi_heard())
+        let _midi_wanted = tokio::task::spawn_blocking(move || opens_the_devices.want_midi_heard())
             .await
-            .unwrap_or_else(|panicked| std::panic::resume_unwind(panicked.into_panic()));
-        if let Err(no_midi) = &midi_wanted
-            && !self.osc.lock().await.is_listening()
-        {
-            return Err(NoControlCanBeHeard(no_midi.clone()));
-        }
+            .unwrap_or_else(|panicked| std::panic::resume_unwind(panicked.into_panic()))
+            .inspect_err(|no_midi| tracing::debug!("No MIDI control can be learned: {no_midi}"));
         let learned = tokio::select! {
             learned = learned.learned() => learned,
             () = tokio::time::sleep(at_most) => None,
             () = self.local_api_stopping_token.cancelled() => None,
         };
-        Ok(learned.unwrap_or(LearnExternalControlToolResult {
+        learned.unwrap_or(LearnExternalControlToolResult {
             control: None,
             acted_as_a_button: false,
             sent: None,
-        }))
+        })
     }
 
     /// Hear the MIDI devices until the answer is dropped, which closes them once nothing else

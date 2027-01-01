@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The bindings of every open project, each moving its input as its control moves and showing the
+//! The bindings of every open project, each moving its input or its action as its control moves and showing the
 //! input's value back on a motor fader or a lit pad.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,7 +27,9 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 use uuid::Uuid;
 
-use super::input_a_control_moves::{InputAControlMoves, InputNamed, the_value_in};
+use super::action_a_control_moves::ACTION_INPUT;
+use super::input_a_control_moves::the_value_in;
+use super::what_a_binding_moves::WhatABindingMoves;
 use super::what_a_control_did::{WhoHoldsEachTarget, WhoPressesAControl, is_the_control_moved};
 use super::{ExternalControlsOfThisRuntime, MidiDevicesWantedHeard};
 
@@ -64,7 +66,7 @@ pub(super) enum HeardByTheBindings {
 /// One binding of an open project.
 struct BindingAtWork {
     saved: ExternalControlBinding,
-    input: Result<InputAControlMoves, String>,
+    moves: Result<WhatABindingMoves, String>,
     pressed_by: WhoPressesAControl,
     /// What the device was last told to show, or last said itself.
     shown: Option<MidiMessageBytes>,
@@ -79,7 +81,7 @@ impl BindingAtWork {
     fn of(saved: ExternalControlBinding) -> Self {
         Self {
             saved,
-            input: Err("the project's graph is not read yet".to_owned()),
+            moves: Err("the project's graph is not read yet".to_owned()),
             pressed_by: WhoPressesAControl::default(),
             shown: None,
             own_sets_unheard: 0,
@@ -89,27 +91,19 @@ impl BindingAtWork {
 
     fn find_what_it_moves(&mut self, graph: &Result<GraphOnTheWire, String>) {
         self.refused_because = None;
-        let graph = match graph {
-            Ok(graph) => graph,
-            Err(why) => {
-                self.input = Err(why.clone());
-                return;
-            }
+        self.moves = match graph {
+            Ok(graph) => WhatABindingMoves::find(&graph.nodes, &self.saved),
+            Err(why) => Err(why.clone()),
         };
-        self.input = InputAControlMoves::find(
-            &graph.nodes,
-            &self.saved,
-            the_input_named_by(&self.saved.target),
-        );
     }
 
-    /// Each value to set on the input, in order, now that its control `moved`, `held` holding who
+    /// Each value to set live, in order, now that its control `moved`, `held` holding who
     /// holds each target of its project.
     fn take_a_move(
         &mut self,
         moved: &ExternalControlMove,
         held: &mut WhoHoldsEachTarget,
-    ) -> Vec<Option<Value>> {
+    ) -> Vec<InputValueToSetLive> {
         let behavior = self.saved.behavior;
         let said = the_midi_message_showing(&moved.control, moved.position);
         if behavior == ExternalControlBehavior::Follow && said.is_some() && said == self.shown {
@@ -117,7 +111,7 @@ impl BindingAtWork {
             return Vec::new();
         }
         let did = self.pressed_by.what_it_did(&self.saved, moved, held);
-        let Ok(moves) = &mut self.input else {
+        let Ok(moves) = &mut self.moves else {
             return Vec::new();
         };
         let sets = moves.the_sets_after(behavior, did);
@@ -135,10 +129,10 @@ impl BindingAtWork {
     fn take_a_value_read(&mut self, value: Option<Value>) {
         self.own_sets_unheard = self.own_sets_unheard.saturating_sub(1);
         if self.own_sets_unheard == 0
-            && let Ok(moves) = &mut self.input
-            && value.is_some()
+            && let Ok(moves) = &mut self.moves
+            && let Some(value) = value
         {
-            moves.value = value;
+            moves.take_a_value_read(value);
         }
     }
 
@@ -154,25 +148,9 @@ impl BindingAtWork {
         if self.saved.behavior == ExternalControlBehavior::Fire {
             return None;
         }
-        let position = self.input.as_ref().ok()?.position_shown();
+        let position = self.moves.as_ref().ok()?.position_shown();
         let message = the_midi_message_showing(&self.saved.control, position)?;
         (self.shown.replace(message) != Some(message)).then(|| (device.clone(), message))
-    }
-}
-
-fn the_input_named_by(target: &ExternalControlTarget) -> InputNamed<'_> {
-    match target {
-        ExternalControlTarget::Input {
-            node,
-            input,
-            member,
-            component,
-        } => InputNamed {
-            node: *node,
-            input,
-            member: member.as_deref(),
-            component: component.as_deref(),
-        },
     }
 }
 
@@ -222,7 +200,7 @@ impl BindingsOfTheOpenProjects {
         match at_work {
             None => Some("the project is not open, or the binding was saved only now".to_owned()),
             Some(at_work) => at_work
-                .input
+                .moves
                 .as_ref()
                 .err()
                 .or(at_work.refused_because.as_ref())
@@ -288,19 +266,26 @@ impl WhatMovesTheBoundInputs {
                 member,
                 value,
             } => {
-                let mut bindings = self.bindings.lock();
-                for at_work in bindings
+                let mut moves_an_action = false;
+                for at_work in self
+                    .bindings
+                    .lock()
                     .projects
                     .get_mut(&project_id)
                     .into_iter()
                     .flat_map(|open| &mut open.bindings)
                 {
-                    let named = the_input_named_by(&at_work.saved.target);
-                    if (named.node, named.input, named.member)
-                        == (node, input.as_str(), member.as_deref())
-                    {
+                    moves_an_action |=
+                        matches!(at_work.saved.target, ExternalControlTarget::Action { .. });
+                    if at_work.moves.as_ref().is_ok_and(|moves| {
+                        moves.holds_its_value_in(node, &input, member.as_deref())
+                    }) {
                         at_work.take_a_value_read(value.clone());
                     }
+                }
+                if moves_an_action && input == ACTION_INPUT {
+                    // A node may carry another action now.
+                    self.find_what_each_binding_moves(&project_id)?;
                 }
             }
             HeardByTheBindings::TheOpenProjectsChanged => self.read_the_open_projects()?,
@@ -351,7 +336,7 @@ impl WhatMovesTheBoundInputs {
                     continue;
                 }
                 for (place, at_work) in open.bindings.iter_mut().enumerate() {
-                    if !is_the_control_moved(&at_work.saved.control, &moved.control) {
+                    if !is_the_control_moved(&at_work.saved.control, moved) {
                         continue;
                     }
                     let sets = at_work.take_a_move(moved, &mut open.held);
@@ -359,27 +344,21 @@ impl WhatMovesTheBoundInputs {
                         ExternalControlBehavior::Follow => WhetherALaterValueReplacesIt::Yes,
                         _ => WhetherALaterValueReplacesIt::No,
                     };
-                    let named = the_input_named_by(&at_work.saved.target);
-                    presses.extend(sets.into_iter().map(|value| {
-                        (
-                            project_id.clone(),
-                            InputValueToSetLive {
-                                node: named.node,
-                                input: named.input.to_owned(),
-                                member: named.member.map(str::to_owned),
-                                value,
-                            },
-                            place,
-                            replaced,
-                        )
-                    }));
+                    presses.extend(
+                        sets.into_iter()
+                            .map(|set| (project_id.clone(), set, place, replaced)),
+                    );
                 }
             }
         }
         for (project_id, set, place, replaced) in presses {
             let waiting = values_to_set.entry(project_id.clone()).or_default();
             let on_the_same_input = waiting.sets.iter().position(|(before, ..)| {
-                before.node == set.node && before.input == set.input && before.member == set.member
+                let both_fire = before.value.is_none() && set.value.is_none();
+                // One transaction's fires are made at one time, and a press after a release is
+                // another.
+                before.node == set.node
+                    && (both_fire || (before.input == set.input && before.member == set.member))
             });
             if let Some(before) = on_the_same_input {
                 let both_replaced = replaced == WhetherALaterValueReplacesIt::Yes
@@ -436,11 +415,22 @@ impl WhatMovesTheBoundInputs {
         let Some(open) = bindings.projects.get_mut(project_id) else {
             return Some(());
         };
-        for (place, refused_because) in places.into_iter().zip(refused) {
-            if let Some(at_work) = open.bindings.get_mut(place) {
-                at_work.own_sets_unheard += usize::from(refused_because.is_none());
-                at_work.refused_because = refused_because;
+        for place in &places {
+            if let Some(at_work) = open.bindings.get_mut(*place) {
+                at_work.refused_because = None;
             }
+        }
+        for ((set, place), refused_because) in sets.iter().zip(places).zip(refused) {
+            let Some(at_work) = open.bindings.get_mut(place) else {
+                continue;
+            };
+            let is_announced_back = refused_because.is_none()
+                && at_work.moves.as_ref().is_ok_and(|moves| {
+                    moves.holds_its_value_in(set.node, &set.input, set.member.as_deref())
+                });
+            at_work.own_sets_unheard += usize::from(is_announced_back);
+            // One binding of an action makes many sets, and any refused is told.
+            at_work.refused_because = at_work.refused_because.take().or(refused_because);
         }
         Some(())
     }
@@ -746,9 +736,26 @@ mod tests {
             ..a_binding(behavior)
         };
         BindingAtWork {
-            input: the_input(json!({ "type": "float" }), json!(0.0), None, &saved),
+            moves: the_float_it_moves(&saved),
             ..BindingAtWork::of(saved)
         }
+    }
+
+    fn the_float_it_moves(saved: &ExternalControlBinding) -> Result<WhatABindingMoves, String> {
+        let ExternalControlTarget::Input { node, input, .. } = &saved.target else {
+            panic!("{saved:?} moves no input");
+        };
+        Ok(WhatABindingMoves::Input {
+            node: *node,
+            input: input.clone(),
+            member: None,
+            moves: Box::new(the_input(
+                json!({ "type": "float" }),
+                json!(0.0),
+                None,
+                saved,
+            )?),
+        })
     }
 
     fn the_last_byte_shown(at_work: &mut BindingAtWork) -> Option<u8> {

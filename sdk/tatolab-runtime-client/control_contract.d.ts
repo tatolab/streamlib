@@ -2885,6 +2885,7 @@ export interface ExternalControlBindingListed {
   control_high?: number | null;
   /**
    * Whether its control can be heard now: its MIDI device is connected, or OSC is listened for.
+   * A key and an event always can, from the program that reports them.
    */
   control_is_heard: boolean;
   /**
@@ -2925,6 +2926,35 @@ export type ExternalControl = ({
    */
   argument?: number;
   kind: "osc";
+} | {
+  /**
+   * Where the key is on the keyboard, whatever it types there, as `KeyboardEvent.code`
+   * names it, such as `Space`, `KeyW` or `ArrowUp`.
+   */
+  code: string;
+  /**
+   * Whether Ctrl is held.
+   */
+  ctrl?: boolean;
+  /**
+   * Whether Shift is held.
+   */
+  shift?: boolean;
+  /**
+   * Whether Alt, or Option on macOS, is held.
+   */
+  alt?: boolean;
+  /**
+   * Whether Command on macOS, or the Windows key, is held.
+   */
+  meta?: boolean;
+  kind: "key";
+} | {
+  /**
+   * Its name, such as `goal`.
+   */
+  name: string;
+  kind: "event";
 };
 
 /**
@@ -2954,10 +2984,17 @@ export type ExternalControlTarget = ({
    */
   component?: string | null;
   kind: "input";
-});
+}) | {
+  /**
+   * The action's name, such as `jump`.
+   */
+  action: string;
+  kind: "action";
+};
 
 /**
- * What a binding does as its control moves.
+ * What a binding does as its control moves. An action is pressed where an input would be set to
+ * `high`, and let go where it would be set to `low`.
  */
 export type ExternalControlBehavior = "follow" | "toggle" | "hold" | "fire";
 
@@ -3006,11 +3043,11 @@ export interface SetExternalControlBindingRequest {
    */
   control: ExternalControl;
   /**
-   * What it moves: `{"kind": "input", "node": …, "input": …}`, the node by the `id` `graph` lists it under, at any level. `member` names one member of a bundle, and `component` one number of a vector, a color or a rectangle, such as `y`.
+   * What it moves: `{"kind": "input", "node": …, "input": …}`, the node by the `id` `graph` lists it under, at any level. `member` names one member of a bundle, and `component` one number of a vector, a color or a rectangle, such as `y`. Or a named action, `{"kind": "action", "action": "jump"}`: every Action node that carries the name.
    */
   target: ExternalControlTarget;
   /**
-   * What a move or a press does: `follow`, the input is as far between `low` and `high` as the control is between its ends; `toggle`, each press changes it from one to the other; `hold`, it is `high` while the control is pressed; `fire`, each press fires a Trigger input.
+   * What a move or a press does: `follow`, the input is as far between `low` and `high` as the control is between its ends; `toggle`, each press changes it from one to the other; `hold`, it is `high` while the control is pressed; `fire`, each press fires a Trigger input. An action is pressed and let go by `hold`, pressed by one press and let go by the next by `toggle`, tapped by `fire`, and only pushed, from `low` to `high`, by `follow`.
    */
   behavior: ExternalControlBehavior;
   /**
@@ -3146,6 +3183,38 @@ export interface SetOscListeningToolResult {
    * Whether and where OSC messages are listened for now.
    */
   osc: OscListeningOnTheWire;
+}
+
+/**
+ * `report_external_control_move`'s params.
+ */
+export interface ReportExternalControlMoveRequest {
+  /**
+   * The open project this call is about, by the project id `list_open_projects` and `graph` report. A project not open is refused naming the open ones.
+   */
+  project_id: string;
+  /**
+   * The key or the event: `{"kind": "key", "code": "KeyW", "shift": true}` with the modifiers held now, or `{"kind": "event", "name": "goal"}`.
+   */
+  control: ExternalControl;
+  /**
+   * From 0 to 1, 1 when absent: a key is 1 as it is pressed and 0 as it is let go. An event is a press each time, and its number is how far it pushes what `follow`s it.
+   */
+  position?: number | null;
+  /**
+   * Who or what moved it, by a name that stays the same from a press to its release, so one person letting go ends no other's hold; absent, someone at this computer.
+   */
+  source?: string | null;
+}
+
+/**
+ * The result of `report_external_control_move`.
+ */
+export interface ReportExternalControlMoveToolResult {
+  /**
+   * The project the move was taken for.
+   */
+  project_id: string;
 }
 
 /**
@@ -10573,6 +10642,8 @@ export interface ControlContractComponents {
   RemoveExternalControlBindingRequest: RemoveExternalControlBindingRequest;
   SetOscListeningRequest: SetOscListeningRequest;
   SetOscListeningToolResult: SetOscListeningToolResult;
+  ReportExternalControlMoveRequest: ReportExternalControlMoveRequest;
+  ReportExternalControlMoveToolResult: ReportExternalControlMoveToolResult;
   ListOpenProjectsRequest: ListOpenProjectsRequest;
   ListOpenProjectsToolResult: ListOpenProjectsToolResult;
   ListOpenProjectsToolResultProject: ListOpenProjectsToolResultProject;
@@ -11315,7 +11386,7 @@ export interface ControlOperations {
   /**
    * Wait for a person to move a control, and answer which one it was.
    *
-   * Ask the person to turn a knob, move a fader or press a pad or a button, then call this: it answers the first `control` moved or pressed within `seconds`, `null` when none was. A knob or a fader is answered once it has moved a little, so one that only trembles is not. OSC messages are heard only once `set_osc_listening` turned them on. Nothing is changed. Refused when no MIDI device can be read and OSC is not listened for.
+   * Ask the person to turn a knob, move a fader or press a pad or a button, then call this: it answers the first `control` moved or pressed within `seconds`, `null` when none was. A knob or a fader is answered once it has moved a little, so one that only trembles is not. OSC messages are heard only once `set_osc_listening` turned them on, and a key or an event once a program reports it with `report_external_control_move`, as Studio does for its keys. Nothing is changed. Nothing is heard from a MIDI device while `list_external_controls` says why MIDI is unavailable.
    *
    * Since contract version 7, experimental.
    */
@@ -11324,9 +11395,9 @@ export interface ControlOperations {
     result: LearnExternalControlToolResult;
   };
   /**
-   * Join a MIDI control or an OSC address to an input of a project.
+   * Join a MIDI control, an OSC address, a key or an event to an input or a named action.
    *
-   * Join a control to an input, saved in the project as one transaction that undo reverses, and working as soon as the project is open. Take `control` from `learn_external_control`. A knob or a fader suits `follow`, a button or a pad `toggle`, `hold` or `fire`. Setting a binding again under its UUID replaces it whole. One control may have many bindings, and one input many. A binding whose node or input the project no longer has is kept and moves nothing, and `list_external_controls` says so in `input_does_not_follow_because`; an input a wire feeds and a setting its node reads only as it starts do not follow. Each move is a live value, never saved. Answers the `binding` as the project saves it, with the `transaction` and the `commit`. Refused for a control there is none of, such as a MIDI channel 17.
+   * Join a control to an input or a named action, saved in the project as one transaction that undo reverses, and working as soon as the project is open. Take `control` from `learn_external_control`, or name a key or an event yourself. An action, such as `jump`, reaches every Action node that carries its name, so the graph is built on what a control means and the control can change. A knob or a fader suits `follow`, a button or a pad `toggle`, `hold` or `fire`. Setting a binding again under its UUID replaces it whole. One control may have many bindings, and one input many. A binding whose node or input the project no longer has is kept and moves nothing, and `list_external_controls` says so in `input_does_not_follow_because`; an input a wire feeds and a setting its node reads only as it starts do not follow. Each move is a live value, never saved. Answers the `binding` as the project saves it, with the `transaction` and the `commit`. Refused for a control there is none of, such as a MIDI channel 17, and for an action or an event with no name.
    *
    * Since contract version 7, experimental.
    */
@@ -11355,6 +11426,17 @@ export interface ControlOperations {
   set_osc_listening: {
     params: SetOscListeningRequest;
     result: SetOscListeningToolResult;
+  };
+  /**
+   * Press or let go of a key, or send an event, in one open project.
+   *
+   * Tell an open project that a key was pressed or let go, or that an event happened, such as a goal in a game. It moves what the project's bindings join to that `control`, as a MIDI control does, and answers each `learn_external_control` waiting. Report a key once with `position` 1 as it is pressed, never as it repeats, and once with 0 as it is let go; one never let go stays held. An event is sent once each time it happens. On one connection reports are taken in the order sent. Each move is a live value, never saved. Answers once it is taken, whether or not anything is joined to the control. Refused for a project that is not open, for a `position` outside 0 to 1, and for a MIDI control or an OSC address, which the runtime hears itself.
+   *
+   * Since contract version 7, experimental.
+   */
+  report_external_control_move: {
+    params: ReportExternalControlMoveRequest;
+    result: ReportExternalControlMoveToolResult;
   };
   /**
    * List every project the runtime holds, by project id, with its location and state.
@@ -12309,7 +12391,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 55;
+export declare const CONTROL_CONTRACT_REVISION: 56;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];
