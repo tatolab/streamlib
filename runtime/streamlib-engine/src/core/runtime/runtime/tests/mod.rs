@@ -29,6 +29,7 @@ mod a_source_swapped_in_one_edit_tests;
 mod a_start_refused_for_each_cause_tests;
 mod a_start_whose_wiring_fails_tests;
 mod loaded_projects_shutdown_and_wait_tests;
+mod only_the_wired_node_waits_for_a_slow_source_tests;
 mod runner_construction_and_description_tests;
 mod surface_share_service_tests;
 mod threads_ended_projects_abandoned_tests;
