@@ -202,6 +202,11 @@ fn prims_moved_again_by_the_next_override_layer_stand_where_a_stage_opened_with_
             ),
         )
     };
+    let turned_the_other_way = TURNED.replace(
+        "\"xformOp:translate\", \"xformOp:rotateXYZ\"",
+        "\"xformOp:rotateXYZ\", \"xformOp:translate\"",
+    );
+    assert_ne!(turned_the_other_way, TURNED);
     let in_turn = [
         (of("Bench", AT_TWO), true),
         (of("Bench", "double3 xformOp:translate = (3, 0, 0)"), true),
@@ -211,6 +216,8 @@ fn prims_moved_again_by_the_next_override_layer_stand_where_a_stage_opened_with_
         (with_the_cup(4, 2), false),
         (with_the_cup(5, 2), true),
         (of("Bench", TURNED), true),
+        // The same operations, applied the other way around.
+        (of("Bench", &turned_the_other_way), true),
     ];
     for (overrides, is_drawn) in in_turn {
         let moved = (stage.prims_alone_moved_by_overrides(&overrides))
