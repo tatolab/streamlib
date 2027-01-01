@@ -342,11 +342,11 @@ impl<S: TakeStorage> WritingATake<S> {
         let Some(file) = &mut self.file else {
             return Ok(());
         };
-        if !keyframe && !file.comes_after_the_last_picture(timestamp_ns) {
+        if !keyframe && file.is_earlier_than_the_last_picture(timestamp_ns) {
             self.awaits_a_keyframe = true;
             self.shared.lock().notices.push(TakeNotice::Warn(
-                "a picture is stamped no later than the one before it; the take goes on in a new \
-                 file from the next keyframe"
+                "the project's time went back; the take goes on in a new file from the next \
+                 keyframe"
                     .to_string(),
             ));
             return Ok(());

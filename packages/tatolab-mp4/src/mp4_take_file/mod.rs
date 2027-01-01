@@ -30,6 +30,8 @@ use samples_of_a_track::{SampleAwaitingItsFragment, SamplesOfATrack};
 const TICKS_A_SECOND: u32 = 90_000;
 /// How much of the show one fragment holds, and so the most a crash loses.
 const TICKS_OF_A_FRAGMENT: u64 = TICKS_A_SECOND as u64;
+/// The most pictures one fragment holds, which end it while the project's time is held.
+const MOST_PICTURES_OF_A_FRAGMENT: usize = 120;
 /// How long a picture is shown when no other says: one picture of a take of 30 a second.
 const TICKS_OF_A_LONE_PICTURE: u32 = TICKS_A_SECOND / 30;
 
@@ -60,6 +62,7 @@ pub struct Mp4TakeFile<S: TakeStorage> {
     video: VideoTrackDescription,
     pictures: SamplesOfATrack,
     started_at_ns: i64,
+    last_timestamp_ns: i64,
     picture_awaiting_its_duration: Option<PictureAwaitingItsDuration>,
     duration_of_the_last_picture: u32,
     /// Where the `free` box that becomes the `mdat` stands, once the header is written.
@@ -87,6 +90,7 @@ impl<S: TakeStorage> Mp4TakeFile<S> {
             video,
             pictures: SamplesOfATrack::default(),
             started_at_ns,
+            last_timestamp_ns: started_at_ns,
             picture_awaiting_its_duration: None,
             duration_of_the_last_picture: TICKS_OF_A_LONE_PICTURE,
             fragments_start_at: None,
@@ -98,27 +102,28 @@ impl<S: TakeStorage> Mp4TakeFile<S> {
 
     /// Whether a keyframe of `video`, stamped `timestamp_ns`, goes on in this file.
     pub fn goes_on_with(&self, video: &VideoTrackDescription, timestamp_ns: i64) -> bool {
-        self.video == *video && self.comes_after_the_last_picture(timestamp_ns)
+        self.video == *video && !self.is_earlier_than_the_last_picture(timestamp_ns)
     }
 
-    /// Whether a picture stamped `timestamp_ns` is later than every one in the file.
-    pub fn comes_after_the_last_picture(&self, timestamp_ns: i64) -> bool {
-        self.picture_awaiting_its_duration
-            .as_ref()
-            .is_none_or(|last| self.ticks_into_the_take(timestamp_ns) > last.shown_at as i64)
+    /// Whether a picture stamped `timestamp_ns` goes back behind the last one.
+    pub fn is_earlier_than_the_last_picture(&self, timestamp_ns: i64) -> bool {
+        timestamp_ns < self.last_timestamp_ns
     }
 
-    /// Add a picture later than the last, an MP4 sample.
+    /// Add a picture no earlier than the last, an MP4 sample. While the project's time is held
+    /// every picture has one stamp, and each is shown for the least an MP4 states, so the take
+    /// stands still with it.
     pub fn add_picture(
         &mut self,
         sample: Vec<u8>,
         timestamp_ns: i64,
         keyframe: bool,
     ) -> io::Result<()> {
-        let shown_at = self.ticks_into_the_take(timestamp_ns).max(0) as u64;
+        let mut shown_at = self.ticks_into_the_take(timestamp_ns).max(0) as u64;
+        self.last_timestamp_ns = timestamp_ns;
         if let Some(last) = self.picture_awaiting_its_duration.take() {
-            let duration =
-                u32::try_from(shown_at.saturating_sub(last.shown_at).max(1)).unwrap_or(u32::MAX);
+            shown_at = shown_at.max(last.shown_at + 1);
+            let duration = u32::try_from(shown_at - last.shown_at).unwrap_or(u32::MAX);
             self.add_picture_lasting(last, duration);
         }
         self.picture_awaiting_its_duration = Some(PictureAwaitingItsDuration {
@@ -126,7 +131,9 @@ impl<S: TakeStorage> Mp4TakeFile<S> {
             shown_at,
             keyframe,
         });
-        if self.pictures.duration_awaiting_a_fragment() >= TICKS_OF_A_FRAGMENT {
+        if self.pictures.duration_awaiting_a_fragment() >= TICKS_OF_A_FRAGMENT
+            || self.pictures.awaiting_a_fragment().len() >= MOST_PICTURES_OF_A_FRAGMENT
+        {
             self.write_what_waits()?;
         }
         Ok(())

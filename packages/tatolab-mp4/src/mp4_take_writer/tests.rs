@@ -93,6 +93,40 @@ fn another_codec_or_a_clock_set_back_goes_on_in_a_new_file() {
 }
 
 #[test]
+fn a_take_stands_still_while_the_projects_time_is_held_and_goes_on_in_the_same_file() {
+    let storage = TakeStorageInMemory::default();
+    let writer = writer_into(vec![storage.clone()], usize::MAX);
+    let held_at_ns = 3_000_000_000;
+    for picture in encoded_test_source(VideoCodecElementaryStream::H264, 0) {
+        writer.write(picture, WhenTheDiskIsBehind::Wait);
+    }
+    for mut picture in encoded_test_source(VideoCodecElementaryStream::H264, held_at_ns) {
+        picture.timestamp_ns = held_at_ns;
+        writer.write(picture, WhenTheDiskIsBehind::Wait);
+    }
+    for mut picture in encoded_test_source(VideoCodecElementaryStream::H264, held_at_ns) {
+        picture.timestamp_ns = held_at_ns;
+        writer.write(picture, WhenTheDiskIsBehind::Wait);
+    }
+    wait_until("put a held picture on the disk", || {
+        pictures_in(&storage) > PICTURES + 1
+    });
+    for picture in encoded_test_source(VideoCodecElementaryStream::H264, held_at_ns + 33_333_333) {
+        writer.write(picture, WhenTheDiskIsBehind::Wait);
+    }
+    writer.close();
+
+    let played = play(&storage.bytes()).pictures;
+    assert_eq!(played.len(), 4 * PICTURES);
+    assert_eq!(played[PICTURES].shown_at_ticks, 3 * 90_000);
+    assert_eq!(
+        played[3 * PICTURES - 1].shown_at_ticks,
+        3 * 90_000 + 2 * PICTURES as u64 - 1
+    );
+    assert_eq!(played[3 * PICTURES].shown_at_ticks, 3 * 90_000 + 2_999);
+}
+
+#[test]
 fn a_slow_disk_never_holds_the_show_up_and_the_take_goes_on_at_a_keyframe() {
     let storage = TakeStorageInMemory::default();
     let pictures = encoded_test_source(VideoCodecElementaryStream::H264, 0);
