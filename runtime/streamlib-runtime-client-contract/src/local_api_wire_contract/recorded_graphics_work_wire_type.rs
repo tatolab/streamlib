@@ -66,12 +66,13 @@ pub struct WorkOfAGraphicsPass {
     pub structure_bytes: Option<u64>,
     /// How many of the boxes around its placed meshes 1000 points lie in, spread evenly over the box
     /// around them all: 2000 where a point lies in two on average. A mesh that bends counts by its box
-    /// at rest. Absent where the node that built the structure said no boxes.
+    /// as it was bent when the structure was built. Absent where the node that built the structure said
+    /// no boxes, and where the box around them all is flat.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub structure_boxes_around_1000_points: Option<u64>,
     /// How many of those boxes 1000 lines through the box around them all pass through, spread evenly
     /// over every place and direction, were nothing in their way. A flat mesh, whose box holds no
-    /// point, counts here. Absent as the one before it is.
+    /// point, counts here. Absent where the node that built the structure said no boxes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub structure_boxes_met_by_1000_rays: Option<u64>,
     /// How many bytes it copied from memory the processor writes into the card's own. What a node

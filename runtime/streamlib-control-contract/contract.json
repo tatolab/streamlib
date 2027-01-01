@@ -13521,7 +13521,7 @@
             ],
             "format": "uint64",
             "minimum": 0,
-            "description": "How many of the boxes around its placed meshes 1000 points lie in, spread evenly over the box\naround them all: 2000 where a point lies in two on average. A mesh that bends counts by its box\nat rest. Absent where the node that built the structure said no boxes."
+            "description": "How many of the boxes around its placed meshes 1000 points lie in, spread evenly over the box\naround them all: 2000 where a point lies in two on average. A mesh that bends counts by its box\nas it was bent when the structure was built. Absent where the node that built the structure said\nno boxes, and where the box around them all is flat."
           },
           "structure_boxes_met_by_1000_rays": {
             "type": [
@@ -13530,7 +13530,7 @@
             ],
             "format": "uint64",
             "minimum": 0,
-            "description": "How many of those boxes 1000 lines through the box around them all pass through, spread evenly\nover every place and direction, were nothing in their way. A flat mesh, whose box holds no\npoint, counts here. Absent as the one before it is."
+            "description": "How many of those boxes 1000 lines through the box around them all pass through, spread evenly\nover every place and direction, were nothing in their way. A flat mesh, whose box holds no\npoint, counts here. Absent where the node that built the structure said no boxes."
           },
           "bytes_uploaded": {
             "type": [
