@@ -433,12 +433,13 @@ def lay_out_the_frame(
         )
         surface_draw_arguments = {**scene_draw_arguments, "shading_rates": parts.shading_rates.rates}
     parts.materialx_values.begin_a_frame()
-    parts.materialx.surfaces.values_built_in.every_face_is_traced = traces and parts.traced.shadows.finds_every_shadow
+    parts.materialx.surfaces.values_built_in.every_face_is_traced = False
     surface_passes = with_wired_values_per_frame(
         surfaces.passes(
             gpu, surface_draw_arguments, targets, whole, color_constants, {**frame.lit_by, **found_ahead}, view[1],
             copies.of_each_object, targets[NEARNESS_BEHIND_THE_GLASS if surfaces.some_glass_hides_its_depth else NEARNESS],
             cards_laid_over(kernels.color, targets, whole, laid_over_constants, scene_draw_arguments),
+            (parts.traced.landing.landing({**scene_bindings, **found_ahead, **parts.traced.shadows.seen}, targets, constants),) if traces else (),
         ),
         parts.materialx_values,
     )
@@ -518,6 +519,7 @@ def lay_out_the_frame(
         *copies.with_the_copies(
             color_pass(kernels.color, targets, whole, color_constants, {**scene_draw_arguments, **frame.in_view})
         ),
+        parts.traced.landing.leaving_nothing(targets, whole),
         *surface_passes,
         *haze_passes,
         *anti_aliasing_passes,

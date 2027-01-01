@@ -82,6 +82,7 @@ from .scene_render_surface_shaders import (
     values_of_a_surface,
     within_the_images,
 )
+from .scene_render_lamps_landing import LEFT_FORMATS, LEFT_SCATTERED_TARGET
 from .scene_render_targets import COLOR_BLEND
 from .scene_render_values_built_in import ValuesBuiltIn
 
@@ -163,6 +164,7 @@ class Surfaces:
         self._requests: "dict[tuple[SurfaceKind, int], Any]" = {}
         self._asked_at: "dict[SurfaceKind, float]" = {}
         self._failed: "set[SurfaceKind]" = set()
+        self._leaves: "dict[SurfaceKind, bool]" = {}
         self._alike = DocumentsAlike()
         self.behind_the_glass, self.far_sides = LightBehindTheGlass(), far_sides
         self.values_built_in = ValuesBuiltIn(
@@ -415,12 +417,22 @@ class Surfaces:
         }
         samplers = {name: sampler for name, sampler in self._kernel_arguments["samplers"].items() if name not in unread}
         return {
-            "color_attachment_formats": COLOR_PASS_OUTPUT_FORMATS if kind.see_through else [HDR_COLOR_FORMAT],
+            "color_attachment_formats": COLOR_PASS_OUTPUT_FORMATS if kind.see_through else [HDR_COLOR_FORMAT, *(LEFT_FORMATS.values() if self.leaves_its_lamps(kind) else ())],
             "label": f"materialx {kind.named}{' see-through' if kind.see_through else ''}{f' {number + 1}' if number else ''}",
             **self._kernel_arguments,
             "samplers": samplers,
             **({"color_blend": COLOR_BLEND} if kind.see_through else {}),
         }
+
+    def leaves_its_lamps(self, kind: SurfaceKind) -> bool:
+        """Whether the surfaces of `kind` leave the lamps' light to the pass that lands it."""
+        if kind.see_through or isinstance(kind.shader, Matte):
+            return False
+        known = self._leaves.get(kind)
+        if known is None:
+            fragment = surface_fragment(kind, self.shader(kind), self._bindings)
+            known = self._leaves[kind] = LEFT_SCATTERED_TARGET in fragment
+        return known
 
     def _fail(self, kind: SurfaceKind, failure: object) -> None:
         self._failed.add(kind)
@@ -672,6 +684,7 @@ class SurfacesSeen:
         copies: "Mapping[int, CopiesOfAnObject]",
         nearness_behind_the_glass: Any,
         cards_laid_over: CardsLaidOver,
+        after_the_opaque: "tuple[FramePass, ...]" = (),
     ) -> "list[FramePass]":
         """The draws `plan` planned, over `targets`' color at its depth, seen from `eye`: those of
         opaque surfaces, then those of the solid parts of cut-out ones, which hide what is behind them,
@@ -737,7 +750,7 @@ class SurfacesSeen:
         if len(made_from) != len(self._solid_parts[0]) or not all(map(is_, made_from, self._solid_parts[0])):
             self._solid_parts = (made_from, self._surfaces.cut_outs.passes(cut_out, targets))
         far_sides = self._far_sides_in(taken, first_index)
-        return [*opaque, *self._solid_parts[1], *far_sides, *(drawn for turn in laid_over for drawn in turn)]
+        return [*opaque, *after_the_opaque, *self._solid_parts[1], *far_sides, *(drawn for turn in laid_over for drawn in turn)]
 
     def _far_sides_in(self, taken: _TakenByEveryDraw, first_index: int) -> "list[FramePass]":
         """The pass drawing the far sides of the glass, from `first_index` of the index buffer; none
@@ -805,7 +818,7 @@ class SurfacesSeen:
         """What every draw takes this frame: what it took the frame before where nothing of it changed,
         but for what a choice chooses, so that passes made with it hold."""
         kinds = {draw.kind for draw in (*self._draws, *self._laid_over.values())}
-        names = {HDR_COLOR, DEPTH_ATTACHMENT}
+        names = {HDR_COLOR, DEPTH_ATTACHMENT, *LEFT_FORMATS}
         if any(kind.see_through for kind in kinds):
             names |= {SHOWN_AS_IT_ARRIVES, VIDEO_LIGHT}
         glass = any(kind.draws_glass for kind in kinds)
@@ -858,7 +871,7 @@ class SurfacesSeen:
             if held_by not in self._values_of_draws:
                 self._values_of_draws[held_by] = self._values(draw)
             bindings[PIXEL_UNIFORM_BUFFER] = self._values_of_draws[held_by]
-        arguments = self._arguments(taken, bindings, indices, in_view, draw.kind.see_through)
+        arguments = self._arguments(taken, bindings, indices, in_view, draw.kind.see_through, self._surfaces.leaves_its_lamps(draw.kind))
         if draw.copies_of is not None:
             arguments["draw_counts"] = Counts({})
         elif draw.place is not None:
@@ -879,12 +892,13 @@ class SurfacesSeen:
         indices: "tuple[int, int]",
         in_view: "dict[str, Any] | None",
         see_through: bool,
+        leaves_its_lamps: bool = False,
     ) -> "dict[str, Any]":
         """What a pass drawing `indices` of the index buffer, from the first so many, is drawn with,
         binding `bindings`: the ranges of them `in_view` alone, or all of them for `None`."""
         first_index, index_count = indices
         # A see-through surface hides as much of a card's video behind it as of the light.
-        drawn_into = [HDR_COLOR, *((SHOWN_AS_IT_ARRIVES, VIDEO_LIGHT) if see_through else ())]
+        drawn_into = [HDR_COLOR, *((SHOWN_AS_IT_ARRIVES, VIDEO_LIGHT) if see_through else LEFT_FORMATS if leaves_its_lamps else ())]
         color_targets = [taken.targets[name] for name in drawn_into]
         return {
             **{name: value for name, value in taken.arguments.items() if name != "shading_rates" or not see_through},

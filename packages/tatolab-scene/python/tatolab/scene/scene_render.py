@@ -58,6 +58,7 @@ from tatolab.sdk.color_config import DEFAULT_DISPLAY, DEFAULT_VIEW
 from . import _native
 from .light import linear_light_of
 from .scene_render_area_lights import AreaLightTable
+from .scene_render_lamps_landing import LEFT_TARGETS
 from .scene_render_lights_at_hand import LightsAtHand
 from .scene_render_haze import HAZE_COLOR_DESCRIPTION, HAZE_DESCRIPTION, Haze
 from .scene_render_images import IMAGE_SAMPLERS, IMAGES_BINDING, ImageKernels, drawn_without
@@ -496,7 +497,7 @@ def SceneRender(
         BEHIND_THE_GLASS: light_targets[HDR_COLOR],
         SHOWN_BEHIND_THE_GLASS: light_targets[SHOWN_AS_IT_ARRIVES],
     }
-    editor_targets = PassTargets({**light_targets, **behind_the_glass})
+    editor_targets = PassTargets({**light_targets, **behind_the_glass, **LEFT_TARGETS})
     # The stage camera's picture adds the depth and normals pass's targets, its nearness copied out
     # as `depth`: held by its frame program at the picture's size, ahead of every part's.
     frame_targets = ProgramTargets(
@@ -509,6 +510,7 @@ def SceneRender(
             SHOWN_AS_IT_ARRIVES: light_targets[SHOWN_AS_IT_ARRIVES],
             VIDEO_LIGHT: light_targets[VIDEO_LIGHT],
             CARD_LIGHT: (CARD_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
+            **LEFT_TARGETS,
             **behind_the_glass,
             NEARNESS_BEHIND_THE_GLASS: (DEPTH_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE),
         },

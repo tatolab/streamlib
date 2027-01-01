@@ -16,6 +16,7 @@ from .scene_render_particles_covered import covered_kernel
 from .scene_render_traced_bounce import TracedBounce
 from .scene_render_traced_reflections import TracedReflections
 from .scene_render_traced_scene import TRACED_USAGE, TracedScene
+from .scene_render_lamps_landing import LampsLanding
 from .scene_render_traced_shadows import TracedShadows
 from .scene_render_traced_surfaces import TracedSurfaces
 
@@ -28,6 +29,7 @@ class TracedLight:
         limited access `frame_gpu`, which alone creates them."""
         self._scene = TracedScene()
         self.shadows = TracedShadows(gpu, frame_gpu, self._scene)
+        self.landing = LampsLanding(gpu)
         self.bounce = TracedBounce(gpu, frame_gpu)
         self.reflections = TracedReflections(gpu, frame_gpu)
         #: The kernel finding what something stands over of the particles that fall; `None` where no rays are traced.

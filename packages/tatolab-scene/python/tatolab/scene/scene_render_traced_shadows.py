@@ -228,6 +228,7 @@ class TracedShadows:
                 0.0, 0.0, 0.0,
             )
         )
+        self.seen = {TRACED_VIEW_BINDING: block}
         self._extent_planned = extent
         nearness, normals = drawn[NEARNESS], drawn[NORMALS]
         surfaces = {TRACED_VIEW_BINDING: block, TRACED_NORMALS_BINDING: normals}

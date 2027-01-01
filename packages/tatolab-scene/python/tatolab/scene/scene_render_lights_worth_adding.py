@@ -133,12 +133,15 @@ Worth main(float4 position : SV_Position) {{
 )
 
 #: A measurement's: what lands on the surface at each pixel, scattered and mirrored, its shadows taken.
-LANDED_FRAGMENT_SLANG = (
+LANDED_PRELUDE_SLANG = (
     PICKS_FRAGMENT_SLANG[: PICKS_FRAGMENT_SLANG.index("void meet_both<")]
     .replace("static const bool TRIAL_LANDED = true;", "static const bool TRIAL_LANDED = false;")
     .replace("static const bool A_FACES_SHADOW_IS_IN_THE_ATLAS = true;", "static const bool A_FACES_SHADOW_IS_IN_THE_ATLAS = false;")
     + "static const bool THE_LIGHTS_CAST_SHADOWS = true;\n"
     + TRACED_SHADOWS_READ_SLANG
+)
+LANDED_FRAGMENT_SLANG = (
+    LANDED_PRELUDE_SLANG
     + f"""
 struct Landed {{
     float4 scattered : SV_Target0;
