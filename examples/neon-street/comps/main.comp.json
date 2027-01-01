@@ -333,16 +333,6 @@
     },
     {
       "source": {
-        "node": "68a34542-f064-554d-af14-b91521fbc5d8",
-        "port": "more_cameras.0.render"
-      },
-      "target": {
-        "node": "f522596b-69d8-5e89-ab3a-396b91251c97",
-        "port": "watch"
-      }
-    },
-    {
-      "source": {
         "node": "e2414181-db1d-5b97-b54a-d01eb5cbd583",
         "port": "amount"
       },
