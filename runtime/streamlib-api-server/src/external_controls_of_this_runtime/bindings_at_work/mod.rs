@@ -13,15 +13,15 @@ use streamlib_external_control_devices::{
     ExternalControlMove, MidiMessageBytes, the_midi_message_showing,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    ExternalControl, ExternalControlBehavior, ExternalControlBinding, ExternalControlTarget,
-    GraphOnTheWire,
+    ExternalControl, ExternalControlBehavior, ExternalControlBinding, GraphOnTheWire,
 };
 use uuid::Uuid;
 
-use super::input_a_control_moves::{InputAControlMoves, InputNamed};
+use super::what_a_binding_moves::WhatABindingMoves;
 use super::what_a_control_did::{
     WhatAControlDid, WhoHoldsEachTarget, WhoPressesAControl, is_the_control_moved, what_it_sends_at,
 };
+
 /// How long a motor fader may take to say it reached where it was sent, after it was sent on.
 const A_MOTOR_ANSWERS_WITHIN: Duration = Duration::from_millis(250);
 /// How many messages sent to one control are remembered to tell its answers from a hand.
@@ -30,7 +30,7 @@ const MOST_MESSAGES_SENT_REMEMBERED: usize = 32;
 /// One binding of an open project.
 pub(super) struct BindingAtWork {
     pub(super) saved: ExternalControlBinding,
-    pub(super) input: Result<InputAControlMoves, String>,
+    pub(super) moves: Result<WhatABindingMoves, String>,
     pub(super) pressed_by: WhoPressesAControl,
     /// What the device was last told to show, or last said itself.
     pub(super) shown: Option<MidiMessageBytes>,
@@ -40,7 +40,7 @@ pub(super) struct BindingAtWork {
     /// the one it holds.
     pub(super) own_sets_unheard: usize,
     /// Whether the value it holds still waits to be set, so whatever the project announces is older.
-    pub(super) its_value_waits_to_be_set: bool,
+    its_value_waits_to_be_set: bool,
     /// Why the input did not take the last value.
     pub(super) refused_because: Option<String>,
 }
@@ -49,7 +49,7 @@ impl BindingAtWork {
     pub(super) fn of(saved: ExternalControlBinding) -> Self {
         Self {
             saved,
-            input: Err("the project's graph is not read yet".to_owned()),
+            moves: Err("the project's graph is not read yet".to_owned()),
             pressed_by: WhoPressesAControl::default(),
             shown: None,
             sent_lately: VecDeque::new(),
@@ -61,27 +61,19 @@ impl BindingAtWork {
 
     pub(super) fn find_what_it_moves(&mut self, graph: &Result<GraphOnTheWire, String>) {
         self.refused_because = None;
-        let graph = match graph {
-            Ok(graph) => graph,
-            Err(why) => {
-                self.input = Err(why.clone());
-                return;
-            }
+        self.moves = match graph {
+            Ok(graph) => WhatABindingMoves::find(&graph.nodes, &self.saved),
+            Err(why) => Err(why.clone()),
         };
-        self.input = InputAControlMoves::find(
-            &graph.nodes,
-            &self.saved,
-            the_input_named_by(&self.saved.target),
-        );
     }
 
-    /// Each value to set on the input, in order, now that its control `moved`, `held` holding who
+    /// Each value to set live, in order, now that its control `moved`, `held` holding who
     /// holds each target of its project.
     pub(super) fn take_a_move(
         &mut self,
         moved: &ExternalControlMove,
         held: &mut WhoHoldsEachTarget,
-    ) -> Vec<Option<Value>> {
+    ) -> Vec<InputValueToSetLive> {
         let behavior = self.saved.behavior;
         let said = the_midi_message_showing(&moved.control, moved.position);
         if behavior == ExternalControlBehavior::Follow
@@ -91,7 +83,13 @@ impl BindingAtWork {
             return Vec::new();
         }
         let did = self.pressed_by.what_it_did(&self.saved, moved, held);
-        let Ok(moves) = &mut self.input else {
+        let is_a_key_let_go =
+            matches!(moved.control, ExternalControl::Key { .. }) && moved.position == 0.0;
+        if is_a_key_let_go && did.press.is_none() {
+            // A key is let go whichever modifiers are held, pressed with these or not.
+            return Vec::new();
+        }
+        let Ok(moves) = &mut self.moves else {
             return Vec::new();
         };
         let sets = moves.the_sets_after(behavior, did);
@@ -119,14 +117,14 @@ impl BindingAtWork {
         self.shown == Some(said)
     }
 
-    /// Each value to set on the input now that the MIDI device `unplugged` let go of it.
+    /// Each value to set live now that the MIDI device `unplugged` let go of it.
     pub(super) fn take_an_unplugged_device(
         &mut self,
         unplugged: &str,
         held: &mut WhoHoldsEachTarget,
-    ) -> Vec<Option<Value>> {
+    ) -> Vec<InputValueToSetLive> {
         let hold = self.pressed_by.let_go_of(&self.saved, unplugged, held);
-        let Ok(moves) = &mut self.input else {
+        let Ok(moves) = &mut self.moves else {
             return Vec::new();
         };
         let did = WhatAControlDid {
@@ -143,13 +141,11 @@ impl BindingAtWork {
     /// Take in `value`, which the project announced the input reads.
     pub(super) fn take_a_value_read(&mut self, value: Option<Value>) {
         self.own_sets_unheard = self.own_sets_unheard.saturating_sub(1);
-        if let Ok(moves) = &mut self.input
-            && value.is_some()
+        if let Ok(moves) = &mut self.moves
+            && let Some(value) = value
         {
-            moves.value_announced.clone_from(&value);
-            if self.own_sets_unheard == 0 && !self.its_value_waits_to_be_set {
-                moves.value = value;
-            }
+            let is_the_latest = self.own_sets_unheard == 0 && !self.its_value_waits_to_be_set;
+            moves.take_a_value_announced(&value, is_the_latest);
         }
     }
 
@@ -165,7 +161,7 @@ impl BindingAtWork {
         if self.saved.behavior == ExternalControlBehavior::Fire {
             return None;
         }
-        let position = what_it_sends_at(&self.saved, self.input.as_ref().ok()?.position_shown());
+        let position = what_it_sends_at(&self.saved, self.moves.as_ref().ok()?.position_shown());
         let message = the_midi_message_showing(&self.saved.control, position)?;
         if self.shown.replace(message) == Some(message) {
             return None;
@@ -178,22 +174,6 @@ impl BindingAtWork {
     }
 }
 
-pub(super) fn the_input_named_by(target: &ExternalControlTarget) -> InputNamed<'_> {
-    match target {
-        ExternalControlTarget::Input {
-            node,
-            input,
-            member,
-            component,
-        } => InputNamed {
-            node: *node,
-            input,
-            member: member.as_deref(),
-            component: component.as_deref(),
-        },
-    }
-}
-
 /// The bindings of one project, and who holds what they move.
 #[derive(Default)]
 pub(super) struct BindingsAtWork {
@@ -202,14 +182,55 @@ pub(super) struct BindingsAtWork {
 }
 
 impl BindingsAtWork {
+    /// Have `saved` for its bindings, each that is unchanged as it was. Each action that only a
+    /// binding no longer there pressed is let go, by the sets answered.
+    pub(super) fn take_the_saved(
+        &mut self,
+        saved: Vec<ExternalControlBinding>,
+    ) -> Vec<WhatABindingSets> {
+        let unchanged: Vec<&ExternalControlBinding> = self
+            .bindings
+            .iter()
+            .map(|at_work| &at_work.saved)
+            .filter(|before| saved.contains(before))
+            .collect();
+        let ended = self.held.keep_the_holds_of(&unchanged);
+        let sets_that_let_go = ended
+            .iter()
+            .filter_map(|target| {
+                self.bindings
+                    .iter_mut()
+                    .filter(|at_work| at_work.saved.target == *target)
+                    .find_map(|at_work| at_work.moves.as_mut().ok()?.the_sets_that_let_go())
+            })
+            .flatten()
+            .map(|set| WhatABindingSets {
+                set,
+                place: None,
+                replaced: WhetherALaterValueReplacesIt::No,
+            })
+            .collect();
+        let mut before = std::mem::take(&mut self.bindings);
+        self.bindings = saved
+            .into_iter()
+            .map(
+                |saved| match before.iter().position(|at_work| at_work.saved == saved) {
+                    Some(place) => before.swap_remove(place),
+                    None => BindingAtWork::of(saved),
+                },
+            )
+            .collect();
+        sets_that_let_go
+    }
+
     /// Each value to set, in order, now that a control `moved`.
     pub(super) fn take_a_move(&mut self, moved: &ExternalControlMove) -> Vec<WhatABindingSets> {
         let mut to_set = Vec::new();
         for place in 0..self.bindings.len() {
             let binding = &mut self.bindings[place];
-            if is_the_control_moved(&binding.saved.control, &moved.control) {
-                let values = binding.take_a_move(moved, &mut self.held);
-                to_set.extend(self.what_it_sets(place, values));
+            if is_the_control_moved(&binding.saved.control, moved) {
+                let sets = binding.take_a_move(moved, &mut self.held);
+                to_set.extend(self.what_it_sets(place, sets));
             }
         }
         to_set
@@ -223,11 +244,11 @@ impl BindingsAtWork {
             let binding = &mut self.bindings[place];
             binding.shown = None;
             binding.sent_lately.clear();
-            let values = unplugged
+            let sets = unplugged
                 .iter()
                 .flat_map(|device| binding.take_an_unplugged_device(device, &mut self.held))
                 .collect();
-            to_set.extend(self.what_it_sets(place, values));
+            to_set.extend(self.what_it_sets(place, sets));
         }
         to_set
     }
@@ -245,13 +266,14 @@ impl BindingsAtWork {
             at_work.its_value_waits_to_be_set = false;
             if !refused {
                 at_work.own_sets_unheard += 1;
-            } else if let Ok(moves) = &mut at_work.input {
-                moves.value.clone_from(&moves.value_announced);
+            } else if let Ok(moves) = &mut at_work.moves {
+                moves.go_back_to_the_value_announced();
             }
         }
     }
 
-    /// Each of its bindings that moves the input `named`, or another number of its value.
+    /// Each of its bindings that holds the value of `input` of `node`, or of its member `member`,
+    /// whichever number of it it moves.
     pub(super) fn those_that_move(
         &mut self,
         node: Uuid,
@@ -259,17 +281,19 @@ impl BindingsAtWork {
         member: Option<&str>,
     ) -> impl Iterator<Item = &mut BindingAtWork> {
         self.bindings.iter_mut().filter(move |at_work| {
-            let named = the_input_named_by(&at_work.saved.target);
-            (named.node, named.input, named.member) == (node, input, member)
+            at_work
+                .moves
+                .as_ref()
+                .is_ok_and(|moves| moves.holds_its_value_in(node, input, member))
         })
     }
 
-    /// The `values` to set that the binding at `place` leads to, each known from now on to every
+    /// The `sets` that the binding at `place` leads to, each value known from now on to every
     /// binding of the same input.
     pub(super) fn what_it_sets(
         &mut self,
         place: usize,
-        values: Vec<Option<Value>>,
+        sets: Vec<InputValueToSetLive>,
     ) -> Vec<WhatABindingSets> {
         let Some(at_work) = self.bindings.get(place) else {
             return Vec::new();
@@ -278,29 +302,20 @@ impl BindingsAtWork {
             ExternalControlBehavior::Follow => WhetherALaterValueReplacesIt::Yes,
             _ => WhetherALaterValueReplacesIt::No,
         };
-        let named = the_input_named_by(&at_work.saved.target);
-        let (node, input, member) = (
-            named.node,
-            named.input.to_owned(),
-            named.member.map(str::to_owned),
-        );
-        if let Some(last @ Some(_)) = values.last() {
-            for other in self.those_that_move(node, &input, member.as_deref()) {
-                if let Ok(moves) = &mut other.input {
-                    moves.value.clone_from(last);
+        for set in &sets {
+            let Some(value) = &set.value else {
+                continue;
+            };
+            for other in self.those_that_move(set.node, &set.input, set.member.as_deref()) {
+                if let Ok(moves) = &mut other.moves {
+                    moves.take_the_value(value);
                 }
             }
         }
-        values
-            .into_iter()
-            .map(|value| WhatABindingSets {
-                set: InputValueToSetLive {
-                    node,
-                    input: input.clone(),
-                    member: member.clone(),
-                    value,
-                },
-                place,
+        sets.into_iter()
+            .map(|set| WhatABindingSets {
+                set,
+                place: Some(place),
                 replaced,
             })
             .collect()
@@ -310,7 +325,8 @@ impl BindingsAtWork {
 /// A value to set live, and the place among the project's of the binding that sets it.
 pub(super) struct WhatABindingSets {
     pub(super) set: InputValueToSetLive,
-    pub(super) place: usize,
+    /// Absent once the binding is gone.
+    pub(super) place: Option<usize>,
     pub(super) replaced: WhetherALaterValueReplacesIt,
 }
 

@@ -59,6 +59,7 @@ mod refusal_code_and_place;
 #[cfg(test)]
 mod two_projects_in_one_engine_tests;
 
+pub use external_controls_of_this_runtime::WhereExternalControlsAreKept;
 pub use local_api_served_for_an_engine::{
     LocalApiServedForAnEngine, serve_the_local_api_for_an_engine,
 };

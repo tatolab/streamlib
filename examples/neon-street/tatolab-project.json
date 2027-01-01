@@ -144,6 +144,47 @@
         "kind": "input",
         "node": "4cb1ed92-6c1d-5b07-bbe1-b697a7fc6d69"
       }
+    },
+    {
+      "behavior": "toggle",
+      "binding": "005ada44-5400-582c-b6b9-e2c90dca090e",
+      "control": {
+        "code": "Space",
+        "kind": "key"
+      },
+      "target": {
+        "input": "play",
+        "kind": "input",
+        "node": "4e3084fe-9ad7-509a-a867-62b0484415e8"
+      }
+    },
+    {
+      "behavior": "hold",
+      "binding": "cc5d0fa4-6e49-59c0-88a1-4e6f9a66daab",
+      "control": {
+        "code": "KeyG",
+        "kind": "key"
+      },
+      "high": 0.02,
+      "low": 0.0007,
+      "target": {
+        "action": "glitch",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "toggle",
+      "binding": "c3770a2c-b811-5744-afc3-e102eb9fa1c4",
+      "control": {
+        "kind": "event",
+        "name": "glitch"
+      },
+      "high": 0.02,
+      "low": 0.0007,
+      "target": {
+        "action": "glitch",
+        "kind": "action"
+      }
     }
   ],
   "name": "Neon street",

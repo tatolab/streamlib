@@ -75,9 +75,21 @@ async fn bound(
     (node, input): (&str, &str),
     how: Value,
 ) -> Value {
+    let control = json!({ "kind": "osc", "address": address, "argument": 0 });
+    bound_to(served, project, control, (node, input), how).await
+}
+
+/// Bind `control` to the input `input` of `node`, answering what was saved.
+async fn bound_to(
+    served: &ControlServedWithAnMcpClient,
+    project: &ProjectWithGraphDocuments,
+    control: Value,
+    (node, input): (&str, &str),
+    how: Value,
+) -> Value {
     let mut request = json!({
         "project_directory": project.path(),
-        "control": { "kind": "osc", "address": address, "argument": 0 },
+        "control": control,
         "target": { "kind": "input", "node": node, "input": input },
     });
     request
@@ -278,4 +290,201 @@ async fn a_pad_whose_binding_is_changed_while_it_is_held_moves_the_input_as_it_s
     engine
         .the_mixer_reads(&project_id, "frame_width", json!(320))
         .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_and_an_event_reported_move_the_inputs_of_the_project_they_name() {
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_whose_main_comp_holds_a_mixer();
+    let (project_id, served) = engine
+        .the_comp_main_of_the_project_started_and_served(&project)
+        .await;
+    bound_to(
+        &served,
+        &project,
+        json!({ "kind": "key", "code": "KeyW" }),
+        (MIXER_NODE_UUID, "frame_width"),
+        json!({ "behavior": "hold", "low": 640, "high": 1920 }),
+    )
+    .await;
+    bound_to(
+        &served,
+        &project,
+        json!({ "kind": "event", "name": "goal" }),
+        (MIXER_NODE_UUID, "gain"),
+        json!({ "behavior": "follow", "low": 0.0, "high": 4.0 }),
+    )
+    .await;
+
+    let report = async |project_id: &str, control: Value, position: f64| {
+        served
+            .control_call(
+                "report_external_control_move",
+                json!({ "project_id": project_id, "control": control, "position": position }),
+            )
+            .await
+    };
+    let w = |shift: bool| json!({ "kind": "key", "code": "KeyW", "shift": shift });
+    let goal = || json!({ "kind": "event", "name": "goal" });
+    for (control, position, input, reads) in [
+        (w(true), 1.0, "frame_width", json!(1920)),
+        (w(false), 0.0, "frame_width", json!(640)),
+        (goal(), 0.5, "gain", json!(2.0)),
+        (goal(), 1.0, "gain", json!(4.0)),
+    ] {
+        let taken = report(&project_id, control, position).await;
+        assert_eq!(taken["result"]["project_id"], project_id, "{taken}");
+        engine.the_mixer_reads(&project_id, input, reads).await;
+    }
+
+    for (named, control, position, why) in [
+        ("another", goal(), 1.0, "no project `another` is open"),
+        (&project_id, goal(), 1.5, "from 0 to 1"),
+        (
+            &project_id,
+            json!({ "kind": "osc", "address": "/fader" }),
+            1.0,
+            "hears MIDI controls and OSC messages itself",
+        ),
+    ] {
+        let refused = report(named, control, position).await;
+        assert!(
+            refused["error"]["message"]
+                .as_str()
+                .is_some_and(|words| words.contains(why)),
+            "{refused}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_program_sends_an_event_the_project_listens_for_and_no_other() {
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_whose_main_comp_holds_a_mixer();
+    let (project_id, served) = engine
+        .the_comp_main_of_the_project_started_and_served(&project)
+        .await;
+    bound_to(
+        &served,
+        &project,
+        json!({ "kind": "event", "name": "goal scored" }),
+        (MIXER_NODE_UUID, "frame_width"),
+        json!({ "behavior": "toggle", "low": 640, "high": 1920 }),
+    )
+    .await;
+    let port = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .and_then(|listener| listener.local_addr())
+        .expect("a loopback port binds")
+        .port();
+    let turned_on = served
+        .control_call(
+            "set_remote_events",
+            json!({ "project_directory": project.path(), "taking": true, "port": port }),
+        )
+        .await;
+    let token = turned_on["result"]["token"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{turned_on}"))
+        .to_owned();
+    let sends = what_sends_events_to(port, token);
+
+    assert_eq!(sends("another").await, 404);
+    let learns_from = json!({ "seconds": 120, "project_directory": project.path() });
+    let (learned, ()) = tokio::time::timeout(Duration::from_secs(60), async {
+        tokio::join!(
+            served.control_call("learn_external_control", learns_from),
+            async {
+                while sends("another").await == 404 {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            }
+        )
+    })
+    .await
+    .expect("an event is taken while a control is learned");
+    assert_eq!(
+        learned["result"]["control"],
+        json!({ "kind": "event", "name": "another" })
+    );
+    assert_eq!(sends("another").await, 404, "nothing is learned any more");
+    assert_eq!(sends("goal%20scored").await, 204);
+    engine
+        .the_mixer_reads(&project_id, "frame_width", json!(1920))
+        .await;
+
+    let listed = served
+        .control_call(
+            "list_external_controls",
+            json!({ "project_directory": project.path() }),
+        )
+        .await;
+    assert_eq!(listed["result"]["remote_events"]["taking"], true);
+    assert!(listed["result"]["remote_events"]["token"].is_null());
+}
+
+/// The project is turned on and removed through a link to its folder, whose path is not the one
+/// the runtime lists it under.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn removing_a_project_ends_its_remote_events_whatever_its_path_was() {
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_whose_main_comp_holds_a_mixer();
+    let (_, served) = engine
+        .the_comp_main_of_the_project_started_and_served(&project)
+        .await;
+    let links = a_temporary_directory_at_owner_only_mode().expect("a temporary folder");
+    let linked = links.path().join("linked");
+    std::os::unix::fs::symlink(project.path(), &linked).expect("the link is made");
+    let port = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .and_then(|listener| listener.local_addr())
+        .expect("a loopback port binds")
+        .port();
+    let turned_on = served
+        .control_call(
+            "set_remote_events",
+            json!({ "project_directory": linked, "taking": true, "port": port }),
+        )
+        .await;
+    assert_eq!(turned_on["result"]["remote_events"]["taking"], true);
+    for operation in ["close_project", "remove_project"] {
+        tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap_or_else(|refused| panic!("before {operation}: {refused}"));
+        let queued = served
+            .control_call(operation, json!({ "project_directory": linked }))
+            .await;
+        the_project_action_once_finished(
+            &engine.operations_on_the_loaded_projects(),
+            queued["result"]["action"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{queued}")),
+        )
+        .await;
+    }
+    tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .expect_err("nothing listens once the project is removed");
+}
+
+/// Sends the event of a name to `port` under `token`, answering the status.
+fn what_sends_events_to(port: u16, token: String) -> impl AsyncFn(&str) -> u16 {
+    async move |name: &str| {
+        let (url, token) = (
+            format!("http://127.0.0.1:{port}/events/{name}"),
+            token.clone(),
+        );
+        tokio::task::spawn_blocking(move || {
+            reqwest::blocking::Client::builder()
+                .no_proxy()
+                .build()
+                .and_then(|client| client.post(url).bearer_auth(token).send())
+                .expect("the event is answered")
+                .status()
+                .as_u16()
+        })
+        .await
+        .expect("the request does not panic")
+    }
 }

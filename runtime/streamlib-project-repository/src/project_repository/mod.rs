@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    ExternalControl, ExternalControlBinding, MidiControlMessageKind,
+    ExternalControl, ExternalControlBinding, ExternalControlTarget, MidiControlMessageKind,
 };
 use streamlib_runtime_client_contract::once_no_program_holds_it::{
     move_once_no_program_holds_it, remove_a_file_once_no_program_holds_it,
@@ -363,7 +363,25 @@ fn why_an_external_control_binding_does_not_read(
         ExternalControl::Osc { address, .. } if !address.starts_with('/') => {
             return Some("an OSC `address` begins with `/`");
         }
-        ExternalControl::Midi { .. } | ExternalControl::Osc { .. } => {}
+        ExternalControl::Key { code, .. } if code.trim().is_empty() => {
+            return Some("a key needs its `code`");
+        }
+        ExternalControl::Event { name } if name.trim().is_empty() => {
+            return Some("an event needs its `name`");
+        }
+        ExternalControl::Midi { .. }
+        | ExternalControl::Osc { .. }
+        | ExternalControl::Key { .. }
+        | ExternalControl::Event { .. } => {}
+    }
+    if let ExternalControlTarget::Action { action } = &binding.target {
+        if action.trim().is_empty() {
+            return Some("an action needs its name");
+        }
+        let is_no_number = |end: &Option<Value>| end.as_ref().is_some_and(|end| !end.is_number());
+        if is_no_number(&binding.low) || is_no_number(&binding.high) {
+            return Some("`low` and `high` of an action are numbers");
+        }
     }
     let low = binding.control_low.unwrap_or(0.0);
     let high = binding.control_high.unwrap_or(1.0);

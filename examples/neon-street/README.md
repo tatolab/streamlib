@@ -20,6 +20,7 @@ where it is, as the camera hears it. Nothing leaves the GPU.
 | `scene_render` | `SceneRender` (`tatolab-scene`) | Draws the street at 1920×1080 through `/Street/Shot`. |
 | `depth_of_field` | core nodes | Blurs what the camera's lens has out of focus. |
 | `motion_blur`, `bloom`, `output_transform`, `color_grade`, `rgb_split`, `film_finish` | core nodes | The finish, in this order. |
+| `glitch` | `Action` (core nodes) | How far `rgb_split` tears the colors apart, which a key and an event move. |
 | `street_sound` | `SceneSound` (`tatolab-scene`) | Plays the sounds placed in the scene as `/Street/Shot` hears them. |
 | `speaker` | `SpeakerSink` (`tatolab-speaker`) | Plays `street_sound` on the default speakers. |
 | `preview` | Preview | Shows `film_finish`'s result. |
@@ -29,6 +30,16 @@ still, seen from its near end.
 
 `looks/` holds three film looks for `color_grade`'s `look`: `neon_noir`, which the comp starts with,
 `tungsten_night` and `future_print`. `looks/film_looks.py` makes them.
+
+## Play it with the keyboard
+
+| Key | What it does |
+| --- | --- |
+| Space | Holds the street still, or plays it again |
+| G | Tears the picture's colors apart while it is held |
+
+G presses the action `glitch`, which the Action node `glitch` gives the comp. Another program presses it too with
+the event `glitch`, once to start and once to end, when events from other programs are turned on in Perform's Controls.
 
 ## Play it with a controller
 

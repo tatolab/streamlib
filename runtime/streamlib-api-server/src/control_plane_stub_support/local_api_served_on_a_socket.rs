@@ -26,8 +26,10 @@ pub(crate) fn serve_the_control_plane_router_at(
         .expect("the local API socket binds in a fresh directory")
         .serve_router(
             |local_api_stopping_token| {
-                let external_controls =
-                    ExternalControlsOfThisRuntime::new(None, local_api_stopping_token.clone());
+                let external_controls = ExternalControlsOfThisRuntime::new(
+                    Default::default(),
+                    local_api_stopping_token.clone(),
+                );
                 let routers = build_router(
                     Arc::clone(&operations_on_the_loaded_projects),
                     Arc::clone(&external_controls),

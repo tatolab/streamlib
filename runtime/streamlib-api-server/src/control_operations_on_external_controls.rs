@@ -3,26 +3,30 @@
 
 //! The operations on what a person moves or presses outside a project.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use streamlib_control_contract::{
     ControlOperation, DEFAULT_SECONDS_A_CONTROL_IS_LEARNED_FOR,
-    LONGEST_SECONDS_A_CONTROL_IS_LEARNED_FOR, LearnExternalControlRequest, ListExternalControls,
-    ListExternalControlsRequest, RemoveExternalControlBinding, RemoveExternalControlBindingRequest,
+    LONGEST_SECONDS_A_CONTROL_IS_LEARNED_FOR, LearnExternalControl, LearnExternalControlRequest,
+    ListExternalControls, ListExternalControlsRequest, RemoveExternalControlBinding,
+    RemoveExternalControlBindingRequest, ReportExternalControlMoveRequest,
     SetExternalControlBinding, SetExternalControlBindingRequest, SetOscListeningRequest,
+    SetRemoteEvents, SetRemoteEventsRequest,
 };
-use streamlib_external_control_devices::the_midi_devices_connected;
+use streamlib_external_control_devices::{ExternalControlMove, the_midi_devices_connected};
 use streamlib_project_repository::{
     AppliedProjectTransaction, ProjectOperation, ProjectSettingsAction, ProjectSettingsOperation,
-    ProjectTransactionAuthor,
+    ProjectTransactionAuthor, TatolabProjectFile,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ExternalControl, ExternalControlBinding, ExternalControlBindingListed,
     ExternalControlBindingTransactionToolResult, LearnExternalControlToolResult,
-    ListExternalControlsToolResult, SetOscListeningToolResult,
+    ListExternalControlsToolResult, ReportExternalControlMoveToolResult, SetOscListeningToolResult,
+    SetRemoteEventsToolResult,
 };
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use uuid::Uuid;
 
@@ -30,7 +34,7 @@ use crate::control_operation_dispatcher::{
     ControlOperationDispatcher, ControlOperationRefusal, ControlRequestOrigin,
     the_author_of_a_change,
 };
-use crate::external_controls_of_this_runtime::OscListeningAsked;
+use crate::external_controls_of_this_runtime::{OscListeningAsked, RemoteEventsAsked};
 
 impl ControlOperationDispatcher {
     pub(crate) async fn list_external_controls(
@@ -52,35 +56,46 @@ impl ControlOperationDispatcher {
                 held.sends && device.as_ref().is_none_or(|device| *device == held.name)
             }),
             ExternalControl::Osc { .. } => osc.listening && osc.not_listening_because.is_none(),
+            ExternalControl::Key { .. } | ExternalControl::Event { .. } => true,
         };
-        let bindings = match project_directory {
-            None => Vec::new(),
-            Some(project_directory) => self
-                .the_external_control_bindings_saved_in(project_directory)
-                .await?
-                .into_iter()
-                .map(
-                    |(saved, input_does_not_follow_because)| ExternalControlBindingListed {
-                        control_is_heard: is_heard(&saved.control),
-                        saved,
-                        input_does_not_follow_because,
-                    },
-                )
-                .collect(),
+        let (project, saved) = match project_directory {
+            None => (None, Vec::new()),
+            Some(project_directory) => {
+                let (project, saved) = self
+                    .the_external_control_bindings_saved_in(project_directory)
+                    .await?;
+                (Some(project), saved)
+            }
         };
+        let remote_events = match project {
+            None => None,
+            Some(project) => Some(self.external_controls.remote_events_of(project).await),
+        };
+        let bindings = saved
+            .into_iter()
+            .map(
+                |(saved, input_does_not_follow_because)| ExternalControlBindingListed {
+                    control_is_heard: is_heard(&saved.control),
+                    saved,
+                    input_does_not_follow_because,
+                },
+            )
+            .collect();
         Ok(ListExternalControlsToolResult {
             midi_devices,
             midi_unavailable_because,
             osc,
+            remote_events,
             bindings,
         })
     }
 
-    /// Each binding the project in `project_directory` saves, and why its input does not follow.
+    /// The project in `project_directory`, with each binding it saves and why its input does not follow.
     async fn the_external_control_bindings_saved_in(
         &self,
         project_directory: PathBuf,
-    ) -> Result<Vec<(ExternalControlBinding, Option<String>)>, ControlOperationRefusal> {
+    ) -> Result<(Uuid, Vec<(ExternalControlBinding, Option<String>)>), ControlOperationRefusal>
+    {
         let (project, saved) = self
             .a_project_repository_call_off_the_async_runtime(
                 ListExternalControls::METHOD_NAME,
@@ -98,7 +113,7 @@ impl ControlOperationDispatcher {
             .external_controls
             .why_each_input_does_not_follow(project)
             .await;
-        Ok(saved
+        let saved = saved
             .into_iter()
             .map(|saved| {
                 let why = why_by_binding
@@ -106,7 +121,8 @@ impl ControlOperationDispatcher {
                     .unwrap_or_else(|| Some("the project is not open".to_owned()));
                 (saved, why)
             })
-            .collect())
+            .collect();
+        Ok((project, saved))
     }
 
     pub(crate) async fn set_external_control_binding(
@@ -217,7 +233,10 @@ impl ControlOperationDispatcher {
 
     pub(crate) async fn learn_external_control(
         &self,
-        LearnExternalControlRequest { seconds }: LearnExternalControlRequest,
+        LearnExternalControlRequest {
+            seconds,
+            project_directory,
+        }: LearnExternalControlRequest,
     ) -> Result<LearnExternalControlToolResult, ControlOperationRefusal> {
         let seconds = seconds.unwrap_or(DEFAULT_SECONDS_A_CONTROL_IS_LEARNED_FOR);
         if !(1..=LONGEST_SECONDS_A_CONTROL_IS_LEARNED_FOR).contains(&seconds) {
@@ -226,12 +245,156 @@ impl ControlOperationDispatcher {
                  {LONGEST_SECONDS_A_CONTROL_IS_LEARNED_FOR} seconds"
             )));
         }
-        self.external_controls
-            .learn_a_control(Duration::from_secs(seconds.into()))
-            .await
-            .map_err(|no_control_can_be_heard| {
-                ControlOperationRefusal::failed(no_control_can_be_heard.to_string())
-            })
+        let in_project = match project_directory {
+            Some(project_directory) => Some(
+                self.a_project_repository_call_off_the_async_runtime(
+                    LearnExternalControl::METHOD_NAME,
+                    project_directory,
+                    |project_repository| Ok(project_repository.project_file().project),
+                )
+                .await?,
+            ),
+            None => None,
+        };
+        Ok(self
+            .external_controls
+            .learn_a_control(in_project, Duration::from_secs(seconds.into()))
+            .await)
+    }
+
+    pub(crate) fn report_external_control_move(
+        &self,
+        ReportExternalControlMoveRequest {
+            project_id,
+            control,
+            position,
+            source,
+        }: ReportExternalControlMoveRequest,
+    ) -> Result<ReportExternalControlMoveToolResult, ControlOperationRefusal> {
+        let is_a_press_with_no_release = match &control {
+            ExternalControl::Key { .. } => false,
+            ExternalControl::Event { .. } => true,
+            ExternalControl::Midi { .. } | ExternalControl::Osc { .. } => {
+                return Err(ControlOperationRefusal::failed(
+                    "the runtime hears MIDI controls and OSC messages itself, so only a `key` or an \
+                     `event` is reported"
+                        .to_owned(),
+                ));
+            }
+        };
+        let position = position.unwrap_or(1.0);
+        if !(0.0..=1.0).contains(&position) {
+            return Err(ControlOperationRefusal::failed(format!(
+                "`position` is {position}, and it is from 0 to 1"
+            )));
+        }
+        let project = self
+            .operations_on_the_loaded_projects
+            .list_open_projects()
+            .into_iter()
+            .find(|open| open.project_id == project_id)
+            .and_then(|open| open.project_location)
+            .ok_or_else(|| {
+                ControlOperationRefusal::failed(format!("no project `{project_id}` is open"))
+            })?
+            .project;
+        self.external_controls.take_a_move(
+            ExternalControlMove {
+                control,
+                position,
+                is_a_press_with_no_release,
+                source,
+            },
+            Some(project),
+        );
+        Ok(ReportExternalControlMoveToolResult { project_id })
+    }
+
+    pub(crate) async fn set_remote_events(
+        &self,
+        SetRemoteEventsRequest {
+            project_directory,
+            taking,
+            port,
+            from_other_machines,
+            replace_token,
+        }: SetRemoteEventsRequest,
+    ) -> Result<SetRemoteEventsToolResult, ControlOperationRefusal> {
+        let found = self
+            .a_project_repository_call_off_the_async_runtime(
+                SetRemoteEvents::METHOD_NAME,
+                project_directory.clone(),
+                |project_repository| Ok(project_repository.project_file().project),
+            )
+            .await;
+        let project = match found {
+            Ok(project) => project,
+            Err(refusal) if taking => return Err(refusal),
+            // One that is gone or does not read is turned off all the same.
+            Err(refusal) => self
+                .the_project_whose_remote_events_end_with(&project_directory)
+                .await
+                .ok_or(refusal)?,
+        };
+        let external_controls = Arc::clone(&self.external_controls);
+        // On a task of its own, so a caller that hangs up midway leaves no port half changed.
+        tokio::spawn(async move {
+            if !taking {
+                return external_controls.turn_remote_events_off(project).await;
+            }
+            let asked = RemoteEventsAsked {
+                port,
+                from_other_machines,
+                replace_token,
+            };
+            external_controls
+                .turn_remote_events_on(project, project_directory, asked)
+                .await
+        })
+        .await
+        .map_err(ControlOperationRefusal::the_task_did_not_finish(
+            "the change of who sends events",
+        ))?
+        .map_err(|not_taken| ControlOperationRefusal::failed(not_taken.to_string()))
+    }
+
+    /// The project that takes remote events at `project_directory`, by its project file, or by
+    /// where it was once that file is gone. Asked before the project is removed or deleted.
+    pub(crate) async fn the_project_whose_remote_events_end_with(
+        &self,
+        project_directory: &Path,
+    ) -> Option<Uuid> {
+        let read_from = project_directory.to_path_buf();
+        let (resolved, project) = tokio::task::spawn_blocking(move || {
+            let project = TatolabProjectFile::read_from_project_directory(&read_from)
+                .ok()
+                .map(|project_file| project_file.project);
+            (
+                resolve_every_link_in(&read_from).unwrap_or(read_from),
+                project,
+            )
+        })
+        .await
+        .ok()?;
+        match project {
+            Some(project) => Some(project),
+            None => {
+                self.external_controls
+                    .the_project_of_remote_events_at(&resolved)
+                    .await
+            }
+        }
+    }
+
+    /// Take no event of `project` from here on, as it was removed or deleted.
+    pub(crate) async fn end_the_remote_events_of(&self, project: Option<Uuid>) {
+        if let Some(project) = project
+            && let Err(not_kept) = self.external_controls.turn_remote_events_off(project).await
+        {
+            tracing::warn!(
+                "a project that is gone takes events again once the runtime restarts: {not_kept}"
+            );
+        }
     }
 
     pub(crate) async fn set_osc_listening(

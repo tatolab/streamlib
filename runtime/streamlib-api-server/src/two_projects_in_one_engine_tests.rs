@@ -338,9 +338,14 @@ async fn the_engines_local_api_is_served_at_the_fixed_socket_path_under_the_test
 
     let served = crate::serve_the_local_api_for_an_engine(
         &loaded.engine,
-        test_machine_root
-            .state_directory()
-            .join("osc-listening.json"),
+        crate::WhereExternalControlsAreKept {
+            osc_listening: Some(
+                test_machine_root
+                    .state_directory()
+                    .join("osc-listening.json"),
+            ),
+            ..Default::default()
+        },
     )
     .expect("the local API binds the fixed socket under this run's test machine root");
 
