@@ -339,12 +339,13 @@ def streetwear(downloads: Path, which) -> Person:
 
 
 def standing(it: Person):
-    """Legs straight down under the hips, feet ahead."""
+    """Legs straight down under the hips, feet ahead and a little outward."""
     for s in "lr":
         it.aim(f"{s} leg", f"{s} knee", (0, -1, 0))
         it.aim(f"{s} knee", f"{s} foot", (0, -1, 0.02))
         way = it.joints[f"{s} toes"] - it.joints[f"{s} foot"]
-        it.aim(f"{s} foot", f"{s} toes", (0.12 * np.sign(it.joints[f"{s} leg"][0]), way[1], -math.hypot(way[0], way[2])))
+        long, out = math.hypot(way[0], way[2]), math.radians(7)
+        it.aim(f"{s} foot", f"{s} toes", (long * math.sin(out) * np.sign(it.joints[f"{s} leg"][0]), way[1], -long * math.cos(out)))
     lowest = min(at[:, 1].min() for _, at, *_ in it.posed())
     it.shift(np.array([0, -lowest, 0]))
     return it
