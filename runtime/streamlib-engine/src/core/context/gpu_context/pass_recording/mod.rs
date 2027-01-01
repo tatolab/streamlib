@@ -126,13 +126,20 @@ impl PassToRecord<'_> {
 /// What `pass`, which draws nothing, was given, as a recording that counts its work says.
 fn what_the_pass_was_given(pass: &LoweredPass) -> WhatAPassWasGiven {
     match pass {
-        LoweredPass::Compute(compute) => WhatAPassWasGiven::Workgroups(
-            compute
-                .group_count
-                .iter()
-                .map(|count| u64::from(*count))
-                .fold(1, u64::saturating_mul),
-        ),
+        LoweredPass::Compute(compute) => {
+            let mut structures = compute.structures_it_may_trace_through();
+            WhatAPassWasGiven::Computes {
+                workgroups: compute
+                    .group_count
+                    .iter()
+                    .map(|count| u64::from(*count))
+                    .fold(1, u64::saturating_mul),
+                traces_through: structures
+                    .next()
+                    .filter(|_| structures.next().is_none())
+                    .map(|structure| structure.host_inner().as_traced_through()),
+            }
+        }
         LoweredPass::Raster(_)
         | LoweredPass::Copy(_)
         | LoweredPass::MipChainFill(_)

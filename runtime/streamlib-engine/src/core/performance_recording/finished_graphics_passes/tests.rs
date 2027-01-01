@@ -439,6 +439,34 @@ fn passes_the_card_timed_as_one_did_the_work_of_both() {
     );
 }
 
+/// What the work of `one` and of `other` say of the structure they traced rays through, taken as one.
+fn placed_in_the_structure_of_both(
+    one: &WorkOfAGraphicsPass,
+    other: &WorkOfAGraphicsPass,
+) -> Option<u64> {
+    let both = super::work_of_both(one, other);
+    assert_eq!(both, super::work_of_both(other, one));
+    both.structure_placings
+}
+
+#[test]
+fn passes_taken_as_one_say_what_they_traced_through_only_where_it_is_the_same() {
+    let traced_through = |structure_placings| WorkOfAGraphicsPass {
+        rays_traced: Some(64),
+        structure_placings,
+        ..WorkOfAGraphicsPass::default()
+    };
+    let [one, other] = [Some(3), Some(4)].map(traced_through);
+    assert_eq!(placed_in_the_structure_of_both(&one, &one), Some(3));
+    assert_eq!(placed_in_the_structure_of_both(&one, &other), None);
+    assert_eq!(
+        placed_in_the_structure_of_both(&one, &traced_through(None)),
+        None
+    );
+    let traced_none = WorkOfAGraphicsPass::default();
+    assert_eq!(placed_in_the_structure_of_both(&one, &traced_none), Some(3));
+}
+
 #[test]
 fn passes_the_card_timed_as_one_drew_what_both_did_whatever_it_is_called() {
     assert_eq!(
