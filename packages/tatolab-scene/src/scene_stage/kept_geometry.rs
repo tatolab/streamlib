@@ -24,6 +24,9 @@ const PRIM_CHILDREN_FIELD: &str = "primChildren";
 
 const SPECIFIER_FIELD: &str = "specifier";
 
+/// The attribute that hides a prim and what is under it, which says nothing of their geometry.
+const VISIBILITY: &str = "visibility";
+
 const CONNECTIONS_FIELD: &str = "connectionPaths";
 
 const VALUE_FIELD: &str = "default";
@@ -160,7 +163,7 @@ impl LayerOpinions {
 
     /// Whether every opinion that is not in both `self` and `other`, or differs between them, is
     /// of an attribute that [`leaves_the_geometry_as_it_is`], an order of transform operations,
-    /// or an `over` that says nothing itself, and the prims both list are in one order.
+    /// a prim's visibility, or an `over` that says nothing itself, and the prims both list are in one order.
     pub(super) fn differs_in_no_geometry_from(&self, other: &Self) -> bool {
         self.lists_prims_in_the_order_of(other)
             && (self.specs_differing_from(other))
@@ -207,7 +210,7 @@ impl SpecOpinions {
         match self.kind {
             Some(sdf::SpecType::Attribute) => {
                 path.rsplit_once('.').is_some_and(|(_, attribute)| {
-                    attribute == XFORM_OP_ORDER
+                    [XFORM_OP_ORDER, VISIBILITY].contains(&attribute)
                         || (leaves_the_geometry_as_it_is(attribute)
                             && !self.can_name_texture_coordinates())
                 })
