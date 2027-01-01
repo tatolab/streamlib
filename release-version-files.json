@@ -168,6 +168,14 @@
     "marked_lines": "x-release-version"
   },
   {
+    "path": "packages/tatolab-networkvideo/pyproject.toml",
+    "table": "project"
+  },
+  {
+    "path": "packages/tatolab-networkvideo/pyproject.toml",
+    "marked_lines": "x-release-version"
+  },
+  {
     "path": "packages/tatolab-virtualcamera/Cargo.toml",
     "table": "package"
   },

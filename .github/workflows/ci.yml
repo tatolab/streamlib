@@ -1093,6 +1093,11 @@ jobs:
             (cd "packages/$module" && "$GITHUB_WORKSPACE/sdk/streamlib-python-wheel/.venv/bin/python" -m pytest tests -v)
           done
 
+      # The NDI source against a stand-in for NDI's library, which this repository never ships.
+      - name: tatolab-networkvideo suite
+        working-directory: packages/tatolab-networkvideo
+        run: PYTHONPATH=python "$GITHUB_WORKSPACE/sdk/streamlib-python-wheel/.venv/bin/python" -m pytest tests -v
+
       # The model nodes' reading of a model's answer into what each node hands
       # on, and the models themselves on a CPU: MediaPipe's landmarker and
       # segmenter, RAFT and the segmenter's graph in torch. torch and
