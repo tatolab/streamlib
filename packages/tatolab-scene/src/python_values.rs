@@ -8,6 +8,7 @@ use pyo3::prelude::*;
 
 use crate::drawing_textures::DrawingView;
 use crate::scene_drawing::{self, DrawnCamera};
+use crate::scene_stage::DrivenValue;
 
 /// `view` as `DrawingTextures.view` hands it back.
 pub(crate) fn py_drawing_view(view: &DrawingView) -> PyDrawingView {
@@ -87,4 +88,19 @@ pub(crate) fn camera_row((camera, [across, up]): (&DrawnCamera, [f64; 2])) -> Py
         camera.opening(),
         focus_distance,
     )
+}
+
+/// `value` as Python has it: a number, a tuple of an attribute's components, or a transform's 16
+/// numbers as a list.
+pub(crate) fn driven_value_to_python(
+    python: Python<'_>,
+    value: DrivenValue,
+) -> PyResult<Bound<'_, PyAny>> {
+    Ok(match value {
+        DrivenValue::Number(number) => number.into_pyobject(python)?.into_any(),
+        DrivenValue::Pair([x, y]) => (x, y).into_pyobject(python)?.into_any(),
+        DrivenValue::Triple([x, y, z]) => (x, y, z).into_pyobject(python)?.into_any(),
+        DrivenValue::Quadruple([x, y, z, w]) => (x, y, z, w).into_pyobject(python)?.into_any(),
+        DrivenValue::Transform(numbers) => numbers.into_pyobject(python)?.into_any(),
+    })
 }
