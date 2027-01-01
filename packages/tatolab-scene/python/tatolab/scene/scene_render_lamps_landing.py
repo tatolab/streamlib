@@ -135,6 +135,7 @@ struct Drawn {
 
 float apart(float3 color) { return max(color.r, max(color.g, color.b)) - min(color.r, min(color.g, color.b)); }
 
+[shader("fragment")]
 Drawn main(VertexToFragment fragment) {
     Drawn result;
     result.light = light_drawn(fragment);
@@ -151,7 +152,8 @@ Drawn main(VertexToFragment fragment) {
     return result;
 }
 """
-_ENTRY = "float4 main(VertexToFragment fragment) : SV_Target\n"
+# With its attribute, as Slang reads freed memory where two functions are marked as the entry.
+_ENTRY = '[shader("fragment")]\nfloat4 main(VertexToFragment fragment) : SV_Target\n'
 _SCATTERED_READ = "area_lights_reaching(N, N, -1.0);"
 _MIRRORED_READ = "area_lights_reaching(N, V, sqrt(avgAlpha)) * FG;"
 _RESULT = re.compile(r"^(\s*)result\.response = (.*);$", re.M)

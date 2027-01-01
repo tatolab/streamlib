@@ -57,6 +57,7 @@ void tinted(BSDF in1, float3 tint, out BSDF result) {
     result.response = in1.response * tint;
     result.throughput = in1.throughput;
 }
+[shader("fragment")]
 float4 main(VertexToFragment fragment) : SV_Target
 {
     traced_shadows_reach(fragment.clip_position, fragment.camera_depth);
@@ -186,6 +187,7 @@ def test_the_shaders_compile(source: str, tmp_path: Path) -> None:
         document.write_text(PARQUET)
         kind = SurfaceKind(MaterialXDocument(str(document), None), False)
         source = leaving_its_lamps(surface_fragment(kind, generated_shader(kind), BINDINGS), "fragment.tint")
+        assert source.count('[shader("fragment")]') == source.count('[shader("fragment")]\nDrawn main(') == 1, "it has one entry"
     (tmp_path / "pass.slang").write_text(source)
     compile_it = [slangc, "pass.slang", "-target", "spirv", "-stage", "fragment", "-entry", "main", "-o", "pass.spv"]
     compiled = subprocess.run(compile_it, cwd=tmp_path, capture_output=True, text=True)
