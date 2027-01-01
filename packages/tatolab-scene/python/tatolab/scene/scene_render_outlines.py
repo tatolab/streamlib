@@ -185,7 +185,7 @@ float4 main(Seen seen) : SV_Target0 {{
 """
 
 
-def _line(*points: "Sequence[float]") -> "numpy.ndarray":
+def _line(*points: "Sequence[float] | numpy.ndarray") -> "numpy.ndarray":
     return numpy.array(points, dtype=numpy.float64)
 
 
@@ -266,7 +266,8 @@ def outline_rows(
     for number, seen in enumerate([*lights, *cameras], start=1):
         filled = None
         if "sees" in seen:
-            shape, mark = camera_lines(*seen["sees"], seen["orthographic"])
+            half_width, half_height = seen["sees"]
+            shape, mark = camera_lines(half_width, half_height, seen["orthographic"])
             filled = mark if seen["looked_through"] else None
         else:
             shape = [line * LIGHT_SHAPE_PIXELS for line in LIGHT_SHAPES[seen["kind"]]]

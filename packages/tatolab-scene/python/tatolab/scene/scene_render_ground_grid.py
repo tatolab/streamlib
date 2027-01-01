@@ -11,7 +11,6 @@ fade into squares ten times as large.
 
 from __future__ import annotations
 
-import math
 import struct
 from typing import Any
 
@@ -34,10 +33,9 @@ LINE_COLOR = (0.62, 0.62, 0.66)
 AXIS_COLORS = ((1.0, 0.42, 0.384), (0.435, 0.827, 0.541), (0.435, 0.608, 1.0))
 
 #: `float4 ground_from_clip[3]; float4 across_line_color; float4 along_line_color; float2 picture;
-#: float2 origin; float near; float far; float line_width;`, and a float over: the rows taking a
-#: pixel's clip x, y and 1 to where it is on the ground and 1, each over its distance; the colors
-#: of the axis lines the ground's two directions run along; and where the stage's origin is from
-#: the point the ground is measured from.
+#: float near; float far; float line_width;`, and three floats over: the rows taking a pixel's clip
+#: x, y and 1 to where it is on the ground and 1, each over its distance; then the colors of the
+#: axis lines the ground's two directions run along.
 GROUND_GRID_PUSH_CONSTANT_FORMAT = "<28f"
 
 GROUND_GRID_FRAGMENT_SLANG = f"""
@@ -46,11 +44,11 @@ struct GroundView {{
     float4 across_line_color;
     float4 along_line_color;
     float2 picture;
-    float2 origin;
     float near;
     float far;
     float line_width;
     float unused;
+    float2 unused_too;
 }};
 [[vk::push_constant]] ConstantBuffer<GroundView> ground;
 
@@ -67,7 +65,7 @@ float line_coverage(float off, float pixel, float width) {{
 
 // How much of the pixel the lines of the squares `square` across cover.
 float squares_coverage(float2 at, float2 pixel, float square, float width) {{
-    float2 off = abs(frac((at - ground.origin) / square + 0.5) - 0.5) * square;
+    float2 off = abs(frac(at / square + 0.5) - 0.5) * square;
     // Squares a pixel cannot tell apart cover it evenly.
     float2 told_apart = saturate(square / (pixel * 3.0) - 1.0);
     float across = line_coverage(off.x, pixel.x, width) * told_apart.x;
@@ -103,8 +101,8 @@ GroundDrawn grid_at(float2 position) {{
     covered = max(covered, lerp(0.70, 0.40, fading) * squares_coverage(at, pixel, square * 10.0, ground.line_width));
     covered = max(covered, 0.70 * squares_coverage(at, pixel, square * 100.0, ground.line_width));
     float4 color = float4({", ".join(map(repr, LINE_COLOR))}, 1.0) * covered;
-    // The line along the ground's first direction runs where its second is the origin's.
-    float2 off = abs(at - ground.origin);
+    // The line along the ground's first direction runs where its second is 0.
+    float2 off = abs(at);
     float across = line_coverage(off.y, pixel.y, 1.5 * ground.line_width);
     float along = line_coverage(off.x, pixel.x, 1.5 * ground.line_width);
     color = lerp(color, float4(ground.across_line_color.rgb, 1.0), 0.9 * across);
@@ -136,13 +134,7 @@ def ground_grid_push_constants(view: Any, extent: "tuple[int, int]", z_up: bool,
     height = abs(eye[up])
     if height <= near * 1e-6:
         return None
-    # Measured from a line of the largest squares near the eye, where a float is finest.
-    step = 10.0 ** (math.ceil(math.log10(height)) + 4)
-    from_point = numpy.zeros(3)
-    from_point[first], from_point[second] = (round(eye[axis] / step) * step for axis in (first, second))
-    clip_from_ground = numpy.stack(
-        [rows[[0, 1, 3], first], rows[[0, 1, 3], second], rows[[0, 1, 3], :3] @ from_point + rows[[0, 1, 3], 3]], axis=1
-    )
+    clip_from_ground = rows[[0, 1, 3]][:, [first, second, 3]]
     try:
         ground_from_clip = numpy.linalg.inv(clip_from_ground)
     except numpy.linalg.LinAlgError:
@@ -155,8 +147,7 @@ def ground_grid_push_constants(view: Any, extent: "tuple[int, int]", z_up: bool,
         *AXIS_COLORS[first], 1.0,
         *AXIS_COLORS[second], 1.0,
         *extent,
-        -from_point[first], -from_point[second],
-        near, far, line_width, 0.0,
+        near, far, line_width, 0.0, 0.0, 0.0,
     )  # fmt: skip
 
 

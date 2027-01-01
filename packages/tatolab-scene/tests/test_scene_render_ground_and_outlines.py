@@ -211,7 +211,7 @@ def holding(shader: str, block: str, name: str, constants: "bytes | None", vecto
 
 def grid_drawn_at(tmp_path: Path, constants: "bytes | None", pixels: "list[tuple[float, float]]") -> "numpy.ndarray":
     """The premultiplied color and the depth the grid's shader draws at each of `pixels`."""
-    shader = holding(GROUND_GRID_FRAGMENT_SLANG, "GroundView", "ground", constants, (4, 4, 4, 4, 4, 2, 2, 1, 1, 1, 1))
+    shader = holding(GROUND_GRID_FRAGMENT_SLANG, "GroundView", "ground", constants, (4, 4, 4, 4, 4, 2, 1, 1, 1, 1, 2))
     places = ", ".join(f"float2({float(x)!r}, {float(y)!r})" for x, y in pixels)
     return evaluated(tmp_path, shader.split("GroundDrawn main(")[0] + GRID_EVALUATED.replace("THE_PIXELS", places), len(pixels))
 
