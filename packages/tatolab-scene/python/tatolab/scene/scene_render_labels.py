@@ -498,18 +498,18 @@ class SceneLabels:
 
     def passes(
         self, gpu: Any, view: Any, extent: "tuple[int, int]", render_area: Any, nearness: Any, render: Any,
-        scene_linear: Any, video_mask: Any,
+        scene_linear: Any, video_mask: Any, camera: str = STAGE_CAMERA,
     ) -> "list[FramePass]":
-        """The passes laying the labels over the stage camera's `render`, and over `scene_linear`
+        """The passes laying the labels over the `render` of `camera`, and over its `scene_linear`
         and its `video_mask`, each of `render_area`, seen through `view` at `extent` where the
         scene is as near as `nearness` says."""
-        drawn = self._drawn(gpu, self.STAGE_CAMERA, view)
+        drawn = self._drawn(gpu, camera, view)
         if drawn is None:
             return []
         drawn["bindings"][SCENE_NEARNESS_BINDING] = nearness
         drawn.update(extent=render_area, push_constants=PerFrame(label_push_constants(view, extent)))
         return [
-            FramePass(LABELS_TIMING, kernel, {**drawn, "draw_counts": self._counts(self.STAGE_CAMERA), "color_targets": targets, "keep": targets})
+            FramePass(LABELS_TIMING, kernel, {**drawn, "draw_counts": self._counts(camera), "color_targets": targets, "keep": targets})
             for kernel, targets in ((self._picture, [render]), (self._linear, [scene_linear, video_mask]))
         ]
 

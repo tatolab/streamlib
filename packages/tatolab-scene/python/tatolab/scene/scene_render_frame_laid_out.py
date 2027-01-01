@@ -60,7 +60,7 @@ from .scene_render_shadows import Shadows
 from .scene_render_traced_light import TracedLight
 from .scene_render_traced_shadows import TracedShadows
 from .scene_render_same_from_frame_to_frame import with_images
-from .scene_render_surfaces import CardsLaidOver
+from .scene_render_surfaces import CardsLaidOver, SurfacesSeen
 
 #: The part of the frame its own targets belong to, which it cannot be drawn without.
 THE_FRAME = "the frame"
@@ -117,7 +117,9 @@ class FrameKernels:
 
 @dataclass
 class FrameParts:
-    """What draws each part of a frame, and the frame's own targets and exports."""
+    """What draws each part of one camera's frame, and the frame's own targets and exports. What is
+    of the scene, whichever camera it is seen through, every camera's holds the same of: the shadows,
+    the area lights, the materials, the copies, the labels and the environment."""
 
     shadows: Shadows
     copies_shadows: CopiesShadows
@@ -141,6 +143,10 @@ class FrameParts:
     scene_linear: ProgramExport
     video_mask: ProgramExport
     depth: ProgramExport
+    #: The draws of the scene's surfaces the camera sees.
+    surfaces: SurfacesSeen
+    #: What the labels laid over its pictures go by.
+    camera: str = SceneLabels.STAGE_CAMERA
     materialx_values: "ValuesAWireChanges" = field(default_factory=lambda: ValuesAWireChanges())
     particles: ParticlesDrawn = field(default_factory=ParticlesDrawn)
     # The color pass's constants for each of its two parts, the same markers every frame, so the
@@ -182,12 +188,10 @@ class FrameParts:
             self.finish.refused(part, extent, reason)
 
     def drawn(self, drawn_with: "set[str]", extent: "tuple[int, int]") -> None:
-        """A frame laid out from these was drawn at `extent` with the parts `drawn_with`, and is
-        the one before the next."""
-        self.shadows.drawn()
+        """The camera's frame laid out from these was drawn at `extent` with the parts `drawn_with`,
+        and is the one before its next."""
         self.finish.drawn(drawn_with, extent)
         self.motion.drawn()
-        self.copies.drawn()
         self.traced.drawn(TracedShadows.PART in drawn_with, BouncedLight.PART in drawn_with)
         for part, drawn_as in (
             (SceneReflections.PART, self.reflections),
@@ -199,20 +203,19 @@ class FrameParts:
             if part in drawn_with:
                 drawn_as.drawn()
 
+    def scene_drawn(self) -> None:
+        """Every camera's frame was laid out and drawn: the scene as it was is the one before the next."""
+        self.shadows.drawn()
+        self.copies.drawn()
+        self.traced.scene_drawn()
 
-@dataclass
-class FrameInputs:
-    """What one frame of the stage camera is laid out from: `extent`, the size its scene is drawn
-    at, and `picture_extent`, that of the pictures it hands on."""
 
-    extent: "tuple[int, int]"
-    picture_extent: "tuple[int, int]"
-    view: Any
+@dataclass(kw_only=True)
+class SceneOfAFrame:
+    """What a frame draws of the scene, whichever camera it is seen through."""
+
     textures: Any
     draw_arguments: "dict[str, Any]"
-    # What the depth and normals pass binds beside them to measure the motion by.
-    frame_before: "dict[str, Any]"
-    constants: PerFrame
     card_slots: "tuple[int, int]"
     face_point_count: int
     lit_by: "dict[str, Any]"
@@ -225,13 +228,29 @@ class FrameInputs:
     # Whether a pass turned on reads the frame before's light, which is kept while one does.
     light_kept: bool
     face_points_imported: "dict[Any, Any]"
-    # What a draw of the whole scene takes to draw what the view may see alone.
-    in_view: "dict[str, Any]"
     # Each live picture that is a surface's glow, and the number of its material, for the light standing on it.
     glowing_pictures: "list[tuple[Any, int]]"
     # How thick the air's haze is, and the linear color it sends light on in.
     haze: "tuple[float, tuple[float, float, float]]"
     particles: ParticlesOfAFrame = field(default_factory=ParticlesOfAFrame)
+
+
+@dataclass(kw_only=True)
+class FrameInputs(SceneOfAFrame):
+    """What one frame of one camera is laid out from: `extent`, the size its scene is drawn at, and
+    `picture_extent`, that of the pictures it hands on."""
+
+    extent: "tuple[int, int]"
+    picture_extent: "tuple[int, int]"
+    view: Any
+    # What the depth and normals pass binds beside the draw arguments to measure the motion by.
+    frame_before: "dict[str, Any]"
+    constants: PerFrame
+    # What a draw of the whole scene takes to draw what the view may see alone.
+    in_view: "dict[str, Any]"
+    # Whether this is the first camera drawn of the frame, whose passes land the cards' frames and draw
+    # the shadows and the rest every camera reads.
+    draws_what_every_camera_reads: bool = True
 
 
 #: How soon after a pass's values changed they change again for a wire to be what changes them, and
@@ -385,7 +404,7 @@ def lay_out_the_frame(
         if traces
         else []
     )
-    surfaces, copies = parts.materialx.in_the_picture, parts.copies
+    surfaces, copies = parts.surfaces, parts.copies
     parts.materialx.plan(gpu, surfaces, frame.textures, view, copies.of_each_object)
     # The color pass draws in two parts around the passes drawing the opaque surfaces, the second in
     # turns with those drawing the see-through ones.
@@ -457,12 +476,20 @@ def lay_out_the_frame(
     # A shadow is of a surface's shape, whatever its colors, and the shadows take the most draws.
     cast_from = with_images(scene_draw_arguments["bindings"], [0, *frame.textures.images_of_the_shapes])
     casting = {**scene_draw_arguments, "bindings": cast_from}
+    read_by_every_camera = (
+        [
+            *parts.traced.passes(scene_draw_arguments["bindings"]),
+            *parts.shadows.pass_while_stale(casting, constants),
+            *parts.copies_shadows.passes(copies, parts.shadows, casting, constants),
+            *parts.card_shadows.passes(scene_draw_arguments, constants),
+            *parts.area_lights.passes(frame.glowing_pictures),
+        ]
+        if frame.draws_what_every_camera_reads
+        else []
+    )
+    landing = frame.card_landing if frame.draws_what_every_camera_reads else CardLanding([], {}, {})
     passes = [
-        *parts.traced.passes(scene_draw_arguments["bindings"]),
-        *parts.shadows.pass_while_stale(casting, constants),
-        *parts.copies_shadows.passes(copies, parts.shadows, casting, constants),
-        *parts.card_shadows.passes(scene_draw_arguments, constants),
-        *parts.area_lights.passes(frame.glowing_pictures),
+        *read_by_every_camera,
         *(
             drawn
             for nearness, drawn_with_constants in depths
@@ -519,7 +546,7 @@ def lay_out_the_frame(
         *parts.labels.passes(
             gpu, view, frame.picture_extent, whole_picture,
             targets[NEARNESS_BEHIND_THE_GLASS if surfaces.some_glass_hides_its_depth else NEARNESS],
-            parts.render, parts.scene_linear, parts.video_mask,
+            parts.render, parts.scene_linear, parts.video_mask, parts.camera,
         ),
     ]
     drawn = {THE_FRAME}
@@ -533,7 +560,7 @@ def lay_out_the_frame(
     return FramePlan(
         passes,
         # The cards' newest frames, landed ahead of the passes that read them.
-        copies_before=frame.card_landing.copies,
+        copies_before=landing.copies,
         # Copied out: the next frame's reflections and bounce read the light, and other processes the depth.
         copies_after=[*light_kept, FrameCopy(targets[NEARNESS] if rebuilt_at is None else finish.enlarged_nearness, parts.depth, COPY_OUT)],
         extent=extent,
@@ -544,8 +571,8 @@ def lay_out_the_frame(
             SceneReflections.FLAG: traced,
             BouncedLight.FLAG: bounced,
             **surfaces.enabled,
-            **frame.card_landing.enabled,
+            **landing.enabled,
         },
-        imported={**frame.card_landing.imported, **frame.face_points_imported},
+        imported={**landing.imported, **frame.face_points_imported},
         owners=parts.owners(),
     ), drawn

@@ -165,6 +165,10 @@ class TracedShadows:
         before."""
         self._frames_since_it_moved = 0 if moved else self._frames_since_it_moved + 1
 
+    def follow_as(self, other: "TracedShadows") -> None:
+        """This frame's rays are traced as those of `other`, another camera's through the same scene."""
+        self._frames_since_it_moved = other._frames_since_it_moved
+
     def passes(
         self,
         drawn: ProgramTargets,

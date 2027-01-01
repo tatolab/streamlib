@@ -654,6 +654,7 @@ def a_scene_render(
     focus_distance: "ValueInput | None" = None,
     shown_through_view: "ValueInput | None" = None,
     traces_rays: bool = False,
+    more_cameras: "ValueInput | None" = None,
 ) -> "tuple[Any, ContextStandIn, StatesArriving, RecordingOutputPin, RecordingOutputPin]":
     ctx, states, render, depth = ContextStandIn(), StatesArriving(), RecordingOutputPin(), RecordingOutputPin()
     editor = editor or EditorViewInputs()
@@ -692,6 +693,7 @@ def a_scene_render(
         view_copy=editor.view_copy,
         cards=cards or ValueInput([]),
         material_pictures=material_pictures or ValueInput([]),
+        more_cameras=more_cameras or ValueInput([]),
         face_points=face_points or StatesArriving(),
         render=render,
         scene_linear=ctx.scene_linear,

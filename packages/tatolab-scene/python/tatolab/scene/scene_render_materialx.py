@@ -126,6 +126,10 @@ class MaterialXMaterials:
         self.meshes.take_up(textures)
         seen.plan(gpu, self.surfaces.see_through, view, copies, turns, self.meshes)
 
+    def seen_by_another_camera(self) -> SurfacesSeen:
+        """The same surfaces as one more of the scene's cameras sees them."""
+        return SurfacesSeen(self.surfaces)
+
     def placed_again(self, before: Any, now: Any) -> None:
         """`now`, drawn from now on, is the drawing `before` with some of its meshes, lights or cameras
         moved: its materials are the same."""
