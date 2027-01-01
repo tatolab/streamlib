@@ -15,7 +15,9 @@ pub(crate) mod node_thread_shutdown;
 mod pending_operation;
 pub(crate) mod scheduling;
 
-pub(crate) use compiler::{ACommitFailed, Compiler, WhatTheHeldCommitFound};
+pub(crate) use compiler::{
+    ACommitFailed, Compiler, WhatTheHeldCommitFound, write_the_graph_between_the_runs_of,
+};
 pub(crate) use compiler_transaction::CompilerTransactionHandle;
 pub(crate) use node_thread_shutdown::NodeThreadKind;
 pub(crate) use pending_operation::PendingOperation;
