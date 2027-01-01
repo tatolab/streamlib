@@ -59,6 +59,7 @@ from . import _native
 from .light import linear_light_of
 from .scene_render_area_lights import AreaLightTable
 from .scene_render_lights_at_hand import LightsAtHand
+from .scene_render_ground_grid import GroundGrid
 from .scene_render_haze import HAZE_COLOR_DESCRIPTION, HAZE_DESCRIPTION, Haze
 from .scene_render_images import IMAGE_SAMPLERS, IMAGES_BINDING, ImageKernels, drawn_without
 from .scene_render_dome_suns import DomeSuns
@@ -132,6 +133,7 @@ from .scene_render_bounce import BOUNCED_LIGHT_DESCRIPTION, BouncedLight
 from .scene_render_material_pictures import MaterialPicture, MaterialPictures, PicturesDownTheWire, materials_pictured
 from .scene_render_materialx import MaterialXMaterials
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
+from .scene_render_outlines import SceneOutlines
 from .scene_render_shadows import SHADOW_ATLAS_FORMAT, Shadows
 from .scene_render_shadow_tiles import TilesInTurns
 from .scene_render_texels_copied_in_on_the_gpu import CopiesSubmittedTogether
@@ -343,6 +345,28 @@ def SceneRender(
         ]
         | None
     ] = Input(None),
+    view_ground_grid: Input[
+        Annotated[
+            bool,
+            Description("Draw a grid on the ground of the editor view, with the axis lines through the stage's origin, which objects stand on and hide."),
+        ]
+    ] = Input(False),
+    view_outlines: Input[
+        Annotated[
+            bool,
+            Description("Outline each light and camera in the editor view, hidden by the objects in front of it, and pick it by its lines."),
+        ]
+    ] = Input(False),
+    view_through_camera: Input[
+        Annotated[str, Description("The path of the scene's camera the view camera stands at, which the editor view does not outline.")] | None
+    ] = Input(None),
+    view_pixels_per_point: Input[
+        Annotated[
+            float,
+            NumberRange(minimum=0.5, maximum=8.0),
+            Description("How many of the editor view's pixels one point of the screen it is shown on is, which its lines are as wide by."),
+        ]
+    ] = Input(1.0),
     cards: PinGroup[CameraCardImages],
     material_pictures: PinGroup[MaterialPicture],
     face_points: InputPin[
@@ -555,6 +579,7 @@ def SceneRender(
     card_images = CardImages()
     pictures, pictures_down_the_wire = MaterialPictures(), PicturesDownTheWire()
     instanced_copies, labels = CopiesDrawn(), SceneLabels(ctx.gpu_full_access)
+    ground_grid, outlines = GroundGrid(ctx.gpu_full_access), SceneOutlines(ctx.gpu_full_access)
     # The stage camera's frame, declared once as a frame program and run each frame from what
     # that frame changes, which exports its pictures through the rings.
     frame_program = SceneFrameProgram("scene render")
@@ -653,13 +678,15 @@ def SceneRender(
     def mesh_drawn_at(
         gpu: Any,
         view_size: "tuple[int, int]",
+        view: Any,
         constants: bytes,
         pick: Vector3,
         draw_arguments: "dict[str, Any]",
     ) -> "tuple[str | None, int | None]":
         """The path of the mesh the pick pass draws at `pick`'s pixel of the editor view, drawn
         with `draw_arguments` as the color pass draws it there, and which copy of an instanced
-        object it is, from 0; `None` for each where none is. Raises `RuntimeError` when the GPU
+        object it is, from 0; `None` for each where none is, and the path alone of the light or
+        camera whose outline is drawn there instead. Raises `RuntimeError` when the GPU
         refuses the pick target."""
         nonlocal pick_target
         if pick_target is None or (pick_target.width, pick_target.height) != view_size:
@@ -669,22 +696,25 @@ def SceneRender(
             pick_target = target
         draw_the_passes(
             gpu,
-            instanced_copies.with_the_copies(
-                FramePass(
-                    "pick",
-                    pick_kernel,
-                    {
-                        **draw_arguments,
-                        "color_targets": [pick_target],
-                        "extent": view_size, "push_constants": constants,
-                        "depth_target": editor_targets[DEPTH_ATTACHMENT],
-                    },
-                )
-            ),
+            [
+                *instanced_copies.with_the_copies(
+                    FramePass(
+                        "pick",
+                        pick_kernel,
+                        {
+                            **draw_arguments,
+                            "color_targets": [pick_target],
+                            "extent": view_size, "push_constants": constants,
+                            "depth_target": editor_targets[DEPTH_ATTACHMENT],
+                        },
+                    )
+                ),
+                *outlines.pick_passes(view, view_size, view_pixels_per_point.get(), pick_target, editor_targets[DEPTH_ATTACHMENT]),
+            ],
         )
         index, copy = mesh_and_copy_drawn_at(pick_target, pick)
         if index < 0:
-            return None, None
+            return (None if index == -1 else outlines.path_numbered(-1 - index)), None
         return drawing_textures.path_of_mesh(index), copy
 
     def placement_of(path: "str | None") -> "dict[str, Any]":
@@ -732,6 +762,15 @@ def SceneRender(
             "bindings": {**drawn_this_frame["bindings"], "face_points": held_face_points.binding_in_a_pass_list(gpu)},
             "index_buffer": uploaded.index_buffer_for("editor indices", drawing_textures, view),
         }
+        lights = lights_seen.reported(drawing_textures, placement_of)
+        cameras = scene_cameras.reported(
+            drawing_textures, (width.get(), height.get()), scene_cameras.looked_through(drawing_textures, camera.get()), placement_of
+        )
+        if view_outlines.get():
+            outlines.take_up(gpu, lights, cameras, view_prim.get(), view_through_camera.get())
+        else:
+            outlines.clear()
+        pixels_per_point = view_pixels_per_point.get()
         target = editor_ring.next_texture_for_this_frame(gpu, *view_size)
         draw_the_passes(
             gpu,
@@ -749,6 +788,11 @@ def SceneRender(
                     (FinishedLight.drawn_into(editor_targets), editor_targets[HDR_COLOR], 0.0),
                     environment_light.backdrop(gpu, view),
                 ),
+                *(
+                    ground_grid.passes(view, view_size, drawing_textures.z_up, pixels_per_point, target, editor_targets[DEPTH_ATTACHMENT])
+                    if view_ground_grid.get() else []
+                ),
+                *outlines.passes(view, view_size, pixels_per_point, target, editor_targets[DEPTH_ATTACHMENT]),
                 *labels.editor_view_passes(gpu, view, view_size, target, editor_targets[DEPTH_ATTACHMENT]),
             ],
         )
@@ -757,7 +801,7 @@ def SceneRender(
         try:
             picked.take_up(
                 pick_at.get(), (view_prim.get(), view_copy.get()), instanced_copies, nodes,
-                lambda point: mesh_drawn_at(gpu, view_size, constants, point, draw_arguments),
+                lambda point: mesh_drawn_at(gpu, view_size, view, constants, point, draw_arguments),
             )
         except RuntimeError as refusal:
             log.warning(f"Scene Render cannot pick in its editor view: {refusal}")
@@ -767,10 +811,8 @@ def SceneRender(
             "width": view_size[0],
             "height": view_size[1],
             "nodes": nodes,
-            "lights": lights_seen.reported(drawing_textures, placement_of),
-            "cameras": scene_cameras.reported(
-                drawing_textures, (width.get(), height.get()), scene_cameras.looked_through(drawing_textures, camera.get()), placement_of
-            ),
+            "lights": lights,
+            "cameras": cameras,
         }
         picked_now = picked.reported(instanced_copies, placement_of)
         if picked_now is not None:

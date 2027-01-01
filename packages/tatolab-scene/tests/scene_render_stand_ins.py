@@ -628,6 +628,10 @@ class EditorViewInputs:
         self.pick_at = ValueInput(None)
         self.view_prim = ValueInput(None)
         self.view_copy = ValueInput(None)
+        self.ground_grid = ValueInput(False)
+        self.outlines = ValueInput(False)
+        self.through_camera = ValueInput(None)
+        self.pixels_per_point = ValueInput(1.0)
         self.editor_view = RecordingOutputPin()
 
 
@@ -690,6 +694,10 @@ def a_scene_render(
         pick_at=editor.pick_at,
         view_prim=editor.view_prim,
         view_copy=editor.view_copy,
+        view_ground_grid=editor.ground_grid,
+        view_outlines=editor.outlines,
+        view_through_camera=editor.through_camera,
+        view_pixels_per_point=editor.pixels_per_point,
         cards=cards or ValueInput([]),
         material_pictures=material_pictures or ValueInput([]),
         face_points=face_points or StatesArriving(),
