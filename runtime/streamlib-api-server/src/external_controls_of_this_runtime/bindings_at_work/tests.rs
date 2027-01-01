@@ -282,14 +282,18 @@ fn an_action_held_is_let_go_by_no_other_control_and_by_its_binding_being_taken_a
     assert!(at_work.take_the_saved(Vec::new()).is_empty());
 }
 
+/// A graph of the nodes 1 and 2, each carrying its action of `actions`.
+fn a_graph_of_two(actions: [&str; 2]) -> Result<GraphOnTheWire, String> {
+    let nodes = [(1, actions[0]), (2, actions[1])]
+        .map(|(node, action)| a_node_of_the_action(node, action, true));
+    Ok(
+        serde_json::from_value(json!({ "nodes": nodes, "links": [], "machine": "here" }))
+            .expect("the graph reads"),
+    )
+}
+
 #[test]
 fn a_node_that_carries_a_held_action_no_longer_is_let_go_alone() {
-    let graph = |actions: [&str; 2]| -> Result<GraphOnTheWire, String> {
-        let nodes = [(1, actions[0]), (2, actions[1])]
-            .map(|(node, action)| a_node_of_the_action(node, action, true));
-        serde_json::from_value(json!({ "nodes": nodes, "links": [], "machine": "here" }))
-            .map_err(|failure| failure.to_string())
-    };
     let let_go = |sets: Vec<WhatABindingSets>| -> Vec<(u128, String)> {
         sets.into_iter()
             .map(|sets| (sets.set.node.as_u128(), sets.set.input))
@@ -303,35 +307,47 @@ fn a_node_that_carries_a_held_action_no_longer_is_let_go_alone() {
         ],
         ..BindingsAtWork::default()
     };
-    at_work.find_what_each_moves(&graph(["jump", "jump"]));
+    at_work.find_what_each_moves(&a_graph_of_two(["jump", "jump"]));
     assert!(at_work.bindings.iter().all(|at_work| at_work.moves.is_ok()));
     set_by_the_event(&mut at_work, "one", 1.0);
     assert_eq!(
-        let_go(at_work.find_what_each_moves(&graph(["jump", "jump"]))),
+        let_go(at_work.find_what_each_moves(&a_graph_of_two(["jump", "jump"]))),
         []
     );
     assert_eq!(
-        let_go(at_work.find_what_each_moves(&graph(["jump", "walk"]))),
+        let_go(at_work.find_what_each_moves(&a_graph_of_two(["jump", "walk"]))),
         [(2, "release".to_owned())]
     );
     assert_eq!(
-        let_go(at_work.find_what_each_moves(&graph(["walk", "walk"]))),
+        let_go(at_work.find_what_each_moves(&a_graph_of_two(["walk", "walk"]))),
         [(1, "release".to_owned())]
     );
 }
 
 #[test]
-fn an_action_whose_press_no_node_took_is_toggled_on_by_the_next() {
-    let toggle = ExternalControlBehavior::Toggle;
+fn an_action_toggled_while_no_node_carries_it_is_toggled_on_once_one_does() {
     let mut at_work = BindingsAtWork {
-        bindings: vec![an_event_that_moves_jump("one", toggle)],
+        bindings: vec![an_event_that_moves_jump(
+            "one",
+            ExternalControlBehavior::Toggle,
+        )],
         ..BindingsAtWork::default()
     };
-    for _ in 0..2 {
-        assert_eq!(set_by_the_event(&mut at_work, "one", 1.0), ["press"]);
-        set_by_the_event(&mut at_work, "one", 0.0);
-        at_work.take_back_the_toggle_of(0);
-    }
+    let press = |at_work: &mut BindingsAtWork| {
+        let sets = set_by_the_event(at_work, "one", 1.0);
+        set_by_the_event(at_work, "one", 0.0);
+        sets
+    };
+    assert_eq!(press(&mut at_work), ["press"]);
+    at_work.find_what_each_moves(&a_graph_of_two(["walk", "walk"]));
+    at_work.find_what_each_moves(&a_graph_of_two(["jump", "walk"]));
+    assert_eq!(press(&mut at_work), ["press"], "it left as it was on");
+    assert_eq!(press(&mut at_work), ["release"]);
+
+    at_work.find_what_each_moves(&a_graph_of_two(["walk", "walk"]));
+    assert_eq!(press(&mut at_work), [""; 0]);
+    at_work.find_what_each_moves(&a_graph_of_two(["jump", "walk"]));
+    assert_eq!(press(&mut at_work), ["press"]);
 }
 
 #[test]

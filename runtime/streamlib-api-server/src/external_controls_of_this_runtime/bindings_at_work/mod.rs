@@ -97,6 +97,7 @@ impl BindingAtWork {
             return Vec::new();
         }
         let Ok(moves) = &mut self.moves else {
+            held.forget_the_toggle_of(&self.saved.target);
             return Vec::new();
         };
         let sets = moves.the_sets_after(behavior, did);
@@ -249,21 +250,15 @@ impl BindingsAtWork {
                 Ok(WhatABindingMoves::Action(now)) => Some(now),
                 Ok(WhatABindingMoves::Input { .. }) | Err(_) => None,
             };
+            if now.is_none() {
+                self.held.forget_the_toggle_of(target);
+            }
             to_set.extend(ActionAControlMoves::let_go_of_those_it_left(before, now));
         }
         to_set
             .into_iter()
             .map(WhatABindingSets::by_no_binding)
             .collect()
-    }
-
-    /// Have the action the binding at `place` toggles stay off, as no node took its press.
-    pub(super) fn take_back_the_toggle_of(&mut self, place: usize) {
-        if let Some(at_work) = self.bindings.get(place)
-            && at_work.saved.behavior == ExternalControlBehavior::Toggle
-        {
-            self.held.forget_the_toggle_of(&at_work.saved.target);
-        }
     }
 
     /// Each value to set, in order, now that a control `moved`.

@@ -17,7 +17,7 @@ use super::what_a_control_did::{HoldOfATarget, WhatAControlDid};
 
 /// The input that holds the action's name.
 pub(super) const ACTION_INPUT: &str = "action";
-pub(super) const PRESS_INPUT: &str = "press";
+const PRESS_INPUT: &str = "press";
 const RELEASE_INPUT: &str = "release";
 const MOVE_TO_INPUT: &str = "move_to";
 

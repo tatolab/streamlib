@@ -27,7 +27,7 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::action_a_control_moves::{ACTION_INPUT, PRESS_INPUT};
+use super::action_a_control_moves::ACTION_INPUT;
 use super::bindings_at_work::{
     BindingAtWork, BindingsAtWork, WhatABindingSets, WhetherALaterValueReplacesIt,
 };
@@ -417,13 +417,7 @@ impl WhatMovesTheBoundInputs {
                 at_work.refused_because = None;
             }
         }
-        let mut presses_taken: BTreeMap<usize, bool> = BTreeMap::new();
         for ((set, place), refused_because) in sets.iter().zip(places).zip(refused) {
-            if let Some(place) = place
-                && set.input == PRESS_INPUT
-            {
-                *presses_taken.entry(place).or_default() |= refused_because.is_none();
-            }
             open.at_work
                 .know_that_it_was_set(set, refused_because.is_some());
             let at_work = place.and_then(|place| open.at_work.bindings.get_mut(place));
@@ -431,9 +425,6 @@ impl WhatMovesTheBoundInputs {
                 // One binding of an action makes many sets, and any refused is told.
                 at_work.refused_because = at_work.refused_because.take().or(refused_because);
             }
-        }
-        for (place, _) in presses_taken.into_iter().filter(|(_, taken)| !taken) {
-            open.at_work.take_back_the_toggle_of(place);
         }
         Some(())
     }

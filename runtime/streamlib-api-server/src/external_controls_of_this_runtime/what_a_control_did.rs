@@ -205,7 +205,7 @@ impl WhoHoldsEachTarget {
             .is_some_and(|holders| !holders.is_empty())
     }
 
-    /// Have `target` toggled off, as no node took the press that toggled it on.
+    /// Have `target` toggled off, as nothing is there to be toggled on.
     pub(super) fn forget_the_toggle_of(&mut self, target: &ExternalControlTarget) {
         if let Some(holders) = self.holders.get_mut(target) {
             holders.remove(&Holder::AToggle);
