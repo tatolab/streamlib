@@ -13,6 +13,7 @@ draws them all as the first of them."""
 
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Callable, NamedTuple
@@ -147,6 +148,13 @@ def generated_shader(kind: SurfaceKind) -> GeneratedMaterialShader:
     return generated_preview_surface_shader(
         kind.shader.textures, kind.see_through, kind.shader.model, kind.shader.slots
     )
+
+
+def generated_and_timed(kind: SurfaceKind) -> "tuple[GeneratedMaterialShader, float]":
+    """What `generated_shader` gives, and how many milliseconds writing it took."""
+    started = time.perf_counter()
+    shader = generated_shader(kind)
+    return shader, (time.perf_counter() - started) * 1000.0
 
 
 def surface_fragment(kind: SurfaceKind, shader: GeneratedMaterialShader, bindings: SceneRenderBindings) -> str:

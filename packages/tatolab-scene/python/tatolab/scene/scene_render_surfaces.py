@@ -75,7 +75,7 @@ from .scene_render_surface_shaders import (
     SurfaceKind,
     kinds_of,
     document_images,
-    generated_shader,
+    generated_and_timed,
     own_values_of_a_document,
     shader_of,
     surface_fragment,
@@ -345,7 +345,7 @@ class Surfaces:
             return False
         generating = self._generated.get(kind)
         if generating is None:
-            self._generated[kind] = self._generating.submit(_generate, kind)
+            self._generated[kind] = self._generating.submit(generated_and_timed, kind)
             return False
         if not generating.done():
             return False
@@ -886,7 +886,7 @@ class SurfacesSeen:
         left_in: "tuple[Any, ...]" = (),
     ) -> "dict[str, Any]":
         """What a pass drawing `indices` of the index buffer, from the first so many, is drawn with,
-        binding `bindings`: the ranges of them `in_view` alone, or all of them for `None`."""
+        binding `bindings`: the ranges of them `in_view` alone, or all of them for `None`, leaving the lamps' light in `left_in`."""
         first_index, index_count = indices
         # A see-through surface hides as much of a card's video behind it as of the light.
         drawn_into = [HDR_COLOR, *((SHOWN_AS_IT_ARRIVES, VIDEO_LIGHT) if see_through else ())]
@@ -997,9 +997,3 @@ def _drawn_matte(draws: "list[_Draw]") -> "list[_Draw]":
         joined = matte.setdefault(draw.copies_of, _Draw(SurfaceKind(Matte(), False), copies_of=draw.copies_of))
         joined.corners.extend(draw.corners)
     return list(matte.values())
-
-
-def _generate(kind: SurfaceKind) -> "tuple[GeneratedMaterialShader, float]":
-    started = time.perf_counter()
-    shader = generated_shader(kind)
-    return shader, (time.perf_counter() - started) * 1000.0
