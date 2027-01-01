@@ -1,8 +1,9 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The waits of Scene Render's runtime tests for what it draws once the MaterialX kernel of every
-Preview Surface is ready, which it builds behind the picture while it draws them matte."""
+"""The waits of Scene Render's runtime tests for what it draws once it has taken up every
+kernel of its surfaces: those of their MaterialX shaders, which it builds behind the picture while it
+draws them matte, and those with the values of materials that rested built in."""
 
 import time
 from collections.abc import Callable
@@ -11,8 +12,8 @@ from typing import TypeVar
 from runtime_process_under_test import RuntimeProcessUnderTest
 from scene_render_frame_program_probes import DIFFERING_PICTURES_MARKER, STEADY_PICTURE_MARKER
 from scene_render_frame_program_records import (
-    lines_since_every_preview_surface_kernel_is_ready,
-    steady_pictures_drawn_through_every_preview_surface_kernel,
+    lines_since_every_surface_kernel_is_taken_up,
+    steady_pictures_drawn_through_every_surface_kernel,
     why_the_measured_frames_cannot_come,
 )
 
@@ -42,25 +43,25 @@ def _await_read(
     return answer
 
 
-def await_every_preview_surface_kernel(tatolabd: RuntimeProcessUnderTest, timeout: float) -> None:
-    """Wait until the kernel of every Preview Surface is ready."""
+def await_every_surface_kernel(tatolabd: RuntimeProcessUnderTest, timeout: float) -> None:
+    """Wait until every kernel of the surfaces is taken up."""
 
     def ready(stderr_lines: "list[str]") -> "bool | None":
-        return lines_since_every_preview_surface_kernel_is_ready(stderr_lines) is not None or None
+        return lines_since_every_surface_kernel_is_taken_up(stderr_lines) is not None or None
 
-    _await_read(tatolabd, ready, "through the kernel of every Preview Surface", timeout)
+    _await_read(tatolabd, ready, "through every kernel of its surfaces", timeout)
 
 
 def await_a_steady_picture_drawn_through_every_kernel(
     tatolabd: RuntimeProcessUnderTest, timeout: float, shape: "list[int] | None" = None
 ) -> dict:
-    """The first steady picture, of `shape` where one is given, drawn after the kernel of every
-    Preview Surface is ready."""
+    """The first steady picture, of `shape` where one is given, drawn after every kernel of the
+    surfaces is taken up."""
 
     def first(stderr_lines: "list[str]") -> "dict | None":
-        for picture in steady_pictures_drawn_through_every_preview_surface_kernel(stderr_lines):
+        for picture in steady_pictures_drawn_through_every_surface_kernel(stderr_lines):
             if "failure" not in picture and (shape is None or picture["shape"] == shape):
                 return picture
         return None
 
-    return _await_read(tatolabd, first, "a steady picture through every Preview Surface's kernel", timeout)
+    return _await_read(tatolabd, first, "a steady picture through every kernel of its surfaces", timeout)

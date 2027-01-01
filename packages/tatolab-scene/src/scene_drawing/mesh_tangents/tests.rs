@@ -109,3 +109,27 @@ fn a_mesh_whose_corners_are_all_at_one_place_takes_tangents_at_a_right_angle_to_
         assert_eq!(*tangent, tangent_perpendicular_to([0.0, 0.0, 1.0]));
     }
 }
+
+#[test]
+fn authored_tangents_are_kept_though_they_lean_unless_one_says_no_way_along_the_surface() {
+    let facing_z = [[0.0, 0.0, 1.0]; 2];
+    let along_x = [1.0, 0.0, 0.0, 1.0];
+    let leaning = [1.0, 0.0, 1.0, -1.0];
+
+    assert_eq!(
+        authored_tangents(&[along_x, leaning], &facing_z).as_deref(),
+        Some(&[along_x, leaning][..])
+    );
+    for no_way_along_it in [
+        [0.0, 0.0, 1.0, 1.0],
+        [0.02, 0.0, 1.0, 1.0],
+        [0.0, 0.0, 0.0, 1.0],
+        [f32::NAN, 0.0, 0.0, 1.0],
+    ] {
+        assert_eq!(
+            authored_tangents(&[along_x, no_way_along_it], &facing_z),
+            None,
+            "{no_way_along_it:?}"
+        );
+    }
+}

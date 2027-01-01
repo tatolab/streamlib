@@ -67,7 +67,8 @@ struct AnimatedAttribute {
     matrix: MatrixPlayed,
 }
 
-/// The matrix of a transform operation being played: `None` while the stage says it.
+/// The matrix of a transform operation an animation plays or an override layer moves a prim by:
+/// `None` while the stage says it.
 pub(super) type MatrixPlayed = Rc<Cell<Option<Mat4d>>>;
 
 /// The value an attribute is played to: `None` while the stage says it.
@@ -108,9 +109,10 @@ fn is_under(path: &str, under: &str) -> bool {
 }
 
 impl SceneStage {
-    /// The stage, with everything the animations being played have moved written into it.
-    pub(super) fn stage(&self) -> Result<&usd::Stage, SceneRefusal> {
-        let stage = &self.but_for_what_plays;
+    /// The stage, with everything the animations being played have moved written into it, which may
+    /// lack places an override layer moves prims to.
+    pub(super) fn stage_but_for_places_waiting(&self) -> Result<&usd::Stage, SceneRefusal> {
+        let stage = &self.but_for_what_waits;
         if !self.played_animations.borrow().any_waits {
             return Ok(stage);
         }
@@ -230,13 +232,13 @@ impl SceneStage {
             self.forget_the_moved_prims();
         }
         let rate = if under == THE_WHOLE_SCENE {
-            self.but_for_what_plays.time_codes_per_second()
+            self.but_for_what_waits.time_codes_per_second()
         } else {
             TIME_CODES_PER_SECOND_OF_AN_ADDED_OBJECT
         };
         let time = usd::TimeCode::new(seconds * rate);
         self.edit_into(
-            self.but_for_what_plays.edit_target_session(),
+            self.but_for_what_waits.edit_target_session(),
             SceneRefusal::NoWiredLayer,
         )?;
         let PlayedAnimations {
