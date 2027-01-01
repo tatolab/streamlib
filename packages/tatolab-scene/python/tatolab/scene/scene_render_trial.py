@@ -12,6 +12,10 @@ PLAIN_FACES = False
 #: Whether the shaders know the lights that shine from a point, and those that shine from a face.
 POINTS = True
 FACES = True
+#: Whether the shaders know that rays found every face's shadow, so no face's is read from the atlas.
+ALL_TRACED = False
+#: Whether what a face's shadow leaves is kept between closures, in an array of 32.
+KEPT = True
 
 
 def of_the_reaching(source: str) -> str:
@@ -19,6 +23,21 @@ def of_the_reaching(source: str) -> str:
         told = "if (!THE_LIGHTS_LIGHT) return float3(0.0, 0.0, 0.0);"
         assert source.count(told) == 1
         source = source.replace(told, "return float3(0.0, 0.0, 0.0);")
+    if ALL_TRACED:
+        told = "if (its_shadow_is_traced && !SHADOWS_ITSELF) {"
+        assert source.count(told) == 1
+        source = source.replace(told, "if (true) {")
+    if not KEPT:
+        told = "uint its_bit = kept_at < AREA_LIGHTS_KEPT ? 1u << kept_at : 0u;"
+        assert source.count(told) == 1
+        source = source.replace(told, "uint its_bit = 0u;")
+        for told, instead in (
+            ("static float area_lights_left_by_their_shadow[AREA_LIGHTS_KEPT];", ""),
+            ("left = area_lights_left_by_their_shadow[kept_at & (AREA_LIGHTS_KEPT - 1u)];", "left = 1.0;"),
+            ("if (its_bit != 0u) area_lights_left_by_their_shadow[kept_at & (AREA_LIGHTS_KEPT - 1u)] = left;", ""),
+        ):
+            assert source.count(told) == 1, told
+            source = source.replace(told, instead)
     if IN_STEP:
         for name, first, body in (
             ("to_look_at", "uint light = word * 32u + firstbitlow(to_look_at);", "uint light = word * 32u + firstbitlow(every);"),
