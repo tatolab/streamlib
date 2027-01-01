@@ -323,3 +323,4 @@ def test_a_scene_of_meshes_moves_between_frames_without_being_named_again(
     assert observed["hit_in_each_frame"] == [[0, 31, 32], [16, 47, 32], [32, 63, 32]]
     assert "holds from 1 to 1" in observed["more_than_it_holds"], observed
     assert "56" in observed["half_a_record"], observed
+    assert "24 each" in observed["a_corner_alone"], observed

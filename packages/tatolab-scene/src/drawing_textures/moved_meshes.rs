@@ -214,6 +214,13 @@ impl DrawingTextures {
             .map(|(grid, path)| (grid.corners.start, path.as_str()))
     }
 
+    /// The box each grid that has corners fills in its own space, in order, as its pose holds it.
+    pub fn grids_boxes(&self) -> impl Iterator<Item = &Range3d> {
+        (self.vertices.grids.iter().zip(&self.placed_records))
+            .filter(|(grid, _)| !grid.corners.is_empty())
+            .map(|(_, placed)| &placed.local_bounds)
+    }
+
     /// Whether `other` lays out the same grids under the same names.
     pub fn names_its_grids_as(&self, other: &Self) -> bool {
         let share_both = Arc::ptr_eq(&self.vertices, &other.vertices)
