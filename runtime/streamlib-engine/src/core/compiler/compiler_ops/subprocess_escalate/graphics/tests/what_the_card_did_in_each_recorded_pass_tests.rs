@@ -30,7 +30,7 @@ use crate::core::performance_recording::tests::{SliceOfAFile, slices_of_the_file
 use crate::core::performance_recording::{PerformanceRecordingsOfThisRuntime, WhatARecordingIsOf};
 use crate::vulkan::rhi::naming_whose_work_this_thread_submits;
 
-const NODE: &str = "counted_pass_node";
+pub(super) const NODE: &str = "counted_pass_node";
 const SIDE: u32 = 64;
 const INSTANCES: u32 = 3;
 /// What the draw says it draws.
@@ -100,7 +100,7 @@ fn passes_recorded(counts_graphics_work: bool) -> Option<Vec<SliceOfAFile>> {
 }
 
 /// Whether the card of `helper` counts what a pass does and tells when it ran.
-fn counts_and_tells_when(helper: &HelperDeclaringPrograms) -> bool {
+pub(super) fn counts_and_tells_when(helper: &HelperDeclaringPrograms) -> bool {
     let it_does = helper
         .sandbox
         .host_inner()
@@ -398,33 +398,21 @@ fn what_each_mesh_was_drawn_with(
         vec![a_draw_pass(draw)],
         Vec::new(),
     ));
-    let started = recordings
-        .start_a_recording_of_the_project(
-            WhatARecordingIsOf {
-                counts_graphics_work: true,
-                counts_each_mesh: true,
-                ..the_show("show")
-            },
-            None,
-            None,
-            |_| None,
-        )
-        .expect("a recording starts");
-    for tick in 1..=ticks {
-        naming_whose_work_this_thread_submits(
-            sandbox.host_inner().recorder_of_its_project(),
-            || vec![(NODE.to_owned(), Some(tick as i64))],
-            || helper.tick_ran(&a_delta_of(&kept, tick)),
-        );
-    }
-    read_until_no_list_runs(&helper);
-    recordings
-        .stop_the_recording(&started.recording_id)
-        .expect("the recording is saved");
+    let recording_id = a_recording_of_ticks(
+        &recordings,
+        &helper,
+        &kept,
+        ticks,
+        WhatARecordingIsOf {
+            counts_graphics_work: true,
+            counts_each_mesh: true,
+            ..the_show("show")
+        },
+    );
     let answered = recordings
         .saved()
         .unwrap()
-        .totals_of_meshes(&started.recording_id, None, Some("quads"), None)
+        .totals_of_meshes(&recording_id, None, Some("quads"), None)
         .expect("the recording counted each mesh");
     let counts = answered.meshes.into_iter().map(|total| {
         assert_eq!(total.instances, u64::from(instances));
@@ -439,6 +427,31 @@ fn what_each_mesh_was_drawn_with(
         counts.collect(),
         every_pixel_of(sandbox, picture.texture(), SIDE),
     ))
+}
+
+/// The id of a recording, `what_it_is_of`, of the first `ticks` ticks of `kept`, which the card ran.
+pub(super) fn a_recording_of_ticks(
+    recordings: &PerformanceRecordingsOfThisRuntime,
+    helper: &HelperDeclaringPrograms,
+    kept: &EscalateResponseFrameProgramRetained,
+    ticks: u64,
+    what_it_is_of: WhatARecordingIsOf,
+) -> String {
+    let started = recordings
+        .start_a_recording_of_the_project(what_it_is_of, None, None, |_| None)
+        .expect("a recording starts");
+    for tick in 1..=ticks {
+        naming_whose_work_this_thread_submits(
+            helper.sandbox.host_inner().recorder_of_its_project(),
+            || vec![(NODE.to_owned(), Some(tick as i64))],
+            || helper.tick_ran(&a_delta_of(kept, tick)),
+        );
+    }
+    read_until_no_list_runs(helper);
+    recordings
+        .stop_the_recording(&started.recording_id)
+        .expect("the recording is saved");
+    started.recording_id
 }
 
 fn name_the_meshes(

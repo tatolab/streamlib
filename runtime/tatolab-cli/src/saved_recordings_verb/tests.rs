@@ -3,7 +3,8 @@
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     EndOfASavedRecording, EventsOfASavedRecording, RecordedRun, RecordedRunsOfANode,
-    RecordingUnderWaySoFar, TotalOfARecordedMesh, TotalOfARecordedShaderNumber, WhatARecordedTickCountsOnTheWire,
+    RecordingUnderWaySoFar, TotalOfARecordedMesh, TotalOfARecordedShaderNumber,
+    WhatARecordedTickCountsOnTheWire,
 };
 
 use super::*;
