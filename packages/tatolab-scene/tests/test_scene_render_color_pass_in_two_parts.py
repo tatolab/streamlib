@@ -158,7 +158,7 @@ def test_the_color_pass_draws_in_two_parts_around_the_materialx_pass_once_every_
     copy_draws = [draw for draw in color_kernel.draws[drawn_before:] if "first_instance" in draw]
     first_part, far_card, near_card = scene_draws
     assert [flags_of(draw) for draw in copy_draws] == [flags_of(first_part)], "copies hold no card to lay over"
-    assert all(draw["instance_count"] == 2 and "first_index" not in draw for draw in copy_draws)
+    assert all(draw["instance_count"] == 2 and draw["index_buffer"] is not first_part["index_buffer"] for draw in copy_draws)
     assert not flags_of(first_part) & FLAG_WHAT_IS_LAID_OVER
     assert "keep" not in first_part, "the first part clears what it draws into"
     for card in (far_card, near_card):

@@ -14,6 +14,7 @@ import pytest
 from scene_render_frame_program_stand_in import FrameDroppedStandIn
 from scene_render_stand_ins import a_scene_render, kernel_labeled
 from tatolab.scene import scene_render_shadows
+from tatolab.scene.instances import scene_with_the_copies
 from tatolab.scene.scene_render_copies_shadows import (
     COPIES_ROWS_BINDING,
     COPIES_SHADOWS_VERTEX_SLANG,
@@ -23,12 +24,28 @@ from tatolab.scene.scene_render_copies_shadows import (
 )
 from tatolab.scene.scene_render_instances import FLOATS_DRAWN_PER_ROW
 from tatolab.scene.scene_render_shadows import SHADOW_ATLAS_BINDING
-from tatolab.scene.scene_state import SceneState
-from test_scene_render_instances import with_dots
+from tatolab.scene.scene_state import AddedObject, SceneState
+from test_scene_render_instances import copies_of, corners_drawn_by, draws_through, with_dots
 from test_scene_render_shadows import matte_kernel, the_lit_room
 
 #: The lit room's bulb casts its shadows through six views.
 TILES = 6
+
+
+SMOOTH_SQUARE = """#usda 1.0
+(defaultPrim = "Square")
+def Xform "Square"
+{
+    def Mesh "Mesh"
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (interpolation = "vertex")
+        uniform token subdivisionScheme = "none"
+    }
+}
+"""
 
 
 def the_copies_kernels(ctx: Any) -> "tuple[Any, Any, Any]":
@@ -157,3 +174,18 @@ def test_the_rows_fill_whole_rows_of_their_texture():
 
 def test_the_copies_shadows_vertex_stage_reads_no_instance_attributes():
     assert "corner.copy_" not in COPIES_SHADOWS_VERTEX_SLANG and "location(7)" not in COPIES_SHADOWS_VERTEX_SLANG
+
+
+def test_each_objects_copies_draw_a_point_its_triangles_share_once(tmp_path: Path):
+    smooth = tmp_path / "smooth.usda"
+    smooth.write_text(SMOOTH_SQUARE)
+    scene = with_dots(the_lit_room(tmp_path), tmp_path, [[0, 0, 0], [1, 0, 0]])
+    added = AddedObject("Squares", str(smooth), None, instanced=True)
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(scene_with_the_copies(scene, added, copies_of("Squares", [[0, 0, 0]])))
+    each_frame(ctx)
+
+    for label in ("scene-render-depth", "scene-render-color", "scene-render-copies-shadows"):
+        dots, squares = map(corners_drawn_by, draws_through(kernel_labeled(ctx, label)))
+        assert (len(dots), len(set(dots))) == (3, 3), label
+        assert (len(squares), len(set(squares))) == (6, 4), f"{label} places each of the square's corners once"

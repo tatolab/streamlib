@@ -24,6 +24,7 @@ The shadow pass draws every copy into each tile, reading its row from a texture 
 
 from __future__ import annotations
 
+import itertools
 from typing import Any, NamedTuple, Sequence
 
 import numpy
@@ -34,6 +35,7 @@ from .scene_render_frame_program import Counts
 from .scene_render_frame_passes import FramePass
 from .scene_render_opened_stage import PrimOfANode
 from .scene_render_lights_casting_shadows import MOST_SHADOW_TILES
+from .scene_render_see_through import VertexOfEachCorner, indices_of
 from .scene_state import NUMBERS_PER_COPY, AddedObject, ObjectCopies
 
 #: The floats of each instance's row: where its copy is and its tile, its size and which copy it
@@ -73,11 +75,13 @@ class CopiesOfAnObject(NamedTuple):
 
 
 class CopiesOfTheCorners(NamedTuple):
-    """An instanced object's corners and the copies of it drawn."""
+    """An instanced object's corners, the copies of it drawn, and where the copies' index buffer
+    draws the corners from."""
 
     first_corner: int
     corner_count: int
     copies: CopiesOfAnObject
+    first_index: int
 
 
 #: The most draws of one graphics kernel one batch holds, as the engine counts them.
@@ -86,8 +90,8 @@ DRAWS_OF_ONE_KERNEL_IN_A_BATCH = 16
 #: frame, each time once and then each object's copies, through one kernel.
 MOST_INSTANCED_OBJECTS = DRAWS_OF_ONE_KERNEL_IN_A_BATCH // 2 - 1
 
-#: The draw arguments a draw of copies leaves out: it draws its object's corners in their own
-#: order, not through the scene's index buffer.
+#: The draw arguments a draw of copies leaves out: it draws its object's corners through the copies'
+#: index buffer, not the scene's.
 INDEXED = ("index_buffer", "index_type", "index_count", "first_index", "index_ranges", "first_range", "range_count")
 
 
@@ -189,6 +193,11 @@ class CopiesDrawn:
 
     def __init__(self) -> None:
         self._buffer: Any = None
+        # The corners of each drawn object one after another, each as the vertex it shares, and what
+        # was written there last: the objects' runs of corners and how often the vertices had changed.
+        self._index_buffer: Any = None
+        self._indices_written: "tuple[list[tuple[int, int]], int] | None" = None
+        self._vertex_of = VertexOfEachCorner()
         self._written: "bytes | None" = None
         # What of the rows written says what a frame draws, without where the frame before had it.
         self._written_as_drawn: "bytes | None" = None
@@ -235,6 +244,9 @@ class CopiesDrawn:
                     f"of its scene, not all {len(laid_out)}"
                 )
             laid_out = laid_out[:MOST_INSTANCED_OBJECTS]
+        runs = [(first_corner, corner_count) for first_corner, corner_count, _ in laid_out]
+        # Ahead of the rows, so a refusal leaves the rows written as the copies placed before.
+        indices_changed = self._write_the_indices(gpu, textures, runs)
         rows, first_rows = instance_rows(
             [each for *_, each in laid_out],
             [self._placed_before.get(each.name) for *_, each in laid_out],
@@ -255,13 +267,37 @@ class CopiesDrawn:
             changed = False
         if changed:
             self._written_as_drawn = as_drawn(rows)
+        first_indices = itertools.accumulate((corner_count for _, corner_count in runs), initial=0)
         self.each_object = [
-            CopiesOfTheCorners(first_corner, corner_count, CopiesOfAnObject(each.count, first))
-            for (first_corner, corner_count, each), first in zip(laid_out, first_rows)
+            CopiesOfTheCorners(first_corner, corner_count, CopiesOfAnObject(each.count, first), first_index)
+            for (first_corner, corner_count, each), first, first_index in zip(laid_out, first_rows, first_indices)
         ]
         self.of_each_object = {place: each.copies for place, each in zip(places, self.each_object)}
         self._find_the_box(textures, [(place, each) for place, (*_, each) in zip(places, laid_out)])
-        return changed
+        return changed or indices_changed
+
+    def _write_the_indices(self, gpu: Any, textures: Any, runs: "list[tuple[int, int]]") -> bool:
+        """Have the index buffer draw the corners `runs` of `textures` one run after another, each as
+        the vertex it shares, and whether it was written: only when either changed."""
+        if not runs:
+            return False
+        self._vertex_of.take_up(textures)
+        written = (runs, self._vertex_of.changes)
+        if written == self._indices_written:
+            return False
+        indices, held = indices_of(runs, self._vertex_of.vertices), self._index_buffer
+        # Not known until the write lands, so one that fails is written again.
+        self._indices_written = None
+        if held is None or held.byte_size < len(indices):
+            self._index_buffer = gpu.create_geometry_buffer(indices, ["index"])
+        else:
+            held.write(indices)
+        self._indices_written = written
+        return True
+
+    def drawn_with(self, each: CopiesOfTheCorners) -> "dict[str, Any]":
+        """The arguments drawing the corners of `each`, one of `each_object`."""
+        return {"index_buffer": self._index_buffer, "first_index": each.first_index, "index_count": each.corner_count}
 
     def _find_the_box(self, textures: Any, drawn: "list[tuple[int, ObjectCopies]]") -> None:
         """Find the box the copies `drawn` stand in, each beside its object's place among those
@@ -313,8 +349,7 @@ class CopiesDrawn:
                     drawn.kernel,
                     {
                         **arguments,
-                        "first_vertex": each.first_corner,
-                        "vertex_count": each.corner_count,
+                        **self.drawn_with(each),
                         # How many copies there are, and where their rows start, change from
                         # frame to frame without another draw.
                         "draw_counts": Counts(
