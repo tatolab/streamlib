@@ -574,6 +574,10 @@ Found main(float4 position : SV_Position) : SV_Target0 {{
 """
 )
 
+#: How far from a surface in depth, as a share of it, the bounce along its edge may have been found: a
+#: round one bends away by that much over a pixel.
+UNLIKE_ALONG_AN_EDGE = 0.06
+
 #: The surfaces' reading of the bounced light at its pixel, inserted with its bindings' numbers
 #: in place of `THE_BOUNCED_LIGHT_BINDING_NUMBER`, `THE_BOUNCED_LIGHT_NEARNESS_BINDING_NUMBER` and
 #: `THE_GLOW_SHINE_BINDING_NUMBER`.
@@ -582,29 +586,50 @@ BOUNCED_LIGHT_READ_SLANG = f"""
 [[vk::binding(THE_BOUNCED_LIGHT_NEARNESS_BINDING_NUMBER, 0)]] Sampler2D {BOUNCED_LIGHT_NEARNESS_BINDING};
 [[vk::binding(THE_GLOW_SHINE_BINDING_NUMBER, 0)]] Sampler2D {GLOW_SHINE_BINDING};
 
+// How far, along the view, a surface `depth` ahead lies from the one the bounce at the pixel `at` was
+// found for.
+float unlike_what_the_bounce_was_found_for(int2 at, float depth) {{
+    float found_for = {BOUNCED_LIGHT_NEARNESS_BINDING}.Load(int3(at, 0)).r;
+    if (found_for <= 0.0) return 1e30;
+    return abs(1.0 / (found_for * (1.0 / view.near - 1.0 / view.far) + 1.0 / view.far) - depth);
+}}
+
 // Whether the bounce was found for the surface at `position` of the picture, `depth` ahead along the
-// view, rather than for no picture, or for another surface at the pixel.
-bool bounce_was_found_for(float4 position, float depth) {{
+// view, rather than for no picture, or for another surface at the pixel, and the pixel it was found
+// at: along an edge, where the pixel holds what is beside the surface, the one of those around it
+// most like the surface in depth.
+bool bounce_was_found_for(float4 position, float depth, out int2 at) {{
+    at = int2(position.xy);
     uint width, height;
     {BOUNCED_LIGHT_BINDING}.GetDimensions(width, height);
     if (width <= 1u) return false;
-    float found_for = {BOUNCED_LIGHT_NEARNESS_BINDING}.Load(int3(int2(position.xy), 0)).r;
-    if (found_for <= 0.0) return false;
-    float found_depth = 1.0 / (found_for * (1.0 / view.near - 1.0 / view.far) + 1.0 / view.far);
-    return abs(found_depth - depth) <= 0.02 * depth + 1e-3;
+    float unlike = unlike_what_the_bounce_was_found_for(at, depth);
+    if (unlike <= 0.02 * depth + 1e-3) return true;
+    int2 pixel = at;
+    int2 last = int2(int(width), int(height)) - 1;
+    for (int beside = 0; beside < 9; beside++) {{
+        int2 there = clamp(pixel + int2(beside % 3, beside / 3) - 1, int2(0, 0), last);
+        float unlike_there = unlike_what_the_bounce_was_found_for(there, depth);
+        if (unlike_there >= unlike) continue;
+        unlike = unlike_there;
+        at = there;
+    }}
+    return unlike <= {UNLIKE_ALONG_AN_EDGE} * depth;
 }}
 
 // The light bounced onto that surface, and in alpha the share of its hemisphere the surfaces
 // sending it leave to the dome: no light, and all of it, where none was found.
 float4 bounced_light_reaching(float4 position, float depth) {{
-    if (!bounce_was_found_for(position, depth)) return float4(0.0, 0.0, 0.0, 1.0);
-    return {BOUNCED_LIGHT_BINDING}.Load(int3(int2(position.xy), 0));
+    int2 at;
+    if (!bounce_was_found_for(position, depth, at)) return float4(0.0, 0.0, 0.0, 1.0);
+    return {BOUNCED_LIGHT_BINDING}.Load(int3(at, 0));
 }}
 
 // The light of the glowing objects that surface reflects to the eye.
 float3 glow_shine_reaching(float4 position, float depth) {{
-    if (!bounce_was_found_for(position, depth)) return float3(0.0, 0.0, 0.0);
-    return {GLOW_SHINE_BINDING}.Load(int3(int2(position.xy), 0)).rgb;
+    int2 at;
+    if (!bounce_was_found_for(position, depth, at)) return float3(0.0, 0.0, 0.0);
+    return {GLOW_SHINE_BINDING}.Load(int3(at, 0)).rgb;
 }}
 """
 
