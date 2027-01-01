@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "tatolab-compositor"
 version = "0.68.82"
-description = "Video compositing nodes for Tatolab projects: layer frames with alpha on the GPU."
+description = "Video compositing nodes for Tatolab projects: layer frames with alpha and switch between them on the GPU."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "GPL-3.0-only"
@@ -25,6 +25,7 @@ dependencies = ["tatolab-sdk>=0.68.82"]  # x-release-version
 # distribution, before a graph names it.
 [project.entry-points."tatolab.nodes"]
 AlphaOverCompositor = "tatolab.compositor.alpha_over_compositor:AlphaOverCompositor"
+PictureSwitcher = "tatolab.compositor.picture_switcher:PictureSwitcher"
 
 [project.urls]
 Homepage = "https://tatolab.com"

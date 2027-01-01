@@ -72,6 +72,18 @@
     "marked_lines": "x-release-version"
   },
   {
+    "path": "packages/tatolab-aac/Cargo.toml",
+    "table": "package"
+  },
+  {
+    "path": "packages/tatolab-aac/pyproject.toml",
+    "table": "project"
+  },
+  {
+    "path": "packages/tatolab-aac/pyproject.toml",
+    "marked_lines": "x-release-version"
+  },
+  {
     "path": "packages/tatolab-opus/Cargo.toml",
     "table": "package"
   },
@@ -81,6 +93,18 @@
   },
   {
     "path": "packages/tatolab-opus/pyproject.toml",
+    "marked_lines": "x-release-version"
+  },
+  {
+    "path": "packages/tatolab-rtmp/Cargo.toml",
+    "table": "package"
+  },
+  {
+    "path": "packages/tatolab-rtmp/pyproject.toml",
+    "table": "project"
+  },
+  {
+    "path": "packages/tatolab-rtmp/pyproject.toml",
     "marked_lines": "x-release-version"
   },
   {
