@@ -640,6 +640,8 @@ SHADOW_READ_SLANG = f"""
 [[vk::binding(THE_SHADOW_ATLAS_BINDING_NUMBER, 0)]] Sampler2D {SHADOW_ATLAS_BINDING};
 // Whether a card may cast a shadow, and the atlas of those that do, one texel wide where none does.
 static const bool CARDS_CAST_SHADOWS = true;
+// Whether anything does: `scene_render_left_out`.
+static const bool THE_LIGHTS_CAST_SHADOWS = true;
 [[vk::binding(THE_CARD_SHADOW_ATLAS_BINDING_NUMBER, 0)]] Sampler2D {CARD_SHADOW_ATLAS_BINDING};
 
 static const float SHADOW_TILE_SIZE = {SHADOW_TILE_SIZE}.0;
@@ -822,6 +824,7 @@ uint tile_toward(float4 entry, float3 world, float3 light_position) {{
 // without a sun's turned samples: every light in the scene would pay for them.
 float shadow_reaching_of(bool dome_sun, uint entry_texel, float3 world, float3 n,
                          float3 towards_the_light, float3 light_position) {{
+    if (!THE_LIGHTS_CAST_SHADOWS) return 1.0;
     float4 entry = texel_of({SHADOW_VIEWS_BINDING}, entry_texel);
     if (entry.x < 0.0) return 1.0;
     uint tile = tile_toward(entry, world, light_position);

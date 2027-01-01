@@ -84,6 +84,8 @@ float4 light_texel(uint light, uint texel) { return RECORDS[light * TEXELS_PER_L
 static const uint MOST_LIGHTS_AT_HAND = THE_MOST_AT_HANDu;
 static const bool LIGHTS_PAST_THOSE_AT_HAND = true;
 static const bool DISK_LIGHTS = true;
+static const bool THE_LIGHTS_LIGHT = true;
+static const bool THE_LIGHTS_CAST_SHADOWS = true;
 interface LightRecords { static float4 texel(uint light, uint texel); }
 struct LightsAtHand : LightRecords {
     static float4 texel(uint light, uint texel) { return light < MOST_LIGHTS_AT_HAND ? light_texel(light, texel) : float4(0.0, 0.0, 0.0, 0.0); }

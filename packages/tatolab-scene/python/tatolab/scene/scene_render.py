@@ -68,6 +68,7 @@ from .scene_render_finish import DRAWN_SIZE_DESCRIPTION, PictureFinish
 from .scene_render_card_shadows import CardShadows
 from .scene_render_copies_shadows import CopiesShadows
 from .scene_render_labels import SceneLabels
+from .scene_render_left_out import SurfacesDrawnWithout
 from .scene_render_light_wrap import LightWrap
 from .scene_render_card_view import CardsThroughTheView
 from .scene_render_frame_passes import (
@@ -309,6 +310,7 @@ def SceneRender(
     view_height: Input[
         Annotated[int, NumberRange(minimum=1), Description("The editor view's height in pixels.")]
     ] = Input(720),
+    surfaces_drawn_without: Input[SurfacesDrawnWithout] = Input("nothing"),
     pick_at: Input[
         Annotated[
             Vector3,
@@ -874,6 +876,7 @@ def SceneRender(
         gpu = ctx.gpu_limited_access
         occlusion.own_shader.take_up(gpu, ambient_occlusion_shader.get())
         materialx.matte.take_up(gpu, shadow_shader.get(), materialx.own_shadows)
+        materialx.surfaces.values_built_in.left_out = surfaces_drawn_without.get()
         wanted = {THE_FRAME}
         wanted |= {AmbientOcclusion.PART} if ambient_occlusion.get() else set()
         wanted |= {SceneReflections.PART} if reflections.get() else set()
