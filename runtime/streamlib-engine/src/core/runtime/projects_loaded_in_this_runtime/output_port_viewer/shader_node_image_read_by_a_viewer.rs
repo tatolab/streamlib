@@ -57,12 +57,13 @@ impl ShaderNodeImageReadByAViewer {
             });
             ShaderNodeKernelsPrepared::of_the_sources(&runtime_ctx.gpu, &kernel_sources)
         });
-        let is_a_shader_node = compiler.scope(|graph, tx| {
+        let places_its_island_anew = compiler.scope(|graph, tx| {
             if !is_a_shader_node(graph, node_run_id) {
-                return false;
+                return None;
             }
             a_viewer_began_reading_the_image_of(graph, node_run_id);
-            if was_placed_fused_into_the_island_of_another(graph, node_run_id) {
+            let is_placed_fused = was_placed_fused_into_the_island_of_another(graph, node_run_id);
+            if is_placed_fused {
                 if let Some(kernels_prepared) = kernels_prepared {
                     keep_the_kernels_prepared_while_it_is_viewed(
                         graph,
@@ -76,11 +77,11 @@ impl ShaderNodeImageReadByAViewer {
                     ),
                 );
             }
-            true
+            Some(is_placed_fused)
         });
-        if !is_a_shader_node {
+        let Some(places_its_island_anew) = places_its_island_anew else {
             return Ok(None);
-        }
+        };
         let read_by_a_viewer = Self {
             compiler: Arc::clone(compiler),
             project: project.clone(),
@@ -88,7 +89,7 @@ impl ShaderNodeImageReadByAViewer {
         };
         // A viewer opened beside the one that takes the node out of its island waits for that
         // commit too, so the node writes its Image for both.
-        if was_fused_as_it_opened {
+        if was_fused_as_it_opened || places_its_island_anew {
             compiler.commit(runtime_ctx)?;
         }
         Ok(Some(read_by_a_viewer))
