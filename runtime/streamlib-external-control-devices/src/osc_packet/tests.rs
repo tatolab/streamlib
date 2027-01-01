@@ -98,6 +98,8 @@ fn a_number_that_is_no_position_is_left_out() {
         the_moves_an_osc_packet_holds(&packet).unwrap(),
         [moved("/a", 1, 0.5)]
     );
+    let only_that = message("/a", ",f", &[&f32::NAN.to_be_bytes()]);
+    assert_eq!(the_moves_an_osc_packet_holds(&only_that).unwrap(), []);
 }
 
 #[test]

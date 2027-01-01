@@ -19,7 +19,7 @@ use crate::{ExternalControlMove, MidiMessageBytes};
 mod alsa_sequencer_client;
 mod sequencer_event;
 
-use alsa_sequencer_client::{AlsaSequencerClient, SequencerPort};
+use alsa_sequencer_client::{AlsaSequencerClient, NextEvent, SequencerPort};
 use sequencer_event::{SequencerAddress, SequencerEvent};
 
 /// The system client's port that announces each client and port that comes or goes.
@@ -126,7 +126,9 @@ fn hear_the_devices_until(
 ) {
     let mut connected = Vec::new();
     follow_the_devices(client, &mut connected);
-    hears(HeardOfTheMidiDevices::TheDevicesChanged);
+    hears(HeardOfTheMidiDevices::TheDevicesChanged {
+        unplugged: Vec::new(),
+    });
     let mut waited_for = client.poll_descriptors();
     waited_for.push(libc::pollfd {
         fd: stopped,
@@ -157,15 +159,35 @@ fn hear_the_devices_until(
             return;
         }
         let mut a_port_came_or_went = false;
+        let mut unplugged = Vec::new();
         while let Some(event) = client.take_the_next_event() {
+            let event = match event {
+                NextEvent::Delivered(event) => event,
+                NextEvent::SomeWereLost => {
+                    tracing::warn!(
+                        "MIDI messages came faster than they were read, and some were lost"
+                    );
+                    a_port_came_or_went = true;
+                    // Any of them may have told that a device went.
+                    unplugged.extend(connected.drain(..).map(|port| port.name));
+                    continue;
+                }
+            };
             if event.tells_of_a_port() {
                 a_port_came_or_went = true;
+                unplugged.extend(
+                    connected
+                        .extract_if(.., |port| event.tells_of_the_end_of(port.address))
+                        .map(|port| port.name),
+                );
             } else if let Some(moved) = the_move_of(&event, &connected) {
                 hears(HeardOfTheMidiDevices::Moved(moved));
             }
         }
-        if a_port_came_or_went && follow_the_devices(client, &mut connected) {
-            hears(HeardOfTheMidiDevices::TheDevicesChanged);
+        if a_port_came_or_went
+            && (follow_the_devices(client, &mut connected) || !unplugged.is_empty())
+        {
+            hears(HeardOfTheMidiDevices::TheDevicesChanged { unplugged });
         }
     }
 }
@@ -176,19 +198,22 @@ fn the_move_of(event: &SequencerEvent, connected: &[SequencerPort]) -> Option<Ex
 }
 
 /// Hear each port that sends and is not heard yet, and keep in `connected` every port of a device
-/// there is now; whether that changed.
+/// there is now but those that could not be heard; whether that changed.
 fn follow_the_devices(client: &AlsaSequencerClient, connected: &mut Vec<SequencerPort>) -> bool {
-    let ports = client.ports_of_devices();
+    let mut ports = client.ports_of_devices();
+    ports.retain(|port| {
+        if !port.sends || connected.contains(port) {
+            return true;
+        }
+        client
+            .hear(port.address)
+            .inspect_err(|refused| {
+                tracing::warn!(device = port.name, %refused, "a MIDI device was not opened");
+            })
+            .is_ok()
+    });
     if ports == *connected {
         return false;
-    }
-    for port in ports
-        .iter()
-        .filter(|port| port.sends && !connected.contains(port))
-    {
-        if let Err(refused) = client.hear(port.address) {
-            tracing::warn!(device = port.name, %refused, "a MIDI device was not opened");
-        }
     }
     *connected = ports;
     true

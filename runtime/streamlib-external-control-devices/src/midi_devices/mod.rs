@@ -27,7 +27,10 @@ pub enum HeardOfTheMidiDevices {
     /// A control of one was moved or pressed.
     Moved(ExternalControlMove),
     /// One was plugged in or unplugged.
-    TheDevicesChanged,
+    TheDevicesChanged {
+        /// The names of those unplugged, one plugged back in at once among them.
+        unplugged: Vec<String>,
+    },
 }
 
 /// Called with each thing heard, on a thread of the MIDI system that must not be held up.

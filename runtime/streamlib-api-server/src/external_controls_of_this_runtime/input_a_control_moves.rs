@@ -27,6 +27,8 @@ pub(super) struct InputAControlMoves {
     component: Option<String>,
     /// The whole value the input, or its member, reads now.
     pub(super) value: Option<Value>,
+    /// The whole value the project last said it reads.
+    pub(super) value_announced: Option<Value>,
 }
 
 impl InputAControlMoves {
@@ -62,6 +64,7 @@ impl InputAControlMoves {
             low,
             high,
             component: component.map(str::to_owned),
+            value_announced: value.clone(),
             value,
         })
     }

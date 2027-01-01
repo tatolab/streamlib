@@ -18,6 +18,11 @@ const PITCH_BEND: u8 = 13;
 /// `SND_SEQ_EVENT_CLIENT_START` to `SND_SEQ_EVENT_PORT_CHANGE`.
 const A_CLIENT_OR_PORT_CAME_WENT_OR_CHANGED: std::ops::RangeInclusive<u8> = 60..=65;
 
+/// `SND_SEQ_EVENT_CLIENT_EXIT`.
+const A_CLIENT_WENT: u8 = 61;
+/// `SND_SEQ_EVENT_PORT_EXIT`.
+const A_PORT_WENT: u8 = 64;
+
 /// `SND_SEQ_QUEUE_DIRECT`: delivered at once, through no queue.
 const QUEUE_DIRECT: u8 = 253;
 
@@ -112,6 +117,16 @@ impl SequencerEvent {
     pub(super) fn tells_of_a_port(&self) -> bool {
         A_CLIENT_OR_PORT_CAME_WENT_OR_CHANGED.contains(&self.kind)
     }
+
+    /// Whether the announce port says that `port`, or the client it is of, went.
+    pub(super) fn tells_of_the_end_of(&self, port: SequencerAddress) -> bool {
+        let [client, client_port, ..] = self.data[0].to_ne_bytes();
+        match self.kind {
+            A_CLIENT_WENT => client == port.client,
+            A_PORT_WENT => (client, client_port) == (port.client, port.port),
+            _ => false,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -152,5 +167,23 @@ mod tests {
         };
         assert!(port_start.tells_of_a_port());
         assert_eq!(port_start.midi_message(), None);
+    }
+
+    #[test]
+    fn a_port_ends_with_itself_or_its_client() {
+        let went = |kind, client, port| SequencerEvent {
+            kind,
+            data: [u32::from_ne_bytes([client, port, 0, 0]), 0, 0],
+            ..SequencerEvent::default()
+        };
+        let pads = SequencerAddress {
+            client: 24,
+            port: 1,
+        };
+        assert!(went(A_PORT_WENT, 24, 1).tells_of_the_end_of(pads));
+        assert!(went(A_CLIENT_WENT, 24, 0).tells_of_the_end_of(pads));
+        assert!(!went(A_PORT_WENT, 24, 0).tells_of_the_end_of(pads));
+        assert!(!went(A_CLIENT_WENT, 20, 0).tells_of_the_end_of(pads));
+        assert!(!went(63, 24, 1).tells_of_the_end_of(pads));
     }
 }

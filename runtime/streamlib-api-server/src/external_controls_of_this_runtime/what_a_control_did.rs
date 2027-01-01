@@ -44,10 +44,29 @@ pub(super) struct WhatAControlDid {
     pub(super) hold: Option<HoldOfATarget>,
 }
 
+/// One that presses a control: a source, on one of its MIDI devices.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct WhoPresses {
+    source: Option<String>,
+    midi_device: Option<String>,
+}
+
+impl WhoPresses {
+    fn the_one_that(moved: &ExternalControlMove) -> Self {
+        Self {
+            source: moved.source.clone(),
+            midi_device: match &moved.control {
+                ExternalControl::Midi { device, .. } => device.clone(),
+                ExternalControl::Osc { .. } => None,
+            },
+        }
+    }
+}
+
 /// Who pressed the control of one binding and has not let go.
 #[derive(Debug, Default)]
 pub(super) struct WhoPressesAControl {
-    sources: HashSet<Option<String>>,
+    pressed_by: HashSet<WhoPresses>,
 }
 
 impl WhoPressesAControl {
@@ -60,19 +79,38 @@ impl WhoPressesAControl {
         held: &mut WhoHoldsEachTarget,
     ) -> WhatAControlDid {
         let position = how_far_along(binding, moved.position);
-        let press = self.the_press_in(moved, position);
+        let who = WhoPresses::the_one_that(moved);
+        let press = self.the_press_in(moved, &who, position);
         WhatAControlDid {
             position,
             press,
             hold: press
                 .filter(|_| binding.behavior == ExternalControlBehavior::Hold)
-                .and_then(|press| held.the_hold_after(binding, moved.source.as_ref(), press)),
+                .and_then(|press| held.the_hold_after(binding, who, press)),
         }
+    }
+
+    /// What the MIDI device `unplugged`, of this computer, does to the hold of `binding` by
+    /// letting go of its control.
+    pub(super) fn let_go_of(
+        &mut self,
+        binding: &ExternalControlBinding,
+        unplugged: &str,
+        held: &mut WhoHoldsEachTarget,
+    ) -> Option<HoldOfATarget> {
+        let who = WhoPresses {
+            source: None,
+            midi_device: Some(unplugged.to_owned()),
+        };
+        (self.pressed_by.remove(&who) && binding.behavior == ExternalControlBehavior::Hold)
+            .then(|| held.the_hold_after(binding, who, PressOrRelease::LetGo))
+            .flatten()
     }
 
     fn the_press_in(
         &mut self,
         moved: &ExternalControlMove,
+        who: &WhoPresses,
         position: f64,
     ) -> Option<PressOrRelease> {
         if moved.is_a_press_with_no_release {
@@ -87,19 +125,17 @@ impl WhoPressesAControl {
             ExternalControl::Midi { .. } | ExternalControl::Osc { .. } => position >= PRESSED_FROM,
         };
         if is_pressed {
-            self.sources
-                .insert(moved.source.clone())
+            self.pressed_by
+                .insert(who.clone())
                 .then_some(PressOrRelease::Pressed)
         } else {
-            self.sources
-                .remove(&moved.source)
-                .then_some(PressOrRelease::LetGo)
+            self.pressed_by.remove(who).then_some(PressOrRelease::LetGo)
         }
     }
 }
 
-/// One source holding one binding's control.
-type Holder = (Uuid, Option<String>);
+/// One holding one binding's control.
+type Holder = (Uuid, WhoPresses);
 
 /// Who holds each target of a project, over every binding and source, so one letting go ends no
 /// other's hold.
@@ -112,10 +148,10 @@ impl WhoHoldsEachTarget {
     fn the_hold_after(
         &mut self,
         binding: &ExternalControlBinding,
-        source: Option<&String>,
+        who: WhoPresses,
         press: PressOrRelease,
     ) -> Option<HoldOfATarget> {
-        let holder = (binding.binding, source.cloned());
+        let holder = (binding.binding, who);
         let holders = self.holders.entry(binding.target.clone()).or_default();
         let was_held = !holders.is_empty();
         match press {
@@ -146,6 +182,14 @@ fn how_far_along(binding: &ExternalControlBinding, sent: f64) -> f64 {
     let low = binding.control_low.unwrap_or(0.0);
     let high = binding.control_high.unwrap_or(1.0);
     ((sent - low) / (high - low)).clamp(0.0, 1.0)
+}
+
+/// What the control of `binding` sends `position` of the way from its low end, 0, to its high
+/// end, 1.
+pub(super) fn what_it_sends_at(binding: &ExternalControlBinding, position: f64) -> f64 {
+    let low = binding.control_low.unwrap_or(0.0);
+    let high = binding.control_high.unwrap_or(1.0);
+    low + (high - low) * position
 }
 
 /// Whether the control `bound` is the one `moved`, which a binding naming no MIDI device is on

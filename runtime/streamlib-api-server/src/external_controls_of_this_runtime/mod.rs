@@ -30,6 +30,7 @@ mod bindings_of_the_open_projects;
 mod bindings_tests;
 mod control_learned;
 mod input_a_control_moves;
+mod moves_waiting;
 mod osc_listening;
 #[cfg(test)]
 mod tests;
@@ -39,6 +40,7 @@ use bindings_of_the_open_projects::{
     BindingsOfTheOpenProjects, HeardByTheBindings, WhatMovesTheBoundInputs,
 };
 use control_learned::ControlsBeingLearned;
+use moves_waiting::MovesWaiting;
 pub(crate) use osc_listening::OscListeningAsked;
 use osc_listening::{OscListening, OscNotListenedFor};
 
@@ -62,12 +64,15 @@ struct MidiDevicesHeardWhileWanted {
 struct MovesHeard {
     controls_being_learned: Arc<ControlsBeingLearned>,
     tells_the_bindings: mpsc::Sender<HeardByTheBindings>,
+    moves_waiting: Arc<MovesWaiting>,
 }
 
 impl MovesHeard {
     fn take(&self, moved: ExternalControlMove, in_project: Option<Uuid>) {
         self.controls_being_learned.take_a_move(&moved);
-        self.tell_the_bindings(HeardByTheBindings::Moved { moved, in_project });
+        if self.moves_waiting.let_one_in(moved.position) {
+            self.tell_the_bindings(HeardByTheBindings::Moved { moved, in_project });
+        }
     }
 
     fn tell_the_bindings(&self, heard: HeardByTheBindings) {
@@ -99,6 +104,7 @@ impl ExternalControlsOfThisRuntime {
             moves_heard: MovesHeard {
                 controls_being_learned: Arc::default(),
                 tells_the_bindings,
+                moves_waiting: Arc::default(),
             },
             heard_by_the_bindings: Mutex::new(Some(heard_by_the_bindings)),
             midi_devices: Mutex::default(),
@@ -126,6 +132,8 @@ impl ExternalControlsOfThisRuntime {
         let moves_the_inputs = WhatMovesTheBoundInputs {
             heard,
             tells: self.moves_heard.tells_the_bindings.clone(),
+            moves_waiting: Arc::clone(&self.moves_heard.moves_waiting),
+            local_api_stopping_token: self.local_api_stopping_token.clone(),
             external_controls: Arc::downgrade(self),
             bindings: BindingsOfTheOpenProjects::default(),
             operations_on_the_loaded_projects: Arc::downgrade(operations_on_the_loaded_projects),
@@ -232,8 +240,9 @@ impl ExternalControlsOfThisRuntime {
             let moves_heard = self.moves_heard.clone();
             midi_devices.open = Some(MidiDevicesOpen::open(move |heard| match heard {
                 HeardOfTheMidiDevices::Moved(moved) => moves_heard.take(moved, None),
-                HeardOfTheMidiDevices::TheDevicesChanged => {
-                    moves_heard.tell_the_bindings(HeardByTheBindings::TheMidiDevicesChanged);
+                HeardOfTheMidiDevices::TheDevicesChanged { unplugged } => {
+                    moves_heard
+                        .tell_the_bindings(HeardByTheBindings::TheMidiDevicesChanged { unplugged });
                 }
             })?);
         }

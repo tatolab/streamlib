@@ -247,3 +247,35 @@ async fn a_binding_says_why_its_input_does_not_follow_and_is_refused_when_it_doe
         "{refused}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pad_whose_binding_is_changed_while_it_is_held_moves_the_input_as_it_says_now() {
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_whose_main_comp_holds_a_mixer();
+    let (project_id, served) = engine
+        .the_comp_main_of_the_project_started_and_served(&project)
+        .await;
+    let osc = osc_turned_on(&served).await;
+    let width = (MIXER_NODE_UUID, "frame_width");
+    let hold = json!({ "behavior": "hold", "low": 640, "high": 1920 });
+    let saved = bound(&served, &project, "/pad", width, hold).await;
+    osc.send("/pad", 1.0).await;
+    engine
+        .the_mixer_reads(&project_id, "frame_width", json!(1920))
+        .await;
+
+    let narrower = json!({
+        "binding": saved["binding"], "behavior": "hold", "low": 320, "high": 1280,
+    });
+    bound(&served, &project, "/pad", width, narrower).await;
+    assert_eq!(the_bindings_listed(&served, &project).await.len(), 1);
+    osc.send("/pad", 0.0).await;
+    osc.send("/pad", 1.0).await;
+    engine
+        .the_mixer_reads(&project_id, "frame_width", json!(1280))
+        .await;
+    osc.send("/pad", 0.0).await;
+    engine
+        .the_mixer_reads(&project_id, "frame_width", json!(320))
+        .await;
+}

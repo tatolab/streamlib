@@ -119,6 +119,13 @@ pub(super) struct AlsaSequencerClient {
 // owner keeps to.
 unsafe impl Send for AlsaSequencerClient {}
 
+/// What a client takes from its queue.
+pub(super) enum NextEvent {
+    Delivered(SequencerEvent),
+    /// The queue was full, so some events never reached it.
+    SomeWereLost,
+}
+
 impl AlsaSequencerClient {
     pub(super) fn open() -> Result<Self, MidiDevicesUnavailable> {
         let alsa = the_alsa_library()?;
@@ -167,7 +174,7 @@ impl AlsaSequencerClient {
         Ok(client)
     }
 
-    /// Have every event of `port` delivered to this client.
+    /// Have every event of `port` delivered to this client, if it is not already.
     pub(super) fn hear(&self, port: SequencerAddress) -> Result<(), MidiDevicesUnavailable> {
         // SAFETY: an open sequencer and plain numbers.
         let connected = unsafe {
@@ -178,6 +185,9 @@ impl AlsaSequencerClient {
                 c_int::from(port.port),
             )
         };
+        if connected == -libc::EBUSY {
+            return Ok(());
+        }
         or_why_alsa_refused(
             self.alsa,
             "ALSA's MIDI sequencer did not connect a port",
@@ -201,21 +211,18 @@ impl AlsaSequencerClient {
     }
 
     /// The next event delivered to this client; `None` when none waits.
-    pub(super) fn take_the_next_event(&self) -> Option<SequencerEvent> {
-        loop {
-            let mut event = std::ptr::null_mut();
-            // SAFETY: an open sequencer and an out-pointer held for the call.
-            let taken = unsafe { (self.alsa.event_input)(self.sequencer, &raw mut event) };
-            if taken == -libc::ENOSPC {
-                tracing::warn!("MIDI messages came faster than they were read, and some were lost");
-                continue;
-            }
-            if taken < 0 {
-                return None;
-            }
-            // SAFETY: null, or an event the sequencer holds until the next call on it.
-            return unsafe { event.as_ref() }.copied();
+    pub(super) fn take_the_next_event(&self) -> Option<NextEvent> {
+        let mut event = std::ptr::null_mut();
+        // SAFETY: an open sequencer and an out-pointer held for the call.
+        let taken = unsafe { (self.alsa.event_input)(self.sequencer, &raw mut event) };
+        if taken == -libc::ENOSPC {
+            return Some(NextEvent::SomeWereLost);
         }
+        if taken < 0 {
+            return None;
+        }
+        // SAFETY: null, or an event the sequencer holds until the next call on it.
+        unsafe { event.as_ref() }.copied().map(NextEvent::Delivered)
     }
 
     /// What to wait on for the next event.

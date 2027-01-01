@@ -127,6 +127,7 @@ impl TatolabProjectFile {
     }
 
     /// Where in the list the binding `binding` is, when the project holds it.
+    #[cfg(feature = "history")]
     pub(crate) fn place_of_the_external_control_binding(&self, binding: Uuid) -> Option<usize> {
         self.external_control_bindings
             .iter()
