@@ -1173,7 +1173,7 @@ jobs:
       # checkout's `tatolab-sdk`; once `main`'s version is ahead of PyPI's,
       # only this run's build has it. Its core modules are the wheels the unit
       # carries.
-      # Every shipped example is played on the GPU rig, for each pull request, by
+      # Every shipped example is played on the GPU rig, each night and when someone asks, by
       # examples-on-the-gpu-rig.yml; this lane's software device is not where they are proven.
       - name: Integration suite (all but rig-only)
         working-directory: tests/project-on-runtime
