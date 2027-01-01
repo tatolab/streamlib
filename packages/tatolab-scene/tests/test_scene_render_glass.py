@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy
 import pytest
 
-from tatolab.scene.preview_surface_materialx import generated_preview_surface_shader
+from tatolab.scene.preview_surface_materialx import TextureFed, generated_preview_surface_shader
 from tatolab.scene.scene_render_environment import SPECULAR_BINDING
 from tatolab.scene.scene_render_glass import (
     BEHIND_THE_GLASS_BINDING,
@@ -28,7 +28,7 @@ from tatolab.scene.scene_render_glass import (
 from tatolab.scene.scene_render_materialx import BINDINGS
 from tatolab.scene.scene_render_surface_shaders import preview_surface_fragment
 
-TINTED = (("diffuseColor", "rgb", True),)
+TINTED = (TextureFed("diffuseColor", "rgb", True),)
 IOR = 1.5
 
 CROSSING_HARNESS = """

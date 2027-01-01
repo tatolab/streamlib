@@ -21,19 +21,19 @@ use crate::control_operation_requests::{
     DuplicateProjectBeforeChangeRequest, DuplicateProjectRequest, ExportRecordingRequest,
     FindRecordedBlockRequest, GraphRequest, ImportAssetRequest, ImportGraphGeneratorRequest,
     ImportProjectRequest, ListAssetsRequest, ListAudioCaptureDevicesRequest, ListCompsRequest,
-    ListDependenciesRequest, ListNodeTypesRequest, ListOpenProjectsRequest, ListPinTypesRequest,
-    ListProjectFilesRequest, ListProjectNodeUiElementsRequest, ListProjectViewsRequest,
-    ListRecordedLogLinesRequest, ListRecordedRunsRequest, ListRecordingsRequest,
-    ListSamplesRequest, ListVideoCaptureDevicesRequest, LogsRequest, OneLinkGraphEditRequest,
-    OneNodeGraphEditRequest, OneProjectActionRequest, OneProjectByItsDirectoryRequest,
-    OpenOrReloadProjectRequest, OpenViewerRequest, PutBackChangeValuesRequest,
-    QueryRecordingRequest, ReadAssetPreviewRequest, ReadPastHourRequest, ReadProjectChangesRequest,
-    ReadProjectFileRequest, ReadProjectTickRequest, ReadRecordedBlockRequest,
-    ReadRecordingPicturesRequest, ReadRecordingStretchRequest, RefreshFragmentsRequest,
-    RelocateAssetRequest, RemoveDependencyRequest, RemoveGroupRequest, RemoveNoteRequest,
-    RenameNodeRequest, RenameProjectRequest, ReplaceAssetRequest, ReportPresentationRequest,
-    SetAssetSettingsRequest, SetCompDisplayNameRequest, SetGroupFieldsRequest,
-    SetNodeInputValueRequest, SetNodeTypeGroupRequest, SetNoteFieldsRequest,
+    ListDependenciesRequest, ListLatePicturesRequest, ListNodeTypesRequest,
+    ListOpenProjectsRequest, ListPinTypesRequest, ListProjectFilesRequest,
+    ListProjectNodeUiElementsRequest, ListProjectViewsRequest, ListRecordedLogLinesRequest,
+    ListRecordedRunsRequest, ListRecordingsRequest, ListSamplesRequest,
+    ListVideoCaptureDevicesRequest, LogsRequest, OneLinkGraphEditRequest, OneNodeGraphEditRequest,
+    OneProjectActionRequest, OneProjectByItsDirectoryRequest, OpenOrReloadProjectRequest,
+    OpenViewerRequest, PutBackChangeValuesRequest, QueryRecordingRequest, ReadAssetPreviewRequest,
+    ReadPastHourRequest, ReadProjectChangesRequest, ReadProjectFileRequest, ReadProjectTickRequest,
+    ReadRecordedBlockRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
+    RefreshFragmentsRequest, RelocateAssetRequest, RemoveDependencyRequest, RemoveGroupRequest,
+    RemoveNoteRequest, RenameNodeRequest, RenameProjectRequest, ReplaceAssetRequest,
+    ReportPresentationRequest, SetAssetSettingsRequest, SetCompDisplayNameRequest,
+    SetGroupFieldsRequest, SetNodeInputValueRequest, SetNodeTypeGroupRequest, SetNoteFieldsRequest,
     SetProjectClockScaleRequest, SetProjectCoverRequest, SetProjectDescriptionRequest,
     SetProjectOcioRequest, SetProjectTimeHeldRequest, SetStudioFieldsRequest,
     StartRecordingRequest, StopRecordingRequest, SubscribeFinishedPicturesRequest,
@@ -84,9 +84,10 @@ pub use pending_changes::{
 };
 pub use performance_recordings::{
     AddRecordingMarker, ChangeRecording, ChangeRecordingLimits, CompareRecordings, DeleteRecording,
-    ExportRecording, FindRecordedBlock, ListRecordedLogLines, ListRecordedRuns, ListRecordings,
-    QueryRecording, ReadRecordedBlock, ReadRecordingPictures, ReadRecordingStretch, StartRecording,
-    StopRecording, SubscribeRecordingChanges, TotalRecordedBlocks, TotalRecordedRunsByNode,
+    ExportRecording, FindRecordedBlock, ListLatePictures, ListRecordedLogLines, ListRecordedRuns,
+    ListRecordings, QueryRecording, ReadRecordedBlock, ReadRecordingPictures, ReadRecordingStretch,
+    StartRecording, StopRecording, SubscribeRecordingChanges, TotalRecordedBlocks,
+    TotalRecordedRunsByNode,
 };
 pub use project_actions::{
     CancelProjectAction, DescribeProjectAction, ReportPresentation, SetProjectClockScale,
@@ -107,7 +108,7 @@ pub const CONTROL_CONTRACT_VERSION: u32 = 7;
 
 /// The contract's revision: raised by an addition, or by a break of a version no release has
 /// served yet, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 47;
+pub const CONTROL_CONTRACT_REVISION: u32 = 50;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,
@@ -151,6 +152,7 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<QueryRecording>(),
     ControlOperationDeclaration::of::<ReadRecordingStretch>(),
     ControlOperationDeclaration::of::<ReadRecordingPictures>(),
+    ControlOperationDeclaration::of::<ListLatePictures>(),
     ControlOperationDeclaration::of::<ReadRecordedBlock>(),
     ControlOperationDeclaration::of::<ChangeRecordingLimits>(),
     ControlOperationDeclaration::of::<SubscribeRecordingChanges>(),
@@ -299,6 +301,8 @@ pub enum ControlOperationCall {
     ReadRecordingStretch(ReadRecordingStretchRequest),
     /// A `read_recording_pictures` call.
     ReadRecordingPictures(ReadRecordingPicturesRequest),
+    /// A `list_late_pictures` call.
+    ListLatePictures(ListLatePicturesRequest),
     /// A `read_recorded_block` call.
     ReadRecordedBlock(ReadRecordedBlockRequest),
     /// A `change_recording_limits` call.
@@ -607,6 +611,9 @@ impl ControlOperationCall {
             ReadRecordingPictures::METHOD_NAME => {
                 the_request_of::<ReadRecordingPictures>(params).map(Self::ReadRecordingPictures)
             }
+            ListLatePictures::METHOD_NAME => {
+                the_request_of::<ListLatePictures>(params).map(Self::ListLatePictures)
+            }
             ReadRecordingStretch::METHOD_NAME => {
                 the_request_of::<ReadRecordingStretch>(params).map(Self::ReadRecordingStretch)
             }
@@ -861,6 +868,7 @@ impl ControlOperationCall {
             Self::QueryRecording(_) => QueryRecording::METHOD_NAME,
             Self::ReadRecordingStretch(_) => ReadRecordingStretch::METHOD_NAME,
             Self::ReadRecordingPictures(_) => ReadRecordingPictures::METHOD_NAME,
+            Self::ListLatePictures(_) => ListLatePictures::METHOD_NAME,
             Self::ReadRecordedBlock(_) => ReadRecordedBlock::METHOD_NAME,
             Self::ChangeRecordingLimits(_) => ChangeRecordingLimits::METHOD_NAME,
             Self::SubscribeRecordingChanges(_) => SubscribeRecordingChanges::METHOD_NAME,

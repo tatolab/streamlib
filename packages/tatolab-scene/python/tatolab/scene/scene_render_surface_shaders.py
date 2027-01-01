@@ -80,7 +80,7 @@ class SurfaceKind(NamedTuple):
         if isinstance(self.shader, Matte):
             return "the matte surfaces"
         shape = self.shader
-        read = ", ".join(name for name, _channel, _srgb in shape.textures)
+        read = ", ".join(texture.name for texture in shape.textures)
         return f"the {shape.model} surfaces reading {f'{read} from textures' if read else 'no texture'}"
 
 
@@ -176,6 +176,7 @@ def preview_surface_fragment(
         OCCLUSION_ENTRY_LINES,
         DOME_REFLECTION_OCCLUSION,
         DOME_SCATTER_OCCLUSION,
+        second_coordinates="fragment.second_texture_coordinates",
     )
     return showing_what_is_behind_it(fragment) if glass else fragment
 

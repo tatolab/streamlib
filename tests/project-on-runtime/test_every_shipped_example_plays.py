@@ -332,6 +332,7 @@ def frames_written_to_each_view(graph: dict[str, Any]) -> dict[str, int]:
 def each_view_shows_frames(
     runtime_unit: RuntimeUnitUnderTest,
     private_machine_directories: PrivateMachineDirectories,
+    tatolabd: TatolabdUnderTest,
     example: str,
     project_id: str,
 ) -> None:
@@ -387,7 +388,8 @@ def each_view_shows_frames(
                 if written <= written_before_the_viewers_opened.get(view_input, 0)
             ]:
                 assert time.monotonic() < deadline, (
-                    f"no frame reached a view of {example}/{project_id}: {starved}"
+                    f"no frame reached a view of {example}/{project_id}: {starved}\n"
+                    f"{tatolabd.recent_stderr()}"
                 )
                 await asyncio.sleep(POLL_INTERVAL_SECONDS)
             for viewer in viewers:
@@ -531,7 +533,7 @@ def test_the_example_opens_plays_shows_in_each_view_and_stops(
             )
             time.sleep(POLL_INTERVAL_SECONDS)
         each_view_shows_frames(
-            runtime_unit, private_machine_directories, example, project_id
+            runtime_unit, private_machine_directories, tatolabd, example, project_id
         )
         if example in NODES_A_RECORDING_OF_AN_EXAMPLE_HOLDS:
             a_recording_holds_runs_of_each_node(

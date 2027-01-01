@@ -366,3 +366,93 @@ fn a_pass_compares_by_what_the_card_did_in_it_on_a_tick() {
         "the size of one picture, not of both together"
     );
 }
+
+/// Fail-without-fix: ticks that also drew into a larger picture were told by the runs of theirs over
+/// the size of another tick's, five for each pixel, though each ran once.
+#[test]
+fn pixel_shader_runs_are_told_over_the_pixels_of_the_same_tick() {
+    let passes_of_the_sides = |sides: &[(u64, u64)]| {
+        let passes: Vec<_> = sides
+            .iter()
+            .enumerate()
+            .map(|(at, (tick, side))| {
+                let mut pass = passes_of(0, beat(*tick as i64), &[(at as u64 * 100, 10)]);
+                if let FinishedEventOfARecording::GraphicsPasses(pass) = &mut pass {
+                    pass.passes[0].name = "lighting".to_owned();
+                    pass.passes[0].work_counted = Some(WorkOfAGraphicsPass {
+                        draws: Some(1),
+                        picture_width: Some(*side),
+                        picture_height: Some(*side),
+                        pixel_shader_runs: Some(side * side),
+                        ..WorkOfAGraphicsPass::default()
+                    });
+                }
+                pass
+            })
+            .collect();
+        a_recording_of(&passes, 1_000)
+    };
+    let of_one_size = passes_of_the_sides(&[(0, 1_000), (1, 1_000)]);
+    let of_two = passes_of_the_sides(&[(0, 1_000), (1, 1_000), (1, 2_000), (2, 1_000), (2, 2_000)]);
+    let (_, times) = compared(&of_one_size, &of_two);
+    let lighting = times.iter().find(|row| row.name == "lighting").unwrap();
+    let runs_of = |side: Option<TimesOfRecordedBlocks>| {
+        side.unwrap()
+            .median_pixel_shader_runs_for_each_million_pixels
+    };
+    assert_eq!(
+        (runs_of(lighting.a), runs_of(lighting.b)),
+        (Some(1_000_000), Some(1_000_000))
+    );
+}
+
+/// Fail-without-fix: padding by blocks instead of ticks told a pass that builds on every tick, beside
+/// another of its name that never does, as one that mostly builds nothing; and uploads that are each
+/// a piece of work of their own compared as equal whether there was one or one each tick.
+#[test]
+fn what_was_built_or_uploaded_now_and_then_is_told_from_what_was_each_tick() {
+    let ran = |named: &str, says: &[(i64, Option<u64>)]| {
+        let passes: Vec<_> = says
+            .iter()
+            .enumerate()
+            .map(|(at, (tick, bytes_uploaded))| {
+                let mut pass = passes_of(0, beat(*tick), &[(at as u64 * 100, 10)]);
+                if let FinishedEventOfARecording::GraphicsPasses(pass) = &mut pass {
+                    pass.passes[0].name = named.to_owned();
+                    pass.passes[0].work_counted = bytes_uploaded.map(|_| WorkOfAGraphicsPass {
+                        bytes_uploaded: *bytes_uploaded,
+                        ..WorkOfAGraphicsPass::default()
+                    });
+                }
+                pass
+            })
+            .collect();
+        a_recording_of(&passes, 1_000)
+    };
+    let uploaded = |one: &RecordingInMemory, other: &RecordingInMemory| {
+        let (_, times) = compared(one, other);
+        let row = times.iter().find(|row| row.name == "copies").unwrap();
+        [row.a, row.b].map(|side| {
+            let side = side.unwrap();
+            [side.median_graphics_work, side.graphics_work_in_all]
+                .map(|work| work.unwrap().bytes_uploaded)
+        })
+    };
+    let every_tick = ran(
+        "copies",
+        &[(0, Some(3)), (0, None), (1, Some(3)), (1, None)],
+    );
+    let once = ran("copies", &[(0, Some(3)), (1, None), (2, None)]);
+    assert_eq!(
+        uploaded(&every_tick, &once),
+        [[Some(3), Some(6)], [Some(0), Some(3)]]
+    );
+    let one_piece_of_work = ran("copies", &[(0, Some(3))]);
+    assert_eq!(
+        uploaded(
+            &ran("copies", &[(0, Some(3)), (1, Some(3))]),
+            &one_piece_of_work
+        ),
+        [[Some(3), Some(6)], [Some(3), Some(3)]]
+    );
+}

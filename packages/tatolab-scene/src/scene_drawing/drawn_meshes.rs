@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A `Mesh` prim as triangles: each polygon fanned from its first corner, every corner given its
+//! A `Mesh` prim, or one of USD's own shapes, as triangles: each polygon fanned from its first corner, every corner given its
 //! position, its normal and its texture coordinates, however the mesh interpolates them.
 
 use std::collections::HashMap;
@@ -11,10 +11,11 @@ use std::sync::Arc;
 
 use openusd::{gf, sdf, tf, usd};
 
+use super::built_in_shapes::BuiltInShape;
 use super::mesh_parts::MeshParts;
 use super::{
-    BoundGeometry, DrawnMesh, MeshTriangles, ancestors_and_self, blend_shapes, bool_of,
-    generated_tangents, meshes_in_instances, skinning, world_transform,
+    BoundGeometry, CornersReadFor, DrawnMesh, MeshTriangles, ancestors_and_self, array_of,
+    blend_shapes, bool_of, generated_tangents, meshes_in_instances, skinning, world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -118,28 +119,28 @@ pub fn is_invisible(stage: &usd::Stage, path: &sdf::Path) -> Result<bool, SceneR
     Ok(false)
 }
 
-/// The triangles of the part `part` of the mesh `prim`, whose parts are `parts`, with its texture
-/// coordinates from the primvar `texture_coordinates_primvar` names, or `None` for one with no
-/// faces. Its triangles and
-/// its blend shapes' and skin's geometry are taken from `bound`, read into it where it holds
-/// none for the mesh, or for one its instances share, so a drawing of the same geometry only places, weighs and poses them.
+/// The triangles of the part `part` of the mesh `prim`, whose parts are `parts`, with what its
+/// corners take from its material as `read_for` says, or `None` for one with no faces. Its
+/// triangles and its blend shapes' and skin's geometry are taken from `bound`, read into it where
+/// it holds none for the mesh, or for one its instances share, so a drawing of the same geometry
+/// only places, weighs and poses them.
 pub fn drawn_mesh(
     stage: &usd::Stage,
     prim: &usd::Prim,
     parts: &MeshParts,
     part: usize,
-    texture_coordinates_primvar: &str,
+    read_for: CornersReadFor,
     bound: &mut BoundGeometry,
 ) -> Result<Option<DrawnMesh>, SceneRefusal> {
     let path = prim.path().to_string();
-    let triangles = held_or_read(
-        &mut bound.triangles,
-        (
-            meshes_in_instances::shared_path(prim)?,
-            texture_coordinates_primvar.to_owned(),
-        ),
-        || mesh_triangles(prim, parts, texture_coordinates_primvar),
-    )?;
+    let key = (meshes_in_instances::shared_path(prim)?, read_for);
+    if key.1.turns_with_the_normal_map() {
+        bound.read_under_placed_normal_maps.insert(key.clone());
+    }
+    let read_for = key.1.clone();
+    let triangles = held_or_read(&mut bound.triangles, key, || {
+        mesh_triangles(prim, parts, &read_for)
+    })?;
     let Some(triangles) = triangles.get(part).cloned().flatten() else {
         return Ok(None);
     };
@@ -148,6 +149,7 @@ pub fn drawn_mesh(
         positions: triangles.positions,
         normals: triangles.normals,
         texture_coordinates: triangles.texture_coordinates,
+        second_texture_coordinates: triangles.second_texture_coordinates,
         tangents: triangles.tangents,
         material: None,
         display_color: triangles.display_color,
@@ -176,20 +178,6 @@ pub fn drawn_mesh(
     Ok(Some(mesh))
 }
 
-impl BoundGeometry {
-    /// Each mesh a skin moves and the skeleton it is bound to, by their paths.
-    pub(crate) fn skinned_meshes(&self) -> impl Iterator<Item = (&str, &str)> {
-        (self.meshes.iter())
-            .filter_map(|(mesh, (_, skin))| Some((mesh.as_str(), skin.as_ref()?.skeleton.as_str())))
-    }
-
-    /// Each mesh with blend shapes, by its path, and their names.
-    pub(crate) fn meshes_with_blend_shapes(&self) -> impl Iterator<Item = (&str, &[String])> {
-        (self.meshes.iter())
-            .filter_map(|(mesh, (shapes, _))| Some((mesh.as_str(), &*shapes.as_ref()?.names)))
-    }
-}
-
 /// What `held` holds under `key`, or what `read` reads, held under it from then on.
 fn held_or_read<K: Eq + Hash, V>(
     held: &mut HashMap<K, V>,
@@ -202,55 +190,145 @@ fn held_or_read<K: Eq + Hash, V>(
     })
 }
 
-/// The triangles of each of `parts`, the parts of the mesh `prim`, each polygon fanned from its
-/// first corner, with their texture coordinates from the primvar `texture_coordinates_primvar`
-/// names, or `None` for a part with no faces.
+/// The faces of a mesh, and what each corner of them takes.
+struct MeshFaces {
+    points: Vec<gf::Vec3f>,
+    /// How many corners each face has.
+    counts: Vec<i32>,
+    /// The point each corner stands at, face after face.
+    indices: Vec<i32>,
+    normals: Option<Primvar<gf::Vec3f>>,
+    texture_coordinates: Option<Primvar<gf::Vec2f>>,
+    second_texture_coordinates: Option<Primvar<gf::Vec2f>>,
+    tangents: Option<Primvar<gf::Vec4f>>,
+    left_handed: bool,
+    /// Whether a mesh that does not say is drawn from both sides.
+    double_sided_by_default: bool,
+}
+
+impl MeshFaces {
+    /// Those the `Mesh` `prim` authors, with its texture coordinates from the primvars
+    /// `read_for` names.
+    fn authored(prim: &usd::Prim, read_for: &CornersReadFor) -> Result<Self, SceneRefusal> {
+        // `primvars:normals` wins over `normals` where both are authored, as in USD.
+        let normals = match primvar::<gf::Vec3f>(prim, "primvars:normals", Interpolation::Vertex)? {
+            Some(normals) => Some(normals),
+            None => primvar::<gf::Vec3f>(prim, "normals", Interpolation::Vertex)?,
+        };
+        let coordinates_named = |name: &str| {
+            primvar::<gf::Vec2f>(
+                prim,
+                &format!("primvars:{name}"),
+                Interpolation::FaceVarying,
+            )
+        };
+        Ok(Self {
+            points: prim
+                .attribute("points")
+                .get()
+                .map_err(SceneRefusal::stage)?
+                .unwrap_or_default(),
+            counts: prim
+                .attribute("faceVertexCounts")
+                .get()
+                .map_err(SceneRefusal::stage)?
+                .unwrap_or_default(),
+            indices: prim
+                .attribute("faceVertexIndices")
+                .get()
+                .map_err(SceneRefusal::stage)?
+                .unwrap_or_default(),
+            normals,
+            texture_coordinates: coordinates_named(&read_for.primvar)?,
+            second_texture_coordinates: match &read_for.second_primvar {
+                Some(name) => coordinates_named(name)?,
+                None => None,
+            },
+            // USD names no tangent primvar; a glTF scene's tangents are read into
+            // `primvars:tangents`.
+            tangents: primvar::<gf::Vec4f>(prim, "primvars:tangents", Interpolation::Vertex)?,
+            left_handed: prim
+                .attribute("orientation")
+                .get::<tf::Token>()
+                .ok()
+                .flatten()
+                .is_some_and(|orientation| orientation.as_str() == "leftHanded"),
+            double_sided_by_default: false,
+        })
+    }
+
+    /// Those of `shape`, which has texture coordinates whatever primvar its material reads them
+    /// from.
+    fn of_a_shape(shape: &BuiltInShape) -> Self {
+        fn of_each_corner<T>(values: Vec<T>) -> Option<Primvar<T>> {
+            Some(Primvar {
+                values,
+                indices: None,
+                interpolation: Interpolation::FaceVarying,
+            })
+        }
+        let faces = shape.faces();
+        Self {
+            counts: faces.corner_counts,
+            indices: (0..).take(faces.points.len()).collect(),
+            points: faces.points,
+            normals: of_each_corner(faces.normals),
+            second_texture_coordinates: of_each_corner(faces.texture_coordinates.clone()),
+            texture_coordinates: of_each_corner(faces.texture_coordinates),
+            tangents: None,
+            left_handed: false,
+            double_sided_by_default: shape.is_double_sided_by_default(),
+        }
+    }
+}
+
+/// How many triangles the polygons of `prim`, a mesh or one of USD's own shapes, fan into, without
+/// reading a mesh's points.
+pub(super) fn triangles_of_the_faces(prim: &usd::Prim) -> Result<usize, SceneRefusal> {
+    let counts = match BuiltInShape::of(prim)? {
+        Some(shape) => shape.faces().corner_counts,
+        None => array_of::<i32>(prim, "faceVertexCounts"),
+    };
+    Ok(counts
+        .into_iter()
+        .map(|corners| {
+            usize::try_from(corners)
+                .unwrap_or_default()
+                .saturating_sub(2)
+        })
+        .sum())
+}
+
+/// The triangles of each of `parts`, the parts of `prim`, a mesh or one of USD's own shapes, each
+/// polygon fanned from its first corner, with what they take from their material as `read_for`
+/// says, or `None` for a part with no faces.
 fn mesh_triangles(
     prim: &usd::Prim,
     parts: &MeshParts,
-    texture_coordinates_primvar: &str,
+    read_for: &CornersReadFor,
 ) -> Result<Vec<Option<MeshTriangles>>, SceneRefusal> {
-    let points: Vec<gf::Vec3f> = prim
-        .attribute("points")
-        .get()
-        .map_err(SceneRefusal::stage)?
-        .unwrap_or_default();
-    let counts: Vec<i32> = prim
-        .attribute("faceVertexCounts")
-        .get()
-        .map_err(SceneRefusal::stage)?
-        .unwrap_or_default();
-    let indices: Vec<i32> = prim
-        .attribute("faceVertexIndices")
-        .get()
-        .map_err(SceneRefusal::stage)?
-        .unwrap_or_default();
+    let MeshFaces {
+        points,
+        counts,
+        indices,
+        normals,
+        texture_coordinates,
+        second_texture_coordinates,
+        tangents,
+        left_handed,
+        double_sided_by_default,
+    } = match BuiltInShape::of(prim)? {
+        Some(shape) => MeshFaces::of_a_shape(&shape),
+        None => MeshFaces::authored(prim, read_for)?,
+    };
     if points.is_empty() || counts.is_empty() {
         return Ok(Vec::new());
     }
-    // `primvars:normals` wins over `normals` where both are authored, as in USD.
-    let normals = match primvar::<gf::Vec3f>(prim, "primvars:normals", Interpolation::Vertex)? {
-        Some(normals) => Some(normals),
-        None => primvar::<gf::Vec3f>(prim, "normals", Interpolation::Vertex)?,
-    };
-    let texture_coordinates = primvar::<gf::Vec2f>(
-        prim,
-        &format!("primvars:{texture_coordinates_primvar}"),
-        Interpolation::FaceVarying,
-    )?;
-    // USD names no tangent primvar; a glTF scene's tangents are read into `primvars:tangents`.
-    let tangents = primvar::<gf::Vec4f>(prim, "primvars:tangents", Interpolation::Vertex)?;
     let display_color =
         primvar::<gf::Vec3f>(prim, "primvars:displayColor", Interpolation::Constant)?
             .and_then(|colors| colors.values.first().copied())
             .map_or([1.0; 3], |color| [color.x, color.y, color.z]);
-    let left_handed = prim
-        .attribute("orientation")
-        .get::<tf::Token>()
-        .ok()
-        .flatten()
-        .is_some_and(|orientation| orientation.as_str() == "leftHanded");
-    let double_sided = bool_of(&prim.attribute("doubleSided")).unwrap_or(false);
+    let double_sided = bool_of(&prim.attribute("doubleSided")).unwrap_or(double_sided_by_default);
 
     let point_at = |index: i32| -> Option<[f32; 3]> {
         let point = points.get(usize::try_from(index).ok()?)?;
@@ -259,6 +337,7 @@ fn mesh_triangles(
     let mut positions = Vec::new();
     let mut corner_normals = Vec::new();
     let mut corner_coordinates = Vec::new();
+    let mut corner_second_coordinates = read_for.second_primvar.as_ref().map(|_| Vec::new());
     // Each corner's authored tangent, where the mesh authors any.
     let mut corner_tangents = tangents.as_ref().map(|_| Vec::new());
     let mut corner_points = Vec::new();
@@ -292,10 +371,11 @@ fn mesh_triangles(
                     .as_ref()
                     .and_then(|normals| normals.at(face, point, corner))
                     .map_or(face_normal, |normal| [normal.x, normal.y, normal.z]);
-                let coordinates = texture_coordinates
-                    .as_ref()
-                    .and_then(|coordinates| coordinates.at(face, point, corner))
-                    .map_or([0.0; 2], |coordinates| [coordinates.x, coordinates.y]);
+                let coordinates_in = |set: &Option<Primvar<gf::Vec2f>>| {
+                    set.as_ref()
+                        .and_then(|set| set.at(face, point, corner))
+                        .map_or([0.0; 2], |coordinates| [coordinates.x, coordinates.y])
+                };
                 if let (Some(tangents), Some(corner_tangents)) = (&tangents, &mut corner_tangents) {
                     corner_tangents.push(
                         tangents
@@ -306,7 +386,10 @@ fn mesh_triangles(
                 positions.push(*position);
                 corner_points.push(u32::try_from(point).unwrap_or_default());
                 corner_normals.push(normal);
-                corner_coordinates.push(coordinates);
+                corner_coordinates.push(coordinates_in(&texture_coordinates));
+                if let Some(corner_second_coordinates) = &mut corner_second_coordinates {
+                    corner_second_coordinates.push(coordinates_in(&second_texture_coordinates));
+                }
             }
         }
         first_corner += count;
@@ -317,12 +400,17 @@ fn mesh_triangles(
         .and_then(|tangents| tangents.into_iter().collect::<Option<Vec<_>>>())
     {
         Some(authored) => authored.into(),
-        None => generated_tangents(&positions, &corner_normals, &corner_coordinates),
+        None => {
+            let second = corner_second_coordinates.as_deref();
+            let read_at = read_for.read_by_the_normal_map(&corner_coordinates, second);
+            generated_tangents(&positions, &corner_normals, &read_at)
+        }
     };
     let whole = MeshTriangles {
         positions: positions.into(),
         normals: corner_normals.into(),
         texture_coordinates: corner_coordinates.into(),
+        second_texture_coordinates: corner_second_coordinates.map(Into::into),
         tangents,
         corner_points: corner_points.into(),
         display_color,
@@ -348,6 +436,10 @@ impl MeshTriangles {
             positions: picked(&self.positions, corners),
             normals: picked(&self.normals, corners),
             texture_coordinates: picked(&self.texture_coordinates, corners),
+            second_texture_coordinates: self
+                .second_texture_coordinates
+                .as_ref()
+                .map(|second| picked(second, corners)),
             tangents: picked(&self.tangents, corners),
             corner_points: picked(&self.corner_points, corners),
             ..self.clone()

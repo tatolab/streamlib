@@ -41,6 +41,7 @@ mod finished_engine_work;
 mod finished_events_awaiting_their_file;
 mod finished_graphics_passes;
 mod finished_node_run;
+mod late_pictures_of_a_saved_recording;
 mod log_lines_of_a_saved_recording;
 mod machine_clocks_a_recording_reads;
 mod marks_made_without_waiting;

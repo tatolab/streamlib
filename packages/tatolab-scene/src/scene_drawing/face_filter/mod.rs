@@ -279,6 +279,7 @@ pub fn drawn_head_occluder(
             .map(|&normal| super::tangent_perpendicular_to(normal))
             .collect(),
         texture_coordinates: vec![[0.0; 2]; positions.len()].into(),
+        second_texture_coordinates: None,
         positions: positions.into(),
         normals: normals.into(),
         material: None,

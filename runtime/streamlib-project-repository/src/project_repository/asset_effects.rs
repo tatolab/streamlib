@@ -307,19 +307,40 @@ impl ProjectRepository {
     }
 
     /// The whole project as its history records it with `assets`: every file the project's
-    /// scan records, a media, scene or data asset as its sidecar alone, never its bytes.
+    /// scan finds, a media, scene or data asset as its sidecar alone, never its bytes, and a
+    /// large media, texture or scene file without a sidecar only once history holds it.
     pub(super) fn tracked_files(
         &self,
         assets: &BTreeMap<Uuid, ProjectAsset>,
+    ) -> Result<BTreeMap<String, TrackedFile>, ProjectRepositoryRefusal> {
+        self.tracked_files_with_those_an_undo_puts_back(assets, &BTreeSet::new())
+    }
+
+    /// [`Self::tracked_files`] with each of `files_an_undo_puts_back`, whatever its size: an undo
+    /// or a redo of a file write reads the file's bytes from history.
+    pub(super) fn tracked_files_with_those_an_undo_puts_back(
+        &self,
+        assets: &BTreeMap<Uuid, ProjectAsset>,
+        files_an_undo_puts_back: &BTreeSet<&str>,
     ) -> Result<BTreeMap<String, TrackedFile>, ProjectRepositoryRefusal> {
         let asset_paths_recorded_by_their_sidecar: BTreeSet<&str> = assets
             .values()
             .filter(|asset| asset.kind != ProjectAssetKind::Comp)
             .map(|asset| asset.path.as_str())
             .collect();
+        let files_at_head = self.history.file_paths_at_head()?;
         let mut tracked_files = BTreeMap::new();
-        for project_file in project_files_the_history_records(&self.project_directory)? {
+        for project_file in project_files_the_history_may_record(&self.project_directory)? {
             if asset_paths_recorded_by_their_sidecar.contains(project_file.as_str()) {
+                continue;
+            }
+            if !files_at_head.contains(&project_file)
+                && !files_an_undo_puts_back.contains(project_file.as_str())
+                && is_a_media_texture_or_scene_file_too_large_for_history(
+                    &self.project_directory,
+                    &project_file,
+                )?
+            {
                 continue;
             }
             let on_disk = self.project_directory.join(&project_file);

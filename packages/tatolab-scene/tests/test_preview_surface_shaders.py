@@ -16,13 +16,13 @@ from pathlib import Path
 
 import pytest
 
-from tatolab.scene.preview_surface_materialx import generated_preview_surface_shader
+from tatolab.scene.preview_surface_materialx import TextureFed, generated_preview_surface_shader
 from tatolab.scene.scene_render_materialx import BINDINGS
 from tatolab.scene.scene_render_shaders import FLAG_WHAT_IS_LAID_OVER, SCENE_RENDER_COLOR_FRAGMENT_SLANG
 from tatolab.scene.scene_render_surface_shaders import preview_surface_fragment
 
 #: A surface reading four textures, its opacity one of them, laid over what is behind it.
-TEXTURED = (("diffuseColor", "rgb", True), ("normal", "rgb", False), ("opacity", "a", True), ("roughness", "g", False))
+TEXTURED = (TextureFed("diffuseColor", "rgb", True), TextureFed("normal", "rgb", False), TextureFed("opacity", "a", True), TextureFed("roughness", "g", False))
 
 
 def compiled(fragment: str, tmp_path: Path) -> Path:

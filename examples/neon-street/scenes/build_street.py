@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
-from pxr import Gf, UsdGeom, UsdLux
+from pxr import Gf, UsdGeom, UsdLux, UsdShade
 import street_ride as ride
 from street_figures import DRIVES, LAST, blown_papers, drive, flight, people_shapes, person, rides, switched, vehicle_shapes, wheels
 from street_life import (
@@ -504,13 +504,10 @@ def lanterns(street: Street):
         street.of("Cable").tube([(x, 3.72 - 0.03 * math.sin(math.pi * t), a + (b - a) * t) for t in np.linspace(0, 1, 12)], 0.012)
         for z in (a, b):
             street.of("Metal").tube([(x, 0.1, z), (x, 3.75, z)], 0.035, 8)
-    for x, z in ((7.6, -0.8), (-7.8, -14.3)):
-        it = UsdLux.SphereLight.Define(street.stage, f"/Street/Lights/{street.number('Lanterns')}")
-        it.CreateRadiusAttr(0.25)
-        it.CreateNormalizeAttr(False)
-        it.CreateIntensityAttr(34.0)
-        it.CreateColorAttr(Gf.Vec3f(1.0, 0.22, 0.08))
-        it.AddTranslateOp().Set(Gf.Vec3d(x, 2.7, z))
+    # Each row shines as one long panel to the street and one to the wall behind it, which rays find the shadows of.
+    for side, x, z in ((1, 7.7, -0.65), (-1, -7.9, -14.35)):
+        for ahead, facing, mirrored in ((-0.33, 90, True), (0.33, -90, False)):
+            street.rect_light("Lanterns", (x + side * ahead, 2.98, z), 6.2, 0.42, facing * side, (1.0, 0.22, 0.08), 2.2, mirrored)
 
 
 def left_about(street: Street):
@@ -531,14 +528,14 @@ def left_about(street: Street):
             street.prop("modular_pipes", "pipe", (wall - side * 0.16, 4.4 + 2 * i, z), 0)
     for side, x, z, turn in ((1, 8.6, -7.4, -90), (-1, -8.6, -8.7, 90), (1, 8.6, -24, -90)):
         street.prop("utility_box_01", "cabinet", (x, CURB_HEIGHT, z), turn, 1.1)
-    for i, (x, z, turn, size) in enumerate(((-6.75, 3.9, 20, 1.1), (-7.2, 3.3, 150, 1.2), (-6.9, 2.8, 260, 0.9), (8.2, -8.6, 80, 1.2), (7.7, -9.0, 10, 1.0), (-8.3, -20, 40, 1.1))):
+    for i, (x, z, turn, size) in enumerate(((-6.5, 3.9, 20, 1.0), (-6.55, 3.2, 150, 1.0), (-6.45, 2.6, 260, 0.9), (8.2, -8.6, 80, 1.2), (8.3, -9.3, 10, 1.0), (-8.3, -20, 40, 1.1))):
         street.prop("trashbag", "bag", (x, CURB_HEIGHT, z), turn, size)
     street.prop("metal_trash_can", "can", (-8.45, CURB_HEIGHT, 4.6), 40)
     street.prop("metal_trash_can", "can_rusted", (-8.4, CURB_HEIGHT, 3.85), 110)
-    for i, (x, y, z, turn) in enumerate(((8.4, 0, 0.9, 4), (8.42, 0.26, 0.9, 12), (8.4, 0.52, 0.92, -5), (8.0, 0, 0.8, 78), (-8.4, 0, -9.7, 8), (-8.4, 0.26, -9.7, -6))):
+    for i, (x, y, z, turn) in enumerate(((8.4, 0, 0.9, 4), (8.42, 0.26, 0.9, 12), (8.4, 0.52, 0.92, -5), (8.25, 0, 0.35, 78), (-8.4, 0, -9.7, 8), (-8.4, 0.26, -9.7, -6))):
         street.prop("plastic_crate_01", "crate", (x, CURB_HEIGHT + y, z), turn)
-    street.prop("cardboard_box_01", "carton", (7.7, CURB_HEIGHT + 0.18, 1.5), 30)
-    street.prop("cardboard_box_01", "carton", (7.72, CURB_HEIGHT + 0.53, 1.5), 65, 0.9)
+    street.prop("cardboard_box_01", "carton", (8.3, CURB_HEIGHT + 0.18, 1.6), 30)
+    street.prop("cardboard_box_01", "carton", (8.32, CURB_HEIGHT + 0.53, 1.6), 65, 0.9)
     for i in range(4):
         street.prop("metal_stool_01", "stool", (-8.0, CURB_HEIGHT, 2.4 - i * 0.8), i * 31)
     cable = street.of("Cable")
@@ -550,6 +547,44 @@ def left_about(street: Street):
     for side in (-1, 1):
         for i in range(4):
             cable.tube([(side * 8.75, 5.0 + i * 0.07 - 0.35 * abs(math.sin(z * 0.45 + i * 0.4)), z) for z in np.linspace(NEAR, FAR, 90)], 0.016)
+
+
+def roadworks(street: Street):
+    """A hole in the road that a steel sheet covers, with cones and a barrier about it: USD's own shapes, each
+    given by its sizes alone."""
+    stage, under = street.stage, "/Street/Props/Roadworks"
+    # Once around a rail and eight times along it.
+    across, along = np.meshgrid(np.arange(128), np.arange(1024))
+    stripes = (((across + along) // 64) % 2)[..., None]
+    paper = stripes * np.array([0.9, 0.9, 0.86]) + (1 - stripes) * np.array([0.8, 0.05, 0.03])
+    street.look("RoadworksStripes", save("roadworks_stripes.jpg", paper), roughness=0.35)
+    street.look("RoadworksCone", (0.85, 0.13, 0.02), roughness=0.42)
+    street.look("RoadworksRubber", (0.02, 0.02, 0.021), roughness=0.7)
+    street.look("RoadworksSteel", (0.3, 0.3, 0.31), roughness=0.34, metallic=1.0)
+    street.look("RoadworksLamp", (0.5, 0.25, 0.02), roughness=0.3, emissive=(9.0, 3.6, 0.25))
+    UsdGeom.Xform.Define(stage, under)
+
+    def shape(kind, name, look, at, sizes, turn=0.0, scale=None):
+        it = kind.Define(stage, f"{under}/{street.number(name)}")
+        for size, value in sizes.items():
+            it.GetPrim().GetAttribute(size).Set(value)
+        it.AddTranslateOp().Set(Gf.Vec3d(*map(float, at)))
+        it.AddRotateYOp().Set(float(turn))
+        if scale:
+            it.AddScaleOp().Set(Gf.Vec3f(*scale))
+        UsdShade.MaterialBindingAPI.Apply(it.GetPrim()).Bind(UsdShade.Material.Get(stage, f"/Street/Looks/{look}"))
+
+    shape(UsdGeom.Plane, "Sheet", "RoadworksSteel", (-4.9, 0.02, -6.3), {"axis": "Y", "width": 1.5, "length": 2.2}, 4)
+    for x, z, turn in ((-3.8, -4.7, 12), (-3.85, -5.9, -20), (-3.85, -7.2, 35), (-4.7, -7.8, 5)):
+        shape(UsdGeom.Cube, "Foot", "RoadworksRubber", (x, 0.02, z), {"size": 1.0}, turn, (0.38, 0.04, 0.38))
+        shape(UsdGeom.Cone, "Cone", "RoadworksCone", (x, 0.38, z), {"axis": "Y", "radius": 0.15, "height": 0.68}, turn)
+    # The barrier, square to whoever comes down the street.
+    for x in (-5.55, -4.35):
+        shape(UsdGeom.Cylinder, "Post", "RoadworksSteel", (x, 0.55, -4.95), {"axis": "Y", "radius": 0.025, "height": 1.1})
+        shape(UsdGeom.Cylinder, "PostFoot", "RoadworksRubber", (x, 0.04, -4.95), {"axis": "Y", "radius": 0.2, "height": 0.08})
+        shape(UsdGeom.Sphere, "Lamp", "RoadworksLamp", (x, 1.18, -4.95), {"radius": 0.085})
+    for y in (0.95, 0.55):
+        shape(UsdGeom.Capsule, "Rail", "RoadworksStripes", (-4.95, y, -4.88), {"axis": "X", "radius": 0.05, "height": 1.3})
 
 
 def movement(street: Street):
@@ -659,6 +694,7 @@ def build(downloads: Path):
     lanterns(street)
     shop_light(street)
     left_about(street)
+    roadworks(street)
     sound(street, downloads / "sounds", movement(street), HOLLOWS)
 
     sky = UsdLux.DomeLight.Define(stage, "/Street/Lights/Sky")

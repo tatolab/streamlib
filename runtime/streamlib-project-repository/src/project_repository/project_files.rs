@@ -7,12 +7,10 @@ use streamlib_runtime_client_contract::once_no_program_holds_it::{
     remove_a_file_once_no_program_holds_it,
 };
 
-/// A file a transaction writes whole: its bytes, and what it holds on disk now.
+/// A file a transaction writes whole.
 pub(super) struct FileToWrite<'content> {
     pub(super) path: ProjectRelativeFilePath,
     pub(super) content: &'content [u8],
-    /// Its bytes on disk now; `None` for a new file.
-    pub(super) bytes_on_disk_now: Option<Vec<u8>>,
     pub(super) replaced_a_file: bool,
 }
 
@@ -110,7 +108,6 @@ impl ProjectRepository {
             vec![FileToWrite {
                 path,
                 content,
-                bytes_on_disk_now,
                 replaced_a_file,
             }],
         )
@@ -127,10 +124,6 @@ impl ProjectRepository {
         let mut staged_copies = Vec::new();
         let mut operations = Vec::new();
         let staged = files.into_iter().try_for_each(|file| {
-            self.record_the_file_when_history_holds_other_bytes(
-                &file.path,
-                file.bytes_on_disk_now.as_deref(),
-            )?;
             let staged_at = format!("{PROJECT_FILE_WRITE_STAGING_DIRECTORY}/{}", Uuid::new_v4());
             let staged_copy = self.project_directory.join(&staged_at);
             write_file_whole(&staged_copy, file.content)?;
@@ -189,19 +182,24 @@ impl ProjectRepository {
     }
 
     /// Commit the project's files as they are now when history holds other bytes at `path`
-    /// than `bytes_on_disk_now`, so a write's inverse puts back what the write replaced.
+    /// than the disk does, so a write's inverse puts back what the write replaced.
     pub(super) fn record_the_file_when_history_holds_other_bytes(
         &self,
         path: &ProjectRelativeFilePath,
-        bytes_on_disk_now: Option<&[u8]>,
     ) -> Result<(), ProjectRepositoryRefusal> {
+        let bytes_on_disk_now = read_a_file_if_there_once_no_program_holds_it(
+            path.on_disk_under(&self.project_directory),
+        )?;
         let head = self.commit_the_files_when_history_holds_none()?;
         let bytes_history_holds = self.history.file_at_commit(&head, path.as_str())?;
-        if bytes_history_holds.as_deref() == bytes_on_disk_now {
+        if bytes_history_holds == bytes_on_disk_now {
             return Ok(());
         }
         self.history.commit_project_files(
-            &self.tracked_files(&self.assets_by_uuid)?,
+            &self.tracked_files_with_those_an_undo_puts_back(
+                &self.assets_by_uuid,
+                &BTreeSet::from([path.as_str()]),
+            )?,
             &ProjectTransactionAuthor::the_runtime(),
             &format!("record {path} as it was before write_project_file"),
         )?;
