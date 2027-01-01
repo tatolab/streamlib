@@ -229,6 +229,15 @@ LIGHT_SHAPES: "dict[str, list[numpy.ndarray]]" = {
 }
 
 
+def _ends(shape: "Sequence[numpy.ndarray]") -> "tuple[numpy.ndarray, numpy.ndarray]":
+    """Where each line of `shape` starts and where it ends, a row each."""
+    return numpy.concatenate([line[:-1] for line in shape]), numpy.concatenate([line[1:] for line in shape])
+
+
+#: Each kind's lines as `_ends` gives them, in pixels of the view: a scene's lights can move each frame.
+_LIGHT_ENDS = {kind: _ends([line * LIGHT_SHAPE_PIXELS for line in shape]) for kind, shape in LIGHT_SHAPES.items()}
+
+
 def camera_lines(half_width: float, half_height: float, orthographic: bool) -> "tuple[list[numpy.ndarray], numpy.ndarray]":
     """The lines of a camera seeing `half_width` and `half_height` to each side, in its own axes and
     pixels of the view: the edges of its picture, the lines out to them and the mark over its top;
@@ -273,14 +282,15 @@ def outline_rows(
         if "sees" in seen:
             half_width, half_height = seen["sees"]
             shape, mark = camera_lines(half_width, half_height, seen["orthographic"])
+            starts, ends = _ends(shape)
             filled = mark if seen["looked_through"] else None
         else:
-            shape = [line * LIGHT_SHAPE_PIXELS for line in LIGHT_SHAPES[seen["kind"]]]
+            starts, ends = _LIGHT_ENDS[seen["kind"]]
         directions = _directions(seen["axes"])
-        rows = numpy.zeros((sum(len(line) - 1 for line in shape), FLOATS_PER_ROW), dtype="<f4")
+        rows = numpy.zeros((len(starts), FLOATS_PER_ROW), dtype="<f4")
         rows[:, 0:3] = seen["pivot"]
-        rows[:, 4:7] = numpy.concatenate([line[:-1] for line in shape]) @ directions
-        rows[:, 8:11] = numpy.concatenate([line[1:] for line in shape]) @ directions
+        rows[:, 4:7] = starts @ directions
+        rows[:, 8:11] = ends @ directions
         rows[:, 11] = number
         is_selected = seen["path"] == selected
         color = _SELECTED_LINE if is_selected else _LINE
