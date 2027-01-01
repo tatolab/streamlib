@@ -83,6 +83,14 @@ impl WhatABindingMoves {
         }
     }
 
+    /// Each set that lets go of the action it presses; `None` for an input, which keeps its value.
+    pub(super) fn the_sets_that_let_go(&mut self) -> Option<Vec<InputValueToSetLive>> {
+        match self {
+            Self::Input { .. } => None,
+            Self::Action(moves) => Some(moves.let_go()),
+        }
+    }
+
     /// Whether `input` of `node`, or its member `member`, holds the value a control shows.
     pub(super) fn holds_its_value_in(&self, node: Uuid, input: &str, member: Option<&str>) -> bool {
         match self {

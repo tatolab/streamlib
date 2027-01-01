@@ -161,7 +161,7 @@ impl LocalApiMcpServerHandler {
         Self {
             operations_on_the_loaded_projects,
             external_controls: ExternalControlsOfThisRuntime::new(
-                None,
+                Default::default(),
                 local_api_stopping_token.clone(),
             ),
             local_api_stopping_token,

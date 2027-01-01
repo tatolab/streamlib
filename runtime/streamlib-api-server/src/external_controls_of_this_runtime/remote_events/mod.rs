@@ -6,7 +6,6 @@
 //! else, and shares nothing with the local API, which has no credential.
 
 use std::collections::BTreeMap;
-use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -15,11 +14,11 @@ use serde::{Deserialize, Serialize};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     DEFAULT_REMOTE_EVENTS_PORT, RemoteEventsOnTheWire, SetRemoteEventsToolResult,
 };
-use streamlib_runtime_client_contract::owner_only_file_written_whole::write_an_owner_only_file_whole;
 use tokio::net::TcpListener;
 use uuid::Uuid;
 
 use super::ExternalControlsOfThisRuntime;
+use super::settings_kept_in_a_file::{keep_in, the_address_listened_on, what_is_kept_in};
 
 mod allowance_of_requests;
 mod event_requests_served;
@@ -42,11 +41,10 @@ pub(crate) enum RemoteEventsNotTaken {
     },
 }
 
-/// What `set_remote_events` asks for of one project; the port and who reaches it are every
+/// What `set_remote_events` asks for as it turns a project on; the port and who reaches it are every
 /// project's, each left as it was when absent.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct RemoteEventsAsked {
-    pub(crate) taking: bool,
     pub(crate) port: Option<u16>,
     pub(crate) from_other_machines: Option<bool>,
     pub(crate) replace_token: bool,
@@ -58,8 +56,15 @@ pub(crate) struct RemoteEventsAsked {
 struct RemoteEventsKept {
     port: u16,
     from_other_machines: bool,
-    /// Each project that takes events, with its token.
-    projects: BTreeMap<Uuid, String>,
+    projects: BTreeMap<Uuid, ProjectKept>,
+}
+
+/// A project that takes events.
+#[derive(Clone, Serialize, Deserialize)]
+struct ProjectKept {
+    token: String,
+    /// Where it was as it was turned on, so it can be turned off once it is there no more.
+    project_directory: PathBuf,
 }
 
 impl Default for RemoteEventsKept {
@@ -87,7 +92,12 @@ impl RemoteEvents {
         Self {
             asked_for: kept_at
                 .as_deref()
-                .and_then(the_remote_events_kept_in)
+                .and_then(|path| {
+                    what_is_kept_in(
+                        path,
+                        "no project takes events from other programs until it is turned on again",
+                    )
+                })
                 .unwrap_or_default(),
             kept_at,
             projects_taking_events: Arc::default(),
@@ -116,10 +126,21 @@ impl RemoteEvents {
         }
     }
 
-    /// Change what `project` takes. Refused, everything is left as it was.
-    pub(super) async fn change_to(
+    /// The project that takes events and was last at `project_directory`.
+    pub(super) fn the_project_last_at(&self, project_directory: &Path) -> Option<Uuid> {
+        self.asked_for
+            .projects
+            .iter()
+            .find(|(_, taking)| taking.project_directory == project_directory)
+            .map(|(project, _)| *project)
+    }
+
+    /// Take the events of `project`, at `project_directory`, as `asked`. Refused, everything is
+    /// left as it was.
+    pub(super) async fn turn_on(
         &mut self,
         project: Uuid,
+        project_directory: PathBuf,
         asked: RemoteEventsAsked,
         external_controls: &Arc<ExternalControlsOfThisRuntime>,
     ) -> Result<SetRemoteEventsToolResult, RemoteEventsNotTaken> {
@@ -131,27 +152,48 @@ impl RemoteEvents {
         self.asked_for.from_other_machines = asked
             .from_other_machines
             .unwrap_or(as_it_was.from_other_machines);
-        if !asked.taking {
-            self.asked_for.projects.remove(&project);
-        } else if asked.replace_token || !self.asked_for.projects.contains_key(&project) {
-            self.asked_for.projects.insert(project, a_new_token());
-        }
+        let token = as_it_was
+            .projects
+            .get(&project)
+            .filter(|_| !asked.replace_token)
+            .map_or_else(a_new_token, |taking| taking.token.clone());
+        self.asked_for.projects.insert(
+            project,
+            ProjectKept {
+                token: token.clone(),
+                project_directory,
+            },
+        );
         let changed = match self.serve_what_is_asked_for(external_controls).await {
             Ok(()) => self.keep_what_is_asked_for(),
             Err(not_taken) => Err(not_taken),
         };
         if let Err(not_taken) = changed {
             self.asked_for = as_it_was;
-            // Turned off is off for this run, kept or not.
-            if !asked.taking {
-                self.asked_for.projects.remove(&project);
-            }
             self.take_them_as_it_was_left(external_controls).await;
             return Err(not_taken);
         }
         Ok(SetRemoteEventsToolResult {
             remote_events: self.on_the_wire(project),
-            token: self.asked_for.projects.get(&project).cloned(),
+            token: Some(token),
+        })
+    }
+
+    /// Take no event of `project` from here on, whatever becomes of the others' port. Refused, it
+    /// is off for this run alone.
+    pub(super) async fn turn_off(
+        &mut self,
+        project: Uuid,
+        external_controls: &Arc<ExternalControlsOfThisRuntime>,
+    ) -> Result<SetRemoteEventsToolResult, RemoteEventsNotTaken> {
+        let was_taking = self.asked_for.projects.remove(&project).is_some();
+        self.take_them_as_it_was_left(external_controls).await;
+        if was_taking {
+            self.keep_what_is_asked_for()?;
+        }
+        Ok(SetRemoteEventsToolResult {
+            remote_events: self.on_the_wire(project),
+            token: None,
         })
     }
 
@@ -162,17 +204,13 @@ impl RemoteEvents {
     ) -> Result<(), RemoteEventsNotTaken> {
         self.not_taking_because = None;
         // First, so a token taken away is refused from here on.
-        self.projects_taking_events
-            .lock()
-            .take_only(&self.asked_for.projects);
-        let at = SocketAddrV4::new(
-            if self.asked_for.from_other_machines {
-                Ipv4Addr::UNSPECIFIED
-            } else {
-                Ipv4Addr::LOCALHOST
-            },
-            self.asked_for.port,
+        self.projects_taking_events.lock().take_only(
+            self.asked_for
+                .projects
+                .iter()
+                .map(|(project, taking)| (*project, taking.token.as_str())),
         );
+        let at = the_address_listened_on(self.asked_for.port, self.asked_for.from_other_machines);
         let wanted = !self.asked_for.projects.is_empty();
         if wanted
             && self
@@ -208,33 +246,14 @@ impl RemoteEvents {
         let Some(path) = &self.kept_at else {
             return Ok(());
         };
-        serde_json::to_vec_pretty(&self.asked_for)
-            .map_err(std::io::Error::from)
-            .and_then(|asked_for| write_an_owner_only_file_whole(path, &asked_for))
-            .map_err(|failure| RemoteEventsNotTaken::NotKept {
-                path: path.clone(),
-                failure,
-            })
+        keep_in(path, &self.asked_for).map_err(|failure| RemoteEventsNotTaken::NotKept {
+            path: path.clone(),
+            failure,
+        })
     }
 }
 
 /// 244 bits from the system's source of randomness.
 fn a_new_token() -> String {
     format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
-}
-
-/// What the file at `path` says, when there is one that reads.
-fn the_remote_events_kept_in(path: &Path) -> Option<RemoteEventsKept> {
-    let kept = match std::fs::read(path) {
-        Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => return None,
-        read => read.and_then(|kept| serde_json::from_slice(&kept).map_err(std::io::Error::from)),
-    };
-    kept.inspect_err(|failure| {
-        tracing::warn!(
-            "{} does not read, so no project takes events from other programs until it is turned \
-             on again: {failure}",
-            path.display()
-        );
-    })
-    .ok()
 }

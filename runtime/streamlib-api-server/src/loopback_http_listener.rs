@@ -198,7 +198,7 @@ pub(crate) mod tests {
         crate::handlers::build_router(
             crate::handlers::router_surface_tests::a_control_plane_router_stub_runtime(),
             crate::external_controls_of_this_runtime::ExternalControlsOfThisRuntime::new(
-                None,
+                Default::default(),
                 CancellationToken::new(),
             ),
             CancellationToken::new(),

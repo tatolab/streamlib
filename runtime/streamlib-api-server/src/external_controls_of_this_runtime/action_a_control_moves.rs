@@ -12,8 +12,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 use uuid::Uuid;
 
-use super::input_a_control_moves::{HALFWAY, is_fed_by_a_wire, the_value_in};
-use super::what_a_control_did::{HoldOfATarget, PressOrRelease, WhatAControlDid};
+use super::input_a_control_moves::{is_fed_by_a_wire, the_value_in};
+use super::what_a_control_did::{HoldOfATarget, WhatAControlDid};
 
 /// The input that holds the action's name.
 pub(super) const ACTION_INPUT: &str = "action";
@@ -107,37 +107,23 @@ impl ActionAControlMoves {
         behavior: ExternalControlBehavior,
         did: WhatAControlDid,
     ) -> Vec<InputValueToSetLive> {
-        let pressed = matches!(
-            did.press,
-            Some(PressOrRelease::Pressed | PressOrRelease::PressedWithNoRelease)
-        );
-        match behavior {
-            ExternalControlBehavior::Follow => {
+        match (behavior, did.hold) {
+            (ExternalControlBehavior::Follow, _) => {
                 self.pushed_to(self.low + (self.high - self.low) * did.position)
             }
-            ExternalControlBehavior::Fire if pressed => {
+            (_, Some(HoldOfATarget::Begins)) => self.pressed(),
+            (_, Some(HoldOfATarget::Ends)) => self.let_go(),
+            (ExternalControlBehavior::Fire, Some(HoldOfATarget::BeginsAndEnds)) => {
                 let mut sets = self.fires_of(PRESS_INPUT);
                 sets.extend(self.fires_of(RELEASE_INPUT));
                 sets
             }
-            ExternalControlBehavior::Toggle if pressed => {
-                if self.position_shown() >= HALFWAY {
-                    self.let_go()
-                } else {
-                    self.pressed()
-                }
+            (_, Some(HoldOfATarget::BeginsAndEnds)) => {
+                let mut sets = self.pressed();
+                sets.extend(self.let_go());
+                sets
             }
-            ExternalControlBehavior::Hold => match did.hold {
-                Some(HoldOfATarget::Begins) => self.pressed(),
-                Some(HoldOfATarget::Ends) => self.let_go(),
-                Some(HoldOfATarget::BeginsAndEnds) => {
-                    let mut sets = self.pressed();
-                    sets.extend(self.let_go());
-                    sets
-                }
-                None => Vec::new(),
-            },
-            ExternalControlBehavior::Fire | ExternalControlBehavior::Toggle => Vec::new(),
+            (_, None) => Vec::new(),
         }
     }
 
@@ -147,7 +133,7 @@ impl ActionAControlMoves {
         sets
     }
 
-    fn let_go(&mut self) -> Vec<InputValueToSetLive> {
+    pub(super) fn let_go(&mut self) -> Vec<InputValueToSetLive> {
         let mut sets = self.fires_of(RELEASE_INPUT);
         sets.extend(self.pushed_to(self.low));
         sets

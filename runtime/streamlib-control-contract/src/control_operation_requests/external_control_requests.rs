@@ -113,7 +113,7 @@ pub struct SetRemoteEventsRequest {
     #[schemars(
         with = "Option<u32>",
         range(min = 1),
-        description = "The TCP port, from 1 to 65535, the same for every project; as before when absent, 9010 at first."
+        description = "The TCP port, from 1 to 65535, the same for every project, taken as events are turned on; as before when absent, 9010 at first."
     )]
     pub port: Option<u16>,
     /// Whether events from other machines are taken.

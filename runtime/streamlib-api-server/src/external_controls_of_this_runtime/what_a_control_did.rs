@@ -40,7 +40,8 @@ pub(super) struct WhatAControlDid {
     /// How far the control is from its low end, 0, to its high end, 1.
     pub(super) position: f64,
     pub(super) press: Option<PressOrRelease>,
-    /// What the move changes of the hold on what a `hold` binding moves.
+    /// What the move changes of the hold on what the binding moves, where that is held: by a
+    /// `hold` binding, and an action by every press.
     pub(super) hold: Option<HoldOfATarget>,
 }
 
@@ -86,9 +87,7 @@ impl WhoPressesAControl {
         WhatAControlDid {
             position,
             press,
-            hold: press
-                .filter(|_| binding.behavior == ExternalControlBehavior::Hold)
-                .and_then(|press| held.the_hold_after(binding, who, press)),
+            hold: press.and_then(|press| held.the_hold_after(binding, who, press)),
         }
     }
 
@@ -104,7 +103,8 @@ impl WhoPressesAControl {
             source: None,
             midi_device: Some(unplugged.to_owned()),
         };
-        (self.pressed_by.remove(&who) && binding.behavior == ExternalControlBehavior::Hold)
+        self.pressed_by
+            .remove(&who)
             .then(|| held.the_hold_after(binding, who, PressOrRelease::LetGo))
             .flatten()
     }
@@ -139,8 +139,14 @@ impl WhoPressesAControl {
     }
 }
 
-/// One holding one binding's control.
-type Holder = (Uuid, WhoPresses);
+/// What holds a target.
+#[derive(Debug, PartialEq, Eq, Hash)]
+enum Holder {
+    /// A press of the control of the binding named, until it is let go.
+    APress(Uuid, WhoPresses),
+    /// A press of any control that toggles the target, until the next one.
+    AToggle,
+}
 
 /// Who holds each target of a project, over every binding and source, so one letting go ends no
 /// other's hold.
@@ -156,8 +162,26 @@ impl WhoHoldsEachTarget {
         who: WhoPresses,
         press: PressOrRelease,
     ) -> Option<HoldOfATarget> {
-        let holder = (binding.binding, who);
         let holders = self.holders.entry(binding.target.clone()).or_default();
+        let is_an_action = matches!(binding.target, ExternalControlTarget::Action { .. });
+        let (holder, press) = match (binding.behavior, press) {
+            (ExternalControlBehavior::Hold, _) => (Holder::APress(binding.binding, who), press),
+            (_, PressOrRelease::LetGo) => return None,
+            (ExternalControlBehavior::Fire, _) if is_an_action => (
+                Holder::APress(binding.binding, who),
+                PressOrRelease::PressedWithNoRelease,
+            ),
+            (ExternalControlBehavior::Toggle, _) if is_an_action => {
+                let is_on = holders.contains(&Holder::AToggle);
+                let press = if is_on {
+                    PressOrRelease::LetGo
+                } else {
+                    PressOrRelease::Pressed
+                };
+                (Holder::AToggle, press)
+            }
+            _ => return None,
+        };
         let was_held = !holders.is_empty();
         match press {
             PressOrRelease::Pressed => {
@@ -173,12 +197,30 @@ impl WhoHoldsEachTarget {
         }
     }
 
-    /// Forget every hold of a binding `is_kept` does not hold for.
-    pub(super) fn keep_the_holds_of(&mut self, is_kept: impl Fn(Uuid) -> bool) {
-        self.holders.retain(|_, holders| {
-            holders.retain(|(binding, _)| is_kept(*binding));
+    /// Forget every hold by a binding that is not one of `kept`, answering each target nothing
+    /// holds any more.
+    pub(super) fn keep_the_holds_of(
+        &mut self,
+        kept: &[&ExternalControlBinding],
+    ) -> Vec<ExternalControlTarget> {
+        let mut ended = Vec::new();
+        self.holders.retain(|target, holders| {
+            let was_held = !holders.is_empty();
+            holders.retain(|holder| {
+                kept.iter().any(|binding| match holder {
+                    Holder::APress(held_by, _) => binding.binding == *held_by,
+                    Holder::AToggle => {
+                        binding.behavior == ExternalControlBehavior::Toggle
+                            && binding.target == *target
+                    }
+                })
+            });
+            if was_held && holders.is_empty() {
+                ended.push(target.clone());
+            }
             !holders.is_empty()
         });
+        ended
     }
 }
 

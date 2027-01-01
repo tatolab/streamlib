@@ -58,12 +58,13 @@ use crate::project_pyproject_import_sources::{
     PYPROJECT_FILE_NAME, pyproject_with_each_import_as_a_uv_path_source,
 };
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
+use crate::project_settings_change::ProjectSettingsAction;
 use crate::project_transaction::{
     AppliedProjectTransaction, GraphOperationOnAComp, PROJECT_TRANSACTION_FORMAT_VERSION,
     ProjectAction, ProjectActionApplyOutcome, ProjectActionIdempotencyKey, ProjectAssetAction,
     ProjectAssetContent, ProjectAssetImportSource, ProjectAssetOperation,
     ProjectCompDocumentOperation, ProjectFileContent, ProjectFileOperation, ProjectImportFiles,
-    ProjectImportOperation, ProjectOperation, ProjectSettingsAction, ProjectTransaction,
+    ProjectImportOperation, ProjectOperation, ProjectTransaction,
     ProjectTransactionAsSentAndAnswered, ProjectTransactionAuthor,
     ProjectTransactionEnvelopeHeader, ProjectTransactionLineage, ProjectTransactionReversal,
     ProjectTransactionUndoState,

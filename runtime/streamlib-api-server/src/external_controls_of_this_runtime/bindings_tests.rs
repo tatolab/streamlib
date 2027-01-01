@@ -371,12 +371,13 @@ fn an_action_is_toggled_by_each_press_and_only_pushed_by_a_fader() {
         ExternalControlBehavior::Follow,
     );
     let nodes = [a_node_of_the_action(1, "jump", false)];
-    let pressed = WhatAControlDid {
-        press: Some(PressOrRelease::Pressed),
-        ..moved_to(1.0)
-    };
     let mut jump = the_action_jump(toggle, None, &nodes).expect("a node carries it");
-    for input in ["press", "release", "press"] {
+    let (on, off) = (HoldOfATarget::Begins, HoldOfATarget::Ends);
+    for (hold, input) in [(on, "press"), (off, "release"), (on, "press")] {
+        let pressed = WhatAControlDid {
+            hold: Some(hold),
+            ..moved_to(1.0)
+        };
         assert_eq!(the_sets(&mut jump, toggle, pressed)[0].1, input);
     }
     let mut throttle =

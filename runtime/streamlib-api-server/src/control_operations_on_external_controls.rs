@@ -304,26 +304,36 @@ impl ControlOperationDispatcher {
             replace_token,
         }: SetRemoteEventsRequest,
     ) -> Result<SetRemoteEventsToolResult, ControlOperationRefusal> {
-        let project = self
+        let found = self
             .a_project_repository_call_off_the_async_runtime(
                 SetRemoteEvents::METHOD_NAME,
-                project_directory,
+                project_directory.clone(),
                 |project_repository| Ok(project_repository.project_file().project),
             )
-            .await?;
+            .await;
+        let project = match found {
+            Ok(project) => project,
+            Err(refusal) if taking => return Err(refusal),
+            // One that is gone or does not read is turned off all the same.
+            Err(refusal) => self
+                .external_controls
+                .the_project_of_remote_events_at(&project_directory)
+                .await
+                .ok_or(refusal)?,
+        };
         let external_controls = Arc::clone(&self.external_controls);
         // On a task of its own, so a caller that hangs up midway leaves no port half changed.
         tokio::spawn(async move {
+            if !taking {
+                return external_controls.turn_remote_events_off(project).await;
+            }
+            let asked = RemoteEventsAsked {
+                port,
+                from_other_machines,
+                replace_token,
+            };
             external_controls
-                .set_remote_events(
-                    project,
-                    RemoteEventsAsked {
-                        taking,
-                        port,
-                        from_other_machines,
-                        replace_token,
-                    },
-                )
+                .turn_remote_events_on(project, project_directory, asked)
                 .await
         })
         .await

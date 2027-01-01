@@ -56,7 +56,7 @@ fn control_plane_router_over(runtime: ControlPlaneRouterStubRuntime) -> Router {
     build_router(
         Arc::new(runtime),
         crate::external_controls_of_this_runtime::ExternalControlsOfThisRuntime::new(
-            None,
+            Default::default(),
             CancellationToken::new(),
         ),
         CancellationToken::new(),

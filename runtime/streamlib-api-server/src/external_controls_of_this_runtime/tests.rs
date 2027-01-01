@@ -11,8 +11,10 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 use tokio::net::UdpSocket;
 use tokio_util::sync::CancellationToken;
 
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+
 use super::control_learned::ControlsHeardSinceALearnBegan;
-use super::{ExternalControlsOfThisRuntime, OscListeningAsked};
+use super::{ExternalControlsOfThisRuntime, OscListeningAsked, WhereExternalControlsAreKept};
 
 fn a_midi_move(message: MidiControlMessageKind, number: u8, sent: u8) -> ExternalControlMove {
     ExternalControlMove {
@@ -127,6 +129,13 @@ fn a_learn_answers_the_keys_pressed_together_or_a_modifier_let_go_alone() {
     );
 }
 
+fn osc_kept_at(path: std::path::PathBuf) -> WhereExternalControlsAreKept {
+    WhereExternalControlsAreKept {
+        osc_listening: Some(path),
+        ..Default::default()
+    }
+}
+
 fn turned_on_at(port: u16) -> OscListeningAsked {
     OscListeningAsked {
         listening: true,
@@ -157,7 +166,8 @@ async fn send_an_osc_fader_at(position: f32, port: u16) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_osc_fader_is_learned_once_osc_is_turned_on() {
-    let external_controls = ExternalControlsOfThisRuntime::new(None, CancellationToken::new());
+    let external_controls =
+        ExternalControlsOfThisRuntime::new(Default::default(), CancellationToken::new());
     assert!(!external_controls.osc_listening().await.listening);
     let port = a_free_port().await;
     let osc = external_controls
@@ -203,7 +213,8 @@ async fn an_osc_fader_is_learned_once_osc_is_turned_on() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_learn_answers_no_control_when_its_time_is_up_or_the_runtime_stops() {
     let stopping = CancellationToken::new();
-    let external_controls = ExternalControlsOfThisRuntime::new(None, stopping.clone());
+    let external_controls =
+        ExternalControlsOfThisRuntime::new(Default::default(), stopping.clone());
     external_controls
         .set_osc_listening(turned_on_at(a_free_port().await))
         .await
@@ -229,12 +240,14 @@ async fn a_learn_answers_no_control_when_its_time_is_up_or_the_runtime_stops() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn osc_stays_as_it_was_left_when_the_runtime_starts_again() {
-    let state = tempfile::tempdir().expect("a temporary folder");
+    let state = a_temporary_directory_at_owner_only_mode().expect("a temporary folder");
     let kept_at = state.path().join("osc-listening.json");
     let port = a_free_port().await;
     {
-        let before =
-            ExternalControlsOfThisRuntime::new(Some(kept_at.clone()), CancellationToken::new());
+        let before = ExternalControlsOfThisRuntime::new(
+            osc_kept_at(kept_at.clone()),
+            CancellationToken::new(),
+        );
         before
             .set_osc_listening(turned_on_at(port))
             .await
@@ -254,7 +267,8 @@ async fn osc_stays_as_it_was_left_when_the_runtime_starts_again() {
             .await
             .expect("the port it holds itself is listened on again");
     }
-    let after = ExternalControlsOfThisRuntime::new(Some(kept_at.clone()), CancellationToken::new());
+    let after =
+        ExternalControlsOfThisRuntime::new(osc_kept_at(kept_at.clone()), CancellationToken::new());
     // The run before lets go of its port as its task ends.
     let osc = loop {
         after.listen_for_osc_as_it_was_left().await;
@@ -267,22 +281,23 @@ async fn osc_stays_as_it_was_left_when_the_runtime_starts_again() {
     assert_eq!((osc.listening, osc.port), (true, port));
 
     std::fs::write(&kept_at, "not json").expect("the file is written");
-    let unreadable = ExternalControlsOfThisRuntime::new(Some(kept_at), CancellationToken::new());
+    let unreadable =
+        ExternalControlsOfThisRuntime::new(osc_kept_at(kept_at), CancellationToken::new());
     assert!(!unreadable.osc_listening().await.listening);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn osc_heard_again_once_its_port_is_free_no_longer_says_why_it_was_not() {
-    let state = tempfile::tempdir().expect("a temporary folder");
+    let state = a_temporary_directory_at_owner_only_mode().expect("a temporary folder");
     let kept_at = state.path().join("osc-listening.json");
     let port = a_free_port().await;
     let before =
-        ExternalControlsOfThisRuntime::new(Some(kept_at.clone()), CancellationToken::new());
+        ExternalControlsOfThisRuntime::new(osc_kept_at(kept_at.clone()), CancellationToken::new());
     before
         .set_osc_listening(turned_on_at(port))
         .await
         .expect("a free port is listened on");
-    let after = ExternalControlsOfThisRuntime::new(Some(kept_at), CancellationToken::new());
+    let after = ExternalControlsOfThisRuntime::new(osc_kept_at(kept_at), CancellationToken::new());
     after.listen_for_osc_as_it_was_left().await;
     assert!(after.osc_listening().await.not_listening_because.is_some());
 
@@ -308,7 +323,8 @@ async fn a_port_another_program_holds_is_refused_and_osc_is_left_as_it_was() {
         .local_addr()
         .expect("a bound socket has an address")
         .port();
-    let external_controls = ExternalControlsOfThisRuntime::new(None, CancellationToken::new());
+    let external_controls =
+        ExternalControlsOfThisRuntime::new(Default::default(), CancellationToken::new());
     let port = a_free_port().await;
     let as_it_was = external_controls
         .set_osc_listening(turned_on_at(port))

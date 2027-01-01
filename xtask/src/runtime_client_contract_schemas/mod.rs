@@ -28,7 +28,6 @@ const KEYWORDS_CHECKED_AS_STATED: &[&str] = &[
     "const",
     "minimum",
     "exclusiveMinimum",
-    "maximum",
     "minItems",
     "maxItems",
     "required",
@@ -168,7 +167,7 @@ fn refuse_what_the_checker_does_not_know(
                     );
                 }
             }
-            "minimum" | "exclusiveMinimum" | "maximum" if !stated.is_number() => {
+            "minimum" | "exclusiveMinimum" if !stated.is_number() => {
                 bail!("{place_of_the_keyword} is not a number")
             }
             "minItems" | "maxItems" if !stated.is_u64() => {

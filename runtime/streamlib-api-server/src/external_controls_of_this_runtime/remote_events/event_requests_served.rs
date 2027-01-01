@@ -64,20 +64,21 @@ pub(super) struct ProjectsTakingEvents(BTreeMap<Uuid, ProjectTakingEvents>);
 
 impl ProjectsTakingEvents {
     /// Take the events of `projects` alone from here on, each under its token.
-    pub(super) fn take_only(&mut self, projects: &BTreeMap<Uuid, String>) {
-        self.0.retain(|project, _| projects.contains_key(project));
-        for (project, token) in projects {
-            let token = DigestOfAToken::of(token);
-            match self.0.get_mut(project) {
-                Some(taking) => taking.token = token,
-                None => {
-                    let allowance =
-                        AllowanceOfRequests::of(REQUESTS_A_SECOND_OF_A_PROJECT, Instant::now());
-                    self.0
-                        .insert(*project, ProjectTakingEvents { token, allowance });
-                }
-            }
-        }
+    pub(super) fn take_only<'token>(
+        &mut self,
+        projects: impl Iterator<Item = (Uuid, &'token str)>,
+    ) {
+        let mut before = std::mem::take(&mut self.0);
+        self.0 = projects
+            .map(|(project, token)| {
+                let allowance = before.remove(&project).map_or_else(
+                    || AllowanceOfRequests::of(REQUESTS_A_SECOND_OF_A_PROJECT, Instant::now()),
+                    |taking| taking.allowance,
+                );
+                let token = DigestOfAToken::of(token);
+                (project, ProjectTakingEvents { token, allowance })
+            })
+            .collect();
     }
 
     fn the_project_of(&mut self, token: &str) -> Option<(Uuid, &mut AllowanceOfRequests)> {
@@ -202,17 +203,13 @@ async fn take_the_event(
     Path(name): Path<String>,
     headers: HeaderMap,
 ) -> Response {
+    let Some(token) = the_bearer_token_in(&headers) else {
+        return the_token_is_refused();
+    };
     let project = {
         let mut projects = answered.projects_taking_events.lock();
-        let Some((project, allowance)) =
-            the_bearer_token_in(&headers).and_then(|token| projects.the_project_of(token))
-        else {
-            return (
-                StatusCode::UNAUTHORIZED,
-                [(WWW_AUTHENTICATE, "Bearer")],
-                "send the project's token as `Authorization: Bearer <token>`",
-            )
-                .into_response();
+        let Some((project, allowance)) = projects.the_project_of(token) else {
+            return the_token_is_refused();
         };
         if !allowance.takes_one(Instant::now()) {
             return (
@@ -231,6 +228,12 @@ async fn take_the_event(
         .await;
     match listened_for {
         WhetherAnEventIsListenedFor::Yes => {
+            // Held as the event is taken, so none is once the project is turned off or its token
+            // replaced, however long the answer above took.
+            let mut projects = answered.projects_taking_events.lock();
+            if projects.the_project_of(token).map(|(of_it, _)| of_it) != Some(project) {
+                return the_token_is_refused();
+            }
             external_controls.take_a_move(
                 ExternalControlMove {
                     control: ExternalControl::Event { name },
@@ -251,6 +254,15 @@ async fn take_the_event(
             (StatusCode::CONFLICT, "the project is not open").into_response()
         }
     }
+}
+
+fn the_token_is_refused() -> Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        [(WWW_AUTHENTICATE, "Bearer")],
+        "send the project's token as `Authorization: Bearer <token>`",
+    )
+        .into_response()
 }
 
 fn the_bearer_token_in(headers: &HeaderMap) -> Option<&str> {

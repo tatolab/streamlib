@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The one service that hears what a person moves or presses outside a project, whichever way it
-//! arrives: this machine's MIDI devices, the OSC messages sent to the port a person turned on, and
-//! the keys and events a program reports over the local API, and the events of a project a
-//! program that holds its token sends.
+//! arrives: this machine's MIDI devices, the OSC messages sent to the port a person turned on, the
+//! keys and events a program reports over the local API, and the events sent over HTTP by a program
+//! that holds a project's token.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
@@ -29,6 +29,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 mod action_a_control_moves;
+mod bindings_at_work;
 mod bindings_of_the_open_projects;
 #[cfg(test)]
 mod bindings_tests;
@@ -37,6 +38,7 @@ mod input_a_control_moves;
 mod moves_waiting;
 mod osc_listening;
 mod remote_events;
+mod settings_kept_in_a_file;
 #[cfg(test)]
 mod tests;
 mod what_a_binding_moves;
@@ -84,6 +86,16 @@ impl MovesHeard {
     }
 }
 
+/// The files that keep what was turned on from one run to the next; absent, it is kept for this run
+/// alone.
+#[derive(Debug, Default)]
+pub struct WhereExternalControlsAreKept {
+    /// Whether and where OSC messages are listened for.
+    pub osc_listening: Option<PathBuf>,
+    /// Which projects take events from other programs, each with its token.
+    pub remote_events: Option<PathBuf>,
+}
+
 /// What hears every external control for this runtime.
 pub(crate) struct ExternalControlsOfThisRuntime {
     midi_devices: Mutex<MidiDevicesHeardWhileWanted>,
@@ -96,20 +108,9 @@ pub(crate) struct ExternalControlsOfThisRuntime {
 }
 
 impl ExternalControlsOfThisRuntime {
-    /// Listening for nothing yet. Whether OSC is listened for is kept in the file at
-    /// `osc_listening_kept_at`, or for this run alone when there is none.
+    /// Listening for nothing yet.
     pub(crate) fn new(
-        osc_listening_kept_at: Option<PathBuf>,
-        local_api_stopping_token: CancellationToken,
-    ) -> Arc<Self> {
-        Self::with_remote_events_kept_at(osc_listening_kept_at, None, local_api_stopping_token)
-    }
-
-    /// As [`Self::new`], with the projects that take events from other programs kept in the file
-    /// at `remote_events_kept_at`, or for this run alone when there is none.
-    pub(crate) fn with_remote_events_kept_at(
-        osc_listening_kept_at: Option<PathBuf>,
-        remote_events_kept_at: Option<PathBuf>,
+        kept_at: WhereExternalControlsAreKept,
         local_api_stopping_token: CancellationToken,
     ) -> Arc<Self> {
         let (tells_the_bindings, heard_by_the_bindings) = mpsc::channel();
@@ -121,8 +122,8 @@ impl ExternalControlsOfThisRuntime {
             },
             heard_by_the_bindings: Mutex::new(Some(heard_by_the_bindings)),
             midi_devices: Mutex::default(),
-            osc: tokio::sync::Mutex::new(OscListening::kept_at(osc_listening_kept_at)),
-            remote_events: tokio::sync::Mutex::new(RemoteEvents::kept_at(remote_events_kept_at)),
+            osc: tokio::sync::Mutex::new(OscListening::kept_at(kept_at.osc_listening)),
+            remote_events: tokio::sync::Mutex::new(RemoteEvents::kept_at(kept_at.remote_events)),
             local_api_stopping_token,
         })
     }
@@ -229,15 +230,41 @@ impl ExternalControlsOfThisRuntime {
         self.remote_events.lock().await.on_the_wire(project)
     }
 
-    /// Take the events of `project` as `asked`, from now on and when the runtime starts again.
-    /// Refused, everything is left as it was.
-    pub(crate) async fn set_remote_events(
+    /// Take the events of `project`, at `project_directory`, as `asked`, from now on and when the
+    /// runtime starts again. Refused, everything is left as it was.
+    pub(crate) async fn turn_remote_events_on(
         self: &Arc<Self>,
         project: Uuid,
+        project_directory: PathBuf,
         asked: RemoteEventsAsked,
     ) -> Result<SetRemoteEventsToolResult, RemoteEventsNotTaken> {
         let mut remote_events = self.remote_events.lock().await;
-        remote_events.change_to(project, asked, self).await
+        remote_events
+            .turn_on(project, project_directory, asked, self)
+            .await
+    }
+
+    /// Take no event of `project` from now on. Refused, it is off for this run alone.
+    pub(crate) async fn turn_remote_events_off(
+        self: &Arc<Self>,
+        project: Uuid,
+    ) -> Result<SetRemoteEventsToolResult, RemoteEventsNotTaken> {
+        self.remote_events
+            .lock()
+            .await
+            .turn_off(project, self)
+            .await
+    }
+
+    /// The project that takes remote events and was at `project_directory` as it was turned on.
+    pub(crate) async fn the_project_of_remote_events_at(
+        &self,
+        project_directory: &Path,
+    ) -> Option<Uuid> {
+        self.remote_events
+            .lock()
+            .await
+            .the_project_last_at(project_directory)
     }
 
     /// Whether the project `project` joins the event `name` to anything, as all heard before

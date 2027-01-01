@@ -14,26 +14,22 @@ use uuid::Uuid;
 
 use super::RemoteEventsAsked;
 use super::allowance_of_requests::{AllowanceOfRequests, ConnectionsByMachine};
-use crate::external_controls_of_this_runtime::ExternalControlsOfThisRuntime;
+use crate::external_controls_of_this_runtime::{
+    ExternalControlsOfThisRuntime, WhereExternalControlsAreKept,
+};
 
 const ON: RemoteEventsAsked = RemoteEventsAsked {
-    taking: true,
     port: None,
     from_other_machines: None,
     replace_token: false,
 };
 
-const OFF: RemoteEventsAsked = RemoteEventsAsked {
-    taking: false,
-    ..ON
-};
-
 fn controls_kept_at(kept_at: Option<PathBuf>) -> Arc<ExternalControlsOfThisRuntime> {
-    ExternalControlsOfThisRuntime::with_remote_events_kept_at(
-        None,
-        kept_at,
-        CancellationToken::new(),
-    )
+    let kept_at = WhereExternalControlsAreKept {
+        remote_events: kept_at,
+        ..Default::default()
+    };
+    ExternalControlsOfThisRuntime::new(kept_at, CancellationToken::new())
 }
 
 /// A port no program listens on.
@@ -91,9 +87,15 @@ async fn a_token_opens_its_own_project_until_it_is_replaced_or_events_are_turned
     };
     let set = async |project, asked| {
         external_controls
-            .set_remote_events(project, asked)
+            .turn_remote_events_on(project, PathBuf::new(), asked)
             .await
             .expect("it is changed")
+    };
+    let turn_off = async |project| {
+        external_controls
+            .turn_remote_events_off(project)
+            .await
+            .expect("it is turned off")
     };
     let turned_on = set(one, on_at_the_port).await;
     assert!(turned_on.remote_events.taking && !turned_on.remote_events.from_other_machines);
@@ -124,7 +126,7 @@ async fn a_token_opens_its_own_project_until_it_is_replaced_or_events_are_turned
     assert_eq!(status_of(port, goal, Some(&token)).await, 401);
     assert_eq!(status_of(port, goal, Some(&replaced)).await, 409);
 
-    assert_eq!(set(one, OFF).await.token, None);
+    assert_eq!(turn_off(one).await.token, None);
     assert_eq!(status_of(port, goal, Some(&replaced)).await, 401);
     assert_eq!(status_of(port, goal, Some(&of_the_other)).await, 409);
 
@@ -135,7 +137,7 @@ async fn a_token_opens_its_own_project_until_it_is_replaced_or_events_are_turned
         .write_all(b"POST /events/goal HTTP/1.1\r\n")
         .await
         .expect("half a request is sent");
-    set(other, OFF).await;
+    turn_off(other).await;
     TcpStream::connect(("127.0.0.1", port))
         .await
         .expect_err("nothing listens once no project takes events");
@@ -150,8 +152,9 @@ async fn a_project_sent_too_many_events_refuses_the_rest() {
     let external_controls = controls_kept_at(None);
     let port = a_free_port().await;
     let token = external_controls
-        .set_remote_events(
+        .turn_remote_events_on(
             Uuid::new_v4(),
+            PathBuf::new(),
             RemoteEventsAsked {
                 port: Some(port),
                 ..ON
@@ -213,8 +216,9 @@ async fn events_stay_as_they_were_left_when_the_runtime_starts_again() {
     let token = {
         let before = controls_kept_at(Some(kept_at.clone()));
         before
-            .set_remote_events(
+            .turn_remote_events_on(
                 project,
+                PathBuf::new(),
                 RemoteEventsAsked {
                     port: Some(port),
                     ..ON
@@ -272,13 +276,13 @@ async fn a_port_another_program_holds_is_refused_and_events_are_left_as_they_wer
         ..ON
     };
     let token = external_controls
-        .set_remote_events(project, on_at(port))
+        .turn_remote_events_on(project, PathBuf::new(), on_at(port))
         .await
         .expect("a free port is listened on")
         .token
         .expect("a project taking events has one");
     let refused = external_controls
-        .set_remote_events(project, on_at(held_port))
+        .turn_remote_events_on(project, PathBuf::new(), on_at(held_port))
         .await
         .expect_err("another program holds the port");
     assert!(
@@ -290,4 +294,46 @@ async fn a_port_another_program_holds_is_refused_and_events_are_left_as_they_wer
         status_of(port, "POST /events/goal", Some(&token)).await,
         409
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_turned_off_while_its_port_is_held_stays_off_when_the_runtime_starts_again() {
+    let state = a_temporary_directory_at_owner_only_mode().expect("a temporary folder");
+    let kept_at = state.path().join("remote-events.json");
+    let (gone, other) = (Uuid::new_v4(), Uuid::new_v4());
+    let gone_from = PathBuf::from("/a project that is gone");
+    let port = a_free_port().await;
+    {
+        let before = controls_kept_at(Some(kept_at.clone()));
+        for (project, directory) in [(gone, gone_from.clone()), (other, PathBuf::new())] {
+            let asked = RemoteEventsAsked {
+                port: Some(port),
+                ..ON
+            };
+            before
+                .turn_remote_events_on(project, directory, asked)
+                .await
+                .expect("a free port is listened on");
+        }
+    }
+    let _held = loop {
+        // The run before lets go of its port as its task ends.
+        if let Ok(held) = TcpListener::bind(("127.0.0.1", port)).await {
+            break held;
+        }
+        tokio::task::yield_now().await;
+    };
+    let now = controls_kept_at(Some(kept_at.clone()));
+    now.take_remote_events_as_it_was_left().await;
+    let found = now.the_project_of_remote_events_at(&gone_from).await;
+    assert_eq!(found, Some(gone));
+    now.turn_remote_events_off(gone)
+        .await
+        .expect("another project's port keeps none on");
+    let of_the_other = now.remote_events_of(other).await;
+    assert!(of_the_other.taking && of_the_other.not_taking_because.is_some());
+
+    let after = controls_kept_at(Some(kept_at));
+    assert!(!after.remote_events_of(gone).await.taking);
+    assert!(after.remote_events_of(other).await.taking);
 }

@@ -3,20 +3,19 @@
 
 //! Listening for OSC messages over UDP, off until a person turns it on.
 
-use std::net::{Ipv4Addr, SocketAddrV4};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, Weak};
 
 use streamlib_external_control_devices::the_moves_an_osc_packet_holds;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     DEFAULT_OSC_PORT, OscListeningOnTheWire,
 };
-use streamlib_runtime_client_contract::owner_only_file_written_whole::write_an_owner_only_file_whole;
 use tokio::net::UdpSocket;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::ExternalControlsOfThisRuntime;
+use super::settings_kept_in_a_file::{keep_in, the_address_listened_on, what_is_kept_in};
 
 /// The most bytes one UDP datagram carries.
 const LARGEST_DATAGRAM_BYTES: usize = 65_535;
@@ -56,7 +55,12 @@ impl OscListening {
         Self {
             asked_for: kept_at
                 .as_deref()
-                .and_then(the_osc_listening_kept_in)
+                .and_then(|path| {
+                    what_is_kept_in(
+                        path,
+                        "OSC messages are not listened for until it is turned on again",
+                    )
+                })
                 .unwrap_or(OscListeningOnTheWire {
                     listening: false,
                     port: DEFAULT_OSC_PORT,
@@ -143,15 +147,11 @@ impl OscListening {
             return Ok(());
         }
         let port = self.asked_for.port;
-        let from = if self.asked_for.from_other_machines {
-            Ipv4Addr::UNSPECIFIED
-        } else {
-            Ipv4Addr::LOCALHOST
-        };
-        let socket = UdpSocket::bind(SocketAddrV4::new(from, port))
+        let at = the_address_listened_on(port, self.asked_for.from_other_machines);
+        let socket = UdpSocket::bind(at)
             .await
             .map_err(|failure| OscNotListenedFor::PortNotListenedOn { port, failure })?;
-        tracing::info!("Listening for OSC messages on {from}:{port}");
+        tracing::info!("Listening for OSC messages on {at}");
         self.socket_heard = Some(OscSocketHeard::hear(socket, external_controls));
         Ok(())
     }
@@ -160,30 +160,11 @@ impl OscListening {
         let Some(path) = &self.kept_at else {
             return Ok(());
         };
-        serde_json::to_vec_pretty(&self.asked_for)
-            .map_err(std::io::Error::from)
-            .and_then(|asked_for| write_an_owner_only_file_whole(path, &asked_for))
-            .map_err(|failure| OscNotListenedFor::NotKept {
-                path: path.clone(),
-                failure,
-            })
+        keep_in(path, &self.asked_for).map_err(|failure| OscNotListenedFor::NotKept {
+            path: path.clone(),
+            failure,
+        })
     }
-}
-
-/// What the file at `path` says, when there is one that reads.
-fn the_osc_listening_kept_in(path: &Path) -> Option<OscListeningOnTheWire> {
-    let kept = match std::fs::read(path) {
-        Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => return None,
-        read => read.and_then(|kept| serde_json::from_slice(&kept).map_err(std::io::Error::from)),
-    };
-    kept.inspect_err(|failure| {
-        tracing::warn!(
-            "{} does not read, so OSC messages are not listened for until it is turned on again: \
-             {failure}",
-            path.display()
-        );
-    })
-    .ok()
 }
 
 /// A socket heard on a task of its own, until this is dropped.

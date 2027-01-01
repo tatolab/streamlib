@@ -16,7 +16,7 @@ use uuid::Uuid;
 use super::what_a_control_did::{HoldOfATarget, PressOrRelease, WhatAControlDid};
 
 /// The value a control that is no number or switch changes at.
-pub(super) const HALFWAY: f64 = 0.5;
+const HALFWAY: f64 = 0.5;
 
 /// An input as one binding moves it.
 #[derive(Debug)]
