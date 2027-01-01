@@ -73,6 +73,23 @@ def test_the_average_goes_on_from_a_frame_whose_light_rays_found(tmp_path: Path)
     assert goes_on == [0.0, 1.0, 1.0]
 
 
+@pytest.mark.parametrize("frames_without_it", [1, 6])
+def test_the_rays_ways_do_not_depend_on_how_long_the_bounce_was_off(tmp_path: Path, frames_without_it: int):
+    bounced_light = ValueInput(False)
+    each_frame, ctx, states, _, _ = a_scene_render(bounced_light=bounced_light, traces_rays=True)
+    states.waiting.append(SceneState(str(a_room(tmp_path))))
+    for _ in range(frames_without_it):
+        each_frame(ctx)
+    bounced_light.value = True
+    numbered = []
+    for _ in range(4):
+        each_frame(ctx)
+        if drew(ctx, OVER_THE_FRAMES):
+            block = kernel_labeled(ctx, MET).draws[-1]["bindings"]["rays_view"]
+            numbered.append(float(numpy.frombuffer(block, dtype="<f4")[27]))
+    assert numbered[:3] == [0.0, 1.0, 2.0]
+
+
 @pytest.mark.parametrize("shadows", [True, False])
 def test_what_the_rays_meet_is_shadowed_only_while_the_lights_cast_shadows(tmp_path: Path, shadows: bool):
     each_frame, ctx, states, _, _ = a_scene_render(

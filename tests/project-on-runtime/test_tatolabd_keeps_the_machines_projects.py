@@ -486,6 +486,11 @@ def test_a_close_or_rm_made_while_tatolabd_re_loads_its_recorded_projects_holds(
             tatolabd, verb_standard_output, timeout=RE_LOAD_OF_SEVEN_PROJECTS_TIMEOUT_SECONDS
         )
 
+    # A re-load is done once the project's graph is loaded, its nodes' first values still building.
+    for comp_function_name in PROJECT_FUNCTIONS_RE_LOADED_AHEAD:
+        local_api.await_every_node_running(
+            project=project_id_of[comp_function_name], timeout=PROJECT_RUNNING_TIMEOUT_SECONDS
+        )
     assert read_project_record(tatolabd, closed_project_id)["closed"] is True
     assert not project_record_path(tatolabd.machine_directories, removed_project_id).exists()
 

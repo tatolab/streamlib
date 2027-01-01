@@ -30,7 +30,6 @@ def running_node(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     gpu.frame_program = lambda name: {"depth of field": program}[name]
     pins = {name: PictureInputPin() for name in ("picture", "depth")}
     focused, blur, depth_in_focus = RecordingOutputPin(), ValueInput(0.05), ValueInput(0.25)
-    timings: "list[tuple[str, float]]" = []
     each_frame = DepthOfField.__wrapped__(
         ctx=SimpleNamespace(gpu_full_access=gpu), **pins, blur=blur, depth_in_focus=depth_in_focus, focused=focused
     )
@@ -44,9 +43,9 @@ def running_node(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
                     surface_id=f"{name} {time}", width=2 * height, height=height, format=texture_format,
                     timestamp_ns=time, color=COLOR,
                 )
-        each_frame(SimpleNamespace(gpu_limited_access=gpu, report_timing=lambda name, ms: timings.append((name, ms))))
+        each_frame(SimpleNamespace(gpu_limited_access=gpu))
 
-    return SimpleNamespace(run=run, program=program, focused=focused, blur=blur, timings=timings)
+    return SimpleNamespace(run=run, program=program, focused=focused, blur=blur)
 
 
 def the_lens(running_node: SimpleNamespace) -> "tuple[Any, ...]":
@@ -77,7 +76,7 @@ def test_two_layers_are_gathered_at_half_the_size_and_laid_over_the_picture(runn
     }
     assert the_lens(running_node) == (2.5, 0.25, 32.0, 0)
     assert running_node.focused.writes == [(("blurred in rgba16_float", COLOR), 1)]
-    assert running_node.timings == [("depth of field", 0.5)]
+    assert {arguments["name"] for _, arguments in declared.draws} == {"depth of field"}
 
 
 def test_a_tall_picture_takes_larger_tiles_and_a_new_lens_declares_nothing(running_node):
