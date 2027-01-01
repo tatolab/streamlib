@@ -40,7 +40,21 @@ CAMERA_CARD = """    def CameraCard "Card"
         uniform token[] xformOpOrder = ["xformOp:translate"]
     }
 """
-#: Where the camera card is written into the stand-in scene: ahead of its camera.
+#: A second camera on the still stand-in scene, where it stands, and the size it is drawn at.
+SIDE_CAMERA_PATH = "/World/Side"
+SIDE_CAMERA = """    def Camera "Side"
+    {
+        float focalLength = 28
+        float horizontalAperture = 36
+        float verticalAperture = 36
+        float2 clippingRange = (0.1, 50)
+        double3 xformOp:translate = (2.2, 1.6, 3)
+        float3 xformOp:rotateXYZ = (-18, 36, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+"""
+SIDE_CAMERA_EXTENT = 160
+#: Where a camera card and a second camera are written into the stand-in scene: ahead of its camera.
 AHEAD_OF_THE_CAMERA = '    def Camera "Shot"'
 
 #: The widths Scene Render draws at, before and after it is resized, at one height.
@@ -125,13 +139,56 @@ def the_stand_in_scene_with_face_points_arriving(comp_builder: CompBuilder) -> N
     comp_builder.connect(scene_render.output("render"), differing.input("picture"))
 
 
-def write_the_stand_in_scene_seen_from_a_still_camera(project_directory: Path, with_a_camera_card: bool = False) -> None:
+@graph_generator
+def the_stand_in_scene_through_two_cameras_and_through_the_second_alone(comp_builder: CompBuilder) -> None:
+    """The still stand-in scene drawn by one Scene Render through its own camera and the side one, and
+    by another, over a scene loaded for itself, through the side one alone, each picture into a node
+    reporting it once steady."""
+    through_both = the_stand_in_scene_drawn(
+        comp_builder,
+        FIRST_WIDTH,
+        **{
+            "more_cameras.0.camera": SIDE_CAMERA_PATH,
+            "more_cameras.0.width": SIDE_CAMERA_EXTENT,
+            "more_cameras.0.height": SIDE_CAMERA_EXTENT,
+        },
+    )
+    scene_alone = comp_builder.add(
+        Scene, name="scene_alone", input_values={"scene": Asset(STAND_IN_SCENE_ASSET)}
+    )
+    alone = comp_builder.add(
+        SceneRender,
+        name="side_alone",
+        input_values={
+            "camera": SIDE_CAMERA_PATH,
+            "width": SIDE_CAMERA_EXTENT,
+            "height": SIDE_CAMERA_EXTENT,
+            "anti_aliasing": False,
+            "reflections": False,
+            "bounced_light": False,
+        },
+    )
+    comp_builder.connect(scene_alone.output("stage"), alone.input("scene"))
+    for name, picture in (
+        ("first", through_both.output("render")),
+        ("side", through_both.output("more_cameras.0.render")),
+        ("side_by_itself", alone.output("render")),
+    ):
+        steady = comp_builder.add(ReportsEachSteadyPicture, name=name)
+        comp_builder.connect(picture, steady.input("picture"))
+
+
+def write_the_stand_in_scene_seen_from_a_still_camera(
+    project_directory: Path, with_a_camera_card: bool = False, with_a_side_camera: bool = False
+) -> None:
     """Write the stand-in scene without its time samples, its camera standing at its default
-    values, with `CAMERA_CARD` in view where `with_a_camera_card`, and its asset sidecar into
-    `project_directory`."""
+    values, with `CAMERA_CARD` in view where `with_a_camera_card` and `SIDE_CAMERA` where
+    `with_a_side_camera`, and its asset sidecar into `project_directory`."""
     text = TIME_SAMPLES_OF_AN_ATTRIBUTE.sub("", stand_in_scene_text())
     if with_a_camera_card:
         text = text.replace(AHEAD_OF_THE_CAMERA, CAMERA_CARD + AHEAD_OF_THE_CAMERA, 1)
+    if with_a_side_camera:
+        text = text.replace(AHEAD_OF_THE_CAMERA, SIDE_CAMERA + AHEAD_OF_THE_CAMERA, 1)
     content = text.encode("utf-8")
     scene = project_directory / STAND_IN_SCENE_PATH
     scene.parent.mkdir(parents=True, exist_ok=True)
