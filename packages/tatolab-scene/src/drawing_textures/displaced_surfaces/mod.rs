@@ -18,7 +18,7 @@ use super::{DrawnGridKind, MOST_IMAGES, MOST_TRIANGLES, faces_drawn};
 use crate::scene_drawing::{DrawnMesh, SceneDrawing, SurfaceHeights};
 
 /// The most triangles the height maps of a drawing divide its meshes into: 108 MB of vertices.
-const MOST_DISPLACED_TRIANGLES: usize = 500_000;
+pub(super) const MOST_DISPLACED_TRIANGLES: usize = 500_000;
 
 /// How many texels of a height map the side of a divided triangle spans at the least, which is as
 /// fine as its bumps are.
@@ -304,6 +304,8 @@ pub(super) struct DividedCorners {
     pub(super) positions: Vec<[f32; 3]>,
     pub(super) normals: Vec<[f32; 3]>,
     pub(super) texture_coordinates: Vec<[f32; 2]>,
+    /// Those of the second set its material reads, empty where it reads one.
+    pub(super) second_texture_coordinates: Vec<[f32; 2]>,
     pub(super) tangents: Vec<[f32; 4]>,
     /// The way each corner is moved, as `packed_direction` packs it, 0 for one that is not.
     pub(super) moved_along: Vec<u32>,
@@ -451,7 +453,7 @@ pub(super) fn divided_corners(
     edges: &EdgesOfAMesh,
 ) -> DividedCorners {
     let mut divided = DividedCorners::default();
-    for (((positions, normals), coordinates), tangents) in mesh
+    for (triangle, (((positions, normals), coordinates), tangents)) in mesh
         .positions
         .as_chunks::<3>()
         .0
@@ -459,7 +461,12 @@ pub(super) fn divided_corners(
         .zip(mesh.normals.as_chunks::<3>().0)
         .zip(mesh.texture_coordinates.as_chunks::<3>().0)
         .zip(mesh.tangents.as_chunks::<3>().0)
+        .enumerate()
     {
+        let second = mesh
+            .second_texture_coordinates
+            .as_ref()
+            .and_then(|second| second.as_chunks::<3>().0.get(triangle));
         let edge_parts = parts_of_each_edge(Some(displacement), coordinates);
         let parts = edge_parts.into_iter().max().unwrap_or(1);
         let front = front_of(positions);
@@ -482,6 +489,9 @@ pub(super) fn divided_corners(
             divided.positions.push(position);
             divided.normals.push(normal);
             divided.texture_coordinates.push(read_at);
+            divided
+                .second_texture_coordinates
+                .extend(second.map(|second| mixed(second, shares)));
             let [x, y, z, _] = mixed(tangents, shares);
             divided.tangents.push([x, y, z, tangents[0][3]]);
             let moved_with_the_edge = on_edge.and_then(|_| edges.moved_along(position));

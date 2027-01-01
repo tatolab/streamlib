@@ -15,6 +15,7 @@ where it is, as the camera hears it. Nothing leaves the GPU.
 | `*_size` | `SolidColor` (core nodes) | The size of each sign's picture, and a frame every tick to draw it by. |
 | `ad_tower_words`, `running_words_picture`, `failing_sign_picture` | `ImageFile` (core nodes) | The words those signs show. |
 | `scene` | `Scene` (`tatolab-scene`) | Loads `scenes/neon_street.usda` and plays its people, vehicles and swinging lanterns. |
+| `glass_signs` | `Model` (`tatolab-scene`) | Hangs `scenes/props/made/glass_signs.glb`, three pierced discs of cast glass, over the left pavement. |
 | `rain`, `manhole_steam_1` to `_4` | `Particles` (`tatolab-scene`) | Add the rain with its splashes, and the steam over four manholes. |
 | `scene_render` | `SceneRender` (`tatolab-scene`) | Draws the street at 1920×1080 through `/Street/Shot`. |
 | `depth_of_field` | core nodes | Blurs what the camera's lens has out of focus. |
@@ -38,8 +39,12 @@ its props from the assets `CREDITS.md` names, downloaded beside it.
 - What drives, flies or is carried moves as something heavy: `scenes/street_weight.py` steps it through the shot
   as a mass on springs, which the road, its brakes and the hand that holds the camera push.
 - A rect or sphere light stands at each sign that lights the street.
+- The hole in the road by the left curb, its cones and its barrier are USD's own shapes, such as `Cone` and `Capsule`,
+  which hold their sizes and no triangles.
 - The buildings are instances of bays, one window wide and one floor high, from ten walls and seven
   rooms behind the windows; the shops are rooms with goods, machines or a counter in them.
+- `scenes/glass_signs.py` writes the glass signs as a glTF file: a tiled picture of the glass's thickness casts
+  waves that bend what is behind them, its color's alpha cuts the holes and a second set of coordinates lights the rim.
 - `scenes/street_shapes_in_blender.py` makes what is soft or crushed, the washing, awnings, plants and
   paper, with Blender's cloth and modifiers, into `scenes/shapes.npz`; `scenes/street_life.py` places it.
 - `scenes/street_models_in_blender.py` gives the downloaded people one set of joints and the vehicles

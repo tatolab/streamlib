@@ -549,6 +549,10 @@ impl PyDrawingTextures {
     #[classattr]
     const TEXELS_PER_MATERIAL_INPUT: usize = drawing_textures::TEXELS_PER_MATERIAL_INPUT;
     #[classattr]
+    const READ_AT_THE_FIRST_SET: f32 = drawing_textures::READ_AT_THE_FIRST_SET;
+    #[classattr]
+    const READ_AT_THE_SECOND_SET: f32 = drawing_textures::READ_AT_THE_SECOND_SET;
+    #[classattr]
     const TEXELS_PER_MATERIAL: usize = drawing_textures::TEXELS_PER_MATERIAL;
     #[classattr]
     const TEXELS_PER_LIGHT: usize = drawing_textures::TEXELS_PER_LIGHT;

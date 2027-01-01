@@ -82,6 +82,9 @@ _LAYOUT_SLANG = "\n".join(
         "GRID_KIND_FACE",
         "MOST_IMAGES",
     )
+) + "".join(
+    f"\nstatic const float {name} = {getattr(_native.DrawingTextures, name)!r};"
+    for name in ("READ_AT_THE_FIRST_SET", "READ_AT_THE_SECOND_SET")
 )
 
 #: The textures' layout, and a read of one texel of theirs.
@@ -133,16 +136,15 @@ static const float PI = 3.14159265358979;
 // `ddy`, taken at the top of each fragment stage, where every pixel of a quad runs, so a
 // material's texture read picks its mip level from them wherever it is read.
 static float4 st_slopes;
+// The second set of texture coordinates its material's textures read, zero where it reads one, and
+// how they change as `st_slopes` says the first do.
+static float2 second_st;
+static float4 second_st_slopes;
 
-// The share of the picture's size the scene is drawn at, each way.
+// The share of the picture's size the scene is drawn at, each way, which its textures' slopes are
+// multiplied by to be as sharp as the picture rebuilt from it.
 float drawn_share() {
     return 1.0 - float(view.flags >> DRAWN_SMALLER_SHIFT) / 256.0;
-}
-
-// The slopes of texture coordinates that change by `across` and `down` from one pixel drawn to the
-// next: from one of the picture's to the next, as sharp as the picture rebuilt from them.
-float4 slopes_of(float2 across, float2 down) {
-    return float4(across, down) * drawn_share();
 }
 
 // The mask value below which a camera card, its shadow or a background is cut away. The depth,
@@ -185,10 +187,20 @@ struct VertexToFragment {
     nointerpolation float3 tint : TINT;
     // Which copy of an instanced object the corner is of, plus one; 0 for anything else.
     nointerpolation float copy : COPY;
+    // The second set of texture coordinates its material's textures read, zero where it reads one.
+    float2 second_texture_coordinates : SECOND_TEXTURE_COORDINATES;
     // How far its material's heights moved the corner out along its normal, then 1 for a corner of
     // a mesh they move and 0 for any other.
     float2 displaced : DISPLACED;
 };
+
+// Take `fragment`'s texture coordinates for its material's textures to be read by, at the top of a
+// fragment stage, as they change over `share` of a pixel.
+void take_the_texture_coordinates(VertexToFragment fragment, float share) {
+    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates)) * share;
+    second_st = fragment.second_texture_coordinates;
+    second_st_slopes = float4(ddx(second_st), ddy(second_st)) * share;
+}
 
 // Whether a fragment is of what stands in the scene: no background or occluder, which no depth
 // is read of and no pick names.
@@ -225,15 +237,30 @@ float wrapped(float t, float wrap) {
     return saturate(t);
 }
 
-// One material input at the record texel `at`: its value, or its image read at `st`, made linear
-// where it is sRGB, then scaled and biased, the channel it takes spread over three components.
-// The fourth component is the texel's alpha.
+// One material input at the record texel `at`: its value, or its image read where its record places
+// it on the surface, whose first texture coordinates are `st`, made linear where it is sRGB, then
+// scaled and biased, the channel it takes spread over three components. The fourth component is the
+// texel's alpha.
 float4 material_input(uint at, float2 st) {
     float4 value = texel_of(records, at);
     if (value.w < 0.5) {
         return float4(value.xyz, 1.0);
     }
-    uint image = uint(texel_of(records, at + 1).x + 0.5);
+    float4 image_and_place = texel_of(records, at + 1);
+    uint image = uint(image_and_place.x + 0.5);
+    float4 slopes = st_slopes;
+    if (image_and_place.y > READ_AT_THE_FIRST_SET) {
+        if (image_and_place.y >= READ_AT_THE_SECOND_SET) {
+            st = second_st;
+            slopes = second_st_slopes;
+        }
+        float4 across_and_up = texel_of(records, at + 5);
+        st = float2(dot(across_and_up.xy, st), dot(across_and_up.zw, st)) + image_and_place.zw;
+        slopes = float4(dot(across_and_up.xy, slopes.xy), dot(across_and_up.zw, slopes.xy),
+                        dot(across_and_up.xy, slopes.zw), dot(across_and_up.zw, slopes.zw));
+    }
+    // USD's coordinates start at an image's bottom, its rows at its top.
+    slopes *= float4(1.0, -1.0, 1.0, -1.0);
     float4 scale = texel_of(records, at + 2);
     float4 bias = texel_of(records, at + 3);
     float4 read_mode = texel_of(records, at + 4);
@@ -243,18 +270,17 @@ float4 material_input(uint at, float2 st) {
     float4 texel = float4(0.0, 0.0, 0.0, 0.0);
     if (!black_across && !black_down) {
         if (image < MOST_IMAGES) {
-            // Read through the mip level the coordinates' slopes call for. USD's coordinates
-            // start at an image's bottom, its rows at its top.
+            // Read through the mip level the coordinates' slopes call for.
             if (read_mode.z < 0.5 && read_mode.w < 0.5) {
                 // Repeating both ways, as the sampler does, filtering across the seam.
                 texel = images[NonUniformResourceIndex(image)].SampleGrad(
-                    float2(st.x, 1.0 - st.y), st_slopes.xy, st_slopes.zw);
+                    float2(st.x, 1.0 - st.y), slopes.xy, slopes.zw);
             } else {
                 // Clamped, mirrored or black along either axis: wrapped here and read through
                 // the sampler that clamps, so nothing of the other edge is taken in.
                 float2 within = float2(wrapped(st.x, read_mode.z), 1.0 - wrapped(st.y, read_mode.w));
                 texel = clamped_images[NonUniformResourceIndex(image)].SampleGrad(
-                    within, st_slopes.xy, st_slopes.zw);
+                    within, slopes.xy, slopes.zw);
             }
         } else {
             // Past the images the shaders read: white, as an image that cannot be read is.
@@ -269,6 +295,22 @@ float4 material_input(uint at, float2 st) {
     if (channel < 0.5) return texel;
     float taken = channel < 1.5 ? texel.r : channel < 2.5 ? texel.g : channel < 3.5 ? texel.b : texel.a;
     return float4(taken, taken, taken, texel.a);
+}
+
+// The second texture coordinates of the corner `corner` of a mesh whose own start at the texel
+// `first` of the deformations, two corners to a texel.
+float2 second_coordinates_at(uint first, uint corner) {
+    float4 two = texel_of(deformations, first + corner / 2u);
+    return corner % 2u == 0u ? two.xy : two.zw;
+}
+
+// Those inside the triangle `triangle_met` of the mesh, where its second and third corners have the
+// shares `share`.
+float2 second_coordinates_inside(uint first, uint triangle_met, float2 share) {
+    uint corner = 3u * triangle_met;
+    return second_coordinates_at(first, corner) * (1.0 - share.x - share.y)
+         + second_coordinates_at(first, corner + 1u) * share.x
+         + second_coordinates_at(first, corner + 2u) * share.y;
 }
 
 uint material_record(int material) {
@@ -328,6 +370,12 @@ void discard_what_is_not_drawn(VertexToFragment fragment) {
     discard_what_its_material_cuts_away(fragment);
 }
 
+// Whether the alpha of the glass whose record is at `record` cuts it away at `st`: below the cutoff
+// its material holds as a negative share of fading, which that of any other material is not.
+bool cuts_glass_away(uint record, float fade, float2 st) {
+    return fade < 0.0 && material_input(input_texel(record, 7), st).x < -fade;
+}
+
 // Drop a fragment its material cuts away: below its opacity threshold, or, for a blended
 // material whose opacity fades all of its light, where it is wholly transparent. Clear glass is
 // kept, since it still reflects, but where its own alpha cuts it away.
@@ -340,8 +388,7 @@ void discard_what_its_material_cuts_away(VertexToFragment fragment) {
         if (opacity < cut_and_fade.x) discard;
     } else if (opacity <= 0.0 && cut_and_fade.y > 0.5) {
         discard;
-    } else if (cut_and_fade.y < 0.0
-               && material_input(input_texel(record, 7), fragment.texture_coordinates).x < -cut_and_fade.y) {
+    } else if (cuts_glass_away(record, cut_and_fade.y, fragment.texture_coordinates)) {
         discard;
     }
 }
@@ -470,6 +517,15 @@ struct Corner {
 };
 
 THE_DEFORMATIONS_SLANG
+// The second texture coordinates of the corner `vertex_index` of the vertex buffer, of the mesh whose
+// record is at `record`, zero where its material reads one set.
+float2 second_coordinates_of(uint record, uint vertex_index) {
+    float4 laid_out = texel_of(records, record + 12u);
+    // Whole numbers up to 2^24: a half added to one past 2^23 would round to its neighbor.
+    return laid_out.z > 0.0 ? second_coordinates_at(uint(laid_out.z) - 1u, vertex_index - uint(laid_out.w))
+                            : float2(0.0, 0.0);
+}
+
 VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     VertexToFragment output;
     output.world_position = float3(0.0, 0.0, 0.0);
@@ -488,6 +544,7 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     output.shadow_tile = 0u;
     output.tint = float3(1.0, 1.0, 1.0);
     output.copy = 0.0;
+    output.second_texture_coordinates = float2(0.0, 0.0);
     output.displaced = float2(0.0, 0.0);
     if (vertex_index >= view.corner_count) {
         // Behind the near plane: an empty scene's draw draws nothing.
@@ -632,6 +689,7 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     output.face_normal = (front.x * normal_row_0 + front.y * normal_row_1
                         + front.z * normal_row_2) * normal_scale;
     output.texture_coordinates = corner.texture_coordinates;
+    output.second_texture_coordinates = second_coordinates_of(record, vertex_index);
     output.material = int(drawn_as.x);
     output.double_sided = drawn_as.y;
     output.display_color = texel_of(records, record + 8).xyz;
@@ -716,7 +774,7 @@ bool of_an_opaque_surface(VertexToFragment fragment) {
 }
 
 Drawn main(VertexToFragment fragment) {
-    st_slopes = slopes_of(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
+    take_the_texture_coordinates(fragment, drawn_share());
     card_mask_cut = CARD_EDGE_FROM;
     discard_what_is_not_drawn(fragment);
     // Black at its depth, which the pass shading it draws over.
@@ -811,7 +869,7 @@ struct DepthAndNormal {
 };
 
 DepthAndNormal main(VertexToFragment fragment) {
-    st_slopes = slopes_of(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
+    take_the_texture_coordinates(fragment, drawn_share());
     discard_what_is_not_drawn(fragment);
     // A card's shadow is how light falls, a background is behind everything, and an occluder
     // is not seen: none is something drawn at a depth.
@@ -839,7 +897,7 @@ SCENE_RENDER_PICK_FRAGMENT_SLANG = _SHARED_SLANG + """
 // one, and 0 where none is; then which copy of an instanced object it is of, plus one, and 0
 // for a mesh drawn once.
 float4 main(VertexToFragment fragment) : SV_Target0 {
-    st_slopes = slopes_of(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
+    take_the_texture_coordinates(fragment, drawn_share());
     discard_what_is_not_drawn(fragment);
     if (!stands_in_the_scene(fragment)) discard;
     return float4(fragment.mesh, fragment.copy, 0.0, 0.0);
