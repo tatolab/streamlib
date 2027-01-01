@@ -11,6 +11,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 use tokio::net::UdpSocket;
 use tokio_util::sync::CancellationToken;
 
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+
 use super::control_learned::ControlsHeardSinceALearnBegan;
 use super::{ExternalControlsOfThisRuntime, OscListeningAsked};
 
@@ -196,7 +198,7 @@ async fn a_learn_answers_no_control_when_its_time_is_up_or_the_runtime_stops() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn osc_stays_as_it_was_left_when_the_runtime_starts_again() {
-    let state = tempfile::tempdir().expect("a temporary folder");
+    let state = a_temporary_directory_at_owner_only_mode().expect("a temporary folder");
     let kept_at = state.path().join("osc-listening.json");
     let port = a_free_port().await;
     {
@@ -240,7 +242,7 @@ async fn osc_stays_as_it_was_left_when_the_runtime_starts_again() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn osc_heard_again_once_its_port_is_free_no_longer_says_why_it_was_not() {
-    let state = tempfile::tempdir().expect("a temporary folder");
+    let state = a_temporary_directory_at_owner_only_mode().expect("a temporary folder");
     let kept_at = state.path().join("osc-listening.json");
     let port = a_free_port().await;
     let before =

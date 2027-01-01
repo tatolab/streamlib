@@ -204,9 +204,6 @@ class ControlContractReader {
     if (typeof schema.exclusiveMinimum === "number" && value <= schema.exclusiveMinimum) {
       this.issue("too_small", path, `expected more than ${schema.exclusiveMinimum}, read ${value}`);
     }
-    if (typeof schema.maximum === "number" && value > schema.maximum) {
-      this.issue("too_large", path, `expected at most ${schema.maximum}, read ${value}`);
-    }
     if (FORMATS_THAT_STATE_NO_CHECK.has(schema.format)) return;
     const range = INTEGER_RANGE_BY_FORMAT.get(schema.format);
     if (range !== undefined && (typeof value === "bigint" || Number.isInteger(value))) {

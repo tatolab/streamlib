@@ -25,6 +25,7 @@ use tokio::sync::{broadcast, oneshot};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+mod bindings_at_work;
 mod bindings_of_the_open_projects;
 #[cfg(test)]
 mod bindings_tests;
