@@ -118,6 +118,8 @@ class MaterialXMaterials:
         `DrawingTextures.view` hands it back, with the instanced objects' `copies`, asking for the
         shader and kernel of each kind met for the first time."""
         self._warn_of_pictures_no_material_reads(textures)
+        if self.own_shadows.followed and self.surfaces.values_built_in.left_out != "nothing":
+            self._warn_once("Scene Render leaves no part of its surfaces' shaders out while `shadow_shader` names the project's own")
         self.surfaces.take_up(gpu, textures, self.pictures)
         # The color pass draws the scene and each object's copies, and then in each turn the cards of it.
         turns = max(DRAWS_OF_ONE_KERNEL_IN_A_BATCH - 1 - len(copies), 1)
