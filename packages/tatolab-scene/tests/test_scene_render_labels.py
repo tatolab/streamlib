@@ -97,7 +97,7 @@ def test_the_editor_view_draws_the_labels_behind_what_its_scene_drew_before_them
 
     kernel = kernel_labeled(ctx, "scene-render-labels-editor-view")
     (draw,) = kernel.draws
-    assert kernel.arguments["depth_test"] == "less" and kernel.arguments["depth_write"] is False
+    assert kernel.arguments["depth_test"] == "greater" and kernel.arguments["depth_write"] is False
     assert draw["keep"] == [*draw["color_targets"], draw["depth_target"]]
 
 

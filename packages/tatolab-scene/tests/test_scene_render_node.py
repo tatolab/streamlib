@@ -22,6 +22,7 @@ from scene_render_stand_ins import (
     driving,
     A_ROOM_WITH_A_FLOOR_USDA,
     THE_FLOOR_RAISED,
+    THE_FLOOR_RAISED_AND_PAINTED,
     EditorViewInputs,
     ValueInput,
     a_camera_at,
@@ -517,7 +518,7 @@ def test_a_texture_the_gpu_refuses_leaves_the_last_drawing_drawn_from_textures_i
 
     monkeypatch.setattr(tatolab.scene.scene_render_opened_stage.OpenedStage, "follow", following_with_taller_records)
     ctx.gpu_limited_access.refusing = "rgba32_float"
-    states.waiting.append(SceneState(room, THE_FLOOR_RAISED))
+    states.waiting.append(SceneState(room, THE_FLOOR_RAISED_AND_PAINTED))
     each_frame(ctx)
 
     assert ctx.not_ready and "refused" in ctx.not_ready[-1]

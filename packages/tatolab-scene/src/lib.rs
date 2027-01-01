@@ -32,7 +32,8 @@ use crate::drawing_textures::{
 };
 use crate::python_values::{
     PyBounds, PyCameraRow, PyDrawingView, PyMaterialInput, PyPivotAndAxes, PyPose, PyTriple,
-    camera_row, named_numbers, py_bounds, py_drawing_view, range_of, triple, tuple_of,
+    camera_row, driven_value_to_python, named_numbers, py_bounds, py_drawing_view, range_of,
+    triple, tuple_of,
 };
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage::{MaterialInputValue, MaterialValue};
@@ -323,24 +324,9 @@ impl PySceneStage {
         prim_path: &str,
         attribute: &str,
     ) -> PyResult<Option<Bound<'py, PyAny>>> {
-        Ok(match self.stage.driven_value_of(prim_path, attribute)? {
-            None => None,
-            Some(scene_stage::DrivenValue::Number(number)) => {
-                Some(number.into_pyobject(python)?.into_any())
-            }
-            Some(scene_stage::DrivenValue::Triple([x, y, z])) => {
-                Some((x, y, z).into_pyobject(python)?.into_any())
-            }
-            Some(scene_stage::DrivenValue::Pair([x, y])) => {
-                Some((x, y).into_pyobject(python)?.into_any())
-            }
-            Some(scene_stage::DrivenValue::Quadruple([x, y, z, w])) => {
-                Some((x, y, z, w).into_pyobject(python)?.into_any())
-            }
-            Some(scene_stage::DrivenValue::Transform(numbers)) => {
-                Some(numbers.into_pyobject(python)?.into_any())
-            }
-        })
+        (self.stage.driven_value_of(prim_path, attribute)?)
+            .map(|value| driven_value_to_python(python, value))
+            .transpose()
     }
 
     /// The override layer, every edit made to the stage, as USDA text.
@@ -352,6 +338,16 @@ impl PySceneStage {
     /// Raises `ValueError` for a broken layer, and the stage keeps the one it had.
     fn replace_overrides(&self, overrides_usda: &str) -> PyResult<()> {
         Ok(self.stage.replace_overrides(overrides_usda)?)
+    }
+
+    /// Each `(prim, attribute)` that places a prim `overrides_usda` has otherwise than the override
+    /// layer the stage holds, where that is all it changes of the stage, or `None` where anything
+    /// else may change, as for a broken layer.
+    fn prims_alone_moved_by_overrides(
+        &self,
+        overrides_usda: &str,
+    ) -> PyResult<Option<Vec<(String, String)>>> {
+        Ok(self.stage.prims_alone_moved_by_overrides(overrides_usda)?)
     }
 
     /// Replace the objects nodes down the scene wire added with `objects`, each `(name, shape
