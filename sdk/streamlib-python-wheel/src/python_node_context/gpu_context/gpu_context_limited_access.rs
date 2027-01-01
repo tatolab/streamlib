@@ -332,8 +332,12 @@ impl PythonGpuContextLimitedAccess {
     /// after it traces the scene built. The scene keeps nothing of `vertices`,
     /// and its handle's `place` moves its meshes. Those whose places
     /// `built_again` holds may be built again by a pass list's
-    /// `build_meshes_again` as their corners move.
-    #[pyo3(signature = (vertices, stride, meshes, placed, *, position_offset = 0, label = "", built_again = Vec::new()))]
+    /// `build_meshes_again` as their corners move. `boxes` may say where each
+    /// mesh's corners lie, a record of 24 bytes for each of `meshes`: the
+    /// lowest and then the highest corner of the box around them, three
+    /// `float32`s each. A recording tells by it how far the placed meshes
+    /// overlap, and nothing is drawn or traced by it.
+    #[pyo3(signature = (vertices, stride, meshes, placed, *, position_offset = 0, label = "", built_again = Vec::new(), boxes = None))]
     #[expect(
         clippy::too_many_arguments,
         reason = "the Python signature, one argument each"
@@ -348,6 +352,7 @@ impl PythonGpuContextLimitedAccess {
         position_offset: u32,
         label: &str,
         built_again: Vec<u32>,
+        boxes: Option<&[u8]>,
     ) -> PyResult<PythonAccelerationStructureHandle> {
         build_scene_of_triangle_meshes_through_the_helper_process_exchange(
             self.helper_process_exchange_client.as_ref(),
@@ -359,6 +364,7 @@ impl PythonGpuContextLimitedAccess {
             position_offset,
             label,
             &built_again,
+            boxes.unwrap_or_default(),
         )
     }
 

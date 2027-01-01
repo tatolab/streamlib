@@ -21,7 +21,10 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestDispatchPassBinding, EscalateRequestFrameProgramResource, EscalateRequestPass,
     EscalateRequestPlaceTheMeshesOfAScene,
 };
-use crate::core::performance_recording::tests::a_recording_while;
+use crate::core::performance_recording::WhatARecordingIsOf;
+use crate::core::performance_recording::tests::{
+    SliceOfAFile, a_recording_of_while, a_recording_while, the_show,
+};
 
 /// Writes the corners of a square over the left half of the picture, moved
 /// `across`, from corner 3 of `posed` on.
@@ -143,8 +146,16 @@ impl MeshesBuiltAgainUnderTest {
     /// The square, mesh 0, and the triangle out of view, mesh 1, of which
     /// `built_again` may be built again.
     fn scene(&self, built_again: &[u32]) -> EscalateResponse {
+        self.scene_in_the_boxes(built_again, &[])
+    }
+
+    /// As [`Self::scene`], the corners of each mesh in its box of `boxes`.
+    fn scene_in_the_boxes(&self, built_again: &[u32], boxes: &[f32]) -> EscalateResponse {
         self.answer(EscalateRequest::BuildSceneOfTriangleMeshes(
             EscalateRequestBuildSceneOfTriangleMeshes {
+                boxes_hex: hex_of_the_words(
+                    &boxes.iter().map(|at| at.to_bits()).collect::<Vec<_>>(),
+                ),
                 built_again_hex: hex_of_the_words(built_again),
                 label: "a scene bent".to_string(),
                 meshes_hex: hex_of_the_words(&[0, 6, 6, 3]),
@@ -345,6 +356,88 @@ fn a_recording_says_what_was_built_refitted_and_placed_for_rays() {
         ],
         "{slices:?}"
     );
+}
+
+/// The box of the square and of the triangle out of view, each made one deep.
+const BOXES: [f32; 12] = [
+    -1.0, -1.0, 0.0, 0.0, 1.0, 1.0, 9.0, 9.0, 0.0, 10.0, 10.0, 1.0,
+];
+
+/// What a recording that counts says of the structure each pass traced rays through: its triangles,
+/// how many meshes are placed, and how many of their boxes a thousand points and rays meet.
+fn structures_said(passes: &[SliceOfAFile]) -> Vec<[Option<u64>; 4]> {
+    passes
+        .iter()
+        .filter(|pass| pass.fact("rays_traced").is_some())
+        .map(|pass| {
+            assert!(
+                pass.fact("structure_bytes")
+                    .is_some_and(|bytes| bytes != "0")
+            );
+            [
+                "structure_triangles",
+                "structure_placings",
+                "structure_boxes_around_1000_points",
+                "structure_boxes_met_by_1000_rays",
+            ]
+            .map(|count| pass.fact(count).map(|of| of.parse().unwrap()))
+        })
+        .collect()
+}
+
+/// Fail-without-fix: keep the overlap of an earlier placing, count a mesh no ray may hit, or say an
+/// overlap of boxes nobody gave, and one of these is wrong.
+#[test]
+fn a_recording_that_counts_says_what_each_pass_traced_its_rays_through() {
+    let Some(under_test) = meshes_built_again_if_served() else {
+        return;
+    };
+    let device = &under_test.traced.sandbox.host_inner().device().inner;
+    if !device.times_submissions_for_a_recording() || !device.counts_the_work_of_passes() {
+        println!("Skipping - this card does not count, or does not tell when a pass ran");
+        return;
+    }
+    let in_boxes = handle_id_of(under_test.scene_in_the_boxes(&[0], &BOXES));
+    let boxes_not_said = handle_id_of(under_test.scene(&[0]));
+    let traced = |counts_graphics_work| {
+        let what = WhatARecordingIsOf {
+            counts_graphics_work,
+            ..the_show("show")
+        };
+        let (mut slices, lost) = a_recording_of_while(what, |_| {
+            let trace = |scene_id| {
+                let traced = under_test.list_of(scene_id, vec![under_test.trace()]);
+                assert!(matches!(traced, EscalateResponse::Ok(_)), "got: {traced:?}");
+                device.wait_idle().expect("the card finishes");
+            };
+            trace(&in_boxes);
+            // The square's box then lies where the triangle's does, its lower half below it.
+            under_test.place(&in_boxes, 10.0);
+            trace(&in_boxes);
+            trace(&boxes_not_said);
+        });
+        assert_eq!(lost, 0, "{slices:?}");
+        slices.sort_by_key(|slice| slice.began_at_ns);
+        structures_said(&slices)
+    };
+    // Around both: 11 by 11 by 1, holding 2 and 1 of its 121, and 10 and 6 of its surface's 286;
+    // then 1 by 11 by 1, holding 3 of its 11, and 16 of its surface's 46.
+    let expected = [
+        [Some(3), Some(2), Some(25), Some(56)],
+        [Some(3), Some(2), Some(273), Some(348)],
+        [Some(3), Some(2), None, None],
+    ];
+    assert_eq!(traced(true), expected);
+    assert!(traced(false).is_empty());
+}
+
+#[test]
+fn boxes_that_are_not_one_for_each_mesh_are_refused() {
+    let Some(under_test) = meshes_built_again_if_served() else {
+        return;
+    };
+    let refusal = refusal_message(under_test.scene_in_the_boxes(&[], &BOXES[..6]));
+    assert!(refusal.contains("2 mesh(es)"), "got: {refusal}");
 }
 
 #[test]
