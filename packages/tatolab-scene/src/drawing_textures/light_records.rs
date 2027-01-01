@@ -36,6 +36,13 @@ pub struct PlacedLight {
     /// Its radiance by its brightest channel, for a rect light with no image of its own that gives
     /// off light: it shines as the glowing surface it stands on does.
     pub radiance_like_a_glow: Option<f32>,
+    /// What its record says it shines by, and how soft its shadow's edges are, below 0 for none,
+    /// while it is not hidden.
+    intensity: f32,
+    shadow_softness: f32,
+    /// Whether it was hidden since it was laid out: its record has it give off nothing and cast no
+    /// shadow.
+    pub is_hidden: bool,
 }
 
 impl PlacedLight {
@@ -52,7 +59,31 @@ impl PlacedLight {
             },
             shines: light.intensity > 0.0,
             radiance_like_a_glow: (is_a_plain_rect && radiance > 0.0).then_some(radiance),
+            intensity: light.intensity,
+            shadow_softness: if light.casts_shadow {
+                light.shadow_softness
+            } else {
+                -1.0
+            },
+            is_hidden: false,
         }
+    }
+
+    /// What its record says it shines by, and how soft its shadow's edges are, below 0 for none.
+    fn intensity_and_shadow_softness(&self) -> [f32; 2] {
+        if self.is_hidden {
+            [0.0, -1.0]
+        } else {
+            [self.intensity, self.shadow_softness]
+        }
+    }
+
+    /// Hides or shows it, and writes that into `record`, its texels.
+    pub(super) fn hide_or_show(&mut self, is_hidden: bool, record: &mut [Texel]) {
+        self.is_hidden = is_hidden;
+        let [intensity, shadow_softness] = self.intensity_and_shadow_softness();
+        record[0][1] = intensity;
+        record[FIRST_PLACED_LIGHT_TEXEL + 1][3] = shadow_softness;
     }
 }
 
@@ -120,23 +151,19 @@ pub(super) fn push_light_records(
         let cone = light
             .cone_angle_degrees
             .map_or(-2.0, |degrees| degrees.to_radians().cos());
-        records.push([kind, light.intensity, cone, size]);
+        let placed = PlacedLight::of(light);
+        let [intensity, shadow_softness] = placed.intensity_and_shadow_softness();
+        records.push([kind, intensity, cone, size]);
         let [r, g, b] = light.color;
         // The dome light the environment's image is of is lit from it.
         let lit_from_the_image = environment.is_some_and(|lit| lit.light == index);
         records.push([r, g, b, flag(lit_from_the_image)]);
-        // How soft its shadow's edges are, or -1 for a light that casts none.
-        let shadow_softness = if light.casts_shadow {
-            light.shadow_softness
-        } else {
-            -1.0
-        };
         let image = light
             .texture
             .and_then(|texture| Some((drawing.textures.get(texture)?, texture)));
         let srgb = image.is_some_and(|(texture, _)| !texture.texels.is_float());
         records.extend(placed_light_texels(
-            &PlacedLight::of(light),
+            &placed,
             [
                 light.cone_softness,
                 shadow_softness,

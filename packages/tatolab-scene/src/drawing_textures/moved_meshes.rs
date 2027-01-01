@@ -30,7 +30,7 @@ pub struct PrimsMoved {
     pub weights: HashMap<String, Vec<f32>>,
     /// Each of `LENS_ATTRIBUTES` of a camera.
     pub lenses: HashMap<String, [f32; LENS_ATTRIBUTES.len()]>,
-    /// Whether each mesh is hidden.
+    /// Whether each mesh and light is hidden.
     pub hidden: HashMap<String, bool>,
 }
 
@@ -142,6 +142,14 @@ impl PlacedRecord {
 }
 
 impl DrawingTextures {
+    /// The path of each light hidden since it was laid out.
+    pub fn hidden_lights(&self) -> Vec<String> {
+        (self.lights.iter().zip(&self.placed_lights))
+            .filter(|(_, placed)| placed.is_hidden)
+            .map(|((path, _), _)| path.clone())
+            .collect()
+    }
+
     /// Each instanced object's prim, its meshes' first corner and how many they have, in
     /// `instanced`'s order.
     pub fn instanced_corners(&self) -> Vec<(String, usize, usize)> {
@@ -203,7 +211,7 @@ impl DrawingTextures {
     /// This drawing with each mesh, light and camera `prims` moves at its world transform there, and
     /// each mesh in the pose and each camera with the lens there: its records' transforms, joints and weights, the bounds and the
     /// see-through middles as a drawing of the stage lays them out. `None` where a record of one of those meshes does
-    /// not move with its prim alone, one of those lights changes size, or what a face anchor holds
+    /// not move with its prim alone, one of those lights changes size, no light is left showing, or what a face anchor holds
     /// moves with a camera.
     pub fn with_prims_moved(&self, prims: &PrimsMoved) -> Option<Self> {
         let PrimsMoved {
@@ -246,6 +254,18 @@ impl DrawingTextures {
                 let beside = std::array::from_fn(|texel| written[texel][3]);
                 written.copy_from_slice(&placed_light_texels(placed, beside));
             }
+            if let Some(&is_hidden) = hidden.get(path) {
+                let first = self.first_light_texel + index * TEXELS_PER_LIGHT;
+                let record = records.get_mut(first..first + TEXELS_PER_LIGHT)?;
+                placed.hide_or_show(is_hidden, record);
+            }
+        }
+        // Where no light is left a layout lights the scene otherwise.
+        if !hidden.is_empty()
+            && !moved.placed_lights.is_empty()
+            && moved.placed_lights.iter().all(|light| light.is_hidden)
+        {
+            return None;
         }
         for (record, (path, placed)) in self
             .mesh_paths

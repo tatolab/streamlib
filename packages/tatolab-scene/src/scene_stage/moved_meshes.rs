@@ -48,7 +48,7 @@ pub(super) struct MovedPrims {
     poses: MovedPoses,
     /// The cameras' lenses they change.
     lenses: MovedLenses,
-    /// Each mesh at or under a prim an override layer hides or shows.
+    /// Each mesh and light at or under a prim an override layer hides or shows.
     hidden_or_shown: Vec<sdf::Path>,
 }
 
@@ -295,7 +295,10 @@ impl MovedPrims {
         for PrimDrawn { path, type_name } in
             (waiting.hidden_or_shown()).flat_map(|top| drawn.at_or_under(top))
         {
-            if !is_drawn_as_a_mesh(type_name) {
+            // A camera shown no more may be the one the scene is seen through.
+            if type_name == "Camera"
+                || !is_drawn_as_a_mesh(type_name) && !PLACED_BY_THEIR_WORLD.contains(&&**type_name)
+            {
                 return Ok(None);
             }
             hidden_or_shown.push(path.clone());
@@ -350,7 +353,7 @@ impl SceneStage {
     /// `(prim, attribute)`, a transform operation of, or the order of those; a skinned mesh where
     /// its skeleton does; how each skeleton a joint or an animation `driven` names moves poses its
     /// meshes; how much each blend shape weighs of the meshes `driven` weighs any of; and the lens
-    /// of each camera `driven` changes it of; and whether each mesh is hidden that is at or under a
+    /// of each camera `driven` changes it of; and whether each mesh and light is hidden that is at or under a
     /// prim `driven` names the visibility of, where the stage has yet to take that in. Those that moved with these before may be among them.
     ///  `None` where one of those attributes does something else, or one of those
     /// prims is or holds a face anchor, or a dome light or another prim a drawing draws, which only

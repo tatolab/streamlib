@@ -369,6 +369,9 @@ class DrawingTextures:
         """The path and kind of each light the records texture holds, by its index: `distant`,
         `sphere`, `spot`, `rect`, `disk` or `dome`."""
     @property
+    def hidden_lights(self) -> "list[str]":
+        """The path of each of `lights` an edit hid since the drawing was laid out, which lights nothing."""
+    @property
     def stage_number(self) -> int:
         """A number no other opened stage has, the same for every drawing of one stage: an
         image uploaded for a drawing of this stage holds what the same path does in another of

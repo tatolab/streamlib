@@ -550,3 +550,59 @@ fn an_instanced_objects_mesh_is_hidden_only_by_a_layout() {
     };
     assert_eq!(first.with_prims_moved(&hidden), None);
 }
+
+#[test]
+fn a_hidden_light_gives_off_nothing_and_casts_no_shadow_until_it_is_shown() {
+    let light = |path: &str| DrawnLight {
+        path: path.to_owned(),
+        kind: DrawnLightKind::Sphere { radius: 0.5 },
+        world: Mat4d::IDENTITY,
+        color: [1.0; 3],
+        intensity: 3.0,
+        cone_angle_degrees: None,
+        cone_softness: 0.0,
+        casts_shadow: true,
+        shadow_softness: 0.25,
+        mirrored: 1.0,
+        texture: None,
+    };
+    let drawing = SceneDrawing {
+        lights: vec![light("/World/A"), light("/World/B")],
+        ..SceneDrawing::default()
+    };
+    let first = DrawingTextures::of(&drawing, EarlierLayout::default());
+    let hiding = |paths: &[&str], is_hidden| PrimsMoved {
+        hidden: (paths.iter())
+            .map(|path| ((*path).to_owned(), is_hidden))
+            .collect(),
+        ..PrimsMoved::default()
+    };
+
+    let hidden = first
+        .with_prims_moved(&hiding(&["/World/B"], true))
+        .unwrap();
+
+    let told = |textures: &DrawingTextures, light: usize| {
+        let at = (textures.first_light_texel + light * TEXELS_PER_LIGHT) * 4;
+        // Its intensity, and how soft its shadow is, below 0 for none.
+        [at + 1, at + 3 * 4 + 3].map(|float| textures.records.texels[float])
+    };
+    assert_eq!(
+        [told(&hidden, 0), told(&hidden, 1)],
+        [[3.0, 0.25], [0.0, -1.0]]
+    );
+    assert_eq!(hidden.hidden_lights(), ["/World/B"]);
+    let there = HashMap::from([("/World/B".to_owned(), Mat4d::translation([1.0, 0.0, 0.0]))]);
+    let moved = hidden.with_prims_moved(&placed_at(&there)).unwrap();
+    assert_eq!(told(&moved, 1), [0.0, -1.0], "moved while hidden");
+    assert_eq!(
+        hidden.with_prims_moved(&hiding(&["/World/B"], false)),
+        Some(first.clone())
+    );
+    // A scene without a light is lit from the eye, which a layout alone does.
+    assert_eq!(
+        first.with_prims_moved(&hiding(&["/World/A", "/World/B"], true)),
+        None
+    );
+    assert_eq!(hidden.with_prims_moved(&hiding(&["/World/A"], true)), None);
+}

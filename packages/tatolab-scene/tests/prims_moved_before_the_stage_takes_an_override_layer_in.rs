@@ -279,8 +279,6 @@ fn a_prim_no_drawing_holds_to_show_or_hide_has_the_stage_drawn_whole() {
         (hidden.as_str(), saying("", SHOWN, "")),
         (&hidden, String::new()),
         ("", saucer(SHOWN)),
-        // A light is no mesh.
-        ("", saying("", "", HIDDEN)),
     ] {
         let folder = tempfile::tempdir().unwrap();
         let stage = a_stage(folder.path(), held);
@@ -292,6 +290,23 @@ fn a_prim_no_drawing_holds_to_show_or_hide_has_the_stage_drawn_whole() {
         let opened = a_stage(other.path(), &overrides);
         assert_eq!(meshes_drawn(&stage), meshes_drawn(&opened), "{overrides}");
     }
+}
+
+#[test]
+fn a_light_an_override_layer_hides_is_hidden_in_place_and_a_camera_is_not() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = a_stage(folder.path(), "");
+    stage.drawing().unwrap();
+    let hidden = hidden_in_place_by(&stage, &saying("", "", HIDDEN));
+    assert_eq!(hidden, Some(vec![LAMP.to_owned()]));
+
+    let camera = "#usda 1.0\ndef Camera \"Shot\" {\n}\ndef Xform \"World\" {\n}\n";
+    std::fs::write(folder.path().join("shot.usda"), camera).unwrap();
+    let scratch = folder.path().join("other");
+    let stage = SceneStage::open(&folder.path().join("shot.usda"), "", &scratch).unwrap();
+    stage.drawing().unwrap();
+    let hiding = format!("#usda 1.0\nover \"Shot\" {{\n{HIDDEN}\n}}\n");
+    assert_eq!(hidden_in_place_by(&stage, &hiding), None);
 }
 
 #[test]

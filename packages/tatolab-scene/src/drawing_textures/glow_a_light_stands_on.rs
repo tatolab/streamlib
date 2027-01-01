@@ -221,12 +221,14 @@ impl LightsOnGlows {
     ) -> Self {
         // Only a light with a face stands on anything.
         let with_a_face: Vec<(usize, &PlacedLight, Ball)> = (lights.iter().enumerate())
-            .filter(|(_, light)| light.shines && light.half_sides[0] > 0.0)
+            .filter(|(_, light)| light.shines && !light.is_hidden && light.half_sides[0] > 0.0)
             .map(|(index, light)| (index, light, Ball::a_light_stands_in(light)))
             .collect();
         let stood_as_now: Vec<bool> = (lights.iter().enumerate())
             .map(|(index, light)| {
-                kept.is_some_and(|(_, before, _)| before[index].world == light.world)
+                kept.is_some_and(|(_, before, _)| {
+                    (before[index].world, before[index].is_hidden) == (light.world, light.is_hidden)
+                })
             })
             .collect();
         let moved: Vec<_> = (with_a_face.iter())
