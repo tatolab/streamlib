@@ -184,7 +184,7 @@ fn rendered_input_values(input_values: Option<&ComparedInputValues>) -> String {
 
 fn rendered_packages(packages_that_differ: Option<&[PackageThatDiffers]>) -> String {
     match packages_that_differ {
-        None => "One of the two kept no packages: an earlier version made it.\n".to_owned(),
+        None => "What packages one of the two ran is not known.\n".to_owned(),
         Some([]) => "Both ran the same packages.\n".to_owned(),
         Some(packages) => {
             let header = ["PACKAGE", "A", "B"].map(str::to_owned);

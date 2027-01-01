@@ -63,8 +63,8 @@ pub(crate) struct WhatARecordingIsOf {
     pub(crate) beat: Option<ProjectBeat>,
     /// The device the engine runs on, once a project has started on one.
     pub(crate) graphics_device: Option<GraphicsDeviceOfARecording>,
-    /// Each installed package its nodes come from, by name; `None` in a recording made before they
-    /// were kept.
+    /// Each installed package its nodes come from, by name; `None` where they are not known, as
+    /// in a recording made before they were kept.
     #[serde(default)]
     pub(crate) packages: Option<Vec<PackageOfARecording>>,
     /// Whether what the graphics card does in each pass is counted.

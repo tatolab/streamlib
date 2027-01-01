@@ -280,10 +280,12 @@ def node_classes_installed_distributions_declare() -> "list[dict[str, Any]]":
     from importlib import metadata
 
     from tatolab.runtime._where_a_distribution_was_installed_from import (
+        SECONDS_GIT_MAY_TAKE_IN_ALL,
         where_a_distribution_was_installed_from,
     )
 
     installed_modules: "list[dict[str, Any]]" = []
+    ask_git_until = time.monotonic() + SECONDS_GIT_MAY_TAKE_IN_ALL
     where_each_came_from: "dict[str, dict[str, Any]]" = {}
     seen_import_paths: "set[str]" = set()
     for entry_point in metadata.entry_points(group=INSTALLED_MODULE_NODES_ENTRY_POINT_GROUP):
@@ -294,7 +296,7 @@ def node_classes_installed_distributions_declare() -> "list[dict[str, Any]]":
         distribution = entry_point.dist
         if distribution is not None and distribution.name not in where_each_came_from:
             where_each_came_from[distribution.name] = where_a_distribution_was_installed_from(
-                distribution
+                distribution, ask_git_until
             )
         installed_modules.append(
             {

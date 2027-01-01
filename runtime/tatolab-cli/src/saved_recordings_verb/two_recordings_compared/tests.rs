@@ -191,5 +191,8 @@ fn input_values_that_did_not_differ_or_were_not_kept_are_said_to() {
     compared.packages_that_differ = None;
     let printed = rendered_comparison(&compared);
     assert!(printed.contains("kept no input values"), "{printed}");
-    assert!(printed.contains("kept no packages"), "{printed}");
+    assert!(
+        printed.contains("What packages one of the two ran is not known."),
+        "{printed}"
+    );
 }

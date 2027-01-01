@@ -141,7 +141,7 @@ pub struct SavedRecordingOnTheWire {
     /// The version of the runtime that made it.
     pub runtime_version: String,
     /// The installed packages its project's nodes come from, by name, as the project loaded them;
-    /// absent for a recording an earlier version made, which kept none.
+    /// absent where they are not known: an earlier version made it, or the load could not read them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub packages: Option<Vec<PackageOfARecording>>,
     /// The graphics device the project ran on; absent when none was in use as it began.
@@ -175,14 +175,15 @@ pub struct PackageOfARecording {
     pub name: String,
     /// Its installed version.
     pub version: String,
-    /// The Git commit it was installed from, or the one `folder` was on as the project loaded it;
-    /// absent when neither is known, as for a package from an index.
+    /// The Git commit it was installed from, or for one run from `folder` itself, which an editable
+    /// install is, the commit that was on as the project loaded it; absent when neither is known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
     /// Whether `folder` held changes that `commit` does not.
     #[serde(default)]
     pub changed_since_its_commit: bool,
-    /// The folder on the runtime's machine it was installed from; absent for any other.
+    /// The folder on the runtime's machine it was installed from; absent for any other. With no
+    /// `commit`, or with changes since it, what its code was is not told.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<PathBuf>,
 }

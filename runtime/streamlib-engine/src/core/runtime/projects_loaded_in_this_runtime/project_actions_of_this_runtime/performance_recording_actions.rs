@@ -66,12 +66,17 @@ impl Runner {
                 })
                 .unzip::<_, _, Vec<_>, HashMap<_, _>>()
         });
-        let packages = packages_declaring_any_of(
-            &node_types_placed,
-            loaded
-                .node_types_this_project_resolves()
-                .node_types_installed_modules_declare(),
-        );
+        let packages = (!loaded
+            .node_interpreter_launch_record
+            .its_installed_modules_could_not_be_read())
+        .then(|| {
+            packages_declaring_any_of(
+                &node_types_placed,
+                loaded
+                    .node_types_this_project_resolves()
+                    .node_types_installed_modules_declare(),
+            )
+        });
         let the_card_counts = engine.the_graphics_device_counts_the_work_of_passes();
         let what_it_is_of = WhatARecordingIsOf {
             project_id: project_id.to_owned(),
@@ -86,7 +91,7 @@ impl Runner {
                 .as_ref()
                 .map(|started| started.project_clock.beat()),
             graphics_device: engine.graphics_device_a_recording_names(),
-            packages: Some(packages),
+            packages,
             counts_graphics_work: graphics_work != GraphicsWorkToCount::Nothing && the_card_counts,
             counts_each_mesh: graphics_work == GraphicsWorkToCount::EachPassAndMesh
                 && the_card_counts,

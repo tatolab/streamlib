@@ -656,24 +656,30 @@ fn input_values_compared(
     }
 }
 
-/// Each package that is not the same in `a` as in `b`, by name.
+/// Each package that is not the same in `a` as in `b`, or may not be, by name.
 fn packages_that_differ(
     a: &[PackageOfARecording],
     b: &[PackageOfARecording],
 ) -> Vec<PackageThatDiffers> {
-    let by_name = |packages: &[PackageOfARecording]| -> BTreeMap<String, PackageOfARecording> {
-        let named = |package: &PackageOfARecording| (package.name.clone(), package.clone());
-        packages.iter().map(named).collect()
-    };
-    let (mut a, mut b) = (by_name(a), by_name(b));
-    let names: BTreeSet<String> = a.keys().chain(b.keys()).cloned().collect();
-    names
-        .into_iter()
-        .filter_map(|name| {
-            let (a, b) = (a.remove(&name), b.remove(&name));
-            (a != b).then_some(PackageThatDiffers { name, a, b })
+    let mut both: BTreeMap<&str, [Option<&PackageOfARecording>; 2]> = BTreeMap::new();
+    for (side, packages) in [a, b].into_iter().enumerate() {
+        for package in packages {
+            both.entry(&package.name).or_default()[side] = Some(package);
+        }
+    }
+    both.into_iter()
+        .filter(|(_, [a, b])| a != b || a.is_some_and(is_of_code_nothing_tells))
+        .map(|(name, [a, b])| PackageThatDiffers {
+            name: name.to_owned(),
+            a: a.cloned(),
+            b: b.cloned(),
         })
         .collect()
+}
+
+/// Whether `package` came from a folder whose code no commit tells.
+fn is_of_code_nothing_tells(package: &PackageOfARecording) -> bool {
+    package.folder.is_some() && (package.commit.is_none() || package.changed_since_its_commit)
 }
 
 fn as_nodes(nodes: &[InputValuesOfANodeAsARecordingBegan]) -> Vec<NodeOfARecording<'_>> {

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import time
 from importlib import metadata
 from pathlib import Path
 from typing import Any, Optional
@@ -27,11 +28,16 @@ def a_distribution(tmp_path: Path, direct_url: Optional[str]) -> metadata.Distri
     return metadata.Distribution.at(dist_info)
 
 
+def where_it_came_from(distribution: metadata.Distribution) -> "dict[str, Any]":
+    return where_a_distribution_was_installed_from(distribution, time.monotonic() + 60)
+
+
+def naming_the_folder(folder: Path, editable: bool) -> str:
+    return json.dumps({"url": folder.as_uri(), "dir_info": {"editable": editable}})
+
+
 def installed_from(tmp_path: Path, folder: Path) -> "dict[str, Any]":
-    direct_url = {"url": folder.as_uri(), "dir_info": {"editable": True}}
-    return where_a_distribution_was_installed_from(
-        a_distribution(tmp_path, json.dumps(direct_url))
-    )
+    return where_it_came_from(a_distribution(tmp_path, naming_the_folder(folder, editable=True)))
 
 
 def git(folder: Path, *arguments: str) -> str:
@@ -78,14 +84,26 @@ def test_a_folder_in_no_repository_or_gone_is_stated_alone(tmp_path: Path):
     assert installed_from(tmp_path, gone) == {"distribution_folder": str(gone)}
 
 
+def test_a_copy_installed_from_a_folder_does_not_state_the_commit_the_folder_is_on_now(
+    tmp_path: Path, committed_folder: Path
+):
+    copied = a_distribution(tmp_path, naming_the_folder(committed_folder, editable=False))
+    assert where_it_came_from(copied) == {"distribution_folder": str(committed_folder)}
+
+
+def test_git_is_not_asked_once_the_time_for_it_is_spent(tmp_path: Path, committed_folder: Path):
+    editable = a_distribution(tmp_path, naming_the_folder(committed_folder, editable=True))
+    assert where_a_distribution_was_installed_from(editable, time.monotonic()) == {
+        "distribution_folder": str(committed_folder)
+    }
+
+
 def test_a_distribution_installed_from_a_repository_states_the_commit(tmp_path: Path):
     direct_url = {
         "url": "https://example.com/acme/blur.git",
         "vcs_info": {"vcs": "git", "commit_id": "0123abcd"},
     }
-    assert where_a_distribution_was_installed_from(
-        a_distribution(tmp_path, json.dumps(direct_url))
-    ) == {"distribution_commit": "0123abcd"}
+    assert where_it_came_from(a_distribution(tmp_path, json.dumps(direct_url))) == {"distribution_commit": "0123abcd"}
 
 
 @pytest.mark.parametrize(
@@ -95,4 +113,4 @@ def test_a_distribution_installed_from_a_repository_states_the_commit(tmp_path: 
 def test_a_distribution_that_names_neither_states_nothing(
     tmp_path: Path, direct_url: Optional[str]
 ):
-    assert where_a_distribution_was_installed_from(a_distribution(tmp_path, direct_url)) == {}
+    assert where_it_came_from(a_distribution(tmp_path, direct_url)) == {}

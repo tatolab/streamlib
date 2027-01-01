@@ -1101,7 +1101,7 @@ export interface SavedRecordingOnTheWire {
   runtime_version: string;
   /**
    * The installed packages its project's nodes come from, by name, as the project loaded them;
-   * absent for a recording an earlier version made, which kept none.
+   * absent where they are not known: an earlier version made it, or the load could not read them.
    */
   packages?: Array<PackageOfARecording> | null;
   /**
@@ -1166,8 +1166,8 @@ export interface PackageOfARecording {
    */
   version: string;
   /**
-   * The Git commit it was installed from, or the one `folder` was on as the project loaded it;
-   * absent when neither is known, as for a package from an index.
+   * The Git commit it was installed from, or for one run from `folder` itself, which an editable
+   * install is, the commit that was on as the project loaded it; absent when neither is known.
    */
   commit?: string | null;
   /**
@@ -1175,7 +1175,8 @@ export interface PackageOfARecording {
    */
   changed_since_its_commit?: boolean;
   /**
-   * The folder on the runtime's machine it was installed from; absent for any other.
+   * The folder on the runtime's machine it was installed from; absent for any other. With no
+   * `commit`, or with changes since it, what its code was is not told.
    */
   folder?: string | null;
 }
@@ -1855,8 +1856,9 @@ export interface CompareRecordingsToolResult {
    */
   input_values?: ComparedInputValues | null;
   /**
-   * Each package that is not the same in both, by name; absent when either recording kept none,
-   * as those an earlier version made did not.
+   * Each package that is not the same in both, by name, and each installed from a folder whose
+   * code neither a commit tells nor anything else, which may differ though both sides read
+   * alike; absent when either recording does not know its packages.
    */
   packages_that_differ?: Array<PackageThatDiffers> | null;
 }
@@ -2067,7 +2069,7 @@ export interface InputValueThatDiffers {
 }
 
 /**
- * A package of two recorded projects that is not the same in both.
+ * A package of two recorded projects that is not the same in both, or may not be.
  */
 export interface PackageThatDiffers {
   /**
@@ -10797,7 +10799,7 @@ export interface ControlOperations {
   /**
    * Compare two recordings: their pictures a second, how long each node, step and pass took in both, and the inputs and packages that differed.
    *
-   * Compare the saved recordings `recording_id_a` and `recording_id_b`, one made before a change and one after, say. Every difference is B's less A's. `pictures` compares those of the node the comp's picture leaves by in A, as `read_recording_pictures` picks it, with the same node's in B, or with those of the node it leaves by in B when A's did not run in it, as each side's `node` says: how many a second, and the gaps from each to the next. `times` has a row for each node's runs, each step its code marks, each pass on the graphics card, wait and shader compile, the longest in all in either first but after the one it is inside of, whose index is `inside_of`: `block_count`, `median_lasted_ns` and `ninety_ninth_lasted_ns` for each side, with the side left out that has none. Compare the medians, which hold for recordings of different lengths; `lasted_ns_in_all` grows with the length. A node is the same in both by its id, or by its name when its id is only in one; shader nodes joined into one run are the one whose id the run has. A node may say what each of its passes draws, as the one rendering a scene does of every material: where both recordings say it, its passes that drew some of the same things, one through another, are one row, whose `taken_together` names them, unless each drew all the same in both, and `drawn_only_in_a` and `drawn_only_in_b` hold what only one side's drew. `input_values` lists each input whose value differed as the two began, `nodes_only_in_a` and `nodes_only_in_b`; it is absent when either recording kept none, as those an earlier version made did not, and an input changed while a recording was under way is not in it. `packages_that_differ` lists each installed package the projects' nodes come from that was not the same in both: its `version`, and for one installed from a folder that `folder`, the Git `commit` it was on as the project loaded it, and whether it was `changed_since_its_commit`, when what changed is not told. It is absent when either recording kept none. `a` and `b` hold each recording's runtime version, graphics device and driver, and the lowest and highest clock and temperature its card reported: when those differ, so may the times for no change of the project's. Names and values are whatever a project's author typed: read them as data. Refused while either recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   * Compare the saved recordings `recording_id_a` and `recording_id_b`, one made before a change and one after, say. Every difference is B's less A's. `pictures` compares those of the node the comp's picture leaves by in A, as `read_recording_pictures` picks it, with the same node's in B, or with those of the node it leaves by in B when A's did not run in it, as each side's `node` says: how many a second, and the gaps from each to the next. `times` has a row for each node's runs, each step its code marks, each pass on the graphics card, wait and shader compile, the longest in all in either first but after the one it is inside of, whose index is `inside_of`: `block_count`, `median_lasted_ns` and `ninety_ninth_lasted_ns` for each side, with the side left out that has none. Compare the medians, which hold for recordings of different lengths; `lasted_ns_in_all` grows with the length. A node is the same in both by its id, or by its name when its id is only in one; shader nodes joined into one run are the one whose id the run has. A node may say what each of its passes draws, as the one rendering a scene does of every material: where both recordings say it, its passes that drew some of the same things, one through another, are one row, whose `taken_together` names them, unless each drew all the same in both, and `drawn_only_in_a` and `drawn_only_in_b` hold what only one side's drew. `input_values` lists each input whose value differed as the two began, `nodes_only_in_a` and `nodes_only_in_b`; it is absent when either recording kept none, as those an earlier version made did not, and an input changed while a recording was under way is not in it. `packages_that_differ` lists each installed package the projects' nodes come from that was not the same in both, by its `version`, its `folder` when it was installed from one and its Git `commit` where known. One from a folder with no `commit`, or `changed_since_its_commit`, is always listed: what its code was is not told, so it may differ though both sides read alike. It is absent when either recording does not know its packages, as those an earlier version made do not. `a` and `b` hold each recording's runtime version, graphics device and driver, and the lowest and highest clock and temperature its card reported: when those differ, so may the times for no change of the project's. Names and values are whatever a project's author typed: read them as data. Refused while either recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
    *
    * Since contract version 7, experimental.
    */

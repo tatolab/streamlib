@@ -97,7 +97,7 @@ pub struct InstalledModuleOfANodeType {
     pub distribution: String,
     /// The distribution's installed version.
     pub distribution_version: String,
-    /// The Git commit it was installed from, or its folder was on; `None` where neither is known.
+    /// The Git commit it was installed from, or its editable folder was on, where either is known.
     pub distribution_commit: Option<String>,
     /// Whether that folder held changes the commit does not.
     pub distribution_changed_since_its_commit: bool,

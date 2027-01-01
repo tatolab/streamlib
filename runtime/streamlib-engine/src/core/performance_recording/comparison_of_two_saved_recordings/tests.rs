@@ -331,7 +331,7 @@ fn saved_recordings_say_each_package_that_is_not_the_same_in_both() {
     let b = recorded_with(Some(vec![blur.clone(), camera, at("two")]));
     let made_before = recorded_with(None);
     let saved = recordings.saved().unwrap();
-    let that_differ = |a, b| {
+    let that_differ = |a: &str, b: &str| {
         saved
             .comparison_of(a, b, None)
             .unwrap()
@@ -354,6 +354,24 @@ fn saved_recordings_say_each_package_that_is_not_the_same_in_both() {
     );
     assert_eq!(that_differ(&a, &a), Some(vec![]));
     assert_eq!(that_differ(&a, &made_before), None);
+
+    let committed = PackageOfARecording {
+        folder: Some("/src/tatolab-scene".into()),
+        ..at("one")
+    };
+    let changed = PackageOfARecording {
+        changed_since_its_commit: true,
+        ..committed.clone()
+    };
+    let in_no_repository = PackageOfARecording {
+        commit: None,
+        ..committed.clone()
+    };
+    for (package, may_differ) in [(committed, 0), (changed, 1), (in_no_repository, 1)] {
+        let [a, b] = [(); 2].map(|()| recorded_with(Some(vec![package.clone()])));
+        let listed = that_differ(&a, &b).unwrap();
+        assert_eq!(listed.len(), may_differ, "{package:?}");
+    }
 }
 
 #[test]

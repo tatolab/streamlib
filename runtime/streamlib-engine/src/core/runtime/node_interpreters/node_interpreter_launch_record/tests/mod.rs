@@ -743,68 +743,6 @@ fn a_load_lists_the_node_types_installed_modules_declare_before_a_graph_names_on
     assert!(NODE_REGISTRY.descriptor(&installed_type).is_none());
 }
 
-/// A recording keeps the packages the nodes placed in the comp come from, as its load read them,
-/// and no other installed one.
-#[test]
-#[serial]
-fn a_recording_keeps_the_packages_the_comps_nodes_come_from() {
-    let placed = import_path("tatolab_blur.nodes:Blur");
-    let not_placed = import_path("tatolab_glow.nodes:Glow");
-    let mut blur = an_installed_module_declaring(&placed, "tatolab-blur");
-    blur["distribution_commit"] = "0123abcd".into();
-    blur["distribution_changed_since_its_commit"] = true.into();
-    blur["distribution_folder"] = "/src/tatolab-blur".into();
-    let (project_directory, project_environment) =
-        a_project_whose_interpreter_describes_every_describe_as(serde_json::json!({
-            "described_node_types": [
-                a_described_type(&placed, "video"),
-                a_described_type(&not_placed, "video"),
-            ],
-            "refused_node_types": [],
-            "installed_modules": [blur, an_installed_module_declaring(&not_placed, "tatolab-glow")],
-        }));
-    let runner = Runner::new().unwrap();
-    runner
-        .set_node_interpreter_lend_directory(LEND_DIRECTORY_FOR_TEST.into())
-        .expect("the runner's first lend directory");
-    runner
-        .set_performance_recordings_directory(
-            project_directory.path().join("recordings"),
-            Err("no trace processor".to_owned()),
-        )
-        .expect("the runner's recordings directory");
-    let loaded_project = runner
-        .load_comp_from_graph_snapshot(
-            &a_graph_of(&[&placed]),
-            options_loading_a_comp_of_the_test_project_in(project_environment, "main"),
-        )
-        .expect("a graph of an installed module's type loads");
-
-    runner
-        .start_recording(
-            loaded_project.project_id(),
-            Some(5),
-            crate::core::performance_recording::GraphicsWorkToCount::Nothing,
-        )
-        .expect("the comp is recorded");
-
-    let recorded = runner
-        .saved_performance_recordings()
-        .and_then(|saved| saved.list())
-        .expect("the recordings are listed");
-
-    assert_eq!(
-        serde_json::to_value(&recorded.recordings[0].packages).unwrap(),
-        serde_json::json!([{
-            "name": "tatolab-blur",
-            "version": "1.2.3",
-            "commit": "0123abcd",
-            "changed_since_its_commit": true,
-            "folder": "/src/tatolab-blur",
-        }])
-    );
-}
-
 /// A class of the project's own code reaches the comp's catalog at load, before a graph
 /// names one, as a type its interpreter described and no installed module declares; one it
 /// refused is left out and the load stands.
@@ -984,3 +922,5 @@ fn a_project_whose_interpreter_describes_every_describe_as(
     };
     (project_directory, project_environment)
 }
+
+mod packages_a_recording_keeps_tests;
