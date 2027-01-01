@@ -17,6 +17,7 @@ import pytest
 from materialx_stand_ins import StandInGpu, StandInTextures, a_scene_render_s_materials, drawn_by, passes_until, ready_passes
 from tatolab.scene import scene_render_materialx
 from tatolab.scene.materialx_shaders import MaterialXShaderNotGenerated, telling_what_it_mirrors
+from tatolab.scene.scene_render_area_lights_reaching import AREA_LIGHTS_TOLD_SLANG
 from tatolab.scene.scene_render_materialx import BINDINGS
 from tatolab.scene.scene_render_surface_shaders import (
     MaterialXDocument,
@@ -68,7 +69,8 @@ def light_and_mirrored_share(
     values = {member.name: member.value for member in shader.uniforms.members}
     assert set(given) <= set(values)
     values = {**values, "u_envLightIntensity": 1.0, "u_viewPosition": eye, **given}
-    source = surface_fragment(kind, shader, BINDINGS)
+    # What it prints for the runtime is left out: the processor's own `printf` would mix it with the result.
+    source = surface_fragment(kind, shader, BINDINGS).replace(AREA_LIGHTS_TOLD_SLANG, "")
     source = re.sub(
         r"#define (\w+) pixel_values\[drawn_slot\]\.\w+", lambda read: f"#define {read[1]} {literal(values.get(read[1]))}", source
     )
