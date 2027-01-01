@@ -35,7 +35,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     SetNodeTypeGroupToolResult, SetOscListeningToolResult, SetProjectClockScaleToolResult,
     SetProjectTimeHeldToolResult, SetRemoteEventsToolResult, StartRecordingToolResult,
     StopRecordingToolResult, TotalRecordedBlocksToolResult, TotalRecordedMeshesToolResult,
-    TotalRecordedRunsByNodeToolResult, UpdateDependencyToolResult,
+    TotalRecordedRunsByNodeToolResult, TotalRecordedShaderNumbersToolResult,
+    UpdateDependencyToolResult,
 };
 
 /// What a registered operation answers when it is not refused; it serializes as the result it
@@ -91,6 +92,8 @@ pub(crate) enum ControlOperationAnswer {
     TotalRecordedBlocks(TotalRecordedBlocksToolResult),
     /// `total_recorded_meshes`'.
     TotalRecordedMeshes(TotalRecordedMeshesToolResult),
+    /// `total_recorded_shader_numbers`'.
+    TotalRecordedShaderNumbers(TotalRecordedShaderNumbersToolResult),
     /// `compare_recordings`'.
     CompareRecordings(Box<CompareRecordingsToolResult>),
     /// `find_recorded_block`'s.

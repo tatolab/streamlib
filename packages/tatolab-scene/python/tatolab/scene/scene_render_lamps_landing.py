@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .scene_render_area_lights_reaching import AREA_LIGHTS_TOLD_SLANG
 from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, HDR_COLOR, HDR_COLOR_FORMAT, NORMALS, FramePass, ProgramTargets
 from .scene_render_frame_program import ExtentOf, ProgramTexture
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
@@ -179,7 +180,8 @@ def _sends_back(closure: "re.Match[str]") -> bool:
 def leaving_its_lamps(fragment: str, tint: "str | None") -> str:
     """`fragment`, which `leaves_its_lamps`, leaving their light to the pass; `tint`, Slang of the
     fragment, colors what it draws where it is given."""
-    fragment = fragment.replace(_BSDF, _LEAVING_SLANG)
+    # The passes adding the lights up tell how many they worked out.
+    fragment = fragment.replace(_BSDF, _LEAVING_SLANG).replace(AREA_LIGHTS_TOLD_SLANG, "")
     fragment = fragment.replace(_SCATTERED_READ, "lamps_scattered(N);")
     fragment = fragment.replace(_MIRRORED_READ, "lamps_mirrored(N, sqrt(avgAlpha), FG);")
     fragment = _RESULT.sub(_carried_on, fragment)

@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 from scene_render_stand_ins import EditorViewInputs, ValueInput, a_camera_at, a_scene_render, kernel_labeled
 from tatolab.scene import SceneState, scene_render_values_built_in
+from tatolab.scene.scene_render_area_lights_reaching import AREA_LIGHTS_TOLD_SLANG
 from tatolab.scene.scene_render_lamps_landing import _NOTHING_LEFT_SLANG, LEFT_FORMATS, leaves_its_lamps, leaving_its_lamps
 from tatolab.scene.scene_render_lamps_landing_shaders import FEW_LIGHTS_FRAGMENT_SLANG, LANDING_FRAGMENT_SLANG, LEFT_BINDINGS
 from tatolab.scene.scene_render_materialx import BINDINGS
@@ -256,3 +257,7 @@ def test_the_pass_adding_the_lights_up_reads_the_shadows_no_ray_found() -> None:
     assert LANDING_FRAGMENT_SLANG.count("float shadow_reaching(") == 1
     assert "shadow_reaching_of(false, light, world, n, towards_the_light, light_position)" in LANDING_FRAGMENT_SLANG
     assert "// The shares are of the light before its shadow." not in LANDING_FRAGMENT_SLANG
+
+
+def test_the_passes_adding_the_lights_up_tell_a_recording_how_many_they_worked_out() -> None:
+    assert FEW_LIGHTS_FRAGMENT_SLANG.count(AREA_LIGHTS_TOLD_SLANG) == LANDING_FRAGMENT_SLANG.count(AREA_LIGHTS_TOLD_SLANG) == 1

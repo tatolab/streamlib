@@ -17,7 +17,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     DeleteRecordingToolResult, ExportRecordingToolResult, ListRecordedRunsToolResult,
     ListRecordingsToolResult, MOST_ROWS_A_RECORDING_ANSWERS, QueryRecordingToolResult,
     RecordingLimits, SavedRecordingOnTheWire, TotalRecordedMeshesToolResult,
-    TotalRecordedRunsByNodeToolResult, WhyARecordingEndedOnTheWire,
+    TotalRecordedRunsByNodeToolResult, TotalRecordedShaderNumbersToolResult,
+    WhyARecordingEndedOnTheWire,
 };
 
 use two_recordings_compared::rendered_comparison;
@@ -26,7 +27,7 @@ use crate::TatolabCommandFailure;
 use crate::local_api_mcp_tool_client::ONE_SHOT_VERB_TOOL_CALL_TIMEOUT;
 use crate::project_actions_on_the_runtime::call_one_tool_reading_its_result;
 use crate::verb_output_table::rendered_padded_table;
-use crate::verb_standard_output::write_verb_standard_output;
+use crate::verb_standard_output::{write_verb_standard_error, write_verb_standard_output};
 
 mod two_recordings_compared;
 
@@ -101,6 +102,21 @@ pub(crate) enum SavedRecordingsSubcommand {
         #[arg(long)]
         node: Option<String>,
         /// Only the meshes the pass of this name drew.
+        #[arg(long)]
+        pass: Option<String>,
+        /// The most to print.
+        #[arg(long, value_name = "ROWS", default_value_t = 100, value_parser = clap::value_parser!(u32).range(1..=i64::from(MOST_ROWS_A_RECORDING_ANSWERS)))]
+        at_most: u32,
+    },
+    /// Print the numbers the pixel shaders of each pass told in a recording made with
+    /// `tatolab record --count-shader-numbers`, as how many lights a pixel worked out.
+    ShaderNumbers {
+        /// The recording's id, as `tatolab recordings` lists it.
+        recording: String,
+        /// Only the numbers of this node, by its path of names or its id.
+        #[arg(long)]
+        node: Option<String>,
+        /// Only the numbers the pass of this name told.
         #[arg(long)]
         pass: Option<String>,
         /// The most to print.
@@ -244,6 +260,27 @@ pub(crate) fn list_or_change_the_saved_recordings(
                 ("at_most", at_most.into()),
             ],
         )?),
+        Some(SavedRecordingsSubcommand::ShaderNumbers {
+            recording,
+            node,
+            pass,
+            at_most,
+        }) => {
+            let listed: TotalRecordedShaderNumbersToolResult = call_answered_within(
+                LONGEST_QUESTION,
+                "total_recorded_shader_numbers",
+                [
+                    ("recording_id", recording.into()),
+                    ("node", node.into()),
+                    ("pass", pass.into()),
+                    ("at_most", at_most.into()),
+                ],
+            )?;
+            if listed.numbers.is_empty() {
+                write_verb_standard_error(NO_SHADER_NUMBERS);
+            }
+            rendered_shader_numbers(&listed)
+        }
         Some(SavedRecordingsSubcommand::Compare {
             recording_a,
             recording_b,
@@ -467,6 +504,36 @@ fn rendered_meshes(listed: &TotalRecordedMeshesToolResult) -> String {
             total.pixel_shader_runs.to_string(),
             total.counted_in_passes.to_string(),
             total.instances.to_string(),
+        ]
+    });
+    rendered_rows_answered(header, rows, listed.more)
+}
+
+/// What to do about a recording that asked for the numbers its shaders tell and has none.
+const NO_SHADER_NUMBERS: &str = "No shader told a number. The first recording that asks has the \
+     shaders built for it as the project runs, which can take a minute or more: record again.\n";
+
+fn rendered_shader_numbers(listed: &TotalRecordedShaderNumbersToolResult) -> String {
+    let header = [
+        "NUMBER",
+        "PASS",
+        "NODE",
+        "AVERAGE",
+        "MOST",
+        "TIMES TOLD",
+        "PASSES",
+    ]
+    .map(str::to_owned);
+    let rows = listed.numbers.iter().map(|total| {
+        let average = total.average_in_thousandths;
+        [
+            printable(&total.number),
+            printable(&total.pass),
+            printable(&total.node),
+            format!("{}.{:03}", average / 1000, average % 1000),
+            total.most.to_string(),
+            total.told.to_string(),
+            total.counted_in_passes.to_string(),
         ]
     });
     rendered_rows_answered(header, rows, listed.more)

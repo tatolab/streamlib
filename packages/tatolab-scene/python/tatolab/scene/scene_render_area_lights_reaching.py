@@ -41,6 +41,11 @@ static const uint NO_FACE_TRACED = 0u;
 static const uint THE_REST_TRACED = 1u;
 static const uint EVERY_FACE_TRACED = 2u;
 static uint traced_faces;
+// How many times the fragment worked out the light of a rect or disk light, scattered and mirrored,
+// and how many such lights the scene holds: what `AREA_LIGHTS_TOLD_SLANG` tells.
+static uint area_lights_scattered;
+static uint area_lights_mirrored;
+static uint area_lights_to_choose_from;
 // How much of the light of those lights, scattered and mirrored, arrives.
 static float3 traced_shares[2];
 THE_TRACED_SHADOWS_READ
@@ -100,6 +105,7 @@ void area_lights_reach(float3 position, float3 surface_normal) {
     lit_position = position;
     lit_surface_normal = surface_normal;
     area_light_shadows_read = 0u;
+    area_lights_scattered = area_lights_mirrored = area_lights_to_choose_from = 0u;
     traced_faces = NO_FACE_TRACED;
     // Read where no shadow was traced too, times no light at all.
     traced_shares[0] = traced_shares[1] = float3(1.0, 1.0, 1.0);
@@ -151,6 +157,8 @@ float3 sent_by_a_face<Records : LightRecords>(uint light, float3x3 to_the_cosine
     }
     if (it_mirrors) light_sent *= Records::texel(light, 5u).w;
     if (all(light_sent <= 0.0)) return float3(0.0, 0.0, 0.0);
+    if (it_mirrors) area_lights_mirrored++;
+    else area_lights_scattered++;
     return light_sent * light_off(face_seen<Records>(light, is_a_disk(kind_intensity_cone_size), lit_position,
                                                      to_the_cosine[0], to_the_cosine[1], to_the_cosine[2]), SCATTERED);
 }
@@ -230,6 +238,7 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
             add_area_light<LightsInTheTexture>(light, kept_at, to_the_cosine, without_shadows, reaching, traced);
         }
     }
+    area_lights_to_choose_from = faces;
     reaching += without_shadows + traced * traced_shares[roughness < 0.0 ? 0 : 1];
     if (roughness >= 0.0) {
         last_mirrored = reaching;
@@ -244,3 +253,12 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
 """.replace("THE_TRACED_SHADOWS_READ", TRACED_SHADOWS_READ_SLANG).replace("THE_SHADOW_VIEWS", SHADOW_VIEWS_BINDING).replace(
     "FADING_FROM", repr(ROUGHNESS_FADING_FROM)
 ).replace("FADED_BY", repr(ROUGHNESS_FADED_BY))
+
+#: What a lit fragment tells a recording that counts shader numbers, after all of its light: how many
+#: rect and disk lights it worked out the light of, a light once for each closure it lit, and how many
+#: it chose them from. The engine takes it out of the kernel any other time.
+AREA_LIGHTS_TOLD_SLANG = """
+    printf("tells rect and disk lights, scattered: %u", area_lights_scattered);
+    printf("tells rect and disk lights, mirrored: %u", area_lights_mirrored);
+    printf("tells rect and disk lights to choose from: %u", area_lights_to_choose_from);
+"""

@@ -11,6 +11,7 @@ up by the surface's own bumps, and takes what the rest send from the first.
 
 from __future__ import annotations
 
+from .scene_render_area_lights_reaching import AREA_LIGHTS_TOLD_SLANG
 from .scene_render_color_pass_bindings import SHADOW_VIEWS_BINDING_NUMBER, TRACED_SHADOWS_BINDING_NUMBER
 from .scene_render_frame_passes import HDR_BRIGHTEST
 from .scene_render_shaders import SCENE_RENDER_SHADOW_READ_SLANG
@@ -177,6 +178,8 @@ FewLights main(float4 position : SV_Position) {{
     found.more = in_channels(uint3(lands[1].y, lands[2]));
     found.rest_scattered = float4(rest[0], depth_there);
     found.rest_mirrored = float4(rest[1], dot(rest[2], float3(1.0 / 3.0)));
+    for (uint word = 0u; word < WORDS_AT_HAND; word++) area_lights_to_choose_from += countbits(faces_at_hand[word]);
+{AREA_LIGHTS_TOLD_SLANG}
     return found;
 }}
 """
@@ -263,8 +266,10 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
             find_the_faces_landing_on(facing[way]);
             to_add = uint2(landing_at_hand[0], landing_at_hand[1]);
         }}
+        area_lights_to_choose_from += countbits(to_add.x) + countbits(to_add.y);
         light += sends_on[way] * landing(way, to_add, alike ? rest_of[way] : float3(0.0, 0.0, 0.0));
     }}
+{AREA_LIGHTS_TOLD_SLANG}
     return float4(min(light, {HDR_BRIGHTEST!r}), 0.0);
 }}
 """
