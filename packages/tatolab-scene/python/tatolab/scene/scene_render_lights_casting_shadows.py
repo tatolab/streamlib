@@ -76,14 +76,15 @@ class ShadowedLight:
 def lights_of(textures: Any) -> "list[ShadowedLight]":
     """Every light of `textures` but its dome lights, read from its records."""
     texels = numpy.frombuffer(textures.records, dtype="<f4").reshape(-1, 4)
+    first, count, each = textures.first_light_texel, len(textures.lights), _native.DrawingTextures.TEXELS_PER_LIGHT
+    # Read together: a light that moves has every light read again each frame.
+    records = texels[first : first + count * each].reshape(count, each, 4).astype(numpy.float64)
     lights = []
-    for index in range(len(textures.lights)):
-        at = textures.first_light_texel + index * _native.DrawingTextures.TEXELS_PER_LIGHT
-        kind, intensity, cone_cosine, size = (float(value) for value in texels[at])
+    for index, (kind, intensity, cone_cosine, size) in enumerate(records[:, 0].tolist()):
         if round(kind) == DOME:
             continue
         # Below 0 for a light that casts no shadow.
-        shadow_softness = float(texels[at + 3, 3])
+        shadow_softness = float(records[index, 3, 3])
         lights.append(
             ShadowedLight(
                 index,
@@ -91,8 +92,8 @@ def lights_of(textures: Any) -> "list[ShadowedLight]":
                 intensity,
                 cone_cosine,
                 size,
-                texels[at + 2, :3].astype(numpy.float64),
-                texels[at + 3, :3].astype(numpy.float64),
+                records[index, 2, :3],
+                records[index, 3, :3],
                 max(shadow_softness, 0.0),
                 shadow_softness >= 0.0,
             )
