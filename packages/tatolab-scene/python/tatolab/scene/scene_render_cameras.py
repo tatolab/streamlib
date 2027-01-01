@@ -26,7 +26,7 @@ FOCUS_DISTANCE_DESCRIPTION = (
     "focus distance. Wire a number into it to pull focus."
 )
 DEPTH_IN_FOCUS_DESCRIPTION = (
-    "What `depth` holds at the camera's focus distance. Link it to a Depth Of Field node's `depth_in_focus`"
+    "What `depth_shown` and `depth` hold at the camera's focus distance. Link it to a Depth Of Field node's `depth_in_focus`"
 )
 LENS_BLUR_DESCRIPTION = (
     "How large a disc the camera's lens spreads a point over whose `depth` is 1 away from what is in "
