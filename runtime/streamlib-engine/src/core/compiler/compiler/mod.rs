@@ -16,6 +16,8 @@ use crate::core::compiler::compiler_ops::function_node_island::{
     hand_each_reader_the_island_a_compile_changed, how_a_link_is_wired,
     note_where_each_function_node_runs, open_the_channels_each_island_newly_reads,
     refuse_an_edit_an_island_cannot_take, the_function_nodes_among,
+    the_sources_of_the_links_each_island_newly_reads,
+    the_sources_of_the_links_no_island_reads_any_more,
     unwire_a_link_from_a_function_node_island_into_its_reader,
     wire_a_call_inside_a_function_node_island,
     wire_a_link_from_a_function_node_island_into_its_reader,
@@ -63,6 +65,7 @@ use crate::core::runtime::{
     tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock,
 };
 use crate::iceoryx2::Iceoryx2Node;
+use graph_written_between_the_runs_of_its_nodes::the_nodes_these_links_are_wired_at;
 use nodes_set_up_after_the_sources_of_their_wired_settings::{
     build_each_with_what_the_wires_into_its_settings_carried,
     let_each_node_set_up_after_the_sources_of_the_wires_into_its_settings,
@@ -70,12 +73,14 @@ use nodes_set_up_after_the_sources_of_their_wired_settings::{
 
 mod commit_of_the_logged_operations;
 mod failed_nodes_made_anew;
+mod graph_written_between_the_runs_of_its_nodes;
 mod links_a_plan_adds_wired;
 mod links_an_end_refused_wired_again;
 mod links_whose_pin_types_differ;
 mod nodes_set_up_after_the_sources_of_their_wired_settings;
 mod transaction_held_for_one_commit;
 pub(crate) use commit_of_the_logged_operations::{ACommitFailed, WhatTheHeldCommitFound};
+pub(crate) use graph_written_between_the_runs_of_its_nodes::write_the_graph_between_the_runs_of;
 
 pub(crate) struct Compiler {
     // Graph ownership (moved from Runtime)
@@ -166,7 +171,8 @@ impl Compiler {
     }
 
     /// The graph's lock, for a change that edits the graph under it and then hands nodes what
-    /// they read with it released, as a set of an input's value does; every other read or edit
+    /// they read with it released, as a set of an input's value does, and for one that wires a node
+    /// between its runs, through [`write_the_graph_between_the_runs_of`]; every other read or edit
     /// goes through [`Self::scope`] or [`Self::scope_reading`].
     pub(crate) fn graph_lock(&self) -> &RwLock<Graph> {
         &self.graph
@@ -363,7 +369,12 @@ impl Compiler {
             .publish_on_this_projects_topic(RuntimeEvent::CompilerWillCompile);
         result.began_changing_what_runs = true;
 
-        links_whose_pin_types_differ::hold_each_link_unwired(&mut graph_arc.write(), &plan)?;
+        links_whose_pin_types_differ::hold_each_link_unwired(
+            &mut write_the_graph_between_the_runs_of(&graph_arc, |graph| {
+                the_nodes_these_links_are_wired_at(graph, &plan.links_to_hold_unwired)
+            }),
+            &plan,
+        )?;
 
         let abandoned_in_this_compile: Vec<NodeDisplayNameAndId> =
             if !plan.links_to_remove.is_empty() || !plan.nodes_to_remove.is_empty() {
@@ -523,7 +534,9 @@ impl Compiler {
         // A link an end refused is closed only once the plan's links to add are final, so none
         // is closed that this compile then leaves unwired.
         links_an_end_refused_wired_again::unwire_each_link_an_end_refused_keeping_it(
-            &mut graph_arc.write(),
+            &mut write_the_graph_between_the_runs_of(&graph_arc, |graph| {
+                the_nodes_these_links_are_wired_at(graph, &plan.links_to_wire_again)
+            }),
             &plan,
             &nodes_restarted.links,
         )?;
@@ -543,11 +556,17 @@ impl Compiler {
             &shader_node_islands_placed_anew.hosts_handed_their_island_anew,
         );
         open_the_channels_each_island_newly_reads(
-            &mut graph_arc.write(),
+            &mut write_the_graph_between_the_runs_of(
+                &graph_arc,
+                the_sources_of_the_links_each_island_newly_reads,
+            ),
             runtime_ctx.iceoryx2_node(),
         )?;
         hand_each_reader_the_island_a_compile_changed(&mut graph_arc.write(), &plan.links_to_add)?;
-        close_the_channels_no_island_reads_any_more(&mut graph_arc.write())?;
+        close_the_channels_no_island_reads_any_more(&mut write_the_graph_between_the_runs_of(
+            &graph_arc,
+            the_sources_of_the_links_no_island_reads_any_more,
+        ))?;
         note_where_each_function_node_runs(&mut graph_arc.write());
         build_each_with_what_the_wires_into_its_settings_carried(&graph_arc, &plan.nodes_to_add);
         deliver_the_unlinked_input_values_of_each_node(&graph_arc, &plan.nodes_to_add)?;
@@ -618,7 +637,12 @@ fn stop_each_node_restarted(
             nodes_restarted.nodes.len()
         );
     }
-    unwire_each_link_of_the_nodes_restarted(&mut graph_arc.write(), nodes_restarted)?;
+    unwire_each_link_of_the_nodes_restarted(
+        &mut write_the_graph_between_the_runs_of(graph_arc, |graph| {
+            the_nodes_these_links_are_wired_at(graph, &nodes_restarted.links)
+        }),
+        nodes_restarted,
+    )?;
     stop_node_threads_signaling_every_thread_before_joining_any(
         graph_arc,
         runtime_ctx.loaded_project_identity(),
@@ -676,7 +700,9 @@ pub(super) fn unwire_and_remove_a_link(
     link_id: &LinkUniqueId,
     the_project_the_compile_belongs_to: &LoadedProjectIdentity,
 ) -> Result<bool> {
-    let mut graph = graph_arc.write();
+    let mut graph = write_the_graph_between_the_runs_of(graph_arc, |graph| {
+        the_nodes_these_links_are_wired_at(graph, std::slice::from_ref(link_id))
+    });
     let unwired = if let Some(link) = graph
         .traversal()
         .e(())

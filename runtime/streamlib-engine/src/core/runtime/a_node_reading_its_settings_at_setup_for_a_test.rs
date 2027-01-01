@@ -24,6 +24,7 @@ use crate::core::error::{Error, Result};
 use crate::core::execution::{ExecutionConfig, ProcessExecution};
 use crate::core::graph::GraphNode;
 use crate::core::nodes::{DynGeneratedNode, NODE_REGISTRY};
+use crate::core::runtime::builds_held_for_a_test::{BuildsHeldGate, TheBuildsHeld};
 
 /// The kernel size the fixture node refuses to be handed at all, before its setup.
 pub const A_KERNEL_SIZE_IT_IS_NOT_HANDED: i64 = -1;
@@ -53,6 +54,9 @@ static VALUES_WRITTEN_AT_SETUP: Mutex<Option<HashMap<Uuid, i64>>> = Mutex::new(N
 
 /// Each source node whose setup fails.
 static SOURCES_WHOSE_SETUP_FAILS: Mutex<Vec<Uuid>> = Mutex::new(Vec::new());
+
+/// Where the setup of each source node waits while a test holds the setups.
+static SOURCE_SETUPS: BuildsHeldGate = BuildsHeldGate::new();
 
 /// The input of the source node type, handed to its node, that a wire from another source feeds.
 pub const THE_SOURCES_SETTING: &str = "offset";
@@ -181,6 +185,7 @@ struct IntegerSourceATestWrites {
 
 impl DynGeneratedNode for IntegerSourceATestWrites {
     fn __generated_setup(&mut self, _ctx: &RuntimeContextFullAccess<'_>) -> Result<()> {
+        SOURCE_SETUPS.wait_while_held();
         if let Some(output) = &self.output {
             SOURCE_OUTPUTS
                 .lock()
@@ -309,6 +314,11 @@ pub fn write_from_the_source_at_its_setup(node: Uuid, value: i64) {
         .lock()
         .get_or_insert_with(HashMap::new)
         .insert(node, value);
+}
+
+/// Hold the setup of each source node until what this returns is dropped.
+pub fn hold_the_setup_of_each_source() -> TheBuildsHeld {
+    SOURCE_SETUPS.hold()
 }
 
 /// Have the setup of the source node `node` fail.
