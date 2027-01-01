@@ -740,7 +740,7 @@ impl PyDrawingTextures {
     }
 
     /// A number no other opened stage has, the same for every drawing of one stage: an image
-    /// uploaded for one of its drawings is the same path's in another, and in no other stage's.
+    /// uploaded for one of its drawings holds what the same path does in its others alone.
     #[getter]
     fn stage_number(&self) -> u64 {
         self.stage_number

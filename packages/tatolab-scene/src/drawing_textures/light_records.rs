@@ -31,8 +31,6 @@ pub struct PlacedLight {
     /// The halves of the sides of the face a rect or disk light shines from, along its +X and
     /// its +Y: a disk's are its radius, and any other light's 0.
     pub half_sides: [f32; 2],
-    /// Whether it gives off any light.
-    pub shines: bool,
     /// Its radiance by its brightest channel, for a rect light with no image of its own that gives
     /// off light: it shines as the glowing surface it stands on does.
     pub radiance_like_a_glow: Option<f32>,
@@ -57,7 +55,6 @@ impl PlacedLight {
                 DrawnLightKind::Disk { radius } => [radius; 2],
                 _ => [0.0; 2],
             },
-            shines: light.intensity > 0.0,
             radiance_like_a_glow: (is_a_plain_rect && radiance > 0.0).then_some(radiance),
             intensity: light.intensity,
             shadow_softness: if light.casts_shadow {
@@ -67,6 +64,11 @@ impl PlacedLight {
             },
             is_hidden: false,
         }
+    }
+
+    /// Whether it gives off any light.
+    pub(super) fn shines(&self) -> bool {
+        !self.is_hidden && self.intensity > 0.0
     }
 
     /// What its record says it shines by, and how soft its shadow's edges are, below 0 for none.
@@ -79,7 +81,7 @@ impl PlacedLight {
     }
 
     /// Hides or shows it, and writes that into `record`, its texels.
-    pub(super) fn hide_or_show(&mut self, is_hidden: bool, record: &mut [Texel]) {
+    pub(super) fn hide_or_show(&mut self, is_hidden: bool, record: &mut [Texel; TEXELS_PER_LIGHT]) {
         self.is_hidden = is_hidden;
         let [intensity, shadow_softness] = self.intensity_and_shadow_softness();
         record[0][1] = intensity;

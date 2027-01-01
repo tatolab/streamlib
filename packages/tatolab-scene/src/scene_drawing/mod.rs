@@ -26,7 +26,7 @@ pub(crate) mod skinning;
 mod surface_heights;
 mod texture_coordinates;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use openusd::gf::Mat4d;
@@ -187,6 +187,9 @@ pub struct SceneDrawing {
     /// The instance each mesh inside one is placed by, the outermost, by the mesh's path: the
     /// prim an edit moves, as what is inside an instance takes none.
     pub instance_of_mesh: HashMap<String, String>,
+    /// The path of each visible prim a renderer draws that is none of `meshes` or `lights`, among them a
+    /// mesh with no faces and one inside an instance there is no room for.
+    pub drawn_as_nothing: HashSet<String>,
 }
 
 impl SceneDrawing {
@@ -883,6 +886,14 @@ pub(crate) fn drawing_of_the_stage(
         most_triangles,
     )?;
     bound.let_go_of_normal_maps_turned_away();
+    let meshes = drawing.meshes.iter().map(|mesh| mesh.path.as_str());
+    let lights = drawing.lights.iter().map(|light| light.path.as_str());
+    let drawn: HashSet<&str> = meshes.chain(lights).collect();
+    drawing.drawn_as_nothing = (prims.iter())
+        .map(|prim| prim.path.as_str())
+        .filter(|path| !drawn.contains(path))
+        .map(str::to_owned)
+        .collect();
     Ok(drawing)
 }
 

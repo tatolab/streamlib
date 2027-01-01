@@ -35,6 +35,11 @@ const PLACED_BY_THEIR_WORLD: [&str; 5] = [
     "DiskLight",
 ];
 
+/// Whether a move of a prim of the type `type_name` leaves it as it is but for where it stands.
+fn is_placed_by_its_world(type_name: &str) -> bool {
+    is_drawn_as_a_mesh(type_name) || PLACED_BY_THEIR_WORLD.contains(&type_name)
+}
+
 /// The prims some wires or an animation move and every prim under them, as they are read once and
 /// placed for each picture after.
 pub(super) struct MovedPrims {
@@ -242,8 +247,7 @@ impl MovedPrims {
                 if places_a_prim(attribute) || only_poses(&prim, attribute)? {
                     continue;
                 }
-                if attribute == VISIBILITY && waiting.hidden_or_shown().any(|hidden| hidden == path)
-                {
+                if attribute == VISIBILITY && waiting.hides_or_shows(path) {
                     continue;
                 }
                 if !only_changes_a_lens(&prim, attribute)? {
@@ -275,7 +279,7 @@ impl MovedPrims {
             if skeletons_of_the_skinned.contains_key(path.as_str()) {
                 continue;
             }
-            if !is_drawn_as_a_mesh(type_name) && !PLACED_BY_THEIR_WORLD.contains(&&**type_name) {
+            if !is_placed_by_its_world(type_name) {
                 return Ok(None);
             }
             if let Some(index) = to_place.index_of(path)? {
@@ -296,9 +300,7 @@ impl MovedPrims {
             (waiting.hidden_or_shown()).flat_map(|top| drawn.at_or_under(top))
         {
             // A camera shown no more may be the one the scene is seen through.
-            if type_name == "Camera"
-                || !is_drawn_as_a_mesh(type_name) && !PLACED_BY_THEIR_WORLD.contains(&&**type_name)
-            {
+            if type_name == "Camera" || !is_placed_by_its_world(type_name) {
                 return Ok(None);
             }
             hidden_or_shown.push(path.clone());

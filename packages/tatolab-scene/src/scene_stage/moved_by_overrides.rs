@@ -137,14 +137,14 @@ impl SceneStage {
             return Ok(());
         };
         for (prim, attribute) in &places {
-            // The prims that move are kept with the order of their operations.
-            if attribute == XFORM_OP_ORDER {
-                self.forget_the_moved_prims();
-            } else if attribute == VISIBILITY {
-                self.forget_the_moved_prims();
-                self.forget_the_drawn_prims();
-            } else {
-                self.note_a_value_set(prim, attribute);
+            match attribute.as_str() {
+                // The prims that move are kept with the order of their operations.
+                XFORM_OP_ORDER => self.forget_the_moved_prims(),
+                VISIBILITY => {
+                    self.forget_the_moved_prims();
+                    self.forget_the_drawn_prims();
+                }
+                _ => self.note_a_value_set(prim, attribute),
             }
         }
         Ok(())

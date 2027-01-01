@@ -6,10 +6,11 @@
 //! records take its new transforms, its joints' and its blend shapes' weights, and the bounds and
 //! the see-through meshes' middles, the Preview Surface copies included, follow it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use openusd::gf::{Mat4d, Range3d, Vec3d};
 
+use super::drawn_grid_kind::{DRAWN_ONCE, number_of_no_object};
 use super::glow_a_light_stands_on::GlowToStandOn;
 use super::light_records::{
     FIRST_PLACED_LIGHT_TEXEL, PLACED_LIGHT_TEXELS, TEXELS_PER_LIGHT, placed_light_texels,
@@ -82,10 +83,6 @@ pub struct PlacedRecord {
 /// 0 for one a draw of the scene draws.
 const TEXEL_OF_THE_INSTANCED_OBJECT: usize = 10;
 
-/// What that number is for a hidden mesh: a draw of the scene and the rays pass over it as one of an
-/// instanced object's, and no draw of copies names its corners.
-const IN_NO_DRAW: f32 = 1.0;
-
 /// How much of its size a move may take from a mesh or give it and leave it as large.
 const AS_LARGE_WITHIN: f64 = 1e-6;
 
@@ -148,6 +145,19 @@ impl DrawingTextures {
             .filter(|(_, placed)| placed.is_hidden)
             .map(|((path, _), _)| path.clone())
             .collect()
+    }
+
+    /// Whether `hidden` has any mesh or light shown that this holds no record of, though there is
+    /// something of it to draw: one hidden as this was laid out.
+    fn lacks_any_shown(&self, hidden: &HashMap<String, bool>) -> bool {
+        if hidden.is_empty() {
+            return false;
+        }
+        let lights = self.lights.iter().map(|(path, _)| path);
+        let held: HashSet<&String> = (self.mesh_paths.iter().chain(lights))
+            .chain(&*self.drawn_as_nothing)
+            .collect();
+        (hidden.iter()).any(|(path, is_hidden)| !is_hidden && !held.contains(path))
     }
 
     /// Each instanced object's prim, its meshes' first corner and how many they have, in
@@ -256,9 +266,12 @@ impl DrawingTextures {
             }
             if let Some(&is_hidden) = hidden.get(path) {
                 let first = self.first_light_texel + index * TEXELS_PER_LIGHT;
-                let record = records.get_mut(first..first + TEXELS_PER_LIGHT)?;
+                let record = records.get_mut(first..)?.first_chunk_mut()?;
                 placed.hide_or_show(is_hidden, record);
             }
+        }
+        if self.lacks_any_shown(hidden) {
+            return None;
         }
         // Where no light is left a layout lights the scene otherwise.
         if !hidden.is_empty()
@@ -273,29 +286,33 @@ impl DrawingTextures {
             .zip(moved.placed_records.iter_mut())
             .enumerate()
         {
+            let first = record * TEXELS_PER_MESH;
             let (world, is_hidden) = (worlds.get(path), hidden.get(path));
-            if world.is_some() || is_hidden.is_some() {
-                let world = *world.unwrap_or(&placed.world);
-                let is_divided_as_it_was =
-                    !placed.has_heights || is_as_large(&placed.world, &world);
-                if !placed.moves_with_its_prim || !is_divided_as_it_was {
+            if (world.is_some() || is_hidden.is_some()) && !placed.moves_with_its_prim {
+                return None;
+            }
+            if let Some(&is_hidden) = is_hidden {
+                placed.is_hidden = is_hidden;
+                records.get_mut(first + TEXEL_OF_THE_INSTANCED_OBJECT)?[3] = if is_hidden {
+                    number_of_no_object(self.instanced.len())
+                } else {
+                    DRAWN_ONCE
+                };
+            }
+            if let Some(world) = world {
+                if placed.has_heights && !is_as_large(&placed.world, world) {
                     return None;
                 }
-                placed.world = world;
-                placed.is_hidden = *is_hidden.unwrap_or(&placed.is_hidden);
-                let first = record * TEXELS_PER_MESH;
+                placed.world = *world;
                 let written = records.get_mut(first..first + TRANSFORM_TEXELS)?;
                 let after_the_normal_rows = std::array::from_fn(|row| written[4 + row][3]);
-                written.copy_from_slice(&transform_texels(&world, after_the_normal_rows));
-                records.get_mut(record * TEXELS_PER_MESH + TEXEL_OF_THE_INSTANCED_OBJECT)?[3] =
-                    if placed.is_hidden { IN_NO_DRAW } else { 0.0 };
+                written.copy_from_slice(&transform_texels(world, after_the_normal_rows));
             }
             let (joints, weights) = (joints.get(path), weights.get(path));
             if (joints.is_some() || weights.is_some())
                 && let Some(grid) = self.vertices.grids.get(record)
                 && let Some(posed) = &grid.posed
             {
-                let first = record * TEXELS_PER_MESH;
                 write_the_pose(records, first, weights, joints)?;
                 let held = PoseHeld::of(records, first)?;
                 placed.local_bounds = posed.bounds(&grid.local_bounds, &held);

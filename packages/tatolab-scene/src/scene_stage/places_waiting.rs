@@ -37,10 +37,9 @@ struct PlaceWaiting {
     order: Option<Vec<tf::Token>>,
     /// The matrix of each of its transform operations, by name, shared with the prims it places.
     operations: HashMap<String, MatrixPlayed>,
-    /// Whether the layer says it is hidden or shown, or did since the stage took one in.
-    says_its_visibility: bool,
-    /// Whether the layer hides it, and every prim under it, where the stage shows it.
-    is_hidden: bool,
+    /// Whether the layer hides it, and every prim under it, where the stage shows it; `None` where
+    /// no layer has said since the stage took one in.
+    hides: Option<bool>,
 }
 
 /// How an override layer places one prim, each part as the stage has it where that is `None`.
@@ -48,8 +47,7 @@ struct PlaceWaiting {
 struct PlaceSaid {
     order: Option<Vec<tf::Token>>,
     operations: Vec<(String, Option<Mat4d>)>,
-    says_its_visibility: bool,
-    is_hidden: bool,
+    hides: Option<bool>,
 }
 
 /// How `now` places each prim `places` names, as `(prim, attribute)`, by its path, on a stage whose
@@ -77,12 +75,11 @@ fn places_said(
             continue;
         }
         if attribute == VISIBILITY {
-            place.says_its_visibility = true;
-            place.is_hidden = match value {
+            place.hides = Some(match value {
                 Some(vt::Value::Token(said)) => said.as_str() == INVISIBLE,
                 Some(_) => return Ok(None),
                 None => false,
-            };
+            });
             continue;
         }
         let matrix = match value {
@@ -115,14 +112,19 @@ impl PlacesWaiting {
     /// Each prim the layer hides or shows, or did since the stage took one in, by its path.
     pub(super) fn hidden_or_shown(&self) -> impl Iterator<Item = &str> {
         (self.prims.iter())
-            .filter(|(_, place)| place.says_its_visibility)
+            .filter(|(_, place)| place.hides.is_some())
             .map(|(path, _)| path.as_str())
+    }
+
+    /// Whether the prim at `path` is one of those.
+    pub(super) fn hides_or_shows(&self, path: &str) -> bool {
+        (self.prims.get(path)).is_some_and(|place| place.hides.is_some())
     }
 
     /// Whether the layer hides the prim at `path`, itself or from above it, where the stage shows it.
     pub(super) fn hides(&self, path: &sdf::Path) -> bool {
         ancestors_and_self(path)
-            .any(|at| (self.prims.get(at.as_str())).is_some_and(|place| place.is_hidden))
+            .any(|at| (self.prims.get(at.as_str())).is_some_and(|place| place.hides == Some(true)))
     }
 
     /// Each attribute they place, hide or show a prim by, as `(prim, attribute)`.
@@ -130,7 +132,7 @@ impl PlacesWaiting {
         self.prims.iter().flat_map(|(path, place)| {
             (place.operations.keys().map(String::as_str))
                 .chain([XFORM_OP_ORDER])
-                .chain(place.says_its_visibility.then_some(VISIBILITY))
+                .chain(place.hides.map(|_| VISIBILITY))
                 .map(move |attribute| (path.as_str(), attribute))
         })
     }
@@ -183,12 +185,10 @@ impl PlacesWaiting {
             let PlaceSaid {
                 order,
                 operations,
-                says_its_visibility,
-                is_hidden,
+                hides,
             } = said.remove(path).unwrap_or_default();
-            must_be_read_again |= says_its_visibility && !place.says_its_visibility;
-            place.says_its_visibility |= says_its_visibility;
-            place.is_hidden = is_hidden;
+            must_be_read_again |= hides.is_some() && place.hides.is_none();
+            place.hides = hides.or(place.hides.map(|_| false));
             must_be_read_again |= order != place.order;
             place.order = order;
             for matrix in place.operations.values() {
@@ -256,14 +256,15 @@ impl SceneStage {
     /// `(prim, attribute)`, says the visibility of: what is under it is in no drawing to show again.
     fn hides_any_of<'a>(
         &self,
-        mut attributes: impl Iterator<Item = (&'a str, &'a str)>,
+        attributes: impl Iterator<Item = (&'a str, &'a str)>,
     ) -> Result<bool, SceneRefusal> {
         let stage = self.stage_but_for_places_waiting()?;
-        attributes.try_fold(false, |so_far, (path, attribute)| {
-            Ok(so_far
-                || (attribute == VISIBILITY
-                    && is_invisible(stage, defined_prim(stage, path)?.path())?))
-        })
+        for (path, attribute) in attributes {
+            if attribute == VISIBILITY && is_invisible(stage, defined_prim(stage, path)?.path())? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Whether every layer of the stage declares each of `attributes`, as `(prim, attribute)`, of the

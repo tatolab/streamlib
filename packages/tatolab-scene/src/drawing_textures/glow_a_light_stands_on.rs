@@ -119,7 +119,7 @@ fn may_stand_in_the_box(
     world: &gf::Mat4d,
 ) -> bool {
     let [across, up] = light.half_sides.map(f64::from);
-    if !light.shines || across <= 0.0 || up <= 0.0 || local_bounds.is_empty() {
+    if !light.shines() || across <= 0.0 || up <= 0.0 || local_bounds.is_empty() {
         return false;
     }
     let along = |way: [f64; 3]| light.world.transform_dir(way.into());
@@ -221,7 +221,7 @@ impl LightsOnGlows {
     ) -> Self {
         // Only a light with a face stands on anything.
         let with_a_face: Vec<(usize, &PlacedLight, Ball)> = (lights.iter().enumerate())
-            .filter(|(_, light)| light.shines && !light.is_hidden && light.half_sides[0] > 0.0)
+            .filter(|(_, light)| light.shines() && light.half_sides[0] > 0.0)
             .map(|(index, light)| (index, light, Ball::a_light_stands_in(light)))
             .collect();
         let stood_as_now: Vec<bool> = (lights.iter().enumerate())

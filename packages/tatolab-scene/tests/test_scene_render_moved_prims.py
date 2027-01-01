@@ -8,10 +8,12 @@ change, lays the stage out again."""
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import numpy
 import pytest
 
 import tatolab.scene.scene_render_opened_stage
@@ -25,9 +27,13 @@ from scene_render_stand_ins import (
     the_room,
     uploaded,
 )
+from test_scene_render_float_textures import a_png_texel_of
+from test_scene_render_traced_shadows import PLACED as PLACED_BY_THE_RAYS
 from test_scene_render_traced_shadows import a_room, placements
 from tatolab.scene import SceneState, _native, scene_render_surfaces
 from tatolab.scene.scene_render_opened_stage import OpenedStage
+from tatolab.scene.scene_render_traced_scene import Casters
+from tatolab.scene.scene_render_uploaded_drawing import UploadedDrawing
 from tatolab.scene.scene_state import AddedObject
 
 #: The name Scene Render keeps its frame program under.
@@ -308,6 +314,63 @@ def test_a_mesh_an_edit_hides_and_shows_lays_nothing_out_again_and_leaves_the_ra
     assert len(render.writes) == 4
     traced = [placed["mesh"].tolist() for placed in placements(ctx)]
     assert traced == [[0, 1], [0], [0, 1]], "built once, and the last edit changes nothing"
+
+
+@pytest.mark.parametrize("refusal", [RuntimeError("no room"), FrameDroppedStandIn("past the budget")])
+def test_a_mesh_shown_by_an_edit_whose_upload_was_refused_is_shown_by_the_next(
+    refusal: BaseException, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    each_frame, ctx, states, _, _ = a_scene_render(reflections=ValueInput(False), traces_rays=True)
+    room = str(a_room(tmp_path))
+    states.waiting.append(SceneState(room, saying_of_the_block('token visibility = "invisible"')))
+    each_frame(ctx)
+    assert placements(ctx)[-1]["mesh"].tolist() == [0]
+    upload, refusals = UploadedDrawing.upload, [refusal]
+
+    def refusing_once(self: UploadedDrawing, gpu: Any, textures: Any) -> Any:
+        if refusals:
+            raise refusals.pop()
+        return upload(self, gpu, textures)
+
+    monkeypatch.setattr(UploadedDrawing, "upload", refusing_once)
+    states.waiting.append(SceneState(room, saying_of_the_block("")))
+    with contextlib.suppress(FrameDroppedStandIn):
+        each_frame(ctx)
+    states.waiting.append(SceneState(room, saying_of_the_block('token visibility = "inherited"')))
+    each_frame(ctx)
+
+    newest = ctx.gpu_limited_access.traced_scenes[-1].placements[-1]
+    assert numpy.frombuffer(newest, dtype=PLACED_BY_THE_RAYS)["mesh"].tolist() == [0, 1]
+
+
+def test_a_hidden_mesh_with_holes_keeps_no_other_from_being_traced(tmp_path: Path):
+    (tmp_path / "holes.png").write_bytes(a_png_texel_of((255, 255, 255, 0)))
+    with_holes = """
+        float inputs:opacityThreshold = 0.5
+        float inputs:opacity.connect = </World/Looks/Holes.outputs:a>
+        token outputs:surface
+    }
+    def Shader "Holes"
+    {
+        uniform token info:id = "UsdUVTexture"
+        asset inputs:file = @./holes.png@
+        float outputs:a
+    }"""
+    room = a_room(tmp_path)
+    opaque = "            float inputs:opacity = 1.0\n            token outputs:surface\n        }"
+    assert opaque in room.read_text()
+    room.write_text(room.read_text().replace(opaque, with_holes))
+    opened = OpenedStage(SceneState(str(room), ""))
+    laid_out = opened.stage.drawing_textures([])
+    assert not Casters(laid_out).are_every_mesh
+
+    hidden = SceneState(str(room), saying_of_the_block('token visibility = "invisible"'))
+    changed = opened.values_alone_changed_by(hidden)
+    opened.follow(hidden)
+    in_place = opened.stage.drawing_textures_with_moved_prims(laid_out, changed)
+
+    assert Casters(in_place).are_every_mesh
+    assert Casters(OpenedStage(hidden).stage.drawing_textures([])).are_every_mesh
 
 
 def test_a_wire_changing_a_value_other_than_a_transform_lays_the_stage_out_again(

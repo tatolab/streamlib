@@ -59,7 +59,7 @@ use preview_surface_corners::note_the_preview_surface_corners;
 use surface_corners::CornersDrawn;
 pub use surface_corners::{CopiedCorners, SurfaceCorners};
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -286,6 +286,8 @@ pub struct DrawingTextures {
     pub mesh_paths: Arc<Vec<String>>,
     /// The instance each mesh inside one is placed by, by the mesh's path.
     pub instance_of_mesh: Arc<HashMap<String, String>>,
+    /// See [`SceneDrawing::drawn_as_nothing`].
+    pub drawn_as_nothing: Arc<HashSet<String>>,
     /// The prim path of every camera card, then every camera background, by its number less one,
     /// as its mesh record names it.
     pub card_paths: Vec<String>,
@@ -938,6 +940,7 @@ impl DrawingTextures {
             up_axis: drawing.up_axis,
             mesh_paths: Arc::new(mesh_paths),
             instance_of_mesh: Arc::new(drawing.instance_of_mesh.clone()),
+            drawn_as_nothing: Arc::new(drawing.drawn_as_nothing.clone()),
             card_paths: drawing
                 .cards
                 .iter()

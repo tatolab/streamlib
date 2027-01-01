@@ -522,7 +522,8 @@ fn a_hidden_mesh_is_left_out_of_everything_a_layout_without_it_leaves_it_out_of(
     };
     assert_eq!(shown(&hidden), [ShownWhere::InItsBox, ShownWhere::Nowhere]);
     let in_a_draw_of_copies = |textures: &DrawingTextures, record: usize| {
-        textures.records.texels[(record * TEXELS_PER_MESH + 10) * 4 + 3] > 0.0
+        textures.records.texels[(record * TEXELS_PER_MESH + 10) * 4 + 3]
+            > textures.instanced.len() as f32
     };
     assert!(!in_a_draw_of_copies(&hidden, 0) && in_a_draw_of_copies(&hidden, 1));
     assert!(Arc::ptr_eq(&hidden.vertices, &first.vertices));
@@ -605,4 +606,23 @@ fn a_hidden_light_gives_off_nothing_and_casts_no_shadow_until_it_is_shown() {
         None
     );
     assert_eq!(hidden.with_prims_moved(&hiding(&["/World/A"], true)), None);
+}
+
+#[test]
+fn a_mesh_or_light_shown_that_was_hidden_as_the_drawing_was_laid_out_takes_a_layout() {
+    let without_faces = "/World/Empty".to_owned();
+    let drawing = SceneDrawing {
+        drawn_as_nothing: [without_faces.clone()].into(),
+        ..a_floor_a_pane_and_a_dot(&HashMap::new())
+    };
+    let first = DrawingTextures::of(&drawing, EarlierLayout::default());
+    let saying = |path: &str, is_hidden| PrimsMoved {
+        hidden: HashMap::from([(path.to_owned(), is_hidden)]),
+        ..PrimsMoved::default()
+    };
+    assert_eq!(first.with_prims_moved(&saying("/World/Lamp", false)), None);
+    for (path, is_hidden) in [(&*without_faces, false), ("/World/Lamp", true)] {
+        let placed = first.with_prims_moved(&saying(path, is_hidden));
+        assert_eq!(placed.as_ref(), Some(&first), "{path}");
+    }
 }
