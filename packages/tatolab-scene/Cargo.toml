@@ -61,3 +61,7 @@ junction = "2.1"
 # third party would build one, with its own root, its own lockfile and its own
 # release cadence.
 [workspace]
+
+[patch.crates-io]
+meshopt = { path = "trial-crates/meshopt" }
+float-cmp = { path = "trial-crates/float-cmp" }
