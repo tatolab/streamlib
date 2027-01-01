@@ -152,8 +152,9 @@ def test_an_object_a_node_adds_is_moved_where_it_is_added(tmp_path: Path):
     assert moved.added[0].placement == pytest.approx(resting, abs=0.01)
 
 
-def test_each_object_under_a_path_is_a_body_and_a_sent_body_reads_back(tmp_path: Path):
-    scene = a_scene_file(tmp_path, *(a_box(f"Crate{each}", (3.0 * each, 1.0, 0.0)) for each in range(3)))
+def test_each_object_drawn_under_a_path_is_a_body_and_a_sent_body_reads_back(tmp_path: Path):
+    crates_drawn = (a_box(f"Crate{each}", (3.0 * each, 1.0, 0.0)) for each in range(3))
+    scene = a_scene_file(tmp_path, *crates_drawn, '    def Material "Paint"\n    {\n    }\n')
     crates = BodyState("/World/*", "rules", "capsule", (1.0, 2.0, 1.0), 3.0, 0.25, 0.5)
     assert BodyState.from_bytes(crates.to_bytes()) == crates
     moved = RunningWorld(tmp_path, scene, crates).look(0)
@@ -241,3 +242,107 @@ def test_a_reset_starts_from_where_an_upstream_object_stands_now(tmp_path: Path)
     world.look(2 * SECOND)
     world.reset.fires_at(3 * SECOND)
     assert placed(world.look(3 * SECOND), "/World/Crate") == pytest.approx((0.0, 7.0, 0.0))
+
+
+def test_a_reset_gives_the_rules_back_their_own_globals_and_starts_at_its_own_time(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_box("Crate", (0.0, 90.0, 0.0)))
+    rules = """
+steps = 0
+def step(world):
+    global steps
+    steps += 1
+    world.score = steps + 1000 * world.action("go").pressed
+"""
+    ends = []
+    for frames_per_second in (24, 30, 60):
+        world = RunningWorld(tmp_path, scene, FLOOR, CRATE, rules=rules, actions=("go",))
+        fired, moved = False, scene
+        for frame in range(2 * frames_per_second + 1):
+            now_ns = frame * SECOND // frames_per_second
+            if now_ns >= SECOND + 2_000 and not fired:
+                fired = True
+                world.reset.fires_at(SECOND + 1_000)
+                world.action("go").pressed.fires_at(SECOND + 2_000)
+            moved = world.look(now_ns)
+        ends.append((placed(moved, "/World/Crate"), world.step, world.score))
+        assert max(world.outputs["score"].writes) >= 120
+    assert ends[0][1] == 119
+    assert ends[0][2] == 119.0
+    assert ends[1:] == ends[:1] * 2
+
+
+def test_rules_that_arrive_or_are_mended_as_the_world_runs_start_it_over(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_box("Crate", (0.0, 0.5, 0.0)))
+    world = RunningWorld(tmp_path, scene, FLOOR, CRATE)
+    world.run(1, 60)
+    world.rules_file.write_text("def start(world):\n    world.state['fuel'] = missing\n")
+    world.pins["rules"].value = "rules.py"
+    world.look(SECOND + 1)
+    assert world.ctx.not_ready is not None and "rules.py, line 2: NameError" in world.ctx.not_ready
+    world.rules_file.write_text(
+        "def start(world):\n    world.state['fuel'] = 7\n\ndef step(world):\n    world.score = world.state['fuel']\n"
+    )
+    world.look(2 * SECOND)
+    assert (world.ctx.not_ready, world.step) == (None, 0)
+    world.look(3 * SECOND)
+    assert (world.score, world.step) == (7.0, 120)
+
+
+@pytest.mark.parametrize("mistake", ["world.score = None", "raise SystemExit(1)", "world.bodies['Floor'].push((1, 0, 0))"])
+def test_a_mistake_in_the_rules_is_said_with_its_line_and_the_world_goes_on(tmp_path: Path, mistake: str):
+    scene = a_scene_file(tmp_path, a_box("Crate", (0.0, 3.0, 0.0)))
+    world = RunningWorld(tmp_path, scene, FLOOR, CRATE, rules=f"def step(world):\n    {mistake}\n")
+    fallen = world.run(2, 30)
+    assert world.ctx.not_ready is not None and "rules.py, line 2" in world.ctx.not_ready
+    assert placed(fallen, "/World/Crate")[1] == pytest.approx(0.5, abs=0.01)
+
+
+def test_a_save_holds_the_hits_and_the_bodies_the_state_names(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_box("Crate", (0.0, 1.0, 0.0)))
+    world = RunningWorld(
+        tmp_path, scene, FLOOR, CRATE,
+        rules="""
+saved = None
+def step(world):
+    global saved
+    if world.hits and saved is None:
+        world.state["target"] = world.hits[0].other_than("Floor")
+        saved = world.save()
+        world.restore(saved)
+        world.score = len(world.hits) + (world.state["target"] is world.bodies["Crate"])
+""",
+    )
+    world.run(1, 60)
+    assert (world.ctx.not_ready, world.score) == (None, 2.0)
+
+
+def test_a_body_takes_up_another_feel_and_an_unrelated_edit_without_starting_over(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_box("Crate", (0.0, 3.0, 0.0)), a_box("Sign", (9.0, 1.0, 0.0)))
+    world = RunningWorld(tmp_path, scene, FLOOR, CRATE, BodyState("/World/Sign", moved_by="nothing"))
+
+    def with_the_sign_at(x: float, overrides: str = "") -> SceneState:
+        spot = (0.5, 0.0, 0.0, x, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 1.0)
+        return replace(scene, overrides=overrides, added=(AddedObject("Sign", "", spot, part="/World/Sign"),))
+
+    world.scene.arrived[:] = [with_the_sign_at(9.0)]
+    world.run(1, 60)
+    world.pins["bodies"].value = tuple(
+        replace(each, body=replace(each.body, friction=0.1)) for each in world.pins["bodies"].value
+    )
+    world.scene.arrived.append(with_the_sign_at(12.0, '#usda 1.0\nover "World"\n{\n    custom int note = 1\n}\n'))
+    world.look(2 * SECOND)
+    assert (world.ctx.not_ready, world.step) == (None, 240)
+
+
+def test_a_scene_that_stops_opening_leaves_the_world_running_as_it_was(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_box("Crate", (0.0, 3.0, 0.0)))
+    world = RunningWorld(tmp_path, scene, FLOOR, CRATE)
+    world.run(1, 60)
+    whole = Path(scene.source).read_text()
+    Path(scene.source).write_text(whole[: len(whole) // 2])
+    os.utime(scene.source, ns=(1, 1))
+    world.look(2 * SECOND)
+    assert world.ctx.not_ready is not None and "does not open" in world.ctx.not_ready
+    Path(scene.source).write_text(whole)
+    world.look(3 * SECOND)
+    assert (world.ctx.not_ready, world.step) == (None, 360)

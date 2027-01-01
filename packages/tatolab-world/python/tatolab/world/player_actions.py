@@ -21,12 +21,13 @@ class WiredAction:
     released: InputPin[Annotated[Trigger, Description("Lets it go, such as an Action node's `released`")]]
     action: Annotated[str, Description("The name the rules know it by, such as `jump`")] = ""
     player: Annotated[int, Description("Whose it is, counted from 1")] = 1
-    amount: Annotated[float, Description("How far it is pushed, such as a throttle's 0 to 1")] = 0.0
+    amount: Annotated[float, Description("How far it is pushed, such as a throttle's 0 to 1, as it stands at each frame")] = 0.0
 
 
 class ActionsOfThePlayers:
     """What each action is at each step: pressed and let go at the step their time falls in, so
-    the same presses act on the same steps at any frame rate."""
+    the same presses act on the same steps at any frame rate. An amount has no time of its own, so
+    it is as it stands at each look for every step that look takes."""
 
     def __init__(self) -> None:
         # Each press and release not yet taken, by its time, a press before a release of one time.

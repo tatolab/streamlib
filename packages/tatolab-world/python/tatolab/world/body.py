@@ -28,11 +28,12 @@ from .body_state import BodyState
         "node's `bodies`.\n\n"
         "`object` is the object's path in the scene, such as `/World/Crate`, or `/Added/Car` for "
         "what a Model node named Car adds. End it with `/*`, as in `/World/Crates/*`, to make each "
-        "object right under that one a body of its own.\n\n"
+        "object drawn right under that one a body of its own.\n\n"
         "A body moved by `physics` falls, is pushed and tumbles; by `nothing`, such as the ground "
         "or a wall, it stays where it is for others to hit; by `rules`, such as a lift, it goes "
         "only where the World's rules put it and pushes others out of its way.\n\n"
-        "It collides as a `shape` as large as the object, or of `size`."
+        "It collides as a `shape` as large as the object, or of `size`. Its `mass`, `friction` and "
+        "`bounce` change as the World runs; any other change starts the World over."
     ),
 )
 @node(execution="continuous")

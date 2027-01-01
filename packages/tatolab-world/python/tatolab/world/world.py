@@ -27,11 +27,15 @@ from tatolab.sdk import (
 )
 
 from . import _world_native
-from .bodies_of_the_scene import BodiesOfTheScene, FoundBody, ObjectsMoved
+from .bodies_of_the_scene import BodiesOfTheScene, FoundBody, ObjectsMoved, differ_in_more_than_their_feel
 from .body_state import BodyState
 from .game_rules import GameWorld, RulesFile
 from .player_actions import ActionsOfThePlayers, WiredAction
-from .steady_steps import SteadySteps
+from .steady_steps import NANOSECONDS_PER_SECOND, SteadySteps
+
+#: How long ago a reset may have been made and still start the world at its own time. One stamped
+#: longer ago, or later than now, was stamped by another clock.
+LATEST_A_RESET_ARRIVES_NS = NANOSECONDS_PER_SECOND // 4
 
 
 @dataclass(frozen=True)
@@ -74,6 +78,19 @@ class StartedWorld:
         self.game = GameWorld(self._bodies, [each.path for each in taken], steps_per_second)
         self._objects = ObjectsMoved(taken, ctx.node_name, ctx.node_uuid)
 
+    def take_up_the_feel_of(self, found: "tuple[FoundBody, ...]") -> None:
+        """Give each body the mass, friction and bounce it has in `found`, the same bodies."""
+        self.refused = []
+        for was, now in zip(self.found, found):
+            if was.body != now.body and now.path in self.game.bodies:
+                try:
+                    self._bodies.retune(
+                        now.path, mass=now.body.mass, friction=now.body.friction, bounce=now.body.bounce
+                    )
+                except ValueError as why:
+                    self.refused.append(f"{now.path} stays as it was: {why}")
+        self.found = found
+
     def pulled_by(self, gravity: "tuple[float, float, float]") -> None:
         if gravity != self._gravity:
             self._bodies.set_gravity(gravity)
@@ -104,7 +121,8 @@ def _but_where_objects_are(scene: SceneState) -> "tuple[AddedObject, ...]":
         "They read and change `world.bodies[\"Car\"]` (`position`, `velocity`, `push(...)`), "
         "`world.action(\"jump\", player=1)` (`pressed`, `released`, `held`, `amount`), "
         "`world.hits`, `world.score`, `world.time`, `world.dt`, `world.random` and "
-        "`world.state`, a dict of your own. A change to the file takes effect as the world runs.\n\n"
+        "`world.state`, a dict of your own. Keep what lasts from step to step there: a change to the "
+        "file takes effect as the world runs, and runs the rest of the file again.\n\n"
         "The world takes `steps_per_second` steps each second at any frame rate, and the picture is "
         "drawn between the last two, so the same presses at the same times end the same way. "
         "`speed` slows it down, speeds it up, or with 0 pauses it, and nothing else of the project "
@@ -155,7 +173,11 @@ def World(
     newest: "SceneState | None" = None
     found_in = BodiesOfTheScene()
     found: "tuple[FoundBody, ...]" = ()
+    # What the bodies were found in and for: the scene's file and Body nodes, its added objects,
+    # and those again less where they are.
     found_for: Any = None
+    # Where each added object stood as the world started, by its name and part.
+    stood_at: "dict[tuple[str, str | None], tuple[float, ...] | None]" = {}
     why_not: "list[str]" = []
     world: "StartedWorld | None" = None
     rules_file: "RulesFile | None" = None
@@ -176,10 +198,16 @@ def World(
         if found_for is not None and found_for[0] == read_from and objects == found_for[1 if as_it_starts else 2]:
             return
         found_for = (read_from, arrived.added, _but_where_objects_are(arrived))
+        if as_it_starts:
+            stood_at.clear()
+        as_started = replace(arrived, added=tuple(
+            replace(each, placement=stood_at.setdefault((each.name, each.part), each.placement))
+            for each in arrived.added
+        ))
         try:
-            found, why_not = found_in.find(arrived, changed_at, wanted)
+            found, why_not = found_in.find(as_started, changed_at, wanted)
         except ValueError as why:
-            found, why_not = (), [f"the scene does not open: {why}"]
+            why_not = [f"the scene does not open: {why}"]
 
     def say_what_is_wrong(ctx: RuntimeContextLimitedAccess, why: "str | None") -> None:
         nonlocal not_ready
@@ -196,25 +224,33 @@ def World(
         arrived = scene.read()
         if isinstance(arrived, SceneState):
             newest = arrived
-        start_over = False
-        while reset.read_message() is not None:
-            start_over = True
+        now_ns = ctx.time if ctx.tick is None else ctx.tick.time_ns
+        starts_at_ns: "int | None" = None
+        while (made := reset.read_message()) is not None:
+            in_time = now_ns - LATEST_A_RESET_ARRIVES_NS <= made.timestamp_ns <= now_ns
+            starts_at_ns = made.timestamp_ns if in_time else now_ns
         players.read(actions.get())
         if newest is None:
             say_what_is_wrong(ctx, "World has no scene. To fix: link a Scene node's `stage` to `scene`")
             return
         if rules_file is None:
             rules_file = RulesFile(ctx.project_directory)
-        rules_file.follow(rules.get())
-        find_the_bodies(newest, as_it_starts=start_over)
-        now_ns = ctx.time if ctx.tick is None else ctx.tick.time_ns
+        if rules_file.follow(rules.get()) and starts_at_ns is None:
+            starts_at_ns = now_ns
+        find_the_bodies(newest, as_it_starts=starts_at_ns is not None)
         pull = gravity.get()
         pulled_by = (pull.x, pull.y, pull.z)
         per_second = max(steps_per_second.get(), 1)
-        if world is None or start_over or world.found != found or world.steps_per_second != per_second:
-            players.start_over(now_ns)
-            world = StartedWorld(found, ctx, per_second, pulled_by, SteadySteps(per_second, now_ns, speed.get()))
+        if (
+            world is None or starts_at_ns is not None or world.steps_per_second != per_second
+            or differ_in_more_than_their_feel(world.found, found)
+        ):
+            starts_at_ns = now_ns if starts_at_ns is None else starts_at_ns
+            players.start_over(starts_at_ns)
+            world = StartedWorld(found, ctx, per_second, pulled_by, SteadySteps(per_second, starts_at_ns, speed.get()))
             rules_file.start(world.game)
+        elif world.found != found:
+            world.take_up_the_feel_of(found)
         world.pulled_by(pulled_by)
         # Each node of a stepped project finishes each of its steps, so there none are dropped.
         live = ctx.project_clock.mode != "stepped"
@@ -226,7 +262,7 @@ def World(
                 hit_strength.write(max(each.impulse for each in hits), at_ns)
                 hit.write(True, at_ns)
         stage.write(world.drawn_in(newest))
-        score.write(float(world.game.score), now_ns)
+        score.write(world.game.score, now_ns)
         step.write(world.game.step, now_ns)
         wrong = [*why_not, *world.refused, *([] if rules_file.failure is None else [rules_file.failure])]
         say_what_is_wrong(ctx, f"World runs without part of it: {'; '.join(wrong)}" if wrong else None)

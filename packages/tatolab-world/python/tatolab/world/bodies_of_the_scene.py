@@ -126,11 +126,14 @@ class BodiesOfTheScene:
                 continue
             if body.object.endswith(EACH_UNDER_IT):
                 above = body.object.removesuffix("*")
-                paths = [path for path in prims if path.startswith(above) and "/" not in path[len(above) :]]
+                paths = [
+                    path for path in prims
+                    if path.startswith(above) and "/" not in path[len(above) :] and stage.own_box_of(path) is not None
+                ]
             else:
                 paths = [body.object] if body.object in prims else []
             if not paths:
-                why_not.append(f"the scene has no {body.object}. To fix: set the Body's `object` to one it has")
+                why_not.append(f"the scene draws no {body.object}. To fix: set the Body's `object` to one it has")
             for path in paths:
                 try:
                     found[path] = self._measured(path, body, placed_by.get(path))
@@ -168,6 +171,16 @@ class BodiesOfTheScene:
             path, body, (x, y, z), _quaternion_of(turned), (wide, tall, deep),
             tuple(float(number) for number in before.flat), tuple(float(number) for number in after.flat), placed_by,
         )
+
+
+def differ_in_more_than_their_feel(found: "Sequence[FoundBody]", other: "Sequence[FoundBody]") -> bool:
+    """Whether two findings are of other bodies, or the same ones of another shape or place: more
+    than the mass, friction and bounce a world takes up as it runs."""
+
+    def but_their_feel(bodies: "Sequence[FoundBody]") -> "list[FoundBody]":
+        return [replace(each, body=replace(each.body, mass=1.0, friction=0.0, bounce=0.0)) for each in bodies]
+
+    return but_their_feel(found) != but_their_feel(other)
 
 
 class ObjectsMoved:

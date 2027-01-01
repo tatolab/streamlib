@@ -12,6 +12,7 @@ import traceback
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import CodeType
 from typing import Any
 
 from . import _world_native
@@ -30,6 +31,10 @@ class WorldBody:
         self.path = path
         #: The last part of its path.
         self.name = path.rsplit("/", 1)[1]
+
+    def __deepcopy__(self, memo: Any) -> "WorldBody":
+        """Itself, so the rules' state may hold one when the world is saved."""
+        return self
 
     def __repr__(self) -> str:
         return f"WorldBody({self.path!r})"
@@ -136,7 +141,8 @@ class PlayerAction:
 class SavedWorld:
     """A world as it was, for `GameWorld.restore`."""
 
-    bodies: bytes
+    world: "GameWorld" = field(repr=False)
+    bodies: bytes = field(repr=False)
     state: "dict[str, Any]" = field(repr=False)
     score: float
     randomness: Any = field(repr=False)
@@ -154,12 +160,20 @@ class GameWorld:
         self.dt = 1.0 / steps_per_second
         #: Whatever the rules keep from step to step; a reset empties it.
         self.state: "dict[str, Any]" = {}
-        #: The score, which the World node sends on.
-        self.score = 0.0
+        self._score = 0.0
         #: Chance that falls the same way after each reset.
         self.random = random.Random(0)
         #: What came to touch in the step before.
         self.hits: "list[Hit]" = []
+
+    @property
+    def score(self) -> float:
+        """The score, which the World node sends on."""
+        return self._score
+
+    @score.setter
+    def score(self, score: float) -> None:
+        self._score = float(score)
 
     @property
     def step(self) -> int:
@@ -177,13 +191,20 @@ class GameWorld:
 
     def save(self) -> SavedWorld:
         """The world as it is now, such as at a checkpoint."""
-        return SavedWorld(self._bodies.save(), copy.deepcopy(self.state), self.score, self.random.getstate())
+        return SavedWorld(self, self._bodies.save(), copy.deepcopy(self.state), self.score, self.random.getstate())
 
     def restore(self, saved: SavedWorld) -> None:
-        """Go back to a saved world."""
+        """Go back to what `save` answered since this world started. Raises `ValueError` for a
+        save from before it was reset."""
+        if saved.world is not self:
+            raise ValueError("the save is of the world before it started over")
         self._bodies.restore(saved.bodies)
-        self.state, self.score, self.hits = copy.deepcopy(saved.state), saved.score, []
+        self.state, self.score = copy.deepcopy(saved.state), saved.score
         self.random.setstate(saved.randomness)
+        self.hits = self._hits_of_the_last_step()
+
+    def _hits_of_the_last_step(self) -> "list[Hit]":
+        return [Hit(self.bodies[first], self.bodies[second], impulse) for first, second, impulse in self._bodies.hits()]
 
     def take_step(self, actions: "dict[tuple[str, int], PlayerAction]", rules: "RulesFile | None") -> "list[Hit]":
         """Run the rules, then move and collide the bodies by one step, and say what hit."""
@@ -191,9 +212,7 @@ class GameWorld:
         if rules is not None:
             rules.run("step", self)
         self._bodies.step()
-        self.hits = [
-            Hit(self.bodies[first], self.bodies[second], impulse) for first, second, impulse in self._bodies.hits()
-        ]
+        self.hits = self._hits_of_the_last_step()
         return self.hits
 
 
@@ -205,62 +224,94 @@ class RulesFile:
         self._project = Path(project_directory).resolve()
         self._name = ""
         self._changed_at: "tuple[int, int] | None" = None
+        self._code: "CodeType | None" = None
+        # What the file's own code holds, made anew for each world.
         self._held: "dict[str, Any]" = {}
+        self._started = False
         #: Why the rules do not run, or `None` while they do.
         self.failure: "str | None" = None
 
-    def follow(self, name: str) -> None:
-        """Read the file `name` names by its path inside the project, where it is new or changed."""
+    def follow(self, name: str) -> bool:
+        """Read the file `name` names by its path inside the project, where it is new or changed.
+        Answers whether the world is to start over: for another file, or one whose `start` has not
+        run to its end. An edit of rules that started goes on in the world as it is."""
         name = name.strip()
+        another = name != self._name
+        if another:
+            self._name, self._changed_at = name, None
+            self._read_as(None, None)
         if not name:
-            self._name, self._changed_at, self._held, self.failure = "", None, {}, None
-            return
+            return another
         try:
             path = (self._project / name).resolve()
             if not path.is_relative_to(self._project):
                 raise ValueError(f"the rules {name} are not inside the project")
             status = path.stat()
             changed_at = (status.st_mtime_ns, status.st_size)
-            if name == self._name and changed_at == self._changed_at:
-                return
+            if changed_at == self._changed_at:
+                return another
             text = path.read_text(encoding="utf-8")
         except (OSError, ValueError) as why:
-            self._name, self._changed_at, self._held = name, None, {}
-            self.failure = f"the rules {name} cannot be read: {why}"
-            return
-        self._name, self._changed_at, self.failure = name, changed_at, None
-        held: "dict[str, Any]" = {"__name__": path.stem, "__file__": str(path)}
+            self._changed_at = None
+            self._read_as(None, f"the rules {name} cannot be read: {why}")
+            return another
+        self._changed_at = changed_at
         try:
-            exec(compile(text, str(path), "exec"), held)
-        except Exception as why:  # Whatever the project's own code raises is said, not raised.
+            self._read_as(compile(text, self._file, "exec", dont_inherit=True), None)
+        except (SyntaxError, ValueError) as why:
+            self._read_as(None, None)
             self._failed(why)
-            held = {}
-        if self.failure is None and not any(callable(held.get(each)) for each in ("start", "step")):
-            self.failure = f"the rules {name} hold no `def start(world):` and no `def step(world):`"
-        self._held = held
+            return another
+        if not self._started:
+            return True
+        self._run_the_file()
+        return another
 
     def start(self, world: GameWorld) -> None:
-        """Run the file's `start`, trying again rules that failed in the world before."""
-        if self._held:
-            self.failure = None
+        """Run the file and its `start` for a world that starts, trying again rules that failed
+        in the world before."""
+        self._started = False
+        if self._code is None:
+            return
+        self.failure = None
+        self._run_the_file()
         self.run("start", world)
+        self._started = self.failure is None
 
     def run(self, function: str, world: GameWorld) -> None:
         """Run a function of the file, where it has one and has not failed."""
         rule: "Callable[[GameWorld], Any] | None" = self._held.get(function)
-        if self.failure is not None or not callable(rule):
-            return
+        if self.failure is None and callable(rule):
+            self._guarded(lambda: rule(world))
+
+    @property
+    def _file(self) -> str:
+        return str(self._project / self._name)
+
+    def _read_as(self, code: "CodeType | None", failure: "str | None") -> None:
+        self._code, self._held, self.failure = code, {}, failure
+
+    def _run_the_file(self) -> None:
+        code = self._code
+        assert code is not None
+        held: "dict[str, Any]" = {"__name__": Path(self._name).stem, "__file__": self._file}
+        self._held = held
+        self._guarded(lambda: exec(code, held))
+        if self.failure is None and not any(callable(held.get(each)) for each in ("start", "step")):
+            self.failure = f"the rules {self._name} hold no `def start(world):` and no `def step(world):`"
+
+    def _guarded(self, rule: "Callable[[], Any]") -> None:
+        """Run the project's own code, whatever it raises said and not raised."""
         try:
-            rule(world)
-        except Exception as why:  # Whatever the project's own code raises is said, not raised.
+            rule()
+        except (Exception, SystemExit) as why:
             self._failed(why)
 
-    def _failed(self, why: Exception) -> None:
+    def _failed(self, why: BaseException) -> None:
         if isinstance(why, SyntaxError):
             line = why.lineno
         else:
-            file = str(self._project / self._name)
-            lines = [each.lineno for each in traceback.extract_tb(why.__traceback__) if each.filename == file]
+            lines = [each.lineno for each in traceback.extract_tb(why.__traceback__) if each.filename == self._file]
             line = lines[-1] if lines else None
         where = self._name if line is None else f"{self._name}, line {line}"
         self.failure = f"the rules stopped at {where}: {type(why).__name__}: {why}"

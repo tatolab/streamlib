@@ -75,8 +75,10 @@ impl PyRigidBodies {
         Ok(self.bodies.set_gravity(gravity)?)
     }
 
-    fn remove(&mut self, name: &str) -> PyResult<()> {
-        Ok(self.bodies.remove(name)?)
+    /// Give a body another weight, grip and bounce as it goes on.
+    #[pyo3(signature = (name, *, mass, friction, bounce))]
+    fn retune(&mut self, name: &str, mass: f64, friction: f64, bounce: f64) -> PyResult<()> {
+        Ok(self.bodies.retune(name, mass, friction, bounce)?)
     }
 
     /// Move and collide every body by one step.
@@ -149,7 +151,7 @@ impl PyRigidBodies {
         Ok(PyBytes::new(py, &self.bodies.save()?))
     }
 
-    /// Go back to a saved world. Raises `ValueError` for one that does not read, keeping the
+    /// Go back to a saved world, pulled by the gravity there is now. Raises `ValueError` for one that does not read, keeping the
     /// world there is.
     fn restore(&mut self, saved: &[u8]) -> PyResult<()> {
         Ok(self.bodies.restore(saved)?)

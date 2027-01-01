@@ -5,7 +5,7 @@
 //! from a save exactly.
 
 use _world_native::rigid_bodies::{
-    BodyShape, MovedBy, NewBody, PlacedAt, RigidBodies, WorldRefusal,
+    BodyShape, Hit, MovedBy, NewBody, PlacedAt, RigidBodies, WorldRefusal,
 };
 
 const STEPS_PER_SECOND: u32 = 120;
@@ -92,8 +92,9 @@ fn a_world_goes_on_from_a_save_bit_for_bit() {
         world.step();
     }
     let saved = world.save().unwrap();
-    let mut another = RigidBodies::new(STEPS_PER_SECOND, [0.0; 3]).unwrap();
+    let mut another = a_world_with_a_floor();
     another.restore(&saved).unwrap();
+    assert_eq!(world.hits(), another.hits());
 
     for _ in 0..300 {
         world.push("crate3", [0.4, 0.0, 0.1], None).unwrap();
@@ -203,4 +204,69 @@ fn a_crate_at_rest_rises_once_gravity_is_turned_over() {
     }
     let height = world.placed_at("crate").unwrap().position[1];
     assert!((height - 1.0).abs() < 0.05, "{height}");
+}
+
+#[test]
+fn a_restored_world_is_pulled_by_the_gravity_there_is_now() {
+    let mut world = a_world_with_a_floor();
+    world.add(&a_crate("crate", [0.0, 3.0, 0.0])).unwrap();
+    let saved = world.save().unwrap();
+    world.set_gravity([0.0; 3]).unwrap();
+    world.restore(&saved).unwrap();
+    for _ in 0..STEPS_PER_SECOND {
+        world.step();
+    }
+    assert_eq!(world.placed_at("crate").unwrap().position[1], 3.0);
+}
+
+#[test]
+fn a_body_the_rules_move_hits_a_wall_without_a_push_and_has_no_speed_to_change() {
+    let mut world = RigidBodies::new(STEPS_PER_SECOND, [0.0; 3]).unwrap();
+    let side = BodyShape::Box([1.0; 3]);
+    world
+        .add(&body("paddle", MovedBy::Rules, side, [0.0; 3]))
+        .unwrap();
+    world
+        .add(&body("wall", MovedBy::Nothing, side, [3.0, 0.0, 0.0]))
+        .unwrap();
+    let mut hits = Vec::new();
+    for step in 1..=STEPS_PER_SECOND {
+        let at = PlacedAt {
+            position: [
+                2.5 * f64::from(step) / f64::from(STEPS_PER_SECOND),
+                0.0,
+                0.0,
+            ],
+            turn: UPRIGHT,
+        };
+        world.place("paddle", &at).unwrap();
+        world.step();
+        hits.extend(world.hits().to_vec());
+    }
+    assert_eq!(
+        hits,
+        [Hit {
+            first: "paddle".to_owned(),
+            second: "wall".to_owned(),
+            impulse: 0.0
+        }]
+    );
+    for refused in [
+        world.set_velocity("paddle", [1.0; 3]),
+        world.set_spin("paddle", [1.0; 3]),
+        world.push("wall", [1.0; 3], None),
+    ] {
+        assert!(matches!(refused, Err(WorldRefusal::NotMovedByPhysics(_))));
+    }
+}
+
+#[test]
+fn a_body_given_another_mass_takes_it_up_as_it_goes_on() {
+    let mut world = RigidBodies::new(STEPS_PER_SECOND, [0.0; 3]).unwrap();
+    world.add(&a_crate("crate", [0.0; 3])).unwrap();
+    world.step();
+    world.retune("crate", 4.0, 0.5, 0.0).unwrap();
+    world.step();
+    world.push("crate", [8.0, 0.0, 0.0], None).unwrap();
+    assert!((world.velocity("crate").unwrap()[0] - 2.0).abs() < 1e-5);
 }

@@ -39,8 +39,8 @@ class RigidBodies:
         `capsule` that fills `size`, its middle at `position`, turned by a quaternion's x, y, z, w.
         Raises `ValueError` saying why there can be no such body."""
 
-    def remove(self, name: str) -> None:
-        """Take a body out. Raises `ValueError` for one the world does not have."""
+    def retune(self, name: str, *, mass: float, friction: float, bounce: float) -> None:
+        """Give a body another weight, grip and bounce as it goes on."""
 
     def step(self) -> None:
         """Move and collide every body by one step."""
@@ -65,7 +65,9 @@ class RigidBodies:
     def velocity(self, name: str) -> tuple[float, float, float]:
         """How fast a body moves, a second."""
 
-    def set_velocity(self, name: str, velocity: tuple[float, float, float]) -> None: ...
+    def set_velocity(self, name: str, velocity: tuple[float, float, float]) -> None:
+        """Raises `ValueError` for a body physics does not move, as `set_spin` and `push` do."""
+
     def spin(self, name: str) -> tuple[float, float, float]:
         """How fast a body turns about each axis, in radians a second."""
 
@@ -80,5 +82,5 @@ class RigidBodies:
         """The whole world as it is now, which `restore` goes on from exactly."""
 
     def restore(self, saved: bytes) -> None:
-        """Go back to a saved world. Raises `ValueError` for one that does not read, keeping the
-        world there is."""
+        """Go back to a saved world, pulled by the gravity there is now. Raises `ValueError` for one
+        that does not read, keeping the world there is."""

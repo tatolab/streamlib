@@ -1,9 +1,8 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Two worlds of one comp over the stand-in scene: a steady one whose Box jumps
-every second, and one
-whose rules take far longer than a tick, moving the scene the first passes on."""
+"""Two worlds of one comp over the stand-in scene: a steady one whose Box jumps every second, and
+one whose rules take far longer than a tick, moving the scene the first passes on."""
 
 from pathlib import Path
 
@@ -30,7 +29,9 @@ STALLING_RULES = f"""
 import time
 
 def step(world):
-    time.sleep({SECONDS_A_STALLING_STEP_TAKES})
+    until = time.monotonic() + {SECONDS_A_STALLING_STEP_TAKES}
+    while time.monotonic() < until:
+        pass
 """
 
 

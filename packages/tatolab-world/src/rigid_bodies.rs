@@ -7,9 +7,10 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
 use rapier3d::prelude::{
-    ActiveEvents, ColliderBuilder, ColliderHandle, ColliderSet, CollisionEvent, ContactPair,
-    EventHandler, PhysicsWorld, Pose, Real, RigidBody, RigidBodyBuilder, RigidBodyHandle,
-    RigidBodySet, RigidBodyType, Rotation, SoftBodySet, SoftBodyTearEvent, Vector,
+    ActiveCollisionTypes, ActiveEvents, ColliderBuilder, ColliderHandle, ColliderSet,
+    CollisionEvent, ContactPair, EventHandler, PhysicsWorld, Pose, Real, RigidBody,
+    RigidBodyBuilder, RigidBodyHandle, RigidBodySet, RigidBodyType, Rotation, SoftBodySet,
+    SoftBodyTearEvent, Vector,
 };
 use serde::{Deserialize, Serialize};
 
@@ -26,6 +27,10 @@ pub enum WorldRefusal {
     NotMoreThanZero(&'static str),
     #[error("{0} is below 0")]
     BelowZero(&'static str),
+    #[error("{0:?} is not moved by physics, so it has no speed to change; place it instead")]
+    NotMovedByPhysics(String),
+    #[error("the world cannot be saved: {0}")]
+    NotSaved(String),
     #[error("the saved world does not read: {0}")]
     SaveDoesNotRead(String),
 }
@@ -76,23 +81,32 @@ pub struct NewBody {
 }
 
 /// Two bodies that came to touch in the last step, named in the world's order.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Hit {
     pub first: String,
     pub second: String,
-    /// How hard they pushed each other apart over the step, as a mass times a speed.
+    /// How hard they pushed each other apart over the step, as a mass times a speed: 0 where
+    /// physics moves neither.
     pub impulse: f64,
+}
+
+/// A body the world knows by its name.
+#[derive(Serialize, Deserialize)]
+struct NamedBody {
+    body: RigidBodyHandle,
+    collider: ColliderHandle,
+    /// Where it was a step ago, to draw it between that and where it is.
+    placed_a_step_ago: Pose,
 }
 
 /// The state of a world, which a save holds whole.
 #[derive(Serialize, Deserialize)]
 struct WorldAtAStep {
     physics: PhysicsWorld,
-    body_of_each_name: BTreeMap<String, RigidBodyHandle>,
-    /// Where each body was a step ago, to draw it between that and where it is.
-    placed_a_step_ago: BTreeMap<String, Pose>,
+    bodies_by_name: BTreeMap<String, NamedBody>,
     /// Each pair of bodies that has come to touch and not yet pushed.
     touching_without_a_push: Vec<(ColliderHandle, ColliderHandle)>,
+    hits_of_the_last_step: Vec<Hit>,
     steps_taken: u64,
 }
 
@@ -100,7 +114,6 @@ struct WorldAtAStep {
 /// state on every machine, however many steps are taken at once.
 pub struct RigidBodies {
     now: WorldAtAStep,
-    hits_of_the_last_step: Vec<Hit>,
 }
 
 /// The pairs of colliders that started to touch, in the order Rapier finds them.
@@ -148,12 +161,11 @@ impl RigidBodies {
         Ok(Self {
             now: WorldAtAStep {
                 physics,
-                body_of_each_name: BTreeMap::new(),
-                placed_a_step_ago: BTreeMap::new(),
+                bodies_by_name: BTreeMap::new(),
                 touching_without_a_push: Vec::new(),
+                hits_of_the_last_step: Vec::new(),
                 steps_taken: 0,
             },
-            hits_of_the_last_step: Vec::new(),
         })
     }
 
@@ -167,7 +179,7 @@ impl RigidBodies {
     }
 
     pub fn add(&mut self, body: &NewBody) -> Result<(), WorldRefusal> {
-        if self.now.body_of_each_name.contains_key(&body.name) {
+        if self.now.bodies_by_name.contains_key(&body.name) {
             return Err(WorldRefusal::BodyNamedTwice(body.name.clone()));
         }
         let at = pose_of(&body.at)?;
@@ -181,27 +193,53 @@ impl RigidBodies {
             .mass(more_than_zero("`mass`", body.mass)?)
             .friction(zero_or_more("`friction`", body.friction)?)
             .restitution(zero_or_more("`bounce`", body.bounce)?)
+            // One the rules move also hits what stands still and others the rules move.
+            .active_collision_types(
+                ActiveCollisionTypes::default()
+                    | ActiveCollisionTypes::KINEMATIC_FIXED
+                    | ActiveCollisionTypes::KINEMATIC_KINEMATIC,
+            )
             .active_events(ActiveEvents::COLLISION_EVENTS);
-        let (handle, _) = self.now.physics.insert(builder.pose(at), collider);
-        self.now.body_of_each_name.insert(body.name.clone(), handle);
-        self.now.placed_a_step_ago.insert(body.name.clone(), at);
+        let (handle, collider) = self.now.physics.insert(builder.pose(at), collider);
+        let named = NamedBody {
+            body: handle,
+            collider,
+            placed_a_step_ago: at,
+        };
+        self.now.bodies_by_name.insert(body.name.clone(), named);
         Ok(())
     }
 
-    pub fn remove(&mut self, name: &str) -> Result<(), WorldRefusal> {
-        let handle = self.handle_of(name)?;
-        self.now.physics.remove_body(handle);
-        self.now.body_of_each_name.remove(name);
-        self.now.placed_a_step_ago.remove(name);
+    /// Give a body another weight, grip and bounce as it goes on.
+    pub fn retune(
+        &mut self,
+        name: &str,
+        mass: f64,
+        friction: f64,
+        bounce: f64,
+    ) -> Result<(), WorldRefusal> {
+        let mass = more_than_zero("`mass`", mass)?;
+        let friction = zero_or_more("`friction`", friction)?;
+        let bounce = zero_or_more("`bounce`", bounce)?;
+        let handle = self.named(name)?.collider;
+        let collider = self
+            .now
+            .physics
+            .colliders
+            .get_mut(handle)
+            .ok_or_else(|| WorldRefusal::NoSuchBody(name.to_owned()))?;
+        collider.set_mass(mass);
+        collider.set_friction(friction);
+        collider.set_restitution(bounce);
         Ok(())
     }
 
     /// Move and collide every body by one step.
     pub fn step(&mut self) {
         let now = &mut self.now;
-        for (name, handle) in &now.body_of_each_name {
-            if let Some(body) = now.physics.bodies.get(*handle) {
-                now.placed_a_step_ago.insert(name.clone(), *body.position());
+        for named in now.bodies_by_name.values_mut() {
+            if let Some(body) = now.physics.bodies.get(named.body) {
+                named.placed_a_step_ago = *body.position();
             }
         }
         let started = PairsThatStartedToTouch::default();
@@ -213,18 +251,25 @@ impl RigidBodies {
     }
 
     /// Each pair touching for the first time is a hit once it pushes: Rapier finds a pair a
-    /// little before its bodies meet.
+    /// little before its bodies meet. Where physics moves neither they only touch.
     fn take_up_the_hits(&mut self) {
         let now = &mut self.now;
+        now.hits_of_the_last_step.clear();
+        if now.touching_without_a_push.is_empty() {
+            return;
+        }
         let physics = &now.physics;
         let name_of_each_body: HashMap<RigidBodyHandle, &String> = now
-            .body_of_each_name
+            .bodies_by_name
             .iter()
-            .map(|(name, handle)| (*handle, name))
+            .map(|(name, named)| (named.body, name))
             .collect();
-        let name_of = |collider: ColliderHandle| {
-            let body = physics.colliders.get(collider)?.parent()?;
-            name_of_each_body.get(&body).copied()
+        let body_of = |collider: ColliderHandle| physics.colliders.get(collider)?.parent();
+        let name_of = |collider| name_of_each_body.get(&body_of(collider)?).copied();
+        let moved_by_physics = |collider| {
+            body_of(collider)
+                .and_then(|body| physics.bodies.get(body))
+                .is_some_and(RigidBody::is_dynamic)
         };
         let mut hits = Vec::new();
         now.touching_without_a_push.retain(|&(first, second)| {
@@ -235,7 +280,7 @@ impl RigidBodies {
                 return false;
             }
             let impulse = f64::from(pair.total_impulse_magnitude());
-            if impulse <= 0.0 {
+            if impulse <= 0.0 && (moved_by_physics(first) || moved_by_physics(second)) {
                 return true;
             }
             if let (Some(one), Some(other)) = (name_of(first), name_of(second)) {
@@ -253,12 +298,12 @@ impl RigidBodies {
             false
         });
         hits.sort_by(|one, other| (&one.first, &one.second).cmp(&(&other.first, &other.second)));
-        self.hits_of_the_last_step = hits;
+        now.hits_of_the_last_step = hits;
     }
 
     /// The pairs that came to touch in the last step, in the order of their names.
     pub fn hits(&self) -> &[Hit] {
-        &self.hits_of_the_last_step
+        &self.now.hits_of_the_last_step
     }
 
     pub fn steps_taken(&self) -> u64 {
@@ -273,11 +318,11 @@ impl RigidBodies {
     pub fn placed_between_steps(&self, fraction: f64) -> Vec<(String, PlacedAt)> {
         let fraction = fraction.clamp(0.0, 1.0) as Real;
         self.now
-            .body_of_each_name
+            .bodies_by_name
             .iter()
-            .filter_map(|(name, handle)| {
-                let now = self.now.physics.bodies.get(*handle)?.position();
-                let before = self.now.placed_a_step_ago.get(name).unwrap_or(now);
+            .filter_map(|(name, named)| {
+                let now = self.now.physics.bodies.get(named.body)?.position();
+                let before = &named.placed_a_step_ago;
                 let between = Pose::from_parts(
                     before.translation.lerp(now.translation, fraction),
                     before.rotation.slerp(now.rotation, fraction),
@@ -297,7 +342,9 @@ impl RigidBodies {
             return Ok(());
         }
         body.set_position(at, true);
-        self.now.placed_a_step_ago.insert(name.to_owned(), at);
+        if let Some(named) = self.now.bodies_by_name.get_mut(name) {
+            named.placed_a_step_ago = at;
+        }
         Ok(())
     }
 
@@ -308,7 +355,7 @@ impl RigidBodies {
 
     pub fn set_velocity(&mut self, name: &str, velocity: [f64; 3]) -> Result<(), WorldRefusal> {
         let velocity = finite_vector("the velocity", velocity)?;
-        self.body_mut(name)?.set_linvel(velocity, true);
+        self.body_moved_by_physics(name)?.set_linvel(velocity, true);
         Ok(())
     }
 
@@ -319,7 +366,7 @@ impl RigidBodies {
 
     pub fn set_spin(&mut self, name: &str, spin: [f64; 3]) -> Result<(), WorldRefusal> {
         let spin = finite_vector("the spin", spin)?;
-        self.body_mut(name)?.set_angvel(spin, true);
+        self.body_moved_by_physics(name)?.set_angvel(spin, true);
         Ok(())
     }
 
@@ -335,7 +382,7 @@ impl RigidBodies {
         let at = at
             .map(|at| finite_vector("where the push is", at))
             .transpose()?;
-        let body = self.body_mut(name)?;
+        let body = self.body_moved_by_physics(name)?;
         match at {
             Some(at) => body.apply_impulse_at_point(impulse, at, true),
             None => body.apply_impulse(impulse, true),
@@ -346,27 +393,30 @@ impl RigidBodies {
     /// The whole world as it is now, which [`Self::restore`] goes on from exactly.
     pub fn save(&self) -> Result<Vec<u8>, WorldRefusal> {
         postcard::to_stdvec(&self.now)
-            .map_err(|failure| WorldRefusal::SaveDoesNotRead(failure.to_string()))
+            .map_err(|failure| WorldRefusal::NotSaved(failure.to_string()))
     }
 
-    /// Go back to a saved world, keeping the one there is where `saved` does not read.
+    /// Go back to a saved world, pulled by the gravity there is now, and keep the world there is
+    /// where `saved` does not read.
     pub fn restore(&mut self, saved: &[u8]) -> Result<(), WorldRefusal> {
+        let gravity = self.now.physics.gravity;
         self.now = postcard::from_bytes(saved)
             .map_err(|failure| WorldRefusal::SaveDoesNotRead(failure.to_string()))?;
-        self.hits_of_the_last_step.clear();
+        if self.now.physics.gravity != gravity {
+            self.set_gravity(numbers_of(gravity))?;
+        }
         Ok(())
     }
 
-    fn handle_of(&self, name: &str) -> Result<RigidBodyHandle, WorldRefusal> {
+    fn named(&self, name: &str) -> Result<&NamedBody, WorldRefusal> {
         self.now
-            .body_of_each_name
+            .bodies_by_name
             .get(name)
-            .copied()
             .ok_or_else(|| WorldRefusal::NoSuchBody(name.to_owned()))
     }
 
     fn body(&self, name: &str) -> Result<&RigidBody, WorldRefusal> {
-        let handle = self.handle_of(name)?;
+        let handle = self.named(name)?.body;
         self.now
             .physics
             .bodies
@@ -375,12 +425,21 @@ impl RigidBodies {
     }
 
     fn body_mut(&mut self, name: &str) -> Result<&mut RigidBody, WorldRefusal> {
-        let handle = self.handle_of(name)?;
+        let handle = self.named(name)?.body;
         self.now
             .physics
             .bodies
             .get_mut(handle)
             .ok_or_else(|| WorldRefusal::NoSuchBody(name.to_owned()))
+    }
+
+    fn body_moved_by_physics(&mut self, name: &str) -> Result<&mut RigidBody, WorldRefusal> {
+        let body = self.body_mut(name)?;
+        if body.is_dynamic() {
+            Ok(body)
+        } else {
+            Err(WorldRefusal::NotMovedByPhysics(name.to_owned()))
+        }
     }
 }
 
