@@ -45,8 +45,8 @@ use crate::core::compiler::compiler_ops::unlinked_input_values_delivery::deliver
 use crate::core::compiler::compiler_transaction::CompilerTransactionHandle;
 use crate::core::compiler::node_thread_shutdown::{
     AbandonedNodeThreadStillRunning, DescriptionOfTheAbandonedNodeThreads, NodeDisplayNameAndId,
-    NodeThreadJoinBudgets, NodeThreadsAProjectAbandoned,
-    remove_nodes_signaling_every_thread_before_joining_any,
+    NodeThreadJoinBudgets, NodeThreadsAProjectAbandoned, NodesSignaledToLeave,
+    join_and_drop_the_nodes_signaled, signal_nodes_to_leave,
     stop_node_threads_signaling_every_thread_before_joining_any,
     the_abandoned_node_threads_still_running,
 };
@@ -223,6 +223,7 @@ impl Compiler {
             })
             .collect();
         let mut result = CompileResult::default();
+        let mut nodes_signaled_to_leave = NodesSignaledToLeave::default();
         let compiled = Self::compile_counting_into(
             Arc::clone(&graph_arc),
             operations,
@@ -230,7 +231,31 @@ impl Compiler {
             abandoned_node_threads,
             turn_of_each_telling,
             &mut result,
+            &mut nodes_signaled_to_leave,
         );
+        // Joined however the compile ended, so the nodes leaving never hold up those taking
+        // their place.
+        let left = join_and_drop_the_nodes_signaled(
+            &graph_arc,
+            runtime_ctx.loaded_project_identity(),
+            nodes_signaled_to_leave,
+            NodeThreadJoinBudgets::ENGINE_CHOSEN,
+            || runtime_ctx.this_projects_shutdown_escalation().is_forced(),
+            runtime_ctx.this_projects_teardown_progress_note(),
+            abandoned_node_threads,
+        );
+        if let (Err(_), Err(not_dropped)) = (&compiled, &left) {
+            tracing::error!("a node the failed compile removed stays: {not_dropped}");
+        }
+        let compiled = compiled.and_then(|abandoned_restarting| {
+            let abandoned = [left?, abandoned_restarting].concat();
+            if abandoned.is_empty() {
+                return Ok(());
+            }
+            Err(Error::Runtime(
+                DescriptionOfTheAbandonedNodeThreads(&abandoned).to_string(),
+            ))
+        });
         if !readers_awaiting_a_promotion.is_empty() {
             let outcome = compiled.as_ref().copied().map_err(ToString::to_string);
             let graph = graph_arc.read();
@@ -263,7 +288,8 @@ impl Compiler {
         abandoned_node_threads: &Mutex<Vec<AbandonedNodeThreadStillRunning>>,
         turn_of_each_telling: &OneTellingOfThePlacesOnTheBeatAtATime,
         result: &mut CompileResult,
-    ) -> Result<()> {
+        nodes_signaled_to_leave: &mut NodesSignaledToLeave,
+    ) -> Result<Vec<NodeDisplayNameAndId>> {
         let the_project_the_compile_belongs_to = runtime_ctx.loaded_project_identity();
         // =====================================================================
         // 1. Validate and categorize operations
@@ -352,7 +378,7 @@ impl Compiler {
         // Early return if nothing to do
         if plan.is_empty() {
             tracing::debug!("No changes to compile");
-            return Ok(());
+            return Ok(Vec::new());
         }
 
         tracing::info!(
@@ -376,51 +402,38 @@ impl Compiler {
             &plan,
         )?;
 
-        let abandoned_in_this_compile: Vec<NodeDisplayNameAndId> =
-            if !plan.links_to_remove.is_empty() || !plan.nodes_to_remove.is_empty() {
-                tracing::debug!(
-                    "[commit] Removing {} nodes, {} links",
-                    plan.nodes_to_remove.len(),
-                    plan.links_to_remove.len()
-                );
+        if !plan.links_to_remove.is_empty() || !plan.nodes_to_remove.is_empty() {
+            tracing::debug!(
+                "[commit] Removing {} nodes, {} links",
+                plan.nodes_to_remove.len(),
+                plan.links_to_remove.len()
+            );
 
-                for link_id in &plan.links_to_remove {
-                    if unwire_and_remove_a_link(
-                        &graph_arc,
-                        link_id,
-                        the_project_the_compile_belongs_to,
-                    )? {
-                        result.links_unwired += 1;
-                    }
-                }
-
-                let abandoned_by_this_removal =
-                    remove_nodes_signaling_every_thread_before_joining_any(
-                        &graph_arc,
-                        the_project_the_compile_belongs_to,
-                        &plan.nodes_to_remove,
-                        NodeThreadJoinBudgets::ENGINE_CHOSEN,
-                        || runtime_ctx.this_projects_shutdown_escalation().is_forced(),
-                        runtime_ctx.this_projects_teardown_progress_note(),
-                        abandoned_node_threads,
-                    )?;
-                result.nodes_removed += plan.nodes_to_remove.len();
-                abandoned_by_this_removal
-            } else {
-                Vec::new()
-            };
-
-        let abandoned_in_this_compile = [
-            abandoned_in_this_compile,
-            stop_each_node_restarted(
+            *nodes_signaled_to_leave = signal_nodes_to_leave(
                 &graph_arc,
-                runtime_ctx,
-                abandoned_node_threads,
-                &nodes_restarted,
-                &mut plan,
-            )?,
-        ]
-        .concat();
+                the_project_the_compile_belongs_to,
+                &plan.nodes_to_remove,
+            );
+            for link_id in &plan.links_to_remove {
+                if unwire_and_remove_a_link(
+                    &graph_arc,
+                    link_id,
+                    the_project_the_compile_belongs_to,
+                )? {
+                    result.links_unwired += 1;
+                }
+            }
+
+            result.nodes_removed += plan.nodes_to_remove.len();
+        }
+
+        let abandoned_in_this_compile = stop_each_node_restarted(
+            &graph_arc,
+            runtime_ctx,
+            abandoned_node_threads,
+            &nodes_restarted,
+            &mut plan,
+        )?;
 
         // =====================================================================
         // 3. Phase 1: PREPARE - Attach infrastructure components
@@ -494,6 +507,20 @@ impl Compiler {
                 result.nodes_created += 1;
             }
             tracing::debug!("[{}] Completed", CompilePhase::Prepare);
+        }
+
+        if !nodes_signaled_to_leave.is_empty() {
+            let graph = graph_arc.read();
+            for node in nodes_to_build
+                .iter()
+                .filter_map(|node_run_id| graph.traversal().v(node_run_id).first())
+            {
+                if let Some(state) = node.get::<StateComponent>() {
+                    state
+                        .clone_inner()
+                        .note_that_it_sets_up_beside_a_node_leaving();
+                }
+            }
         }
 
         if !nodes_to_build.is_empty() {
@@ -607,12 +634,7 @@ impl Compiler {
             .publish_on_this_projects_topic(RuntimeEvent::CompilerDidCompile);
         tracing::info!("Compile complete: {}", result);
 
-        if !abandoned_in_this_compile.is_empty() {
-            return Err(Error::Runtime(
-                DescriptionOfTheAbandonedNodeThreads(&abandoned_in_this_compile).to_string(),
-            ));
-        }
-        Ok(())
+        Ok(abandoned_in_this_compile)
     }
 }
 

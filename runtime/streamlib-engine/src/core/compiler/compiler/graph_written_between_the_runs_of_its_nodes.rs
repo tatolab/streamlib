@@ -13,6 +13,7 @@ use parking_lot::{Mutex, RwLock, RwLockWriteGuard};
 use super::{HowALinkIsWired, how_a_link_is_wired};
 use crate::core::NodeRunId;
 use crate::core::compiler::compiler_ops::function_node_island::the_sources_of_the_links_an_island_link_reads;
+use crate::core::compiler::compiler_ops::leaves_with_the_ends_of_its_links;
 use crate::core::graph::{
     Graph, GraphNodeWithComponents, LinkUniqueId, NodeInstanceComponent,
     OutOfProcessLinkWiringComponent,
@@ -48,6 +49,7 @@ fn a_node_running_among(graph: &Graph, node_ids: &[NodeRunId]) -> Option<Arc<Mut
         .iter()
         .filter_map(|node_id| graph.traversal().v(node_id).first())
         .filter(|node| !node.has::<OutOfProcessLinkWiringComponent>())
+        .filter(|node| !leaves_with_the_ends_of_its_links(graph, &node.id))
         .filter_map(|node| node.get::<NodeInstanceComponent>())
         .find(|built| built.0.try_lock().is_none())
         .map(|built| Arc::clone(&built.0))

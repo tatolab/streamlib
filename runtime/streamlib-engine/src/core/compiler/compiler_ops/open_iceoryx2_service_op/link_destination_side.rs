@@ -24,8 +24,8 @@ use super::{
     OpenedSourceSideOfALink, RoomForAWindowedReaderTheSourcesGraphCannotSee,
     audio_windowing_declared_by_input_port_of, delivery_resolution_of_input_port,
     destination_max_notifiers, get_single_node, insert_loss_counts_on_graph_node_once,
-    node_class_import_path_of, node_to_reclaim_from, notify_service_name_for,
-    out_of_process_link_wiring_of, publish_loss_counts_on_graph_node,
+    leaves_with_the_ends_of_its_links, node_class_import_path_of, node_to_reclaim_from,
+    notify_service_name_for, out_of_process_link_wiring_of, publish_loss_counts_on_graph_node,
     refuse_a_second_inbound_link_into_a_windowed_port, subscriber_ring_depth_of_input_port,
 };
 
@@ -232,6 +232,8 @@ pub(crate) fn release_the_destination_side_of_a_link(
             dest_port,
             link_id.as_str(),
         );
+    } else if leaves_with_the_ends_of_its_links(graph, dest_proc_id) {
+        tracing::debug!(dest = %dest_proc_id, "The reader leaves, and its end of the link with it");
     } else if let Some(dest_node) = node_to_reclaim_from(graph, dest_proc_id) {
         let dest_guard = dest_node.lock();
         if let Some(input_inner) = dest_guard.iceoryx2_input_mailboxes_inner() {
