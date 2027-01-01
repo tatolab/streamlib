@@ -30,6 +30,19 @@ still, seen from its near end.
 `looks/` holds three film looks for `color_grade`'s `look`: `neon_noir`, which the comp starts with,
 `tungsten_night` and `future_print`. `looks/film_looks.py` makes them.
 
+## Play it with a controller
+
+Any MIDI controller moves it, and so does any program that sends OSC, such as TouchOSC, once OSC is turned
+on in Perform's Controls. Change or remove each there, or right-click an input to learn another.
+
+| MIDI | OSC, 0 to 1 | What it moves |
+| --- | --- | --- |
+| CC 1, channel 1 | `/street/rain` | How much the rain hides |
+| CC 2, channel 1 | `/street/haze` | The haze over the road |
+| CC 3, channel 1 | `/street/exposure` | The exposure |
+| CC 4, channel 1 | `/street/look` | How strong the film look is |
+| Note 36, channel 10 | | Each press holds the street still, or plays it again |
+
 ## The scene
 
 `scenes/neon_street.usda` is in meters with Y up. `scenes/build_street.py` writes it, its textures and
