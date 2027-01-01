@@ -70,11 +70,11 @@ impl TickOfAnEpoch {
 }
 
 /// The row of the node of `row`, of the one that finishes last when `None`, and its pictures in the
-/// order they were finished; `None` when no node ran. Refused for a row that is no node's.
+/// order they were finished; neither when no node ran. Refused for a row that is no node's.
 pub(super) fn pictures_in_order(
     recording: &RecordingInMemory,
     row: Option<u32>,
-) -> Result<Option<(u32, Vec<PictureFinished>)>> {
+) -> Result<(Option<u32>, Vec<PictureFinished>)> {
     if let Some(row) = row
         && recording.rows.get(row as usize).map(|row| row.kind) != Some(KindOfARecordedRow::Node)
     {
@@ -83,19 +83,15 @@ pub(super) fn pictures_in_order(
         )));
     }
     let passes_of_each_node = passes_of_each_node(recording);
-    Ok(row
-        .or_else(|| node_that_finishes_last(recording, &passes_of_each_node))
-        .map(|row| {
-            (
-                row,
-                pictures_of_the_node(recording, row, &passes_of_each_node),
-            )
-        }))
+    let row = row.or_else(|| node_that_finishes_last(recording, &passes_of_each_node));
+    let pictures = row.map_or_else(Vec::new, |row| {
+        pictures_of_the_node(recording, row, &passes_of_each_node)
+    });
+    Ok((row, pictures))
 }
 
 fn pictures_in(recording: &RecordingInMemory, row: Option<u32>) -> Result<PicturesOfARecording> {
-    let (row, pictures) = pictures_in_order(recording, row)?
-        .map_or((None, Vec::new()), |(row, pictures)| (Some(row), pictures));
+    let (row, pictures) = pictures_in_order(recording, row)?;
     if pictures.len() > MOST_ANSWERED {
         return Err(Error::Configuration(format!(
             "the node finished more than {MOST_ANSWERED} pictures; read a stretch of it instead"

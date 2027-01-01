@@ -4,9 +4,14 @@
 use super::*;
 use crate::core::performance_recording::finished_engine_work::EngineWork;
 use crate::core::performance_recording::finished_events_awaiting_their_file::FinishedEventOfARecording;
+use crate::core::performance_recording::finished_graphics_passes::QueueARecordedPassRanOn;
+use crate::core::performance_recording::finished_node_run::{
+    TickOfARecordedRun, WhatARecordedTickCounts,
+};
 use crate::core::performance_recording::recording_read_into_memory::tests::{
     a_recording_of, a_run, beat, engine_work, passes_of,
 };
+use streamlib_runtime_client_contract::local_api_wire_contract::WhatARecordedTickCountsOnTheWire;
 
 /// A node that finishes a picture every 100 ns on ticks 0 to 7, but for that of tick 4, which a
 /// shader compile holds up to 180 ns after the one before, and the next, 20 ns after it.
@@ -107,4 +112,114 @@ fn a_recording_of_no_node_has_no_late_picture_and_a_row_of_no_node_is_refused() 
     let answered = late_pictures_in(&nothing, None, None, 20).unwrap();
     assert_eq!((answered.row, answered.late_picture_count), (None, 0));
     assert!(late_pictures_in(&nothing, Some(0), None, 20).is_err());
+}
+
+/// `event`, its passes on the compute queue.
+fn on_the_compute_queue(event: FinishedEventOfARecording) -> FinishedEventOfARecording {
+    let FinishedEventOfARecording::GraphicsPasses(mut passes) = event else {
+        unreachable!("passes are made");
+    };
+    passes.queue = QueueARecordedPassRanOn::Compute;
+    FinishedEventOfARecording::GraphicsPasses(passes)
+}
+
+/// A run of the first node from `from_ns` to `to_ns` its thread spent `processor_time_ns` in.
+fn a_run_that_took(
+    processor_time_ns: u64,
+    (from_ns, to_ns): (u64, u64),
+) -> FinishedEventOfARecording {
+    let FinishedEventOfARecording::NodeRun(mut run) = a_run(0, beat(1), from_ns, to_ns) else {
+        unreachable!("a run is made");
+    };
+    run.measured.thread_processor_time_ns = Some(processor_time_ns);
+    FinishedEventOfARecording::NodeRun(run)
+}
+
+#[test]
+fn waits_every_queue_and_the_processor_time_of_the_gap_are_told() {
+    let events = [
+        a_run_that_took(3, (0, 5)),
+        passes_of(0, beat(0), &[(10, 10)]),
+        // Half of it before the gap, which is from 20 to 200.
+        engine_work(EngineWork::WaitOnTheGraphicsCard, 10, 20),
+        a_run_that_took(7, (15, 90)),
+        a_run_that_took(4, (100, 150)),
+        passes_of(0, beat(1), &[(100, 30), (180, 20)]),
+        on_the_compute_queue(passes_of(0, beat(1), &[(120, 20)])),
+        a_run_that_took(50, (190, 210)),
+    ];
+    let recording = a_recording_of(&events, 300);
+    let answered = late_pictures_in(&recording, None, Some(100), 20).unwrap();
+    let late = &answered.late_pictures[0];
+    assert_eq!((late.finished_after_ns, late.gap_ns), (200, 180));
+    assert_eq!(late.waited_on_the_graphics_card_for_ns, 10);
+    assert_eq!(late.graphics_card_ran_passes_for_ns, 40 + 20);
+    assert_eq!(late.nodes_ran_for_ns, 70 + 50 + 10);
+    assert_eq!(late.processor_time_of_the_runs_that_ended_ns, Some(7 + 4));
+}
+
+#[test]
+fn a_node_asked_for_by_its_row_is_late_on_its_own_interval() {
+    let on_its_interval = |index, beat_epoch| {
+        Some(TickOfARecordedRun {
+            index,
+            counts: WhatARecordedTickCounts::AnIntervalOfItsOwn,
+            beat_epoch,
+        })
+    };
+    let events = [
+        a_run(0, beat(0), 0, 5),
+        passes_of(0, beat(0), &[(5, 5)]),
+        a_run(1, on_its_interval(0, 2), 0, 20),
+        a_run(1, on_its_interval(1, 2), 30, 40),
+        a_run(1, on_its_interval(1, 3), 90, 140),
+    ];
+    let recording = a_recording_of(&events, 300);
+    let row = recording
+        .rows
+        .iter()
+        .position(|row| row.name == "stage/node 1")
+        .unwrap() as u32;
+    let answered = late_pictures_in(&recording, Some(row), Some(50), 20).unwrap();
+    assert_eq!(
+        (
+            answered.row,
+            answered.node.as_deref(),
+            answered.picture_count
+        ),
+        (Some(row), Some("stage/node 1"), 3)
+    );
+    let late = &answered.late_pictures[0];
+    assert_eq!((late.tick, late.beat_epoch), (Some(1), Some(3)));
+    assert_eq!(
+        late.tick_counts,
+        Some(WhatARecordedTickCountsOnTheWire::Interval)
+    );
+    assert_eq!(late.its_tick_began_after_ns, None);
+    assert_eq!(late.processor_time_of_the_runs_that_ended_ns, None);
+}
+
+#[test]
+fn no_more_than_the_few_that_ran_the_longest_are_named() {
+    let mut events = vec![
+        a_run(0, beat(0), 0, 1),
+        passes_of(0, beat(0), &[(1, 9)]),
+        a_run(0, beat(1), 900, 901),
+        passes_of(0, beat(1), &[(901, 9)]),
+    ];
+    events.extend((0..20_u64).map(|nth| {
+        engine_work(
+            EngineWork::ShaderCompile(format!("shader {nth}")),
+            20 + nth * 30,
+            10 + nth,
+        )
+    }));
+    let recording = a_recording_of(&events, 1_000);
+    let answered = late_pictures_in(&recording, None, Some(50), 20).unwrap();
+    let ran = &answered.late_pictures[0].ran_the_longest;
+    assert_eq!(ran.len(), MOST_OF_WHAT_RAN);
+    assert_eq!(
+        (ran[0].name.as_str(), ran[0].lasted_ns_in_all),
+        ("shader 19", 29)
+    );
 }

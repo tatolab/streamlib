@@ -309,7 +309,8 @@ pub struct TotalRecordedBlocksToolResult {
 }
 
 /// What ran between a late picture and the one before it: a node's runs, one of its passes on the
-/// graphics card, its waits for the card, or one of its shader compiles.
+/// graphics card, its waits for the card, one of its shader compiles, or a step its code marks outside
+/// of its runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct RanBeforeALatePicture {
@@ -330,7 +331,7 @@ pub struct RanBeforeALatePicture {
 
 /// A picture of a recording that came late after the one before, and what was running in the gap:
 /// from that one being finished to its own being. The times are of what ran at the same time, so
-/// they add up to more than the gap, and one picture's work may begin before the gap does.
+/// they can add up to more than the gap, and one picture's work may begin before the gap does.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct LatePictureOfARecording {
@@ -352,13 +353,18 @@ pub struct LatePictureOfARecording {
     pub its_tick_began_after_ns: Option<u64>,
     /// How much of the gap at least one node was running for.
     pub nodes_ran_for_ns: u64,
+    /// The processor time the nodes' threads spent in the runs that ended in the gap, each run whole;
+    /// absent where none of them says, as on Windows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub processor_time_of_the_runs_that_ended_ns: Option<u64>,
     /// How much of it the graphics card was running passes of the project for, on any queue.
     pub graphics_card_ran_passes_for_ns: u64,
     /// How much of it a thread was waiting on the graphics card for.
     pub waited_on_the_graphics_card_for_ns: u64,
     /// How much of it a shader was being compiled for.
     pub shaders_compiled_for_ns: u64,
-    /// What ran the longest in the gap, the longest first, and nothing that ran inside of another.
+    /// What ran the longest in the gap, the longest first; the steps inside of a node's runs are left
+    /// out.
     pub ran_the_longest: Vec<RanBeforeALatePicture>,
 }
 

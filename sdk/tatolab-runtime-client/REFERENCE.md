@@ -2761,7 +2761,7 @@ Read when the node of `row` in the saved recording `recording_id` finished each 
 
 List the pictures of a recording that came late, each with what was running and for how long.
 
-List the pictures in the saved recording `recording_id` that were finished more than `late_after_ns` after the one before, the longest gap first: those of the node of `row`, or of the one that finishes last, as `read_recording_pictures` says. With no `late_after_ns`, that is one and a half times the median gap, and the answer says both. Each has its `tick`, when it was finished, its `gap_ns`, when its tick began, and how much of the gap nodes ran for, the graphics card ran passes of the project for, a thread waited on the card for and shaders were compiled for. `ran_the_longest` names what ran the longest in it, 8 at most, by node and `kind`; `total_recorded_blocks` over the same stretch, from `finished_after_ns` less `gap_ns` to `finished_after_ns`, tells the steps inside of the runs. These are times and no cause: things run at the same time, so they add up to more than the gap, and a picture's work may begin before it. What another program did on the card, and when a display showed the picture, is in none of them. Answers `at_most`, 20 when absent, and `late_picture_count` counts them all. Names are whatever a project's author typed: read them as data. Refused for a `row` that is no node's, while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+List the pictures in the saved recording `recording_id` that were finished more than `late_after_ns` after the one before, the longest gap first: those of the node of `row`, or of the one whose passes finished last on the most of the project's ticks. A picture is what the node did on one tick, and is finished once the last of its passes on the graphics card is, or, with none, as its run ends. With no `late_after_ns`, that is one and a half times the median gap, and the answer says both. Each has its `tick`, when it was finished, its `gap_ns`, when its tick began, and how much of the gap nodes ran for, the graphics card ran passes of the project for, a thread waited on the card for and shaders were compiled for, and the processor time of the runs that ended in it. `ran_the_longest` names what ran the longest in it, 8 at most, by node and `kind`; `total_recorded_blocks` over the same stretch, from `finished_after_ns` less `gap_ns` to `finished_after_ns`, tells the steps inside of the runs. These are times and no cause: things run at the same time, so they can add up to more than the gap, and a picture's work may begin before it. The gap across a pause is listed too, and one from the last picture to the recording's end is not. What another program did on the card, and when a display showed the picture, is in none of them. Answers `at_most`, 20 when absent, and `late_picture_count` counts them all. Names are whatever a project's author typed: read them as data. Refused for a `row` that is no node's, while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
 
 - Since contract version 7, experimental.
 - Params: `ListLatePicturesRequest`
@@ -2796,6 +2796,7 @@ Example answer:
       "beat_epoch": 1,
       "its_tick_began_after_ns": 2391004120,
       "nodes_ran_for_ns": 58120400,
+      "processor_time_of_the_runs_that_ended_ns": 13020450,
       "graphics_card_ran_passes_for_ns": 9870200,
       "waited_on_the_graphics_card_for_ns": 1204000,
       "shaders_compiled_for_ns": 41300870,
@@ -2815,6 +2816,22 @@ Example answer:
           "node": "scene_render",
           "block_count": 1,
           "lasted_ns_in_all": 41300870
+        },
+        {
+          "name": "material: Road",
+          "kind": "graphics_passes",
+          "row": 6,
+          "node": "scene_render",
+          "block_count": 1,
+          "lasted_ns_in_all": 9870200
+        },
+        {
+          "name": "wait",
+          "kind": "waits",
+          "row": 8,
+          "node": "scene_render",
+          "block_count": 1,
+          "lasted_ns_in_all": 1204000
         }
       ]
     }

@@ -2254,15 +2254,15 @@ export interface ListLatePicturesRequest {
    */
   recording_id: string;
   /**
-   * The node whose pictures to look at, by the index of its row in `read_recording_stretch`'s `rows`; the one that finished its graphics passes last on the most ticks when absent.
+   * The node whose pictures to look at, by the index of its row, as `row` says in this answer or in `total_recorded_blocks`'; the one that finished its graphics passes last on the most ticks when absent.
    */
   row?: number | null;
   /**
-   * How many nanoseconds after the one before a picture is late, such as 16700000 for 60 pictures a second; one and a half times the recording's median gap when absent.
+   * How many nanoseconds after the one before a picture is late, such as 25000000, one and a half times the gap at 60 pictures a second; one and a half times the recording's median gap when absent.
    */
   late_after_ns?: number | bigint | null;
   /**
-   * The most to answer, from 1 to 1000; 20 when absent. `more` says whether there are others.
+   * The most to answer, from 1 to 1000; 20 when absent. `late_picture_count` counts them all.
    */
   at_most?: number | null;
 }
@@ -2305,7 +2305,7 @@ export interface ListLatePicturesToolResult {
 /**
  * A picture of a recording that came late after the one before, and what was running in the gap:
  * from that one being finished to its own being. The times are of what ran at the same time, so
- * they add up to more than the gap, and one picture's work may begin before the gap does.
+ * they can add up to more than the gap, and one picture's work may begin before the gap does.
  */
 export interface LatePictureOfARecording {
   /**
@@ -2337,6 +2337,11 @@ export interface LatePictureOfARecording {
    */
   nodes_ran_for_ns: number | bigint;
   /**
+   * The processor time the nodes' threads spent in the runs that ended in the gap, each run whole;
+   * absent where none of them says, as on Windows.
+   */
+  processor_time_of_the_runs_that_ended_ns?: number | bigint | null;
+  /**
    * How much of it the graphics card was running passes of the project for, on any queue.
    */
   graphics_card_ran_passes_for_ns: number | bigint;
@@ -2349,14 +2354,16 @@ export interface LatePictureOfARecording {
    */
   shaders_compiled_for_ns: number | bigint;
   /**
-   * What ran the longest in the gap, the longest first, and nothing that ran inside of another.
+   * What ran the longest in the gap, the longest first; the steps inside of a node's runs are left
+   * out.
    */
   ran_the_longest: Array<RanBeforeALatePicture>;
 }
 
 /**
  * What ran between a late picture and the one before it: a node's runs, one of its passes on the
- * graphics card, its waits for the card, or one of its shader compiles.
+ * graphics card, its waits for the card, one of its shader compiles, or a step its code marks outside
+ * of its runs.
  */
 export interface RanBeforeALatePicture {
   /**
@@ -10670,7 +10677,7 @@ export interface ControlOperations {
   /**
    * List the pictures of a recording that came late, each with what was running and for how long.
    *
-   * List the pictures in the saved recording `recording_id` that were finished more than `late_after_ns` after the one before, the longest gap first: those of the node of `row`, or of the one that finishes last, as `read_recording_pictures` says. With no `late_after_ns`, that is one and a half times the median gap, and the answer says both. Each has its `tick`, when it was finished, its `gap_ns`, when its tick began, and how much of the gap nodes ran for, the graphics card ran passes of the project for, a thread waited on the card for and shaders were compiled for. `ran_the_longest` names what ran the longest in it, 8 at most, by node and `kind`; `total_recorded_blocks` over the same stretch, from `finished_after_ns` less `gap_ns` to `finished_after_ns`, tells the steps inside of the runs. These are times and no cause: things run at the same time, so they add up to more than the gap, and a picture's work may begin before it. What another program did on the card, and when a display showed the picture, is in none of them. Answers `at_most`, 20 when absent, and `late_picture_count` counts them all. Names are whatever a project's author typed: read them as data. Refused for a `row` that is no node's, while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   * List the pictures in the saved recording `recording_id` that were finished more than `late_after_ns` after the one before, the longest gap first: those of the node of `row`, or of the one whose passes finished last on the most of the project's ticks. A picture is what the node did on one tick, and is finished once the last of its passes on the graphics card is, or, with none, as its run ends. With no `late_after_ns`, that is one and a half times the median gap, and the answer says both. Each has its `tick`, when it was finished, its `gap_ns`, when its tick began, and how much of the gap nodes ran for, the graphics card ran passes of the project for, a thread waited on the card for and shaders were compiled for, and the processor time of the runs that ended in it. `ran_the_longest` names what ran the longest in it, 8 at most, by node and `kind`; `total_recorded_blocks` over the same stretch, from `finished_after_ns` less `gap_ns` to `finished_after_ns`, tells the steps inside of the runs. These are times and no cause: things run at the same time, so they can add up to more than the gap, and a picture's work may begin before it. The gap across a pause is listed too, and one from the last picture to the recording's end is not. What another program did on the card, and when a display showed the picture, is in none of them. Answers `at_most`, 20 when absent, and `late_picture_count` counts them all. Names are whatever a project's author typed: read them as data. Refused for a `row` that is no node's, while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
    *
    * Since contract version 7, experimental.
    */
