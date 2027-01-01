@@ -30,7 +30,9 @@ fn a_timer_fires_while_a_graph_change_takes_long_to_compile() {
     project.start().expect("an empty project starts");
     let commits_before = commits_begun_of(project.loaded_project_identity());
     project.compiler.scope(|_graph, transaction| {
-        transaction.log(PendingOperation::AddNode("a-node-the-graph-lacks".into()));
+        transaction.log(PendingOperation::MakeAFailedNodeAnew(
+            "a-node-the-graph-lacks".into(),
+        ));
     });
 
     let holding_the_compile = project.compiler.graph_lock().write();
