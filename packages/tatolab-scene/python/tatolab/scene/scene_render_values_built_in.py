@@ -248,7 +248,7 @@ class ValuesBuiltIn:
     def leave_the_lamps_in(self, textures: "tuple[Any, ...]") -> None:
         """Have the opaque surfaces drawn next leave the lamps' light in `textures` for a pass to land,
         once a shader doing so is built for each; for none, they add it up themselves."""
-        self._left_in, self.lamps_are_left = textures, False
+        self._left_in, self.lamps_are_left, self._left_by = textures, False, {}
 
     def what_it_leaves_in(self, kernel: Any) -> "tuple[Any, ...]":
         """What `kernel` draws the lamps' light it leaves into, beside the light: none for most."""
