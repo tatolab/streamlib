@@ -102,10 +102,13 @@ GroundDrawn grid_at(float2 position) {{
     float size = max(log10(reach * ground.line_width * {FEWEST_PIXELS_A_SQUARE!r}), -6.0);
     float fading = frac(size);
     float square = pow(10.0, ceil(size));
-    float covered = 0.40 * (1.0 - fading) * squares_coverage(at, pixel, square, ground.line_width);
-    covered = max(covered, lerp(0.70, 0.40, fading) * squares_coverage(at, pixel, square * 10.0, ground.line_width));
-    covered = max(covered, 0.70 * squares_coverage(at, pixel, square * 100.0, ground.line_width));
-    float4 color = float4({", ".join(map(repr, LINE_COLOR))}, 1.0) * covered;
+    // Dim lines that cover their pixels, not bright ones seen through: as plain over a light
+    // background as over a dark one.
+    const float3 line_color = float3({", ".join(map(repr, LINE_COLOR))});
+    float4 color = float4(0.48 * line_color, 1.0) * (1.0 - fading) * squares_coverage(at, pixel, square, ground.line_width);
+    color = lerp(color, float4(lerp(0.75, 0.48, fading) * line_color, 1.0),
+                 squares_coverage(at, pixel, square * 10.0, ground.line_width));
+    color = lerp(color, float4(0.75 * line_color, 1.0), squares_coverage(at, pixel, square * 100.0, ground.line_width));
     // The line along the ground's first direction runs where its second is 0.
     float2 off = abs(at);
     float across = line_coverage(off.y, pixel.y, 1.5 * ground.line_width);
