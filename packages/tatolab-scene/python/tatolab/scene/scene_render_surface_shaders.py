@@ -48,6 +48,10 @@ from .scene_render_shaders import SCENE_RENDER_OCCLUSION_READ_SLANG, SCENE_RENDE
 from .scene_render_traced_shadows_read import reading_no_traced_shadows
 
 
+#: What colors the light a document's material draws, Slang of the fragment.
+TINT_OF_A_DOCUMENT = "fragment.tint"
+
+
 class MaterialXDocument(NamedTuple):
     """The document a material draws through, and the material of it, or `None` for its first."""
 
@@ -154,7 +158,7 @@ def surface_fragment(kind: SurfaceKind, shader: GeneratedMaterialShader, binding
             SCENE_RENDER_SHARED_SLANG,
             bindings,
             entry_lines=SLOT_ENTRY_LINE,
-            tint="fragment.tint",
+            tint=TINT_OF_A_DOCUMENT,
         )
     else:
         fragment = preview_surface_fragment(shader, bindings, kind.draws_glass)

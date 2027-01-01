@@ -1,0 +1,242 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""The shaders adding a scene's rect and disk lights up for what its opaque surfaces left of them.
+
+A surface deep in a scene of many lights is reached by most of them and lit by a few. So at each pixel
+the shadows are traced at, one pass works out what every light at hand sends each way the surface
+there sends light on, and keeps the few that matter; at each pixel of the picture a second adds those
+up by the surface's own bumps, and takes what the rest send from the first.
+"""
+
+from __future__ import annotations
+
+from .scene_render_color_pass_bindings import TRACED_SHADOWS_BINDING_NUMBER
+from .scene_render_frame_passes import HDR_BRIGHTEST
+from .scene_render_traced_shadow_shaders import PICKS_FRAGMENT_SLANG, TRACED_NEARNESS_BINDING, TRACED_NORMALS_BINDING
+from .scene_render_traced_shadows_read import TRACED_SHADOWS_READ_SLANG
+
+#: A light sending less than this much of all the light a surface sends the eye of every light is one of the rest.
+WORTH_MORE_THAN = 0.02
+
+#: What the surfaces left is read as, and which lights are worth adding up for it with what the rest send.
+LEFT_BINDINGS = ("left_scattered", "left_mirrored", "left_by")
+FEW_BINDINGS = ("few_lights", "more_of_the_few")
+REST_BINDINGS = ("rest_scattered", "rest_mirrored")
+# Past those the passes finding the traced shadows bind.
+_FIRST_BINDING = TRACED_SHADOWS_BINDING_NUMBER + 5
+
+#: Two numbers from 0 to 1 in one float, 12 bits each, which it holds whole, and a way folded into two.
+PACKING_SLANG = """
+float packed(float2 pair) {
+    float2 steps = round(saturate(pair) * 4095.0);
+    return steps.x * 4096.0 + steps.y;
+}
+
+float2 unpacked(float both) {
+    float high = floor(both / 4096.0);
+    return float2(high, both - high * 4096.0) / 4095.0;
+}
+
+float packed_way(float3 n) {
+    n /= abs(n.x) + abs(n.y) + abs(n.z);
+    float2 folded = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * select(n.xy >= 0.0, 1.0, -1.0);
+    return packed(folded * 0.5 + 0.5);
+}
+
+float3 unpacked_way(float both) {
+    float2 folded = unpacked(both) * 2.0 - 1.0;
+    float3 n = float3(folded, 1.0 - abs(folded.x) - abs(folded.y));
+    if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * select(n.xy >= 0.0, 1.0, -1.0);
+    return normalize(n);
+}
+"""
+
+_LANDING_SLANG = (
+    PICKS_FRAGMENT_SLANG[: PICKS_FRAGMENT_SLANG.index("// Four numbers from 0 to 1 for the pixel this frame")]
+    + "static const bool THE_LIGHTS_CAST_SHADOWS = true;\n"
+    + TRACED_SHADOWS_READ_SLANG
+    + PACKING_SLANG
+    + "".join(f"[[vk::binding({_FIRST_BINDING + at}, 0)]] Sampler2D {name};\n" for at, name in enumerate(LEFT_BINDINGS))
+    + f"""
+// The ways a surface sends the lamps' light on: it scatters it, mirrors it off what lies under, and
+// mirrors it off a film over that, each by a normal and, for those that mirror, a roughness.
+static const uint WAYS = 3u;
+static float3 sends_on[WAYS];
+static float3 facing[WAYS];
+static float rough[WAYS];
+
+// Takes up what the surface at `pixel` left; whether it left anything.
+bool left_at(int2 pixel) {{
+    float4 scattered = {LEFT_BINDINGS[0]}.Load(int3(pixel, 0));
+    float4 mirrored = {LEFT_BINDINGS[1]}.Load(int3(pixel, 0));
+    if (all(scattered <= 0.0) && all(mirrored.rgb <= 0.0)) return false;
+    float4 by = {LEFT_BINDINGS[2]}.Load(int3(pixel, 0));
+    float2 roughness = unpacked(by.w);
+    sends_on[0] = scattered.rgb;
+    sends_on[1] = mirrored.rgb;
+    sends_on[2] = scattered.aaa;
+    for (uint way = 0u; way < WAYS; way++) facing[way] = unpacked_way(by[way]);
+    rough[0] = -1.0;
+    rough[1] = roughness.x;
+    rough[2] = roughness.y;
+    reflections_found = mirrored.a;
+    return true;
+}}
+
+static float3 along_the_view;
+static float depth_there;
+
+// Begins with the surface drawn at `pixel`.
+void begin_at(int2 pixel) {{
+    depth_there = depth_of({TRACED_NEARNESS_BINDING}.Load(int3(pixel, 0)).r);
+    float3 p = point_at(pixel, depth_there);
+    along_the_view = normalize(ray_origin.w > 0.5 ? view.eye - p : -view.forward);
+    float3 n = normalize({TRACED_NORMALS_BINDING}.Load(int3(pixel, 0)).xyz);
+    area_lights_reach(p, dot(n, along_the_view) < 0.0 ? -n : n);
+}}
+
+float3x3 turned_to(uint way) {{
+    return turned_to_a_closure(facing[way], way == 0u ? facing[way] : along_the_view, rough[way]);
+}}
+"""
+)
+
+#: Finds, for each pixel the shadows are traced at, which lights are worth adding up each way, 24 of
+#: them a channel, and what the rest send, with the depth of the surface it is for, below 0 where none is.
+FEW_LIGHTS_FRAGMENT_SLANG = (
+    _LANDING_SLANG
+    + f"""
+struct FewLights {{
+    float4 few : SV_Target0;
+    float4 more : SV_Target1;
+    float4 rest_scattered : SV_Target2;
+    float4 rest_mirrored : SV_Target3;
+}};
+
+float brightness_of(float3 light) {{ return dot(light, float3(0.2126, 0.7152, 0.0722)); }}
+
+static float3 sent[WAYS][MOST_LIGHTS_AT_HAND];
+
+float4 in_channels(uint3 words) {{
+    return float4(words.x & 0xffffffu, (words.x >> 24u) | ((words.y & 0xffffu) << 8u),
+                  (words.y >> 16u) | ((words.z & 0xffu) << 16u), words.z >> 8u);
+}}
+
+FewLights main(float4 position : SV_Position) {{
+    FewLights found;
+    found.few = found.more = found.rest_mirrored = float4(0.0, 0.0, 0.0, 0.0);
+    found.rest_scattered = float4(0.0, 0.0, 0.0, -1.0);
+    int2 pixel = stands_for(int2(position.xy));
+    if (view.light_count > MOST_LIGHTS_AT_HAND) return found;
+    begin_at(pixel);
+    if (!left_at(pixel)) return found;
+    traced_faces = EVERY_FACE_TRACED;
+    uint2 lands[WAYS];
+    float all_sent = 0.0;
+    for (uint way = 0u; way < WAYS; way++) {{
+        lands[way] = uint2(0u, 0u);
+        if (all(sends_on[way] <= 0.0)) continue;
+        float3x3 to_the_cosine = turned_to(way);
+        find_the_faces_landing_on(facing[way]);
+        for (uint word = 0u; word < WORDS_AT_HAND; word++) {{
+            lands[way][word] = landing_at_hand[word];
+            uint left = landing_at_hand[word];
+            while (left != 0u) {{
+                uint light = word * 32u + firstbitlow(left);
+                left &= left - 1u;
+                float3 by_it = sent_by_a_face<LightsAtHand>(light, to_the_cosine);
+                sent[way][light] = by_it;
+                all_sent += brightness_of(by_it * sends_on[way]);
+            }}
+        }}
+    }}
+    float3 rest[WAYS];
+    for (uint way = 0u; way < WAYS; way++) {{
+        rest[way] = float3(0.0, 0.0, 0.0);
+        for (uint word = 0u; word < WORDS_AT_HAND; word++) {{
+            uint left = lands[way][word];
+            while (left != 0u) {{
+                uint light = word * 32u + firstbitlow(left);
+                uint its_bit = left & (~left + 1u);
+                left &= left - 1u;
+                float3 by_it = sent[way][light];
+                if (brightness_of(by_it * sends_on[way]) > {WORTH_MORE_THAN!r} * all_sent) continue;
+                // One that casts no shadow is not dimmed by the share the rest are.
+                if (any(by_it > 0.0) && !is_traced<LightsAtHand>(light)) continue;
+                lands[way][word] &= ~its_bit;
+                rest[way] += by_it;
+            }}
+        }}
+    }}
+    found.few = in_channels(uint3(lands[0], lands[1].x));
+    found.more = in_channels(uint3(lands[1].y, lands[2]));
+    found.rest_scattered = float4(rest[0], depth_there);
+    found.rest_mirrored = float4(rest[1], dot(rest[2], float3(1.0 / 3.0)));
+    return found;
+}}
+"""
+)
+
+#: Adds to the picture what the lights land on what the surface at each pixel left.
+LANDING_FRAGMENT_SLANG = (
+    _LANDING_SLANG
+    + "".join(
+        f"[[vk::binding({_FIRST_BINDING + len(LEFT_BINDINGS) + at}, 0)]] Sampler2D {name};\n"
+        for at, name in enumerate((*FEW_BINDINGS, *REST_BINDINGS))
+    )
+    + f"""
+uint3 held_in(float4 channels) {{
+    uint4 each = uint4(channels + 0.5);
+    return uint3(each.x | (each.y << 24u), (each.y >> 8u) | (each.z << 16u), (each.z >> 16u) | (each.w << 8u));
+}}
+
+// What the `few` lights and the `rest` send on the way `way`, each in its shadow.
+float3 landing(uint way, uint2 few, float3 rest) {{
+    float3x3 to_the_cosine = turned_to(way);
+    float3 traced = rest;
+    float3 whole = float3(0.0, 0.0, 0.0);
+    for (uint word = 0u; word < WORDS_AT_HAND; word++) {{
+        uint left = few[word];
+        while (left != 0u) {{
+            uint light = word * 32u + firstbitlow(left);
+            left &= left - 1u;
+            float3 by_it = sent_by_a_face<LightsAtHand>(light, to_the_cosine);
+            if (is_traced<LightsAtHand>(light)) traced += by_it;
+            else whole += by_it;
+        }}
+    }}
+    return whole + traced * traced_shares[way == 0u ? 0 : 1];
+}}
+
+float4 main(float4 position : SV_Position) : SV_Target0 {{
+    int2 pixel = int2(position.xy);
+    begin_at(pixel);
+    traced_shadows_reach(position, depth_there);
+    int2 at = min(pixel / int(pixels_each_way), traced_size() - 1);
+    float4 rest_scattered = {REST_BINDINGS[0]}.Load(int3(at, 0)), rest_mirrored = {REST_BINDINGS[1]}.Load(int3(at, 0));
+    bool found = abs(rest_scattered.a - depth_there) <= 0.02 * depth_there + 1e-3;
+    found = left_at(stands_for(at)) && found;
+    float3 found_facing[WAYS] = facing;
+    float found_rough[WAYS] = rough;
+    bool found_on[WAYS] = {{any(sends_on[0] > 0.0), any(sends_on[1] > 0.0), any(sends_on[2] > 0.0)}};
+    if (!left_at(pixel)) discard;
+    uint3 few = held_in({FEW_BINDINGS[0]}.Load(int3(at, 0))), more = held_in({FEW_BINDINGS[1]}.Load(int3(at, 0)));
+    uint2 few_of[WAYS] = {{few.xy, uint2(few.z, more.x), more.yz}};
+    float3 rest_of[WAYS] = {{rest_scattered.rgb, rest_mirrored.rgb, rest_mirrored.aaa}};
+    float3 light = float3(0.0, 0.0, 0.0);
+    for (uint way = 0u; way < WAYS; way++) {{
+        if (all(sends_on[way] <= 0.0)) continue;
+        // A surface bent or polished away from the one they were found for may be lit by any other.
+        float off = way == 0u ? 0.5 : 0.02 + 0.4 * rough[way];
+        bool alike = found && found_on[way] && length(facing[way] - found_facing[way]) < off
+                  && abs(rough[way] - found_rough[way]) < 0.1;
+        float3 lands;
+        if (alike) lands = landing(way, few_of[way], rest_of[way]);
+        else lands = area_lights_reaching(facing[way], way == 0u ? facing[way] : along_the_view, rough[way]);
+        light += sends_on[way] * lands;
+    }}
+    return float4(min(light, {HDR_BRIGHTEST!r}), 0.0);
+}}
+"""
+)

@@ -155,7 +155,7 @@ class FrameParts:
         owned.update({name: AmbientOcclusion.PART for name in self.occlusion.targets.names()})
         owned.update({name: SceneReflections.PART for name in (*self.reflections.names(), *self.traced.reflections.names())})
         owned.update({name: BouncedLight.PART for name in (*self.bounced.names(), *self.traced.bounce.names())})
-        owned.update({name: TracedShadows.PART for name in self.traced.shadows.names()})
+        owned.update({name: TracedShadows.PART for name in (*self.traced.shadows.names(), *(self.traced.landing.names() if self.traced.landing else ()))})
         finish = self.finish
         owned.update({texture.name: PictureFinish.ANTI_ALIASING for texture in finish.anti_aliasing_textures})
         owned.update({texture.name: LightWrap.PART for texture in self.wrap.steps})
@@ -308,6 +308,7 @@ def editor_view_light_passes(
     ambient occlusion, reflections or bounced light, and without the depth of what is behind glass."""
     copies, surfaces = parts.copies, parts.materialx.in_the_editor_view
     parts.materialx.plan(gpu, surfaces, textures, view, copies.of_each_object)
+    parts.materialx.surfaces.values_built_in.leave_the_lamps_in(())
     nothing_reflected = parts.reflections.binding(gpu)
     drawn = surfaces.passes(
         gpu, draw_arguments, targets, extent, constants[0],
@@ -432,6 +433,9 @@ def lay_out_the_frame(
         )
         surface_draw_arguments = {**scene_draw_arguments, "shading_rates": parts.shading_rates.rates}
     parts.materialx_values.begin_a_frame()
+    landing = parts.traced.landing if traces and parts.traced.finds_every_shadow else None
+    built_in = parts.materialx.surfaces.values_built_in
+    built_in.leave_the_lamps_in(tuple(landing.left.held.values()) if landing is not None else ())
     surface_passes = with_wired_values_per_frame(
         surfaces.passes(
             gpu, surface_draw_arguments, targets, whole, color_constants, {**frame.lit_by, **found_ahead}, view[1],
@@ -440,6 +444,10 @@ def lay_out_the_frame(
         ),
         parts.materialx_values,
     )
+    if landing is not None and built_in.lamps_are_left:
+        lands = landing.passes({**scene_bindings, **found_ahead, **parts.traced.shadows.seen}, targets, parts.traced.shadows.halvings, constants)
+        surface_passes[surfaces.opaque_drawn:surfaces.opaque_drawn] = lands
+        surface_passes.insert(0, landing.leaving_nothing(whole))
     haze_passes = parts.haze.passes(targets, extent, view, frame.haze, scene_bindings, constants) if hazed else []
     # Planned first, as the passes drawing them read which are covered.
     covering_passes = parts.particles.covered.passes(
