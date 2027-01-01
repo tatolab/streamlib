@@ -3,7 +3,7 @@
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     EndOfASavedRecording, EventsOfASavedRecording, RecordedRun, RecordedRunsOfANode,
-    RecordingUnderWaySoFar, WhatARecordedTickCountsOnTheWire,
+    RecordingUnderWaySoFar, TotalOfARecordedMesh, WhatARecordedTickCountsOnTheWire,
 };
 
 use super::*;
@@ -168,9 +168,9 @@ fn each_mesh_of_a_pass_is_a_row_and_what_has_no_name_leaves_it_blank() {
     assert_eq!(
         rendered_meshes(&listed),
         "\
-MESH              PASS            NODE    TRIANGLES  AFTER CLIPPING  PIXEL SHADER RUNS  PASSES  INSTANCES
-/Street/Sign[2J   material: Road  render  24         4               0                  2       1
-                  material: Road  render  2          4               900                2       1
+MESH             PASS            NODE    TRIANGLES  AFTER CLIPPING  PIXEL SHADER RUNS  PASSES  INSTANCES
+/Street/Sign[2J  material: Road  render  24         4               0                  2       1
+                 material: Road  render  2          4               900                2       1
 "
     );
 }
