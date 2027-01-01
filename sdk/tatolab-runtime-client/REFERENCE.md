@@ -2936,9 +2936,9 @@ Subscribe the connection to the performance recordings: from then on, each time 
 
 ### `list_external_controls`
 
-List the MIDI devices connected and whether OSC is listened for.
+List the MIDI devices connected, whether OSC is listened for, and a project's bindings.
 
-`midi_devices` are the ones connected now, each by the name its system gives it: one that `sends` has controls to learn, and one that `takes` can show a value on a motor fader or a light. `midi_unavailable_because` says why this machine has no MIDI at all. `osc` is whether and where OSC messages are listened for; `not_listening_because` says why none is heard though it was turned on.
+`midi_devices` are the ones connected now, each by the name its system gives it: one that `sends` has controls to learn, and one that `takes` can show a value on a motor fader or a light. `midi_unavailable_because` says why this machine has no MIDI at all. `osc` is whether and where OSC messages are listened for; `not_listening_because` says why none is heard though it was turned on. With `project_directory`, `bindings` are that project's: `control_is_heard` says whether the control is connected or listened for now, and `input_does_not_follow_because` why the input does not move, absent while it does and while the project is not open.
 
 - Since contract version 7, experimental.
 - Params: `ListExternalControlsRequest`
@@ -2966,7 +2966,8 @@ Example answer:
     "listening": false,
     "port": 9000,
     "from_other_machines": false
-  }
+  },
+  "bindings": []
 }
 ```
 
@@ -3228,6 +3229,97 @@ Subscribe the connection to the change feeds of `projects`, by UUID: from then o
 - Params: `SubscribeProjectChangesRequest`
 - Result: `SubscribeProjectChangesResult`
 - Errors: `1` refused, `2` failed, `-32602` params do not match, `3` contract mismatch
+
+### `set_external_control_binding`
+
+Join a MIDI control or an OSC address to an input of a project.
+
+Join a control to an input, saved in the project as one transaction that undo reverses, and working as soon as the project is open. Take `control` from `learn_external_control`. A knob or a fader suits `follow`, a button or a pad `toggle`, `hold` or `fire`. Setting a binding again under its UUID replaces it whole. One control may have many bindings, and one input many. A binding whose node or input the project no longer has is kept and moves nothing, and `list_external_controls` says so in `input_does_not_follow_because`; an input a wire feeds and a setting its node reads only as it starts do not follow. Each move is a live value, never saved. Answers the `binding` as the project saves it, with the `transaction` and the `commit`. Refused for a control there is none of, such as a MIDI channel 17.
+
+- Since contract version 7, experimental.
+- Params: `SetExternalControlBindingRequest`
+- Result: `ExternalControlBindingTransactionToolResult`
+- Errors: `1` refused, `2` failed, `-32602` params do not match, `3` contract mismatch
+
+Example params:
+
+```json
+{
+  "high": 0.8,
+  "control": {
+    "kind": "midi",
+    "device": "X-TOUCH MINI",
+    "channel": 11,
+    "message": "control_change",
+    "number": 1
+  },
+  "target": {
+    "kind": "input",
+    "node": "c4e81b20-7d5a-4c93-a6f2-8b1e0d9c7a54",
+    "input": "maximum"
+  },
+  "behavior": "follow",
+  "low": 0.0,
+  "project_directory": "/home/ada/Tatolab/night-show"
+}
+```
+
+Example answer:
+
+```json
+{
+  "binding": {
+    "binding": "d3c5a7e9-1b2f-4a6c-8e0d-5f7b9a1c3e24",
+    "control": {
+      "kind": "midi",
+      "device": "X-TOUCH MINI",
+      "channel": 11,
+      "message": "control_change",
+      "number": 1
+    },
+    "target": {
+      "kind": "input",
+      "node": "c4e81b20-7d5a-4c93-a6f2-8b1e0d9c7a54",
+      "input": "maximum"
+    },
+    "behavior": "follow",
+    "low": 0.0,
+    "high": 0.8
+  },
+  "transaction": "e2b7d4c1-5a8f-4e3b-9c6d-0f1a2b3c4d5e",
+  "commit": "4f9c2e7a1b3d5f8e0a6c9b2d4e7f1a3c5b8d0e2f"
+}
+```
+
+### `remove_external_control_binding`
+
+Take a control off the input it moves.
+
+Take the binding away, as one transaction that undo reverses. The input keeps the value it has. Answers `binding` `null`, with the `transaction` and the `commit`. Refused for a UUID none of the project's bindings has.
+
+- Since contract version 7, experimental.
+- Params: `RemoveExternalControlBindingRequest`
+- Result: `ExternalControlBindingTransactionToolResult`
+- Errors: `1` refused, `2` failed, `-32602` params do not match, `3` contract mismatch
+
+Example params:
+
+```json
+{
+  "project_directory": "/home/ada/Tatolab/night-show",
+  "binding": "d3c5a7e9-1b2f-4a6c-8e0d-5f7b9a1c3e24"
+}
+```
+
+Example answer:
+
+```json
+{
+  "binding": null,
+  "transaction": "e2b7d4c1-5a8f-4e3b-9c6d-0f1a2b3c4d5e",
+  "commit": "4f9c2e7a1b3d5f8e0a6c9b2d4e7f1a3c5b8d0e2f"
+}
+```
 
 ### `open_project`
 

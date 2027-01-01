@@ -25,6 +25,8 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 mod bindings_of_the_open_projects;
+#[cfg(test)]
+mod bindings_tests;
 mod control_learned;
 mod input_a_control_moves;
 mod osc_listening;
