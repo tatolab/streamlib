@@ -56,8 +56,7 @@ use crate::host_rhi::HostTextureExt as _;
 
 /// One draw of a list resolved once: its kernel, the plan of its bindings
 /// over the list's resources, its kind and counts, its geometry as last
-/// checked, the load and store op of each target, and its push constants and
-/// uniform buffers decoded.
+/// checked, the load and store op of each target, and its push constants and uniform buffers decoded.
 pub(in super::super) struct GraphicsDrawResolvedOnce {
     kernel_id: String,
     kernel: KernelTheHelperRuns<crate::vulkan::rhi::VulkanGraphicsKernel>,
