@@ -421,3 +421,7 @@ bool face_cannot_land<Records : LightRecords>(uint light, bool disk, float3 p, f
     .replace("THE_AREA_LIGHT_TABLE_BINDING", AREA_LIGHT_TABLE_BINDING)
     .replace("THE_DISK_CORNERS", f"{DISK_CORNERS}u")
 )
+
+from .scene_render_trial import of_the_faces  # noqa: E402
+
+AREA_LIGHT_FACES_SLANG = of_the_faces(AREA_LIGHT_FACES_SLANG)

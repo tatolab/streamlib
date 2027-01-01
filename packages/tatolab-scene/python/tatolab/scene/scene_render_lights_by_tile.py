@@ -39,7 +39,8 @@ LIGHTS_BY_NEED_DESCRIPTION = (
 #: The pixels each way of a tile.
 TILE = 16
 #: The share of the light a pixel is sent that a light must send it to matter to its tile.
-LEAST_THAT_MATTERS = 0.01
+from .scene_render_trial import SHARE as LEAST_THAT_MATTERS  # noqa: E402
+
 #: The pictures too small to lay a tile's texels out for.
 LEAST_SIDE = 128
 

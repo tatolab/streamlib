@@ -248,3 +248,7 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
 """.replace("THE_TRACED_SHADOWS_READ", TRACED_SHADOWS_READ_SLANG).replace("THE_SHADOW_VIEWS", SHADOW_VIEWS_BINDING).replace(
     "FADING_FROM", repr(ROUGHNESS_FADING_FROM)
 ).replace("FADED_BY", repr(ROUGHNESS_FADED_BY))
+
+from .scene_render_trial import of_the_reaching  # noqa: E402
+
+AREA_LIGHTS_REACHING_SLANG = of_the_reaching(AREA_LIGHTS_REACHING_SLANG)
