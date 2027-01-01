@@ -14,7 +14,7 @@ from typing import Any
 import numpy
 import pytest
 from materialx_stand_ins import StandInBuffer, StandInGpu
-from scene_render_stand_ins import a_scene_render, kernel_labeled, matte_kernel
+from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render, kernel_labeled, matte_kernel
 from tatolab.scene import _native
 from tatolab.scene.scene_render_in_view import MeshesShown, RangesInView
 from tatolab.scene.scene_render_see_through import indices_of
@@ -303,3 +303,21 @@ def test_the_depth_and_the_color_of_a_far_ball_are_of_the_same_simpler_one(tmp_p
         drawn[distance] = len(of_each[0])
 
     assert 0 < drawn[60] < drawn[3] / 2
+
+
+def test_the_editor_view_draws_a_far_ball_as_it_is_in_its_color_and_its_surfaces(tmp_path: Path):
+    scene = tmp_path / "scene.usda"
+    scene.write_text(A_FINE_BALL.replace("DISTANCE", "60"))
+    editor = EditorViewInputs()
+    editor.camera.value = a_camera_at((0.0, 0.0, 0.0), (0.0, 0.0, -60.0))
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    states.waiting.append(SceneState(str(scene)))
+    each_frame(ctx)
+
+    of_color, of_surfaces = (
+        sorted(len(drawn_by(draw)) for draw in kernel.draws)
+        for kernel in (kernel_labeled(ctx, "scene-render-color"), matte_kernel(ctx))
+    )
+    # The simpler one of the picture, and the whole ball of the editor view.
+    assert of_color == of_surfaces
+    assert len(of_color) == 2 and of_color[0] < of_color[1] / 2

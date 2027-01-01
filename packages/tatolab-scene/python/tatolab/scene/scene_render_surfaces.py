@@ -441,7 +441,7 @@ class _SeeThrough:
 class SurfacesSeen:
     """The draws of `surfaces` in one view, which hold while it, and they, stay as they are."""
 
-    def __init__(self, surfaces: Surfaces, shows_far_sides: bool = True) -> None:
+    def __init__(self, surfaces: Surfaces, shows_far_sides: bool = True, as_they_are: bool = False) -> None:
         self._surfaces = surfaces
         # Whether its glass shows its far side, the corners of what may have one, farthest first, and its pass.
         self._shows_far_sides = shows_far_sides
@@ -453,7 +453,7 @@ class SurfacesSeen:
         self._vertices_held: Any = None
         self._corners_held: "list[tuple[int, int]]" = []
         # The ranges of it the view sees, the scene's own see-through ones all, and what they are of.
-        self.ranges_in_view, self._runs_in_view = RangesInView(), list[tuple[int, int]]()
+        self.ranges_in_view, self._runs_in_view = RangesInView(as_they_are=as_they_are), list[tuple[int, int]]()
         self._seen_of: "tuple[MeshesShown, Any] | None" = None
         # The draws whose corners hold whatever the eye does, then those of each place the scene's
         # see-through surfaces are laid over in, by the place.
