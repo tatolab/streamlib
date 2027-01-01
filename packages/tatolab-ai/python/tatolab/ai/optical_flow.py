@@ -56,6 +56,10 @@ VIDEO_TEXTURE_FORMAT = "rgba8_unorm"
 
 MOTION_TEXTURE_FORMAT = "rg16_float"
 
+#: How far compiled RAFT's motion may lie from PyTorch's, as a share of it. On a still picture RAFT
+#: answers only some 0.04 pixels of motion, of which rounding alone is up to 1.5 %.
+COMPILED_MOTION_TOLERANCE = 0.05
+
 
 @performance.timed_block("load: RAFT Small")
 def loaded_flow_model() -> OpticalFlowNetwork:
@@ -137,6 +141,7 @@ def OpticalFlow(
             (torch.zeros(size, device=device), torch.zeros(size, device=device)),
             name="RAFT Small",
             made_by=loaded_flow_model,
+            tolerance=COMPILED_MOTION_TOLERANCE,
         )
 
     flow_model = computed(compiled_flow_model)
