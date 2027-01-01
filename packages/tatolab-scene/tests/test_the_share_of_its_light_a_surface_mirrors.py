@@ -55,15 +55,18 @@ def literal(value: Any) -> str:
     return f"float{len(value)}({numbers})" if len(value) < 5 else "float4x4(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)"
 
 
-def light_and_mirrored_share(kind: SurfaceKind, given: "dict[str, Any]", scratch: Path) -> "tuple[float, float]":
-    """The light the shader of `kind` sends the eye with the values `given`, and the share it says is mirrored."""
+def light_and_mirrored_share(
+    kind: SurfaceKind, given: "dict[str, Any]", scratch: Path, reflected: float = 1.0, eye: "tuple[float, float, float]" = (0.0, 0.0, 3.0)
+) -> "tuple[float, float]":
+    """The light the shader of `kind` sends an `eye` with the values `given`, and the share it says is mirrored,
+    where what it reflects is as bright as `reflected`."""
     slangc, compiler = shutil.which("slangc"), shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
         pytest.skip("slangc and a C++ compiler evaluate the surface on the CPU")
     shader = generated_shader(kind)
     values = {member.name: member.value for member in shader.uniforms.members}
     assert set(given) <= set(values)
-    values = {**values, "u_envLightIntensity": 1.0, "u_viewPosition": (0.0, 0.0, 3.0), **given}
+    values = {**values, "u_envLightIntensity": 1.0, "u_viewPosition": eye, **given}
     source = surface_fragment(kind, shader, BINDINGS)
     source = re.sub(
         r"#define (\w+) pixel_values\[drawn_slot\]\.\w+", lambda read: f"#define {read[1]} {literal(values.get(read[1]))}", source
@@ -71,7 +74,8 @@ def light_and_mirrored_share(kind: SurfaceKind, given: "dict[str, Any]", scratch
     source = with_body(
         source,
         "float3 mx_environment_radiance(",
-        "N = mx_forward_facing_normal(N, V); return mx_ggx_dir_albedo(clamp(dot(N, V), M_FLOAT_EPS, 1.0), mx_average_alpha(alpha), fd);",
+        "N = mx_forward_facing_normal(N, V); last_reflects = mx_ggx_dir_albedo(clamp(dot(N, V), M_FLOAT_EPS, 1.0), "
+        f"mx_average_alpha(alpha), fd); return last_reflects * {reflected!r};",
     )
     source = with_body(source, "float3 mx_environment_irradiance(", "return float3(1.0);")
     source = with_body(source, "int numActiveLightSources()", "return 0;")
@@ -173,13 +177,29 @@ def test_a_wet_coat_mirrors_over_a_rough_surface_which_mirrors_nothing_itself(tm
     assert dry == 0.0 and wet > 0.3
 
 
+def test_a_puddle_mirrors_as_much_where_what_it_shows_is_dark_as_where_it_is_bright(tmp_path: Path):
+    """Dark asphalt under water, seen from a little above it, by a wall in the dark and by a lit sign."""
+    asphalt = {"base_color": (0.06, 0.06, 0.06), "metallic": 0.0, "roughness": 0.6}
+    puddle, values = of_the_drawing("gltf_pbr", **asphalt, clearcoat=1.0, clearcoat_roughness=0.02)
+    dark, lit = (light_and_mirrored_share(puddle, values, tmp_path, each, eye=(2.9, 0.0, 0.85))[1] for each in (0.05, 10.0))
+    assert 0.6 < dark < lit
+
+
+def test_a_bright_lamp_in_a_surface_mirroring_little_counts_by_its_light(tmp_path: Path):
+    plastic, values = of_the_drawing("gltf_pbr", base_color=GRAY, metallic=0.0, roughness=0.1)
+    _, lamp = light_and_mirrored_share(plastic, values, tmp_path, reflected=10.0)
+    assert lamp > 0.4
+
+
 def test_a_lobe_written_otherwise_is_refused_rather_than_taken_for_one_that_mirrors_nothing():
     closure = "struct BSDF { float3 response; float3 throughput; };\n"
     lobe = "        float3 Li = mx_environment_radiance(N, V, X, safeAlpha, distribution, fd);\n        bsdf.response = Li * comp;\n"
-    given = "    shaded.color += occlusion * out.response;\n"
+    given = "    shaded.color += occlusion * out.response;\n    return Li * FG * u_envLightIntensity;\n"
     assert "mirrored_light += occlusion * out.mirrored;" in telling_what_it_mirrors(closure + lobe + given)
     with pytest.raises(MaterialXShaderNotGenerated):
         telling_what_it_mirrors(closure + lobe.replace("Li * comp", "comp * Li") + given)
+    with pytest.raises(MaterialXShaderNotGenerated):
+        telling_what_it_mirrors(closure + lobe + given.replace("Li * FG", "FG * Li"))
 
 
 def test_a_surface_writes_its_share_only_while_asked_to_and_is_drawn_as_before_until_the_kernel_writing_it_is_built(tmp_path: Path):

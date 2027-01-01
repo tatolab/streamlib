@@ -278,13 +278,13 @@ def nearness_shown(tmp_path: Path, nearness: float, way: float, along: "tuple[fl
     )
 
 
-def shown_in_the_middle_of_a_mirror(tmp_path: Path, march_met: str, rays_met: str, rays: int = 4) -> float:
-    """How near the whole pass says what the middle of a mirror of 8 by 8 pixels 2 deep shows is, all of its
-    light mirrored, where the march and its `rays` each way met things as far off as these say by the place `at`."""
+def shown_in_the_middle_of_a_mirror(tmp_path: Path, march_met: str, rays_met: str, rays: int = 4, mirrored: float = 1.0) -> float:
+    """How near the whole pass says what the middle of a mirror of 8 by 8 pixels 2 deep shows is, `mirrored`
+    of its light, where the march and its `rays` each way met things as far off as these say by the place `at`."""
     held = {
         HANDED_ON_NEARNESS_BINDING: (8, "0.5"),
         SURFACES_NEARNESS_BINDING: (8, "0.5"),
-        MIRRORED_SHARE_BINDING: (8, "1.0"),
+        MIRRORED_SHARE_BINDING: (8, repr(mirrored)),
         MARCH_MET_BINDING: (8, march_met),
         RAYS_MET_FOR_THE_DEPTH_BINDING: (rays, rays_met),
     }
@@ -312,6 +312,14 @@ def test_a_mirror_s_pixel_no_ray_looked_from_shows_what_those_beside_it_do(tmp_p
     assert shown_in_the_middle_of_a_mirror(tmp_path, beside, "0.0") == pytest.approx(1 / 8 / 3, rel=1e-4), "the dome"
     assert shown_in_the_middle_of_a_mirror(tmp_path, "0.0", "2.0") == pytest.approx(1 / 4, rel=1e-4)
     assert shown_in_the_middle_of_a_mirror(tmp_path, "0.0", "-1.0") == pytest.approx(1 / 2, rel=1e-4), "its own"
+
+
+def test_a_pixel_mostly_mirrored_is_as_near_as_what_it_mirrors_and_one_hardly_so_as_its_surface(tmp_path: Path):
+    plastic, varnished, water = (
+        shown_in_the_middle_of_a_mirror(tmp_path, "6.0", "-1.0", mirrored=share) for share in (0.08, 0.35, 0.66)
+    )
+    assert plastic == pytest.approx(1 / 2, rel=1e-4) and water == pytest.approx(1 / 8, rel=1e-4)
+    assert varnished == pytest.approx((1 / 2 + 1 / 8) / 2, rel=1e-3)
 
 
 def test_where_no_rays_are_traced_what_their_stand_in_holds_is_not_read(tmp_path: Path):

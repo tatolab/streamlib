@@ -8,7 +8,8 @@ The surfaces' shaders say how much of a pixel's light is mirrored (`scene_render
 and the reflections how far away what they met is: the march across the picture, drawn with a kernel
 that also keeps that, and the rays where it met nothing. Where neither met anything the mirror shows the
 dome, as far away as anything is. Nearness falls as 1 over the distance does, and so does the size of a
-lens's disc, so a pixel partly mirrored lies as far between the two as it is mirrored.
+lens's disc, so a pixel partly mirrored lies between the two. A pixel has one disc for both, so one
+mostly mirrored is as far away as what it mirrors, and a glossy plastic's as its surface.
 
 Only a lens that blurs has any of it drawn, or the surfaces draw with the shaders that say what they
 mirror: for any other the picture's own depth is handed on.
@@ -75,9 +76,10 @@ struct Seen {{
 [[vk::binding(3, 0)]] Sampler2D {MARCH_MET_BINDING};
 [[vk::binding(4, 0)]] Sampler2D {RAYS_MET_FOR_THE_DEPTH_BINDING};
 
-// The least of a pixel's light that is mirrored for how far away it is to be looked for: two of the
-// 255 steps it is kept in.
-static const float LEAST_MIRRORED = 2.0 / 255.0;
+// The share of its light a pixel mirrors up to which it is as near as its surface, and from which as what
+// it mirrors: a smooth surface of no metal seen straight on, and water seen from a little above it.
+static const float NEAR_AS_ITS_SURFACE_TO = 0.1;
+static const float NEAR_AS_MIRRORED_FROM = 0.6;
 
 // How near what a flat mirror `nearness` near shows is, `way` from the mirror: straight on behind it, along
 // the eye's own ray, which runs `along` for each 1 of depth between the `near` and `far` depths.
@@ -114,9 +116,9 @@ float main(float4 position : SV_Position) : SV_Target0 {{
     float nearness = {HANDED_ON_NEARNESS_BINDING}.Load(int3(handed_on, 0)).r;
     int2 size = size_of({SURFACES_NEARNESS_BINDING});
     int2 pixel = min(handed_on * size / size_of({HANDED_ON_NEARNESS_BINDING}), size - 1);
-    float mirrored = {MIRRORED_SHARE_BINDING}.Load(int3(pixel, 0)).g;
+    float mirrored = smoothstep(NEAR_AS_ITS_SURFACE_TO, NEAR_AS_MIRRORED_FROM, {MIRRORED_SHARE_BINDING}.Load(int3(pixel, 0)).g);
     // A first frame's reflections are not found yet.
-    if (nearness <= 0.0 || mirrored < LEAST_MIRRORED || size_of({MARCH_MET_BINDING}).x <= 1) return nearness;
+    if (nearness <= 0.0 || mirrored <= 0.0 || size_of({MARCH_MET_BINDING}).x <= 1) return nearness;
     // What a surface not quite smooth is found to mirror differs from pixel to pixel.
     float sum = 0.0;
     float weights = 0.0;
