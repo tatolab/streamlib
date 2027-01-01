@@ -66,6 +66,11 @@ impl PyRigidBodies {
         })?)
     }
 
+    /// Pull the bodies by another gravity from the next step on.
+    fn set_gravity(&mut self, gravity: Position) -> PyResult<()> {
+        Ok(self.bodies.set_gravity(gravity)?)
+    }
+
     fn remove(&mut self, name: &str) -> PyResult<()> {
         Ok(self.bodies.remove(name)?)
     }

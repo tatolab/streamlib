@@ -187,3 +187,18 @@ fn a_body_that_cannot_be_is_refused_and_a_save_that_does_not_read_changes_nothin
     ));
     assert!(world.placed_at("floor").is_ok());
 }
+
+#[test]
+fn a_crate_at_rest_rises_once_gravity_is_turned_over() {
+    let mut world = a_world_with_a_floor();
+    world.add(&a_crate("crate", [0.0, 0.5, 0.0])).unwrap();
+    for _ in 0..5 * STEPS_PER_SECOND {
+        world.step();
+    }
+    world.set_gravity([0.0, 1.0, 0.0]).unwrap();
+    for _ in 0..STEPS_PER_SECOND {
+        world.step();
+    }
+    let height = world.placed_at("crate").unwrap().position[1];
+    assert!((height - 1.0).abs() < 0.05, "{height}");
+}

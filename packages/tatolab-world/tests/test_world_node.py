@@ -1,0 +1,230 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""A World node moves the objects its Body nodes name by physics and by the project's rules, the
+same way at any frame rate, starts over exactly, and says what it cannot do."""
+
+from __future__ import annotations
+
+import os
+import random
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from tatolab.scene import SceneState
+from tatolab.scene.scene_state import AddedObject
+
+from tatolab.world import BodyState
+from world_stand_ins import FLOOR, SECOND, RunningWorld, a_box, a_scene_file, placed
+
+CRATE = BodyState("/World/Crate")
+
+RULES_THAT_COUNT_HITS_AND_PUSH = """
+def start(world):
+    world.state["chance"] = world.random.random()
+
+def step(world):
+    crate = world.bodies["Crate"]
+    if world.action("shove").pressed:
+        crate.push((3.0 + world.state["chance"], 0.0, 0.0))
+    if world.action("lift").held:
+        crate.push((0.0, 12.0 * world.dt, 0.0))
+    for hit in world.hits:
+        world.score += hit.impulse
+"""
+
+
+def test_a_crate_falls_onto_the_floor_and_the_hit_is_sent_on_as_hard_as_it_was(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_box("Crate", (1.0, 3.0, 2.0)))
+    world = RunningWorld(tmp_path, scene, FLOOR, replace(CRATE, mass=2.0))
+
+    assert placed(world.look(0), "/World/Crate") == pytest.approx((1.0, 3.0, 2.0))
+    assert placed(world.run(3, 60), "/World/Crate") == pytest.approx((1.0, 0.5, 2.0), abs=0.01)
+
+    assert world.ctx.not_ready is None
+    assert world.outputs["hit"].writes == [True]
+    assert world.outputs["hit_strength"].writes == [pytest.approx(2.0 * (2 * 9.81 * 2.5) ** 0.5, rel=0.1)]
+    fell_for = (2 * 2.5 / 9.81) ** 0.5
+    assert world.outputs["hit"].stamps == [pytest.approx(fell_for * SECOND, abs=SECOND / 60)]
+
+
+def test_an_object_keeps_its_own_size_and_only_those_the_world_moves_are_placed(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_box("Crate", (0.0, 1.0, 0.0), (0.5, 2.0, 1.0)))
+    moved = RunningWorld(tmp_path, scene, FLOOR, CRATE).run(1, 30)
+
+    assert [each.part for each in moved.added] == ["/World/Crate"]
+    assert moved.added[0].placement == pytest.approx(
+        (0.25, 0, 0, 0, 0, 1.0, 0, 1.0, 0, 0, 0.5, 0, 0, 0, 0, 1), abs=0.01
+    )
+
+
+def the_end_of_a_game(folder: Path, frames_per_second: int) -> "tuple[SceneState, float]":
+    scene = a_scene_file(
+        folder, a_box("Crate", (0.0, 0.6, 0.0)), *(a_box(f"Pile{each}", (1.5, 0.5 + each, 0.0)) for each in range(4))
+    )
+    world = RunningWorld(
+        folder, scene, FLOOR, CRATE, *(BodyState(f"/World/Pile{each}") for each in range(4)),
+        rules=RULES_THAT_COUNT_HITS_AND_PUSH, actions=("shove", "lift"),
+    )
+    presses = [
+        (SECOND // 7, world.action("shove").pressed), (SECOND // 3, world.action("lift").pressed),
+        (SECOND // 2 + 5, world.action("lift").released), (SECOND + 11, world.action("shove").pressed),
+    ]
+    for frame in range(3 * frames_per_second + 1):
+        now_ns = frame * SECOND // frames_per_second
+        while presses and presses[0][0] <= now_ns:
+            at_ns, pin = presses.pop(0)
+            pin.fires_at(at_ns)
+        world.look(now_ns)
+    assert world.ctx.not_ready is None
+    return world.outputs["stage"].writes[-1], world.score
+
+
+def test_the_same_presses_end_in_the_same_crash_at_any_frame_rate(tmp_path: Path):
+    at_60 = the_end_of_a_game(tmp_path, 60)
+    assert at_60[1] > 0.0
+    assert the_end_of_a_game(tmp_path, 30) == at_60
+    assert the_end_of_a_game(tmp_path, 24) == at_60
+
+
+def test_a_reset_starts_the_world_over_exactly(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_box("Crate", (0.0, 2.0, 0.0)))
+    world = RunningWorld(tmp_path, scene, FLOOR, CRATE, rules=RULES_THAT_COUNT_HITS_AND_PUSH, actions=("shove",))
+    world.action("shove").pressed.fires_at(SECOND // 2)
+    first = world.run(2, 60), world.score, world.step
+
+    world.reset.fires_at(3 * SECOND)
+    world.action("shove").pressed.fires_at(3 * SECOND + SECOND // 2)
+    again = world.run(2, 60, start_ns=3 * SECOND), world.score, world.step
+
+    assert again == first
+    assert world.step == 240
+
+
+def test_two_players_press_one_action_each_for_their_own_body(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_box("Car1", (0.0, 0.5, 0.0)), a_box("Car2", (0.0, 0.5, 5.0)))
+    world = RunningWorld(
+        tmp_path, scene, FLOOR, BodyState("/World/Car1", friction=0.0), BodyState("/World/Car2", friction=0.0),
+        actions=("go",),
+        rules="""
+def step(world):
+    for player in (1, 2):
+        if world.action("go", player).pressed:
+            world.bodies[f"Car{player}"].velocity = (3.0, 0.0, 0.0)
+""",
+    )
+    world.action("go", player=2).pressed.fires_at(0)
+    moved = world.run(1, 60)
+    assert placed(moved, "/World/Car1")[0] == pytest.approx(0.0, abs=1e-3)
+    assert placed(moved, "/World/Car2")[0] > 1.0
+
+
+def test_worlds_side_by_side_keep_their_own_time_bodies_and_score(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_box("Crate", (0.0, 3.0, 0.0)), a_box("Ball", (5.0, 3.0, 0.0)))
+    rules = "def step(world):\n    world.score += 1\n"
+    first = RunningWorld(tmp_path, scene, FLOOR, CRATE, rules=rules)
+    paused = RunningWorld(tmp_path, scene, FLOOR, BodyState("/World/Ball"), rules=rules, speed=0.0)
+    paused.ctx.node_name = "Other"
+    for frame in range(61):
+        # The second world takes the scene the first one moved.
+        paused.scene.arrived.append(first.look(frame * SECOND // 60))
+        both = paused.look(frame * SECOND // 60)
+    assert (first.score, paused.score) == (120.0, 0.0)
+    assert placed(both, "/World/Crate")[1] < 1.0
+    assert placed(both, "/World/Ball")[1] == pytest.approx(3.0)
+
+
+def test_an_object_a_node_adds_is_moved_where_it_is_added(tmp_path: Path):
+    shape = tmp_path / "shape"
+    shape.mkdir()
+    (shape / "car.usda").write_text('#usda 1.0\n(\n    defaultPrim = "Car"\n)\ndef Xform "Car"\n{\n' + a_box("Hull", (0.0, 1.0, 0.0)) + "}\n")
+    turned_about_y = (0.0, 0.0, 1.0, 10.0, 0.0, 1.0, 0.0, 4.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0)
+    car = AddedObject("Car", str(shape / "car.usda"), turned_about_y, node="a-model")
+    scene = replace(a_scene_file(tmp_path), added=(car,))
+    world = RunningWorld(tmp_path, scene, FLOOR, BodyState("/Added/Car"))
+
+    assert world.look(0).added[0].placement == pytest.approx(turned_about_y, abs=1e-5)
+    moved = world.run(2, 60)
+    assert [replace(each, placement=None) for each in moved.added] == [replace(car, placement=None)]
+    resting = (*turned_about_y[:7], -0.5, *turned_about_y[8:])
+    assert moved.added[0].placement == pytest.approx(resting, abs=0.01)
+
+
+def test_each_object_under_a_path_is_a_body_and_a_sent_body_reads_back(tmp_path: Path):
+    scene = a_scene_file(tmp_path, *(a_box(f"Crate{each}", (3.0 * each, 1.0, 0.0)) for each in range(3)))
+    crates = BodyState("/World/*", "rules", "capsule", (1.0, 2.0, 1.0), 3.0, 0.25, 0.5)
+    assert BodyState.from_bytes(crates.to_bytes()) == crates
+    moved = RunningWorld(tmp_path, scene, crates).look(0)
+    assert [each.part for each in moved.added] == ["/World/Crate0", "/World/Crate1", "/World/Crate2", "/World/Floor"]
+
+
+def test_a_change_to_the_rules_takes_effect_as_the_world_runs_and_a_broken_one_is_said(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_box("Crate", (0.0, 0.5, 0.0)))
+    world = RunningWorld(tmp_path, scene, FLOOR, CRATE, rules="def step(world):\n    world.score += 1\n")
+    world.run(1, 60)
+    assert world.score == 120.0
+
+    def written(text: str, at: int) -> None:
+        world.rules_file.write_text(text)
+        os.utime(world.rules_file, ns=(at, at))
+
+    written("def step(world):\n    world.score = world.bodies['Lost'].position[0]\n", 1)
+    world.look(SECOND + SECOND // 50)
+    assert world.ctx.not_ready is not None
+    assert "rules.py, line 2" in world.ctx.not_ready and "Crate" in world.ctx.not_ready
+    assert world.step == 122
+
+    written("def step(world:\n", 2)
+    world.look(SECOND + SECOND // 40)
+    assert world.ctx.not_ready is not None and "rules.py, line 1: SyntaxError" in world.ctx.not_ready
+
+    written("def step(world):\n    world.score += 2\n", 3)
+    world.look(SECOND + SECOND // 20)
+    assert world.ctx.not_ready is None
+    assert world.score == 124.0
+
+
+def test_the_rules_go_back_to_a_save_exactly(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_box("Crate", (0.0, 3.0, 0.0)))
+    world = RunningWorld(
+        tmp_path, scene, FLOOR, CRATE,
+        rules="""
+import math
+def step(world):
+    world.state.setdefault("seen", []).append((world.step, world.bodies["Crate"].position, world.random.random()))
+    if world.step == 30 and "saved" not in KEPT:
+        KEPT["saved"] = world.save()
+    if len(world.state["seen"]) == 90 and "first" not in KEPT:
+        KEPT["first"] = world.state["seen"]
+        world.restore(KEPT["saved"])
+    elif len(world.state["seen"]) == 90:
+        world.score = 1.0 if world.state["seen"][31:] == KEPT["first"][31:] else -1.0
+KEPT = {}
+""",
+    )
+    world.run(2, 60)
+    assert world.ctx.not_ready is None
+    assert world.score == 1.0
+
+
+def test_what_cannot_be_a_body_is_said_and_the_rest_goes_on(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_box("Crate", (0.0, 3.0, 0.0)))
+    world = RunningWorld(tmp_path, scene, FLOOR, CRATE, BodyState("/World/Lost"), replace(CRATE, object="/World"))
+    world.run(1, 30)
+    assert world.ctx.not_ready is not None and "/World/Lost" in world.ctx.not_ready
+    world.pins["bodies"].value = world.pins["bodies"].value[:2]
+    fallen = world.run(2, 30, start_ns=2 * SECOND)
+    assert world.ctx.not_ready is None
+    assert placed(fallen, "/World/Crate")[1] == pytest.approx(0.5, abs=0.01)
+
+
+def test_moving_the_camera_or_an_upstream_object_does_not_start_the_world_over(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_box("Crate", (0.0, 3.0, 0.0)), a_box("Sign", (9.0, 1.0, 0.0)))
+    world = RunningWorld(tmp_path, scene, FLOOR, CRATE)
+    for frame in range(31):
+        spot = (1.0, 0.0, 0.0, random.random(), 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0)
+        world.scene.arrived.append(replace(scene, added=(AddedObject("Sign", "", spot, part="/World/Sign"),)))
+        moved = world.look(frame * SECOND // 30)
+    assert world.step == 120
+    assert moved.added[0].placement == spot

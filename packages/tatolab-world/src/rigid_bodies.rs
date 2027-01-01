@@ -157,6 +157,15 @@ impl RigidBodies {
         })
     }
 
+    /// Pull the bodies by `gravity` from the next step on, waking those at rest.
+    pub fn set_gravity(&mut self, gravity: [f64; 3]) -> Result<(), WorldRefusal> {
+        self.now.physics.gravity = finite_vector("`gravity`", gravity)?;
+        for (_, body) in self.now.physics.bodies.iter_mut() {
+            body.wake_up(true);
+        }
+        Ok(())
+    }
+
     pub fn add(&mut self, body: &NewBody) -> Result<(), WorldRefusal> {
         if self.now.body_of_each_name.contains_key(&body.name) {
             return Err(WorldRefusal::BodyNamedTwice(body.name.clone()));
