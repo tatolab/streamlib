@@ -604,9 +604,9 @@ def Scene(
             # The stage holds edits whose value sets are on their way; its prims are handed on
             # once they land, so an edit whose transaction is refused is never shown.
             return
+        if documents.some_became_ready():
+            moved_since = None
         if wanted == opened_from:
-            if documents.some_became_ready():
-                moved_since = None
             if opened is not None and moved_since != set():
                 read_the_span(opened.stage)
                 hand_on_the_prims(ctx, prims_read(opened.stage))

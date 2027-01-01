@@ -21,6 +21,7 @@ mod mesh_parts;
 mod mesh_tangents;
 mod meshes_in_instances;
 mod prim_transform;
+mod prims_drawn;
 pub(crate) mod skinning;
 mod surface_heights;
 mod texture_coordinates;
@@ -51,9 +52,11 @@ pub use meshes_in_instances::LeftOutOfInstances;
 pub use prim_transform::PivotAndAxes;
 pub(crate) use prim_transform::{
     OrderEntry, RESET_XFORM_STACK, TRANSFORM_OPERATION_NAMESPACE, XFORM_OP_ORDER, as_it_applies,
-    is_a_transform_operation, local_transform_in_order, matrix_with_the_value, operation_matrix,
-    order_of, places_a_prim, prim_pose, transform_time_span, world_transform, world_transform_at,
+    is_a_transform_operation, local_transform_by, local_transform_in_order, matrix_with_the_value,
+    operation_matrix, order_of, places_a_prim, prim_pose, transform_time_span, world_transform,
+    world_transform_at, world_transform_by,
 };
+pub(crate) use prims_drawn::{PrimDrawn, prims_drawn};
 pub(crate) use skinning::joint_poses_of;
 pub use skinning::{DrawnSkin, INFLUENCES_PER_POINT, JOINT_POSE_NAMESPACE};
 pub use surface_heights::SurfaceHeights;
@@ -775,26 +778,21 @@ struct MeshTriangles {
     point_count: usize,
 }
 
-/// Read what a renderer draws of `stage`: every defined, active and visible mesh and USD shape, the
-/// materials and textures they read, the lights, the camera cards, camera backgrounds and head
-/// occluders, and the cameras. Each texture is decoded once into
-/// `decoded` and taken from it after, and each mesh's blend shapes and skin are read once into
+/// Read what a renderer draws of `prims`, those of `stage` that [`prims_drawn`] finds: every mesh
+/// and USD shape, the materials and textures they read, the lights, the camera cards, camera
+/// backgrounds and head occluders, and the cameras. Each texture is decoded once into `decoded`
+/// and taken from it after, and each mesh's blend shapes and skin are read once into
 /// `bound` while the stage's geometry stays at `geometry_generation`, a number no other stage's
 /// geometry has. The meshes inside instances past `most_triangles` in all are left out.
 pub(crate) fn drawing_of_the_stage(
     stage: &usd::Stage,
+    prims: &[PrimDrawn],
     decoded: &mut DecodedTextures,
     bound: &mut BoundGeometry,
     geometry_generation: u64,
     most_triangles: usize,
 ) -> Result<SceneDrawing, SceneRefusal> {
     bound.begin_a_drawing_of(geometry_generation);
-    let mut paths = Vec::new();
-    stage
-        .traverse(usd::PrimPredicate::DEFAULT_PROXIES, |path| {
-            paths.push(path.clone())
-        })
-        .map_err(SceneRefusal::stage)?;
     let mut drawing = SceneDrawing {
         up_axis: up_axis_of(stage),
         geometry_generation: Some(geometry_generation),
@@ -802,21 +800,10 @@ pub(crate) fn drawing_of_the_stage(
     };
     let mut materials = MaterialsDrawn::default();
     let mut in_instances = Vec::new();
-    for path in paths {
+    for PrimDrawn { path, type_name } in prims {
         let prim = stage.prim(path.clone()).map_err(SceneRefusal::stage)?;
-        let type_name = prim
-            .type_name()
-            .map_err(SceneRefusal::stage)?
-            .map(|token| token.as_str().to_owned())
-            .unwrap_or_default();
-        drawing.holds_a_face_anchor |= type_name == FACE_ANCHOR;
-        // A prim of a type nothing draws, such as a character's many blend shapes, is passed
-        // over before its visibility is looked up through every prim above it.
-        let is_drawn = is_drawn_as_a_mesh(&type_name) || DRAWN_TYPES.contains(&type_name.as_str());
-        if !is_drawn || drawn_meshes::is_invisible(stage, &path)? {
-            continue;
-        }
         match type_name.as_str() {
+            FACE_ANCHOR => drawing.holds_a_face_anchor = true,
             mesh if is_drawn_as_a_mesh(mesh) => {
                 let shared = meshes_in_instances::shared_path(&prim)?;
                 if shared != path.as_str() {
@@ -838,7 +825,7 @@ pub(crate) fn drawing_of_the_stage(
                 path: path.to_string(),
             }),
             "HeadOccluder" => {
-                let anchor = face_filter::face_anchor_over(stage, &path)?;
+                let anchor = face_filter::face_anchor_over(stage, path)?;
                 drawing.occluders.push(face_filter::drawn_head_occluder(
                     stage,
                     &prim,
