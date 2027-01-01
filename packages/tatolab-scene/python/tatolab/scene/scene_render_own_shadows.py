@@ -26,7 +26,7 @@ OWN_SHADOW_SIGNATURE = "float shadow(ShadowedPoint point)"
 
 #: Where the built-in shadows are read from the scene's atlas, and the function it is in.
 _BUILT_IN_READ = """    float lit = soft_shadow_over(false, tile, st, depth, search, bias, texel_span, slope, span,
-                                 softness, perspective, dome_sun);
+                                 softness, perspective, dome_sun, deeper_across);
 """
 _READING_FUNCTION = "// How much of the light whose entry is texel `entry`"
 

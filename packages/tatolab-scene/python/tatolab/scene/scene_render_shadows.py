@@ -660,6 +660,8 @@ static const float WIDEST_SHADOW_REACH = 0.03;
 // A dome's sun is seen far wider than a light, its softbox or its sky's sun's glow, so its
 // shadow's soft edge reaches farther.
 static const float WIDEST_DOME_SUN_REACH = 0.12;
+// How far a surface lit by a dome's sun may bend off its plane, as a share of how it leans.
+static const float BENT_OFF_ITS_PLANE = 0.15;
 static const float GOLDEN_ANGLE = 2.39996323;
 static const uint JITTER_PHASE_SHIFT = {JITTER_PHASE_SHIFT}u;
 
@@ -742,22 +744,23 @@ float caster_at(bool cards, int2 texel) {{
 // finds how far the casters lie, which sets how wide the filter reads.
 float soft_shadow_over(bool cards, uint tile, float2 st, float depth, float search, float bias,
                        float texel_span, float slope, float span, float softness,
-                       bool perspective, bool dome_sun) {{
+                       bool perspective, bool dome_sun, float2 deeper_across) {{
     float tile_size = cards ? CARD_SHADOW_TILE_SIZE : SHADOW_TILE_SIZE;
     float2 origin = float2(float(tile % SHADOW_ATLAS_TILES), float(tile / SHADOW_ATLAS_TILES))
                   * tile_size;
     float blocked = 0.0;
     float blockers = 0.0;
     // A surface leaning away from the light lies deeper the farther along it a sample reads. A
-    // dome sun's samples read so far that their bias grows with it. A light's bias stays small,
-    // or a caster just above a surface edge-on to it, such as a desk's top over its front, would
-    // cast no shadow there.
+    // dome sun's samples read so far that each is held against how deep the surface's plane lies
+    // there, `deeper_across` the tile, less a little for a surface that is not flat: a bias as large
+    // would light a room's walls through its roof. A light's bias stays small, or a caster just above
+    // a surface edge-on to it, such as a desk's top over its front, would cast no shadow there.
     float leaning = texel_span * slope * tile_size;
     for (uint index = 0u; index < BLOCKER_SAMPLES; index++) {{
         float2 offset = spiral_sample(index, BLOCKER_SAMPLES, dome_sun) * search;
         float2 at_st = clamp(st + offset, 0.0, 1.0);
         float caster = caster_at(cards, int2(origin + at_st * (tile_size - 1.0)));
-        if (caster < depth - bias - (dome_sun ? leaning * length(offset) : 0.0)) {{
+        if (caster < depth - bias + (dome_sun ? dot(offset, deeper_across) - BENT_OFF_ITS_PLANE * leaning * length(offset) : 0.0)) {{
             blocked += caster;
             blockers += 1.0;
         }}
@@ -779,7 +782,7 @@ float soft_shadow_over(bool cards, uint tile, float2 st, float depth, float sear
         float2 offset = spiral_sample(index, FILTER_SAMPLES, dome_sun) * reach;
         float2 at_st = clamp(st + offset, 0.5 / tile_size, 1.0 - 0.5 / tile_size);
         float2 at = origin + at_st * tile_size;
-        float filtered_bias = bias + leaning * (dome_sun ? length(offset) : reach * 0.5);
+        float filtered_bias = bias + (dome_sun ? BENT_OFF_ITS_PLANE * leaning * length(offset) - dot(offset, deeper_across) : leaning * reach * 0.5);
         lit += cards ? card_lit_at(at, depth - filtered_bias) : lit_at(at, depth - filtered_bias);
     }}
     return lit / float(FILTER_SAMPLES);
@@ -859,8 +862,15 @@ float shadow_reaching_of(bool dome_sun, uint entry_texel, float3 world, float3 n
     search = clamp(search, 2.0 / SHADOW_TILE_SIZE,
                    dome_sun ? WIDEST_DOME_SUN_REACH : WIDEST_SHADOW_REACH);
     float bias = texel_span * (1.0 + slope);
+    // How much deeper the surface's plane lies a tile across and a tile up.
+    float2 deeper_across = float2(0.0, 0.0);
+    if (dome_sun) {{
+        float2 leans = float2(dot(n, normalize(texel_of({SHADOW_VIEWS_BINDING}, first).xyz)),
+                              dot(n, normalize(texel_of({SHADOW_VIEWS_BINDING}, first + 1u).xyz)));
+        deeper_across = leans / max(length(leans), 1e-6) * slope / span;
+    }}
     float lit = soft_shadow_over(false, tile, st, depth, search, bias, texel_span, slope, span,
-                                 softness, perspective, dome_sun);
+                                 softness, perspective, dome_sun, deeper_across);
     if (!CARDS_CAST_SHADOWS) return lit;
     uint card_atlas_width, card_atlas_height;
     {CARD_SHADOW_ATLAS_BINDING}.GetDimensions(card_atlas_width, card_atlas_height);
@@ -869,7 +879,7 @@ float shadow_reaching_of(bool dome_sun, uint entry_texel, float3 world, float3 n
         float widened = SHADOW_TILE_SIZE / CARD_SHADOW_TILE_SIZE;
         lit *= soft_shadow_over(true, tile, st, depth, max(search, 2.0 / CARD_SHADOW_TILE_SIZE),
                                 2.0 * bias * widened, texel_span * widened, slope, span,
-                                softness, perspective, dome_sun);
+                                softness, perspective, dome_sun, deeper_across);
     }}
     return lit;
 }}
