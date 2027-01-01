@@ -959,6 +959,7 @@ jobs:
           workspaces: |
             . -> target
             packages/streamlib-h264 -> target
+            packages/tatolab-mp4 -> target
             packages/tatolab-scene -> target
             packages/tatolab-world -> target
 
@@ -1133,6 +1134,19 @@ jobs:
           VIRTUAL_ENV="$PWD/.venv" uvx maturin@1.9.6 develop
           .venv/bin/python -m mypy.stubtest tatolab.world._world_native
           .venv/bin/python -m pytest tests -v
+
+      # The MP4 writer in Rust, and its node over a real link, on the lend the unit carries.
+      - name: tatolab-mp4 crate tests, stubs and suite
+        working-directory: packages/tatolab-mp4
+        run: |
+          cargo test --locked --lib
+          cargo clippy --locked --lib --all-targets -- -D warnings
+          uv venv --python 3.12 .venv
+          VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy typing_extensions -e ../../sdk/tatolab-sdk
+          VIRTUAL_ENV="$PWD/.venv" uvx maturin@1.9.6 develop
+          .venv/bin/python -m mypy.stubtest tatolab.mp4._mp4_native
+          PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
+            .venv/bin/python -m pytest tests -v
 
       - name: Driver-search tests against the lend
         run: |

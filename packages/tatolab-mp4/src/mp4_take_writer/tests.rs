@@ -109,7 +109,7 @@ fn a_take_stands_still_while_the_projects_time_is_held_and_goes_on_in_the_same_f
         writer.write(picture, WhenTheDiskIsBehind::Wait);
     }
     wait_until("put a held picture on the disk", || {
-        pictures_in(&storage) > PICTURES + 1
+        !storage.bytes_at_each_sync().is_empty() && pictures_in(&storage) > PICTURES + 1
     });
     for picture in encoded_test_source(VideoCodecElementaryStream::H264, held_at_ns + 33_333_333) {
         writer.write(picture, WhenTheDiskIsBehind::Wait);

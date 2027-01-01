@@ -332,7 +332,7 @@ def test_a_take_still_being_written_is_finished_when_the_node_stops(
     assert pictures_indexed_in(file) == 5
 
 
-def test_pictures_lost_on_the_link_leave_the_take_going_on_from_the_next_keyframe(
+def test_a_take_goes_on_at_the_next_keyframe_after_pictures_are_lost_on_the_link(
     node_on_a_link: NodeOnAWiredLink,
 ):
     node_on_a_link.set(write_take=True)
@@ -343,7 +343,7 @@ def test_pictures_lost_on_the_link_leave_the_take_going_on_from_the_next_keyfram
     node_on_a_link.running.stop(node_on_a_link.context)
 
     [file] = node_on_a_link.finished_files()
-    assert pictures_indexed_in(file) < node_on_a_link.sent
+    assert pictures_indexed_in(file) == 5 + node_on_a_link.sent - KEYFRAMES[1]
     assert any("lost" in message for _, message in node_on_a_link.log_records)
 
 
