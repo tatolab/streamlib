@@ -171,6 +171,9 @@ def test_what_a_surface_leaves_is_what_its_lamps_would_have_lit_it_with(tmp_path
     # Its own depth, as what the picture's depth is of may be a cut-out it lies behind.
     left = "main(fragment).left_mirrored.a, unpacked_three(main(fragment).left_by.w).z, 0.0, 0.0"
     assert drawn(leaving, left, tmp_path) == pytest.approx([2.5, 0.5, 0.0], abs=0.005)
+    # Past 2 to the 23 a float holds no halves, so a whole number is read back as it is.
+    full = "unpacked_three(packed_three(float3(0.8, 1.0, 1.0))), 0.0"
+    assert drawn(leaving, full, tmp_path) == pytest.approx([0.8, 1.0, 1.0], abs=0.002)
     assert all(left < whole for left, whole in zip(alone, itself))
     assert leaving.count("area_lights_reaching(") == LANDED_BY_HAND.count("area_lights_reaching("), "it adds none of them up"
 
