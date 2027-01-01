@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """A prim a wire only moves is placed again from the drawing drawn last: Scene Render lays the
-stage out once and declares its frame program once, however many frames move it. A move of a
-prim holding anything but meshes, and any other change, lays the stage out again."""
+stage out once and declares its frame program once, however many frames move it, and so is one an
+edit in the override layer only moves. A move of a prim holding anything but meshes, and any other change, lays the stage out again."""
 
 from __future__ import annotations
 
@@ -15,7 +15,14 @@ import pytest
 
 import tatolab.scene.scene_render_opened_stage
 from scene_render_frame_program_stand_in import FrameDroppedStandIn
-from scene_render_stand_ins import THE_FLOOR_RAISED, a_scene_render, driving, the_room, uploaded
+from scene_render_stand_ins import (
+    THE_FLOOR_RAISED,
+    THE_FLOOR_RAISED_AND_PAINTED,
+    a_scene_render,
+    driving,
+    the_room,
+    uploaded,
+)
 from tatolab.scene import SceneState, _native, scene_render_surfaces
 from tatolab.scene.scene_render_opened_stage import OpenedStage
 from tatolab.scene.scene_state import AddedObject
@@ -116,17 +123,21 @@ class CountedStage:
         self.stage = stage
         self.laid_out = 0
         self.placed_again = 0
+        #: The drawing last made.
+        self.drawn: Any = None
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.stage, name)
 
     def drawing_textures(self, *told_apart: Any) -> Any:
         self.laid_out += 1
-        return self.stage.drawing_textures(*told_apart)
+        self.drawn = self.stage.drawing_textures(*told_apart)
+        return self.drawn
 
     def drawing_textures_with_moved_prims(self, earlier: Any, driven: "list[tuple[str, str]]") -> Any:
         textures = self.stage.drawing_textures_with_moved_prims(earlier, driven)
         self.placed_again += textures is not None
+        self.drawn = textures or self.drawn
         return textures
 
 
@@ -215,7 +226,7 @@ def test_a_move_reads_no_surface_of_the_drawing_again(tmp_path: Path, monkeypatc
 
     assert len(read) == 1, "a move changes no material, so its passes stay as they were made"
 
-    states.waiting.append(replace(the_floor_at(room, 1.5), overrides=""))
+    states.waiting.append(replace(the_floor_at(room, 1.5), overrides=THE_FLOOR_RAISED_AND_PAINTED))
     each_frame(ctx)
 
     assert len(read) == 2, "the stage laid out again may hold others"
@@ -290,19 +301,38 @@ def test_a_wire_changing_a_value_other_than_a_transform_lays_the_stage_out_again
     assert len(render.writes) == 3
 
 
-def test_a_new_override_layer_after_moves_lays_the_stage_out_again(tmp_path: Path, counted: "list[CountedStage]"):
+def test_an_override_layer_changing_more_than_places_lays_the_stage_out_again(tmp_path: Path, counted: "list[CountedStage]"):
     each_frame, ctx, states, render, _ = a_scene_render()
     room = str(the_room(tmp_path))
     states.waiting.append(the_floor_at(room, 1.0))
     each_frame(ctx)
     states.waiting.append(the_floor_at(room, 2.0))
     each_frame(ctx)
-    states.waiting.append(replace(the_floor_at(room, 2.0), overrides=""))
+    states.waiting.append(replace(the_floor_at(room, 2.0), overrides=THE_FLOOR_RAISED_AND_PAINTED))
     each_frame(ctx)
 
     (stage,) = counted
     assert (stage.laid_out, stage.placed_again) == (2, 1)
     assert len(render.writes) == 3
+
+
+def test_an_override_layer_that_only_moves_prims_is_drawn_without_laying_the_stage_out_again(
+    tmp_path: Path, counted: "list[CountedStage]"
+):
+    each_frame, ctx, states, render, _ = a_scene_render()
+    room = str(the_room(tmp_path))
+    written_otherwise = THE_FLOOR_RAISED.replace("(0, 2, 0)", "(0.0, 2.0, 0.0)")
+    records: "list[bytes]" = []
+    for overrides in ("", THE_FLOOR_RAISED, written_otherwise, ""):
+        states.waiting.append(SceneState(room, overrides))
+        each_frame(ctx)
+        records.append(bytes(counted[0].drawn.records))
+
+    (stage,) = counted
+    assert (stage.laid_out, stage.placed_again) == (1, 3)
+    assert len(render.writes) == 4
+    resting, raised, still_raised, back = records
+    assert raised == still_raised != resting == back
 
 
 PLACED = (1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0)
@@ -326,6 +356,9 @@ def test_a_state_moving_objects_and_changing_driven_values_alone_names_each_it_c
     assert changed(driving("/World/Floor", ("xformOp:translate", 2.0), ("glow", 0.0), placement=PLACED)) == [
         ("/World/Floor", "xformOp:translate")
     ]
+    assert opened.values_alone_changed_by(replace(opened.state, overrides="")) == [
+        ("/World/Floor", "xformOp:translate"), ("/World/Floor", "xformOpOrder")
+    ]
     moved = (2.0, *PLACED[1:])
     assert changed(driving("/World/Floor", ("xformOp:translate", 1.0), ("glow", 0.0), placement=moved)) == [
         ("/World/Floor", "xformOp:transform:placement")
@@ -335,7 +368,7 @@ def test_a_state_moving_objects_and_changing_driven_values_alone_names_each_it_c
 @pytest.mark.parametrize(
     "changed",
     [
-        pytest.param(dict(overrides=""), id="another override layer"),
+        pytest.param(dict(overrides=THE_FLOOR_RAISED_AND_PAINTED), id="an override layer painting a mesh"),
         pytest.param(
             dict(added=driving("/World/Floor", ("xformOp:translate", 1.0), placement=PLACED)),
             id="an attribute driven no more",

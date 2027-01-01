@@ -258,6 +258,8 @@ impl SceneStage {
         drawing.instanced = self.instanced_prims.borrow().clone();
         // Those that move are found among the meshes drawn.
         self.forget_the_moved_prims();
+        // Found while the whole stage is read anyway, so the next move waits for none of it.
+        self.find_the_shared_prims()?;
         Ok(drawing)
     }
 

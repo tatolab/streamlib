@@ -45,7 +45,7 @@ fn layers_of_the_stage_itself(stage: &usd::Stage) -> Result<HashSet<pcp::LayerId
 
 /// The prims of a stage that others compose too, by a reference, an inherit or a specialize within
 /// its own layers: an edit of one reaches each of those as well.
-pub(super) struct SharedPrims(HashSet<sdf::Path>);
+pub(super) struct SharedPrims(HashSet<String>);
 
 impl SharedPrims {
     fn of(stage: &usd::Stage) -> Result<Self, SceneRefusal> {
@@ -65,6 +65,7 @@ impl SharedPrims {
                         .filter(|node| own_layers.contains(&node.layer_id()))
                         .map(|node| node.path().strip_variant_selections())
                         .filter(|composed_from| *composed_from != path)
+                        .map(|composed_from| composed_from.to_string())
                         .collect::<Vec<_>>()
                 })
                 .map_err(SceneRefusal::stage)?;
@@ -75,7 +76,7 @@ impl SharedPrims {
 
     /// Whether an edit of the prim at `path` reaches another.
     fn holds(&self, path: &sdf::Path) -> bool {
-        ancestors_and_self(path).any(|at| self.0.contains(&at))
+        ancestors_and_self(path).any(|at| self.0.contains(at.as_str()))
     }
 }
 
@@ -144,12 +145,19 @@ impl SceneStage {
 
     /// Whether another prim of the stage composes the one at `path`.
     fn is_shared(&self, path: &sdf::Path) -> Result<bool, SceneRefusal> {
-        let mut kept = self.shared_prims.borrow_mut();
-        let shared = match &mut *kept {
-            Some(shared) => shared,
-            None => kept.insert(SharedPrims::of(self.stage()?)?),
-        };
-        Ok(shared.holds(path))
+        self.find_the_shared_prims()?;
+        let found = self.shared_prims.borrow();
+        Ok(found.as_ref().is_some_and(|shared| shared.holds(path)))
+    }
+
+    /// Find the prims others compose, where they are not known since the last edit that may have
+    /// changed which they are.
+    pub(super) fn find_the_shared_prims(&self) -> Result<(), SceneRefusal> {
+        if self.shared_prims.borrow().is_none() {
+            let shared = SharedPrims::of(self.stage()?)?;
+            self.shared_prims.replace(Some(shared));
+        }
+        Ok(())
     }
 
     /// Find the prims others compose again, after an edit that may have changed which they are.

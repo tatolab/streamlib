@@ -74,13 +74,12 @@ class OpenedStage:
         return [*self._prims_of_the_objects, *self._prims_of_the_lights, *self._prims_of_the_cameras]
 
     def values_alone_changed_by(self, state: SceneState) -> "list[tuple[str, str]] | None":
-        """Each `(prim, attribute)` `state` sets to another value, the place of an object or a camera and
-        what a file's animation moves among them, where that is all it changes of the state the stage follows; `None` where it
-        changes anything else, which only a drawing of the whole stage takes up."""
+        """Each `(prim, attribute)` `state` sets to another value, the place of an object or a camera,
+        what a file's animation moves and what the override layer places among them, where that is all
+        it changes of the state the stage follows; `None` where it changes anything else, which only a
+        drawing of the whole stage takes up."""
         held = self.state
-        if (state.source, state.overrides, state.lights, state.materials) != (
-            held.source, held.overrides, held.lights, held.materials
-        ) or (len(state.added), len(state.cameras)) != (len(held.added), len(held.cameras)):
+        if (state.source, state.lights, state.materials) != (held.source, held.lights, held.materials) or (len(state.added), len(state.cameras)) != (len(held.added), len(held.cameras)):
             return None
         changed: "set[tuple[str, str]]" = set()
         times = [(THE_WHOLE_SCENE, held.animated_at, state.animated_at)]
@@ -112,6 +111,11 @@ class OpenedStage:
                 return None
             if before_it != now_it:
                 changed.update(self.stage.attributes_played_under(under))
+        if state.overrides != held.overrides:
+            moved = self.stage.prims_alone_moved_by_overrides(state.overrides)
+            if moved is None:
+                return None
+            changed.update(moved)
         return sorted(changed)
 
     def moves_cameras_alone(self, changed: "list[tuple[str, str]] | None") -> bool:
