@@ -273,14 +273,78 @@ def test_a_copy_that_falls_without_end_leaves_the_scenes_shadows_sharp(tmp_path:
     assert not in_the_suns_view(ctx, [5, 0, 0]), "the one that fell out of reach does not"
 
 
-def test_a_frame_dropped_as_the_views_widen_has_them_widened_in_the_next(tmp_path: Path):
+def test_of_nothing_but_copies_one_that_falls_without_end_does_not_blur_the_rest(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    stage = a_stage(tmp_path, NOTHING_BUT_A_SUN_USDA)
+    states.waiting.append(with_dots(stage, tmp_path, [[40, 0, 0], [-40, 0, 0], [0, 0, 40], [0, -100000, 0]]))
+    each_frame(ctx)
+    assert all(in_the_suns_view(ctx, place) for place in ([40, 0, 0], [-40, 0, 0], [0, 0, 40]))
+    assert not in_the_suns_view(ctx, [0, 0, 1000])
+
+
+def test_a_copy_to_and_fro_across_the_farthest_reached_does_not_draw_the_scenes_shadows_again(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    stage = a_stage(tmp_path, A_SUNLIT_FLOOR_USDA)
+    scene, _, _ = the_copies_kernels(ctx)
+    for x in [10.0, *[10.5, 9.5] * 4]:
+        states.waiting.append(with_dots(stage, tmp_path, [[x, 0, 0]]))
+        each_frame(ctx)
+    assert len(scene.draws) == 1
+
+
+@pytest.mark.parametrize("place", [[numpy.nan, 0, 0], [0, numpy.inf, 0]], ids=["not a number", "infinite"])
+@pytest.mark.parametrize("usda", [A_SUNLIT_FLOOR_USDA, NOTHING_BUT_A_SUN_USDA], ids=["a floor", "nothing else"])
+def test_a_copy_placed_at_no_finite_place_leaves_the_views_as_they_are(tmp_path: Path, usda: str, place: "list[float]"):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(with_dots(a_stage(tmp_path, usda), tmp_path, [place, [3, 0, 0]]))
+    each_frame(ctx)
+    assert in_the_suns_view(ctx, [3, 0, 0])
+
+
+def pixel_buffer_refused(shadows: Any, gpu: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    fill = shadows._views_filled_through.fill
+
+    def refused(*arguments: Any) -> None:
+        monkeypatch.setattr(shadows._views_filled_through, "fill", fill)
+        raise RuntimeError("the GPU refused a pixel buffer")
+
+    monkeypatch.setattr(shadows._views_filled_through, "fill", refused)
+
+
+def submission_dropped(shadows: Any, gpu: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    submit = shadows._copies.submit
+
+    def dropped(gpu: Any) -> None:
+        monkeypatch.setattr(shadows._copies, "submit", submit)
+        gpu.refusing = "fill past the budget"
+        submit(gpu)
+
+    monkeypatch.setattr(shadows._copies, "submit", dropped)
+
+
+def run_dropped(shadows: Any, gpu: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    gpu.refusing = "past the budget"
+
+
+@pytest.mark.parametrize("lost", [pixel_buffer_refused, submission_dropped, run_dropped])
+def test_a_frame_lost_as_the_views_widen_has_them_widened_in_the_next(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lost: Any
+):
+    made: "list[Any]" = []
+    whole = scene_render_shadows.Shadows.__init__
+
+    def noting(shadows: Any, *arguments: Any, **named: Any) -> None:
+        made.append(shadows)
+        whole(shadows, *arguments, **named)
+
+    monkeypatch.setattr(scene_render_shadows.Shadows, "__init__", noting)
     each_frame, ctx, states, _, _ = a_scene_render()
     stage = a_stage(tmp_path, A_SUNLIT_FLOOR_USDA)
     states.waiting.append(with_dots(stage, tmp_path, [[0, 0, 0]]))
     each_frame(ctx)
     states.waiting.append(with_dots(stage, tmp_path, [[6, 0, 0]]))
-    ctx.gpu_limited_access.refusing = "past the budget"
-    with pytest.raises(FrameDroppedStandIn):
+    lost(made[0], ctx.gpu_limited_access, monkeypatch)
+    with pytest.raises((RuntimeError, FrameDroppedStandIn)):
         each_frame(ctx)
     each_frame(ctx)
     assert in_the_suns_view(ctx, [6, 0, 0])

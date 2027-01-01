@@ -314,10 +314,11 @@ def _on_a_grid(lowest: "numpy.ndarray", highest: "numpy.ndarray") -> "tuple[nump
 
 #: How much wider each step of `RoomForTheCopies` is than the one before.
 WIDER_EACH_STEP = math.sqrt(2.0)
-#: The most steps the shadow views widen by past a scene that has meshes of its own, to eight times
-#: as wide: every step spreads the same texels over more of the scene, so a copy that falls without
-#: end must not blur the scene's shadows away.
-MOST_STEPS_PAST_A_SCENE = 6
+#: How many times as wide as a scene that has meshes of its own the copies may have the views reach:
+#: every step spreads the same texels over more of the scene, so a copy that falls without end must
+#: not blur the scene's shadows away. Where there is nothing but copies, how many times as far as
+#: half of them stand.
+FARTHEST_COPY_REACHED = 8.0
 
 
 class RoomForTheCopies:
@@ -334,17 +335,22 @@ class RoomForTheCopies:
         return WIDER_EACH_STEP**self.steps
 
     def steps_for(
-        self, box_of_each: "numpy.ndarray", sphere: "tuple[numpy.ndarray, float]", most_steps: float
+        self, box_of_each: "numpy.ndarray", sphere: "tuple[numpy.ndarray, float]", beside_meshes: bool
     ) -> int:
         """The steps that take in every copy, each filling its row of `box_of_each`, around the
-        scene's `sphere`, but those past `most_steps`, which are left out as if they were not there.
-        The steps held stay until the copies fit two steps below, so one that comes and goes across
-        a step does not have the scene's shadows drawn again each time."""
+        scene's `sphere`, but those past `FARTHEST_COPY_REACHED`, which are left out as if they were
+        not there. `beside_meshes` is whether the scene has meshes of its own. The steps held stay
+        until the copies fit two steps below, or pass the farthest by a step, so one that comes and
+        goes across a step does not have the scene's shadows drawn again each time."""
         center, radius = sphere
         apart = numpy.linalg.norm(numpy.abs(box_of_each - center).max(axis=1), axis=1) / radius
         # A copy whose numbers are not finite is nowhere.
-        within = numpy.isfinite(apart) & (apart <= WIDER_EACH_STEP**most_steps)
-        farthest = float(apart[within].max(initial=0.0))
+        apart = apart[numpy.isfinite(apart)]
+        most = FARTHEST_COPY_REACHED
+        if len(apart) and not beside_meshes:
+            most *= max(float(numpy.median(apart)), 1.0)
+        counted_to = most * WIDER_EACH_STEP if self.widened >= most else most
+        farthest = min(float(apart[apart <= counted_to].max(initial=0.0)), most)
         if WIDER_EACH_STEP ** (self.steps - 2) < farthest <= self.widened:
             return self.steps
         return math.ceil(math.log(max(farthest, 1.0), WIDER_EACH_STEP) - 1e-9)
@@ -547,13 +553,16 @@ class Shadows:
     def reach_over_the_copies(self, gpu: Any, textures: Any, box_of_each: "numpy.ndarray") -> None:
         """Have the views of `textures`, the drawing taken up last, reach over its copies too, each
         filling its row of `box_of_each`, and the atlas drawn again where that widens or narrows them."""
-        found_for, room = (textures.bounds, box_of_each), self._room_for_the_copies
-        if self._room_found_for[0] == found_for[0] and self._room_found_for[1] is box_of_each:
+        if self._views_hold is None and self.tiles and not self.draws_in_turns:
+            # The last fill of the views never reached the GPU.
+            self._fill_the_views(gpu, self._laid_out.texels)
+        bounds, room = textures.bounds, self._room_for_the_copies
+        if self._room_found_for[0] == bounds and self._room_found_for[1] is box_of_each:
             return
         sphere = _sphere_around(textures)
         if sphere is not None:
             held = room.steps
-            room.steps = room.steps_for(box_of_each, sphere, MOST_STEPS_PAST_A_SCENE if textures.bounds else math.inf)
+            room.steps = room.steps_for(box_of_each, sphere, beside_meshes=bounds is not None)
             if room.steps != held and self.tiles:
                 try:
                     views = self._views_of(textures)
@@ -563,7 +572,7 @@ class Shadows:
                     room.steps = held
                     raise
                 self._held_as_laid_out(views)
-        self._room_found_for = found_for
+        self._room_found_for = (bounds, box_of_each)
 
     def draw_in_turns(self, gpu: Any, textures: Any, meshes: Any, faces_are_traced: bool) -> None:
         """Draw this frame the tiles of `textures`, the drawing taken up last, whose turn it is, its
