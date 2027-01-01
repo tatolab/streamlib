@@ -191,6 +191,13 @@ class SceneStage:
     def replace_overrides(self, overrides_usda: str) -> None:
         """Replace the override layer with `overrides_usda` without reading the scene file again.
         Raises `ValueError` for a broken layer, and the stage keeps the one it had."""
+
+    def prims_alone_moved_by_overrides(self, overrides_usda: str) -> list[tuple[str, str]] | None:
+        """Each `(prim, attribute)` that places a prim `overrides_usda` has otherwise than the
+        override layer the stage holds, where that is all it changes of the stage. `None` where it
+        changes anything else, moves a prim the stage does not define, one an animation moves or one
+        that other prims compose too, or is a broken layer."""
+
     def replace_added(
         self, objects: "list[tuple[str, str, tuple[float, ...] | None, bool, str | None, bool, str | None]]"
     ) -> list[str]:

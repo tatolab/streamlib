@@ -17,7 +17,7 @@ use super::played_animation::{MatrixPlayed, PlayedAnimations};
 use crate::drawing_textures::PrimsMoved;
 use crate::scene_drawing::{
     BoundGeometry, DRAWN_TYPES, FACE_ANCHOR, HEAD_TRANSFORM, OrderEntry, ancestors_and_self,
-    as_it_applies, is_a_transform_operation, local_transform_in_order, operation_matrix, order_of,
+    as_it_applies, local_transform_in_order, operation_matrix, order_of, places_a_prim,
     world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
@@ -174,12 +174,12 @@ impl MovedPrims {
         let mut placed = Vec::new();
         let mut waiting = Vec::new();
         let mut cameras_whose_lens_moves = Vec::new();
-        let places = |names: &Vec<String>| names.iter().any(|name| is_a_transform_operation(name));
+        let places = |names: &Vec<String>| names.iter().any(|name| places_a_prim(name));
         for (path, attributes) in &moved {
             let prim = defined_prim(stage, path)?;
             let mut changes_a_lens = false;
             for attribute in attributes {
-                if is_a_transform_operation(attribute) || only_poses(&prim, attribute)? {
+                if places_a_prim(attribute) || only_poses(&prim, attribute)? {
                     continue;
                 }
                 if !only_changes_a_lens(&prim, attribute)? {
@@ -289,7 +289,7 @@ impl MovedPrims {
 }
 
 impl SceneStage {
-    /// Where each mesh, light and camera at or under a prim whose transform operation `driven`
+    /// Where each mesh, light and camera at or under a prim whose transform operation or their order `driven`
     /// names, as `(prim, attribute)`, stands now, a skinned mesh where its skeleton does; how each
     /// skeleton a joint or an animation `driven` names moves poses its meshes; and how much each
     /// blend shape weighs of the meshes `driven` weighs any of; and the lens of each camera `driven`
@@ -302,9 +302,7 @@ impl SceneStage {
         driven: &[(String, String)],
     ) -> Result<Option<PrimsMoved>, SceneRefusal> {
         if !(driven.iter()).all(|(_, attribute)| {
-            is_a_transform_operation(attribute)
-                || can_pose(attribute)
-                || can_be_of_a_lens(attribute)
+            places_a_prim(attribute) || can_pose(attribute) || can_be_of_a_lens(attribute)
         }) {
             return Ok(None);
         }
@@ -337,7 +335,7 @@ impl SceneStage {
     /// Read the prims that move again where setting `attribute` of the prim at `prim_path` places,
     /// poses or weighs one that is not among them.
     pub(super) fn note_a_value_set(&self, prim_path: &str, attribute: &str) {
-        let moves = is_a_transform_operation(attribute)
+        let moves = places_a_prim(attribute)
             || attribute == HEAD_TRANSFORM
             || can_pose(attribute)
             || can_be_of_a_lens(attribute);
