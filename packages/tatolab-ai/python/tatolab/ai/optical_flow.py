@@ -5,18 +5,19 @@
 moved as a two-channel texture.
 
 The frame stays on the GPU throughout: `ModelInputTensorKernel` writes RAFT's input tensor from
-it, the node keeps a copy of that tensor on the GPU for the next frame, torch runs RAFT on the
-two, and the motion is written into the output texture through its device-tensor view.
+it, the node keeps a copy of that tensor on the GPU for the next frame, RAFT runs on the two, in
+PyTorch until its compiled form is ready, and the motion is written into the output texture
+through its device-tensor view.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 from tatolab.sdk import (
     ColorInfo,
+    CompiledModel,
     Description,
     InputPin,
     Label,
@@ -29,6 +30,7 @@ from tatolab.sdk import (
     Texture,
     TexturePixelFormats,
     TextureToWrite,
+    compiled_model,
     computed,
     log,
     node,
@@ -41,9 +43,11 @@ from .optical_flow_values import (
     OPTICAL_FLOW_MODEL_INPUT_WIDTH,
     OPTICAL_FLOW_MODEL_PIXEL_MEAN,
     OPTICAL_FLOW_MODEL_PIXEL_STD,
-    RAFT_FLOW_UPDATES,
     motion_at_frame_size,
 )
+
+if TYPE_CHECKING:
+    from .optical_flow_network import OpticalFlowNetwork
 
 __all__ = ["OpticalFlow"]
 
@@ -53,27 +57,20 @@ VIDEO_TEXTURE_FORMAT = "rgba8_unorm"
 MOTION_TEXTURE_FORMAT = "rg16_float"
 
 
-@dataclass(frozen=True)
-class LoadedFlowModel:
-    """RAFT loaded onto the accelerator torch drives."""
-
-    model: Any
-    device: Any
-
-
 @performance.timed_block("load: RAFT Small")
-def loaded_flow_model() -> LoadedFlowModel:
+def loaded_flow_model() -> OpticalFlowNetwork:
     """torchvision's RAFT Small, trained on FlyingChairs then FlyingThings3D, on the accelerator
     a frame's DLPack capsule imports onto. torchvision checks the weights' hash as it loads
     them."""
     from torchvision.models.optical_flow import Raft_Small_Weights, raft_small
 
+    from .optical_flow_network import OpticalFlowNetwork
+
     device = gpu_a_model_runs_on("Optical flow")
     weights = Raft_Small_Weights.C_T_V2
-    model = raft_small(weights=weights, progress=False)
-    model.to(device).eval()
+    network = OpticalFlowNetwork(raft_small(weights=weights, progress=False)).to(device).eval()
     log.info("optical flow model ready", weights=weights.url, device=str(device))
-    return LoadedFlowModel(model=model, device=device)
+    return network
 
 
 def flow_model_input_kernel(ctx: RuntimeContextFullAccess) -> ModelInputTensorKernel:
@@ -126,7 +123,20 @@ def OpticalFlow(
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Hands on one motion texture for each frame it reads, measured against the frame read
     before it; the first frame shows no motion."""
-    loaded_model = computed(loaded_flow_model)
+
+    def compiled_flow_model() -> CompiledModel:
+        import torch
+
+        network = loaded_flow_model()
+        picture = torch.zeros(
+            (1, 3, OPTICAL_FLOW_MODEL_INPUT_HEIGHT, OPTICAL_FLOW_MODEL_INPUT_WIDTH),
+            device=next(network.parameters()).device,
+        )
+        return compiled_model(
+            ctx, network, (picture, picture), name="RAFT Small", made_by=loaded_flow_model
+        )
+
+    flow_model = computed(compiled_flow_model)
     model_input_kernel = flow_model_input_kernel(ctx)
     motion_textures = NodeOutputTextureRing(
         MOTION_TEXTURE_FORMAT, ["storage_binding", "texture_binding"]
@@ -143,28 +153,19 @@ def OpticalFlow(
     def find_and_hand_on_the_motion(frame_ctx: RuntimeContextLimitedAccess, frame: Any) -> None:
         import torch
 
-        flow_model_now = loaded_model.get()
+        flow_model_now = flow_model.get()
         gpu = frame_ctx.gpu_limited_access
         with gpu.resolve_surface(frame.surface_id) as frame_surface:
             model_input = model_input_kernel.apply_to_surface(gpu, frame_surface)
         with torch.inference_mode():
             with model_input.tensor_surface as model_input_surface:
                 # A copy, as the kernel's tensor is written again for a later frame.
-                pixels = (
-                    torch.from_dlpack(model_input_surface)
-                    .to(flow_model_now.device)
-                    .clone()
-                )
+                pixels = torch.from_dlpack(model_input_surface).clone()
             if previous_pixels:
-                with performance.timed_block("run in PyTorch: RAFT Small"):
-                    flow = flow_model_now.model(
-                        previous_pixels[0], pixels, num_flow_updates=RAFT_FLOW_UPDATES
-                    )[-1]
+                flow = flow_model_now(previous_pixels[0], pixels)
                 moved = motion_at_frame_size(flow, frame.width, frame.height)
             else:
-                moved = torch.zeros(
-                    (frame.height, frame.width, 2), device=flow_model_now.device
-                )
+                moved = torch.zeros((frame.height, frame.width, 2), device=pixels.device)
             previous_pixels[:] = [pixels]
             motion_texture = motion_textures.next_texture_for_this_frame(
                 gpu, frame.width, frame.height

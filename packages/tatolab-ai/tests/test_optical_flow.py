@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import numpy
 import pytest
+import torch
 from pinned_test_picture import PORTRAIT, fetched_or_skipped, offline_skip
+from tatolab.ai.optical_flow_network import OpticalFlowNetwork
 from tatolab.ai.optical_flow_values import (
     OPTICAL_FLOW_MODEL_INPUT_HEIGHT,
     OPTICAL_FLOW_MODEL_INPUT_WIDTH,
@@ -20,8 +22,6 @@ from tatolab.ai.optical_flow_values import (
 
 
 def test_the_motion_scales_each_axis_by_the_frame_over_the_model_input() -> None:
-    import torch
-
     flow = torch.empty((1, 2, 4, 8))
     flow[0, 0] = 2.0
     flow[0, 1] = -3.0
@@ -68,25 +68,50 @@ def two_pictures_with_a_moved_patch() -> tuple[numpy.ndarray, numpy.ndarray]:
     return pictures[0], pictures[1]
 
 
-def test_raft_finds_the_moved_patch_and_no_motion_on_the_still_background() -> None:
-    import torch
+def model_input(picture: numpy.ndarray) -> torch.Tensor:
+    """`picture` normalized as the node's model input kernel does it."""
+    mean = torch.tensor(OPTICAL_FLOW_MODEL_PIXEL_MEAN)[:, None, None]
+    std = torch.tensor(OPTICAL_FLOW_MODEL_PIXEL_STD)[:, None, None]
+    pixels = torch.from_numpy(picture).permute(2, 0, 1).float() / 255.0
+    return ((pixels - mean) / std)[None]
+
+
+@pytest.fixture(scope="module")
+def raft() -> torch.nn.Module:
     from torchvision.models.optical_flow import Raft_Small_Weights, raft_small
 
     offline_skip("RAFT Small's weights")
-    model = raft_small(weights=Raft_Small_Weights.C_T_V2, progress=False).eval()
-    first, second = two_pictures_with_a_moved_patch()
-    mean = torch.tensor(OPTICAL_FLOW_MODEL_PIXEL_MEAN)[:, None, None]
-    std = torch.tensor(OPTICAL_FLOW_MODEL_PIXEL_STD)[:, None, None]
+    return raft_small(weights=Raft_Small_Weights.C_T_V2, progress=False).eval()
 
-    def model_input(picture: numpy.ndarray) -> torch.Tensor:
-        """`picture` normalized as the node's model input kernel does it."""
-        pixels = torch.from_numpy(picture).permute(2, 0, 1).float() / 255.0
-        return ((pixels - mean) / std)[None]
 
+def test_the_network_answers_what_torchvisions_raft_does(raft: torch.nn.Module) -> None:
+    first, second = map(model_input, two_pictures_with_a_moved_patch())
     with torch.inference_mode():
-        flow = model(
-            model_input(first), model_input(second), num_flow_updates=RAFT_FLOW_UPDATES
-        )[-1][0].numpy()
+        expected = raft(first, second, num_flow_updates=RAFT_FLOW_UPDATES)[-1]
+        answer = OpticalFlowNetwork(raft)(first, second)
+    assert torch.allclose(answer, expected, atol=1e-4)
+
+
+def test_a_call_leaves_nothing_on_the_network() -> None:
+    from torchvision.models.optical_flow import raft_small
+
+    network = OpticalFlowNetwork(raft_small(weights=None)).eval()
+
+    def held() -> list[dict[str, object]]:
+        return [dict(vars(module)) for module in network.modules()]
+
+    before = held()
+    with torch.inference_mode():
+        network(torch.zeros(1, 3, 128, 128), torch.zeros(1, 3, 128, 128))
+    assert held() == before
+
+
+def test_raft_finds_the_moved_patch_and_no_motion_on_the_still_background(
+    raft: torch.nn.Module,
+) -> None:
+    first, second = map(model_input, two_pictures_with_a_moved_patch())
+    with torch.inference_mode():
+        flow = OpticalFlowNetwork(raft)(first, second)[0].numpy()
 
     rows = slice(PATCH_TOP + 8, PATCH_TOP + PATCH_SIDE - 8)
     columns = slice(PATCH_LEFT + 8, PATCH_LEFT + PATCH_SIDE - 8)
