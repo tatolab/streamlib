@@ -28,7 +28,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 use uuid::Uuid;
 
 use super::input_a_control_moves::{InputAControlMoves, InputNamed, the_value_in};
-use super::what_a_control_did::{WhoHoldsAControl, is_the_control_moved};
+use super::what_a_control_did::{WhoHoldsEachTarget, WhoPressesAControl, is_the_control_moved};
 use super::{ExternalControlsOfThisRuntime, MidiDevicesWantedHeard};
 
 /// What the bindings hear of, in the order it happened.
@@ -63,7 +63,7 @@ pub(super) enum HeardByTheBindings {
 struct BindingAtWork {
     saved: ExternalControlBinding,
     input: Result<InputAControlMoves, String>,
-    held_by: WhoHoldsAControl,
+    pressed_by: WhoPressesAControl,
     /// What the device was last told to show, or last said itself.
     shown: Option<MidiMessageBytes>,
     /// Why the input did not take the last value.
@@ -75,7 +75,7 @@ impl BindingAtWork {
         Self {
             saved,
             input: Err("the project's graph is not read yet".to_owned()),
-            held_by: WhoHoldsAControl::default(),
+            pressed_by: WhoPressesAControl::default(),
             shown: None,
             refused_because: None,
         }
@@ -136,6 +136,7 @@ struct OpenProjectWithBindings {
     loaded: LoadedProjectIdentity,
     location: ProjectLocation,
     bindings: Vec<BindingAtWork>,
+    held: WhoHoldsEachTarget,
     _listener_kept_subscribed: Option<Arc<Mutex<dyn EventListener>>>,
 }
 
@@ -305,7 +306,9 @@ impl WhatMovesTheBoundInputs {
                         // A motor fader saying it reached where it was sent.
                         continue;
                     }
-                    let did = at_work.held_by.what_it_did(&at_work.saved, moved);
+                    let did = at_work
+                        .pressed_by
+                        .what_it_did(&at_work.saved, moved, &mut open.held);
                     let behavior = at_work.saved.behavior;
                     let Ok(moves) = &mut at_work.input else {
                         continue;
@@ -439,6 +442,7 @@ impl WhatMovesTheBoundInputs {
                         loaded,
                         location,
                         bindings: Vec::new(),
+                        held: WhoHoldsEachTarget::default(),
                         _listener_kept_subscribed: None,
                     },
                 );
@@ -505,6 +509,10 @@ impl WhatMovesTheBoundInputs {
                         .unwrap_or_else(|| BindingAtWork::of(saved))
                 })
                 .collect();
+            let bindings = &open.bindings;
+            open.held.keep_the_holds_of(|held| {
+                bindings.iter().any(|at_work| at_work.saved.binding == held)
+            });
             if open.bindings.is_empty() {
                 open._listener_kept_subscribed = None;
             } else if open._listener_kept_subscribed.is_none() {

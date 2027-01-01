@@ -63,7 +63,7 @@ struct MovesHeard {
 
 impl MovesHeard {
     fn take(&self, moved: ExternalControlMove, in_project: Option<Uuid>) {
-        self.moves_heard.take(moved, None);
+        self.controls_being_learned.take_a_move(&moved);
         self.tell_the_bindings(HeardByTheBindings::Moved { moved, in_project });
     }
 
@@ -219,7 +219,7 @@ impl ExternalControlsOfThisRuntime {
             // Not this service itself, which would then wait on its own thread to close.
             let moves_heard = self.moves_heard.clone();
             midi_devices.open = Some(MidiDevicesOpen::open(move |heard| match heard {
-                HeardOfTheMidiDevices::Moved(moved) => controls_being_learned.take_a_move(&moved),
+                HeardOfTheMidiDevices::Moved(moved) => moves_heard.take(moved, None),
                 HeardOfTheMidiDevices::TheDevicesChanged => {
                     moves_heard.tell_the_bindings(HeardByTheBindings::TheMidiDevicesChanged);
                 }

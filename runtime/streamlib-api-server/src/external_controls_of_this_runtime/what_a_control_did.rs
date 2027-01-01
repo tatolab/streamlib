@@ -4,24 +4,34 @@
 //! What a move of a bound control means, whatever the binding moves: how far along it is, and
 //! whether it was pressed or let go.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use streamlib_external_control_devices::ExternalControlMove;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    ExternalControl, ExternalControlBinding, MidiControlMessageKind,
+    ExternalControl, ExternalControlBehavior, ExternalControlBinding, ExternalControlTarget,
+    MidiControlMessageKind,
 };
+use uuid::Uuid;
 
 /// How far along a knob or a fader counts as pressed.
 const PRESSED_FROM: f64 = 0.5;
 
-/// A change of whether a control is pressed.
+/// A change of whether a control is pressed, by one source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PressOrRelease {
     Pressed,
-    /// Let go by everyone who pressed it.
     LetGo,
     /// Pressed, by a control that never says it was let go.
     PressedWithNoRelease,
+}
+
+/// A change of whether anyone holds a target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HoldOfATarget {
+    Begins,
+    Ends,
+    /// Held for no time, by a control that never says it was let go.
+    BeginsAndEnds,
 }
 
 /// What one move of a bound control did.
@@ -30,27 +40,43 @@ pub(super) struct WhatAControlDid {
     /// How far the control is from its low end, 0, to its high end, 1.
     pub(super) position: f64,
     pub(super) press: Option<PressOrRelease>,
+    /// What the move changes of the hold on what a `hold` binding moves.
+    pub(super) hold: Option<HoldOfATarget>,
 }
 
-/// Who holds a bound control pressed, each source apart, so one letting go ends no other's press.
+/// Who pressed the control of one binding and has not let go.
 #[derive(Debug, Default)]
-pub(super) struct WhoHoldsAControl {
+pub(super) struct WhoPressesAControl {
     sources: HashSet<Option<String>>,
 }
 
-impl WhoHoldsAControl {
-    /// What `moved` does to the control of `binding`.
+impl WhoPressesAControl {
+    /// What `moved` does to the control of `binding`, `held` holding who holds each target of its
+    /// project.
     pub(super) fn what_it_did(
         &mut self,
         binding: &ExternalControlBinding,
         moved: &ExternalControlMove,
+        held: &mut WhoHoldsEachTarget,
     ) -> WhatAControlDid {
         let position = how_far_along(binding, moved.position);
+        let press = self.the_press_in(moved, position);
+        WhatAControlDid {
+            position,
+            press,
+            hold: press
+                .filter(|_| binding.behavior == ExternalControlBehavior::Hold)
+                .and_then(|press| held.the_hold_after(binding, moved.source.as_ref(), press)),
+        }
+    }
+
+    fn the_press_in(
+        &mut self,
+        moved: &ExternalControlMove,
+        position: f64,
+    ) -> Option<PressOrRelease> {
         if moved.is_a_press_with_no_release {
-            return WhatAControlDid {
-                position,
-                press: Some(PressOrRelease::PressedWithNoRelease),
-            };
+            return Some(PressOrRelease::PressedWithNoRelease);
         }
         let is_pressed = match &moved.control {
             // A pad sends how hard it was struck.
@@ -60,15 +86,58 @@ impl WhoHoldsAControl {
             } => moved.position > 0.0,
             ExternalControl::Midi { .. } | ExternalControl::Osc { .. } => position >= PRESSED_FROM,
         };
-        let press = if is_pressed {
-            let was_held = !self.sources.is_empty();
-            let pressed_now = self.sources.insert(moved.source.clone());
-            (pressed_now && !was_held).then_some(PressOrRelease::Pressed)
+        if is_pressed {
+            self.sources
+                .insert(moved.source.clone())
+                .then_some(PressOrRelease::Pressed)
         } else {
-            (self.sources.remove(&moved.source) && self.sources.is_empty())
+            self.sources
+                .remove(&moved.source)
                 .then_some(PressOrRelease::LetGo)
-        };
-        WhatAControlDid { position, press }
+        }
+    }
+}
+
+/// One source holding one binding's control.
+type Holder = (Uuid, Option<String>);
+
+/// Who holds each target of a project, over every binding and source, so one letting go ends no
+/// other's hold.
+#[derive(Debug, Default)]
+pub(super) struct WhoHoldsEachTarget {
+    holders: HashMap<ExternalControlTarget, HashSet<Holder>>,
+}
+
+impl WhoHoldsEachTarget {
+    fn the_hold_after(
+        &mut self,
+        binding: &ExternalControlBinding,
+        source: Option<&String>,
+        press: PressOrRelease,
+    ) -> Option<HoldOfATarget> {
+        let holder = (binding.binding, source.cloned());
+        let holders = self.holders.entry(binding.target.clone()).or_default();
+        let was_held = !holders.is_empty();
+        match press {
+            PressOrRelease::Pressed => {
+                holders.insert(holder);
+                (!was_held).then_some(HoldOfATarget::Begins)
+            }
+            PressOrRelease::LetGo => {
+                (holders.remove(&holder) && holders.is_empty()).then_some(HoldOfATarget::Ends)
+            }
+            PressOrRelease::PressedWithNoRelease => {
+                (!was_held).then_some(HoldOfATarget::BeginsAndEnds)
+            }
+        }
+    }
+
+    /// Forget every hold of a binding `is_kept` does not hold for.
+    pub(super) fn keep_the_holds_of(&mut self, is_kept: impl Fn(Uuid) -> bool) {
+        self.holders.retain(|_, holders| {
+            holders.retain(|(binding, _)| is_kept(*binding));
+            !holders.is_empty()
+        });
     }
 }
 

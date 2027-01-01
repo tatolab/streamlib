@@ -6,14 +6,14 @@
 
 use serde_json::{Value, json};
 use streamlib::sdk::descriptors::PinType;
-use streamlib_node_schema::PinNumberRange;
+use streamlib_node_schema::pin_type::PinNumberRange;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ExternalControlBehavior, ExternalControlBinding, GraphNodeOnTheWire, GraphNodePortOnTheWire,
     InputValueComesFromOnTheWire, InputValueReadOnTheWire,
 };
 use uuid::Uuid;
 
-use super::what_a_control_did::{PressOrRelease, WhatAControlDid};
+use super::what_a_control_did::{HoldOfATarget, PressOrRelease, WhatAControlDid};
 
 /// The value a control that is no number or switch changes at.
 const HALFWAY: f64 = 0.5;
@@ -56,7 +56,7 @@ impl InputAControlMoves {
         }
         refuse_a_behavior_the_type_does_not_have(&pin_type, binding.behavior)?;
         let (low, high) = the_ends(&pin_type, range, component, binding)?;
-        let value = value.or_else(|| component.and(Some(pin_type.describe().example)));
+        let value = value.or_else(|| component.and(an_example_of(&pin_type)));
         Ok(Self {
             pin_type,
             low,
@@ -77,24 +77,23 @@ impl InputAControlMoves {
             did.press,
             Some(PressOrRelease::Pressed | PressOrRelease::PressedWithNoRelease)
         );
-        let moved_to = match (behavior, did.press) {
-            (ExternalControlBehavior::Fire, _) if pressed => return vec![None],
-            (ExternalControlBehavior::Follow, _) => vec![self.value_at(did.position)],
-            (ExternalControlBehavior::Toggle, _) if pressed => {
+        let moved_to = match behavior {
+            ExternalControlBehavior::Fire if pressed => return vec![None],
+            ExternalControlBehavior::Follow => vec![self.value_at(did.position)],
+            ExternalControlBehavior::Toggle if pressed => {
                 vec![if self.position_shown() >= HALFWAY {
                     self.low.clone()
                 } else {
                     self.high.clone()
                 }]
             }
-            (ExternalControlBehavior::Hold, Some(PressOrRelease::Pressed)) => {
-                vec![self.high.clone()]
-            }
-            (ExternalControlBehavior::Hold, Some(PressOrRelease::LetGo)) => vec![self.low.clone()],
-            (ExternalControlBehavior::Hold, Some(PressOrRelease::PressedWithNoRelease)) => {
-                vec![self.high.clone(), self.low.clone()]
-            }
-            _ => return Vec::new(),
+            ExternalControlBehavior::Hold => match did.hold {
+                Some(HoldOfATarget::Begins) => vec![self.high.clone()],
+                Some(HoldOfATarget::Ends) => vec![self.low.clone()],
+                Some(HoldOfATarget::BeginsAndEnds) => vec![self.high.clone(), self.low.clone()],
+                None => return Vec::new(),
+            },
+            ExternalControlBehavior::Fire | ExternalControlBehavior::Toggle => return Vec::new(),
         };
         moved_to
             .into_iter()
@@ -258,12 +257,7 @@ fn the_ends(
     let (low, high) = match (pin_type, component) {
         (PinType::Trigger {}, _) => return Ok((Value::Null, Value::Null)),
         (PinType::Vector { .. } | PinType::Color {} | PinType::Rectangle {}, Some(component)) => {
-            if !pin_type
-                .describe()
-                .example
-                .as_object()
-                .is_some_and(|example| example.contains_key(component))
-            {
+            if an_example_of(pin_type).is_none_or(|example| example.get(component).is_none()) {
                 return Err(format!("the input's value has no `{component}`"));
             }
             the_ends_of_a_number(range)
@@ -284,6 +278,11 @@ fn the_ends(
                 .to_owned(),
         ),
     }
+}
+
+/// A value of `pin_type`, which holds every component one has.
+fn an_example_of(pin_type: &PinType) -> Option<Value> {
+    Some(pin_type.check_value(&Value::Null).err()?.example)
 }
 
 fn the_ends_of_a_number(range: Option<PinNumberRange>) -> (Option<Value>, Option<Value>) {

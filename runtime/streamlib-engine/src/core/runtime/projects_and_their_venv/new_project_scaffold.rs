@@ -122,6 +122,7 @@ impl NewProjectScaffold {
             ocio: None,
             clock: None,
             graphics_frames_in_flight: None,
+            external_control_bindings: Vec::new(),
         };
         let bytes = project_file.canonical_bytes().map_err(|refusal| {
             Error::Runtime(format!("the project file was not written: {refusal}"))
