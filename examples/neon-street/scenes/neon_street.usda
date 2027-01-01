@@ -25296,8 +25296,8 @@ def Xform "Street"
             prepend references = @./props/made/board_0.usdc@
         )
         {
-            float3 xformOp:rotateXYZ = (0, 60, 0)
-            double3 xformOp:translate = (-8.25, 0.14, 4.25)
+            float3 xformOp:rotateXYZ = (0, 74, 0)
+            double3 xformOp:translate = (-8.14, 0.14, 3.03)
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
         }
 
