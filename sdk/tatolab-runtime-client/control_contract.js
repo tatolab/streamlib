@@ -5,7 +5,7 @@
 
 export const CONTROL_CONTRACT_VERSION = 7;
 
-export const CONTROL_CONTRACT_REVISION = 55;
+export const CONTROL_CONTRACT_REVISION = 58;
 
 export const CONTROL_OPERATION_METHOD_NAMES = Object.freeze([
   "discover",
@@ -32,6 +32,7 @@ export const CONTROL_OPERATION_METHOD_NAMES = Object.freeze([
   "total_recorded_runs_by_node",
   "total_recorded_blocks",
   "total_recorded_meshes",
+  "total_recorded_shader_numbers",
   "compare_recordings",
   "find_recorded_block",
   "list_recorded_log_lines",
@@ -42,6 +43,13 @@ export const CONTROL_OPERATION_METHOD_NAMES = Object.freeze([
   "read_recorded_block",
   "change_recording_limits",
   "subscribe_recording_changes",
+  "list_external_controls",
+  "learn_external_control",
+  "set_external_control_binding",
+  "remove_external_control_binding",
+  "set_osc_listening",
+  "report_external_control_move",
+  "set_remote_events",
   "list_open_projects",
   "graph",
   "transact",
@@ -147,6 +155,7 @@ export const CONTROL_EXPERIMENTAL_OPERATION_METHOD_NAMES = Object.freeze([
   "total_recorded_runs_by_node",
   "total_recorded_blocks",
   "total_recorded_meshes",
+  "total_recorded_shader_numbers",
   "compare_recordings",
   "find_recorded_block",
   "list_recorded_log_lines",
@@ -157,6 +166,13 @@ export const CONTROL_EXPERIMENTAL_OPERATION_METHOD_NAMES = Object.freeze([
   "read_recorded_block",
   "change_recording_limits",
   "subscribe_recording_changes",
+  "list_external_controls",
+  "learn_external_control",
+  "set_external_control_binding",
+  "remove_external_control_binding",
+  "set_osc_listening",
+  "report_external_control_move",
+  "set_remote_events",
   "graph",
   "set_project_ocio",
   "list_color_spaces",

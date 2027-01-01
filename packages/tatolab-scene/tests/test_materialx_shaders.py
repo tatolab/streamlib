@@ -219,6 +219,29 @@ def test_the_fragment_lights_the_material_with_the_scene_s_lights_in_their_shado
     assert fragment.index("float shadow_reaching(") < fragment.index("void light_reaching("), "declared before it is read"
 
 
+def test_the_fragment_tells_how_many_rect_and_disk_lights_it_worked_out_once_it_is_lit(tmp_path: Path):
+    from tatolab.scene.scene_render_materialx import BINDINGS
+    from tatolab.scene.scene_render_matte import MatteKernels
+    from tatolab.scene.scene_render_shaders import SCENE_RENDER_SHARED_SLANG
+
+    from scene_render_stand_ins import FullGpuStandIn
+
+    shader = generated_material_shader(the_parquet(tmp_path), "parquet")
+    gpu = FullGpuStandIn()
+    MatteKernels(gpu, str(tmp_path), {"samplers": {}}, BINDINGS)
+
+    images = {"parquet_color_file": 0, "parquet_normal_file": 1}
+    lit = [scene_render_fragment(shader, images, SCENE_RENDER_SHARED_SLANG, BINDINGS), *(kernel.arguments["fragment_source"] for kernel in gpu.kernels)]
+    for fragment in lit:
+        told = re.findall(r'printf\("tells ([^:]*): %u", (\w+)\);', fragment)
+        assert told == [
+            ("rect and disk lights, scattered", "area_lights_scattered"),
+            ("rect and disk lights, mirrored", "area_lights_mirrored"),
+            ("rect and disk lights to choose from", "area_lights_to_choose_from"),
+        ]
+        assert fragment.index('printf("tells') > fragment.rindex("area_lights_reach(")
+
+
 def test_a_shader_whose_light_loop_is_written_otherwise_is_refused_with_why(tmp_path: Path):
     from tatolab.scene.scene_render_materialx import BINDINGS
     from tatolab.scene.scene_render_shaders import SCENE_RENDER_SHARED_SLANG

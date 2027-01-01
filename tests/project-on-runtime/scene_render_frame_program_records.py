@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """What a Scene Render frame program's runtime tests make of the bytes of requests its frames ask the
-engine, and of the lines of standard error saying how its Preview Surfaces' MaterialX kernels came
-to be ready."""
+engine, and of the lines of standard error saying how its surfaces' MaterialX kernels came to be
+ready and taken up."""
 
 import json
 import re
@@ -55,6 +55,11 @@ FRAMES_WRITING_RANGES_IN_VIEW = 0.125
 A_MATERIALX_SHADER_GENERATED = "Scene Render generated the MaterialX shader of "
 #: A line Scene Render writes as the kernel of a MaterialX shader is ready.
 A_MATERIALX_KERNEL_READY = "through their MaterialX shader, its kernel ready"
+#: What a line Scene Render writes as it asks for a kernel with the values of materials that rested
+#: built in holds, a few seconds after the kernels reading those values are ready.
+A_KERNEL_OF_RESTED_VALUES_ASKED_FOR = "which rested, into the shader of "
+#: What a line Scene Render writes as it takes up those asked for, all at once, holds.
+KERNELS_OF_RESTED_VALUES_TAKEN_UP = " kernels of what rested, "
 #: A line Scene Render writes as it draws surfaces matte rather than through their MaterialX shader.
 SURFACES_DRAWN_MATTE = re.compile(r"Scene Render draws the [^\n]* matte: ")
 
@@ -98,22 +103,28 @@ def requests_past_those_of_a_moving_camera(counts: "list[int]") -> "list[int]":
     return past_the_ranges
 
 
-def lines_since_every_preview_surface_kernel_is_ready(stderr_lines: "list[str]") -> "list[str] | None":
-    """The lines after the kernel of every Preview Surface shader Scene Render generated is ready,
-    a line saying so for each shader generated; `None` while a shader's kernel is still to be
-    ready, or before any shader is generated."""
+def lines_since_every_surface_kernel_is_taken_up(stderr_lines: "list[str]") -> "list[str] | None":
+    """The lines after the last declaration of the frame that takes up a kernel of the surfaces.
+
+    Scene Render says that the kernel of each Preview Surface shader it generated is ready, and, once
+    their values have rested, that it takes up the kernels they are built into, in place of those.
+    `None` while either is still to come, or before any shader is generated."""
     generated = sum(A_MATERIALX_SHADER_GENERATED in line for line in stderr_lines)
     readied = [index for index, line in enumerate(stderr_lines) if A_MATERIALX_KERNEL_READY in line]
+    asked_for = [index for index, line in enumerate(stderr_lines) if A_KERNEL_OF_RESTED_VALUES_ASKED_FOR in line]
+    taken_up = [index for index, line in enumerate(stderr_lines) if KERNELS_OF_RESTED_VALUES_TAKEN_UP in line]
     if generated == 0 or len(readied) < generated:
         return None
-    return stderr_lines[readied[-1] + 1 :]
+    if not asked_for or not taken_up or taken_up[-1] < max(readied[-1], asked_for[-1]):
+        return None
+    return stderr_lines[taken_up[-1] + 1 :]
 
 
-def steady_pictures_drawn_through_every_preview_surface_kernel(stderr_lines: "list[str]") -> "list[dict]":
-    """The steady pictures reported among `lines_since_every_preview_surface_kernel_is_ready`,
+def steady_pictures_drawn_through_every_surface_kernel(stderr_lines: "list[str]") -> "list[dict]":
+    """The steady pictures reported among `lines_since_every_surface_kernel_is_taken_up`,
     past those that may be of pictures drawn before."""
     steady = MarkerLineParser(STEADY_PICTURE_MARKER)
-    payloads = map(steady.payload_of, lines_since_every_preview_surface_kernel_is_ready(stderr_lines) or [])
+    payloads = map(steady.payload_of, lines_since_every_surface_kernel_is_taken_up(stderr_lines) or [])
     pictures = [payload for payload in payloads if payload is not NOT_A_MARKER_LINE]
     return pictures[STEADY_PICTURES_THAT_MAY_BE_FROM_BEFORE:]
 
@@ -127,7 +138,7 @@ class PolledProcess(Protocol):
 def why_the_measured_frames_cannot_come(
     process: PolledProcess, stderr_text: str, recent_stderr: "Callable[[], str]"
 ) -> "str | None":
-    """Why a wait for the frames measured after every Preview Surface's kernel is ready can end
+    """Why a wait for the frames measured after every surface's kernel is taken up can end
     without them: the runtime exited, or Scene Render drew surfaces matte, each named with the tail
     of standard error `recent_stderr` reads; `None` while they may come."""
     exit_status = process.poll()

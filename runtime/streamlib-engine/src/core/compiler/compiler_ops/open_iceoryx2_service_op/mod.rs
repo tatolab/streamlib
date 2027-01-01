@@ -24,10 +24,12 @@ use crate::core::graph::{
     LinkReadThroughTheReaderOfItsFunctionNodeIslandComponent, LinkState, LinkStateComponent,
     LinkUniqueId, LossCountsOfPortsInThisProcess, NodeInstanceComponent, NodeLossCounts,
     NodeMetrics, NodeTimingsReportedInThisProcess, OutOfProcessLinkWireRepliesComponent,
-    OutOfProcessLinkWiringComponent, OutputLinkPortRef,
-    ReadOfALinkByTheReaderOfAFunctionNodeIsland,
+    OutOfProcessLinkWiringComponent, OutputLinkPortRef, PendingDeletionComponent,
+    ReadOfALinkByTheReaderOfAFunctionNodeIsland, StateComponent,
 };
-use crate::core::nodes::{NodeInstance, OutOfProcessLinkWireReply, OutOfProcessLinkWiringEnvelope};
+use crate::core::nodes::{
+    NodeInstance, NodeState, OutOfProcessLinkWireReply, OutOfProcessLinkWiringEnvelope,
+};
 use crate::iceoryx2::{Iceoryx2Node, WhatTheMembersArePutInto};
 use channel_service_naming_and_sizing::{
     RoomForAWindowedReaderTheSourcesGraphCannotSee, audio_windowing_declared_by_input_port_of,
@@ -447,6 +449,19 @@ pub(crate) fn close_iceoryx2_service(graph: &mut Graph, link_id: &LinkUniqueId) 
     }
     tracing::info!("Closed iceoryx2 service: {} (state: Disconnected)", link_id);
     Ok(())
+}
+
+/// Whether the node `proc_id`, run in this process, is leaving the graph and was told to stop. The
+/// publishers, notifiers and subscribers of its ports go with it, so an edit unwiring a link of it
+/// takes nothing from it, and never waits for the run or the teardown it is in.
+pub(crate) fn leaves_with_the_ends_of_its_links(graph: &Graph, proc_id: &NodeRunId) -> bool {
+    graph.traversal().v(proc_id).first().is_some_and(|node| {
+        node.has::<PendingDeletionComponent>()
+            && !node.has::<OutOfProcessLinkWiringComponent>()
+            && node
+                .get::<StateComponent>()
+                .is_some_and(|state| state.clone_inner().current() == NodeState::Stopping)
+    })
 }
 
 /// Whether a link still counts toward the ports it joins: one on its way out of

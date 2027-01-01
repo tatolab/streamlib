@@ -127,15 +127,21 @@ impl ControlOperationDispatcher {
         &self,
         OneProjectByItsDirectoryRequest { project_directory }: OneProjectByItsDirectoryRequest,
     ) -> Result<DeleteProjectToolResult, ControlOperationRefusal> {
+        let project = self
+            .the_project_whose_remote_events_end_with(&project_directory)
+            .await;
+        let (is_gone, its_remote_events_ending) = self.end_the_remote_events_once_gone(project);
         let project_repositories = Arc::clone(&self.project_repositories);
         let queued = self
             .a_project_action_off_the_async_runtime(move |operations_on_the_loaded_projects| {
                 let queued =
                     operations_on_the_loaded_projects.delete_project(&project_directory)?;
+                let _ = is_gone.send(());
                 project_repositories.close_the_project_repository_at(&queued.project_directory);
                 Ok(queued)
             })
             .await?;
+        let _ = its_remote_events_ending.await;
         Ok(DeleteProjectToolResult {
             action: queued.action_id,
             project_directory: queued.project_directory,

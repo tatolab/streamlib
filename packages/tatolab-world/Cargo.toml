@@ -1,0 +1,38 @@
+[package]
+name = "tatolab-world"
+version = "0.68.82"
+edition = "2024"
+rust-version = "1.96"
+authors = ["Tatolab LLC <hello@tatolab.com>"]
+description = "The World node for StreamLib: game rules and physics on a steady step, as the tatolab-world extension wheel."
+repository = "https://github.com/tato123/streamlib"
+license = "GPL-3.0-only"
+publish = false
+
+# `_world_native` is the module `tatolab.world` imports. An rlib too, so the physics
+# is tested in Rust without a Python interpreter.
+[lib]
+name = "_world_native"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# `cargo test` links no Python; maturin turns this on for the wheel.
+extension-module = ["pyo3/extension-module"]
+
+[dependencies]
+# abi3-py312 matches the streamlib wheel's floor, so one built artifact covers
+# CPython 3.12 and every later GIL-enabled release.
+pyo3 = { version = "0.29.2", features = ["abi3-py312"] }
+# Rigid bodies, joints and collisions. `enhanced-determinism` gives every
+# machine the same result, and `serde-serialize` saves a world whole. Pinned, as
+# another version may step the same world another way.
+rapier3d = { version = "=0.36.1", features = ["enhanced-determinism", "serde-serialize"] }
+serde = { version = "1", features = ["derive"] }
+# A saved world's bytes, which hold every float as it is.
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+thiserror = "2.0.17"
+
+# Not a member of the engine workspace: an extension wheel is built exactly as a
+# third party would build one, with its own root, its own lockfile and its own
+# release cadence.
+[workspace]

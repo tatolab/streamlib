@@ -126,6 +126,19 @@ class SceneStage:
         `None` for a prim with no transform of its own or one the stage does not define. Raises
         `ValueError` saying why the stage cannot read the prim's transform."""
 
+    def own_box_of(
+        self, prim_path: str
+    ) -> tuple[tuple[float, float, float], tuple[float, float, float]] | None:
+        """The box the meshes at and under the prim at `prim_path` fill at rest, in that prim's own
+        space before its transform sizes and places it, as `(lowest, highest)`, or `None` where it
+        draws none. Meshes inside an instance, and those not drawn, are left out. Raises
+        `ValueError` for a prim the stage does not define."""
+
+    def own_triangles_of(self, prim_path: str) -> bytes:
+        """The corners of the triangles of the meshes `own_box_of` measures, in the same space, as
+        little-endian 32-bit floats: three numbers for each corner and three corners for each.
+        Raises `ValueError` for a prim the stage does not define."""
+
     def set_pose(
         self,
         prim_path: str,
@@ -193,6 +206,11 @@ class SceneStage:
     def replace_overrides(self, overrides_usda: str) -> None:
         """Replace the override layer with `overrides_usda` without reading the scene file again.
         Raises `ValueError` for a broken layer, and the stage keeps the one it had."""
+
+    def move_by_overrides(self, overrides_usda: str) -> bool:
+        """Replace the override layer with `overrides_usda` where all it changes is where prims stand,
+        placing those without the stage taking it in until something else of the stage is read.
+        Hands back whether it did; where not, nothing changed and `replace_overrides` takes it up."""
 
     def prims_alone_moved_by_overrides(self, overrides_usda: str) -> list[tuple[str, str]] | None:
         """Each `(prim, attribute)` that places a prim `overrides_usda` has otherwise than the
