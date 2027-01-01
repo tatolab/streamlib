@@ -18,6 +18,7 @@ use super::displaced_surfaces::{
     front_of,
 };
 use super::posed_meshes::PosedCorners;
+use super::vertices_shared::{Shares, vertex_of_each_corner};
 use super::{DrawnGridKind, FLOATS_PER_CORNER, Texel, corner_count, faces_drawn, is_see_through};
 use crate::scene_drawing::{CornersReadFor, DrawnMesh, SceneDrawing, UpAxis};
 
@@ -41,6 +42,8 @@ struct LaidOutGrid {
     part: usize,
     kind: Discriminant<DrawnGridKind>,
     see_through: bool,
+    /// Whether it shows either side, as its corners then share more vertices.
+    double_sided: bool,
     /// What its corners take from its material.
     read_for: CornersReadFor,
     /// How it is divided for its material's height map.
@@ -70,6 +73,7 @@ impl VertexLayout {
                     part: mesh.part,
                     kind: std::mem::discriminant(kind),
                     see_through: index >= first_see_through,
+                    double_sided: mesh.double_sided,
                     read_for: CornersReadFor::of(
                         mesh.material.and_then(|index| drawing.materials.get(index)),
                     ),
@@ -105,6 +109,8 @@ pub(super) struct GridCorners {
 pub struct Vertices {
     /// Every corner's floats, `FLOATS_PER_CORNER` to a corner, three corners to a triangle.
     pub floats: Vec<f32>,
+    /// The vertex each corner is drawn as, by its index: the first corner that holds the same.
+    pub vertex_of_each_corner: Vec<u32>,
     pub generation: u64,
     /// The second texture coordinates of the grids whose materials read a second set, which few do:
     /// two corners to a texel, in the order the grid's corners are laid out.
@@ -174,12 +180,30 @@ impl Vertices {
                 second_coordinates_at,
             });
         }
+        let shared = grids.iter().zip(drawn).map(|(grid, (mesh, _))| {
+            let shares = if grid.second_coordinates_at.is_some() {
+                // Read by the corner's index.
+                Shares::Nothing
+            } else if mesh.double_sided {
+                Shares::AllButTheFront
+            } else {
+                Shares::AllButTheFirstCornersFront
+            };
+            (grid.corners.clone(), shares)
+        });
+        let vertex_of_each_corner = vertex_of_each_corner(&floats, shared);
         let generation = match earlier {
-            Some(earlier) if earlier.floats == floats => earlier.generation,
+            Some(earlier)
+                if earlier.vertex_of_each_corner == vertex_of_each_corner
+                    && earlier.floats == floats =>
+            {
+                earlier.generation
+            }
             _ => VERTICES_LAID_OUT.fetch_add(1, Ordering::Relaxed),
         };
         Arc::new(Self {
             floats,
+            vertex_of_each_corner,
             generation,
             second_coordinates: second_coordinates.into(),
             grids,

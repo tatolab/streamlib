@@ -45,7 +45,9 @@ def meshes_of(*meshes: "tuple[int, int, tuple[float, ...]]") -> MeshesShown:
                 bytes(shown),
                 numpy.array(boxes, dtype="<f8").tobytes(),
                 bytes(8 * len(first_corners)),
-            ]
+            ],
+            vertices_generation=1,
+            vertex_of_each_corner=b"",
         )
     )
     return held
@@ -54,7 +56,7 @@ def meshes_of(*meshes: "tuple[int, int, tuple[float, ...]]") -> MeshesShown:
 def corners_drawn(buffer: StandInBuffer, runs: "list[tuple[int, int]]", which: "dict[str, int]") -> "list[int]":
     """The corners the ranges `which` of `buffer` draw from an index buffer of `runs`."""
     ranges = numpy.frombuffer(bytes(buffer.data), dtype="<u4").reshape(-1, 2)
-    indices = numpy.frombuffer(indices_of(runs), dtype="<u4")
+    indices = numpy.frombuffer(indices_of(runs, numpy.arange(4096, dtype="<u4")), dtype="<u4")
     read = ranges[which["first_range"] :][: which["range_count"]]
     return [corner for first, count in read.tolist() for corner in indices[first : first + count].tolist()]
 
@@ -149,6 +151,24 @@ def test_what_a_view_orders_anew_is_all_drawn_and_leaves_the_ranges_as_they_are(
     (buffer,) = gpu.index_buffers
     as_ordered = [(0, 6), (9, 3), (6, 3), (12, 3)]
     assert corners_drawn(buffer, as_ordered, ranges.which_ranges(0, 15)) == [3, 4, 5, 9, 10, 11, 6, 7, 8]
+
+
+def test_the_nearest_meshes_are_drawn_first_and_what_the_view_orders_itself_stays_last():
+    def a_box(ahead: float, long: float = 1.0) -> "tuple[float, ...]":
+        return (0.0, 0.0, -ahead, 1.0, 1.0, long)
+
+    # A wall all along the way, two things beside each other, a near one, two veils and the background.
+    boxes = [a_box(45.0, 45.0), a_box(20.0), a_box(20.5), a_box(5.0), a_box(3.0), a_box(30.0)]
+    meshes = meshes_of(*((3 * at, IN_ITS_BOX, box) for at, box in enumerate(boxes)), (18, ANYWHERE, a_box(0.0)))
+    gpu, ranges = StandInGpu(), RangesInView(nearest_first=True)
+    veils = (12, 6)
+    runs = [(0, 12), veils, (18, 3)]
+
+    ranges.take_up(gpu, meshes, runs, ALONG_MINUS_Z, veils)
+
+    drawn = corners_drawn(gpu.index_buffers[0], runs, ranges.which_ranges(0, 21))
+    assert drawn[::3] == [9, 3, 6, 0, 12, 15, 18]
+    assert ranges.draws_and_indices(0, 6) == (4, 21), "the two beside each other are one draw, and so is all from the veils on"
 
 
 def test_a_drawing_of_no_mesh_draws_every_corner():

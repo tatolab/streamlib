@@ -96,11 +96,38 @@ def joined_runs(runs: "Iterable[tuple[int, int]]") -> "list[tuple[int, int]]":
     return joined
 
 
-def indices_of(runs: "list[tuple[int, int]]") -> bytes:
-    """The index buffer drawing each of `runs` in order."""
+class VertexOfEachCorner:
+    """The vertex each corner of a drawing is drawn as, which corners that hold the same share, so
+    the vertex stage places the point of a smooth mesh once for the triangles meeting there."""
+
+    def __init__(self) -> None:
+        #: By the corner's index: each its own until a drawing is taken up.
+        self.vertices = numpy.zeros(0, dtype="<u4")
+        #: How often they changed.
+        self.changes = 0
+        self._of: "int | None" = None
+
+    def take_up(self, textures: Any) -> bool:
+        """Hold those of `textures`, a `DrawingTextures`, and whether they are others than before."""
+        if self._of == textures.vertices_generation:
+            return False
+        shared = numpy.frombuffer(textures.vertex_of_each_corner, dtype="<u4")
+        # An empty scene draws three corners of its own.
+        vertices = shared if len(shared) else numpy.arange(3, dtype="<u4")
+        self._of = textures.vertices_generation
+        if numpy.array_equal(vertices, self.vertices):
+            return False
+        self.vertices = vertices
+        self.changes += 1
+        return True
+
+
+def indices_of(runs: "list[tuple[int, int]]", vertices: "numpy.ndarray") -> bytes:
+    """The index buffer drawing the corners of each of `runs` in order, each as the vertex
+    `vertices` holds for it."""
     starts, counts = numpy.array(runs, dtype=numpy.int64).reshape(-1, 2).T
     drawn_before = numpy.cumsum(counts) - counts
-    return (numpy.repeat(starts - drawn_before, counts) + numpy.arange(counts.sum())).astype("<u4").tobytes()
+    return vertices[numpy.repeat(starts - drawn_before, counts) + numpy.arange(counts.sum())].tobytes()
 
 
 def what_changed(

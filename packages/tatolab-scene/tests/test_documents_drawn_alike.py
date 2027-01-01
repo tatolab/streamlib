@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from materialx_stand_ins import (
     NO_LIGHTS,
+    NO_VERTEX_SHARED,
     SHOWN_ANYWHERE,
     StandInGpu,
     a_document_s_row,
@@ -42,6 +43,7 @@ class Drawing:
         self.images_read: "tuple[list[list[int]], list[int]]" = ([[] for _ in rows], [])
         self.see_through: "list[Any]" = []
         self.meshes_shown = SHOWN_ANYWHERE
+        self.__dict__.update(NO_VERTEX_SHARED)
         self.__dict__.update(NO_LIGHTS)
 
 

@@ -6,6 +6,7 @@
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
+use crate::drawing_textures::{DrawingTextures, ShownWhere};
 use crate::scene_drawing::TextureTexels;
 
 /// Little-endian bytes of `floats`, as vertices and a float texture's texels are uploaded.
@@ -13,6 +14,16 @@ pub fn float_bytes<'py>(python: Python<'py>, floats: &[f32]) -> PyResult<Bound<'
     PyBytes::new_with(python, size_of_val(floats), |bytes| {
         for (written, value) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(floats) {
             *written = value.to_le_bytes();
+        }
+        Ok(())
+    })
+}
+
+/// Little-endian bytes of `indices`, as an index buffer holds them.
+pub fn index_bytes<'py>(python: Python<'py>, indices: &[u32]) -> PyResult<Bound<'py, PyBytes>> {
+    PyBytes::new_with(python, size_of_val(indices), |bytes| {
+        for (written, index) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(indices) {
+            *written = index.to_le_bytes();
         }
         Ok(())
     })
@@ -30,4 +41,23 @@ pub fn texels_as_bytes<'py>(python: Python<'py>, texels: &TextureTexels) -> Boun
                 .collect::<Vec<u8>>(),
         ),
     }
+}
+
+/// Where each mesh `textures` lays out is shown, as its `meshes_shown` says.
+pub fn meshes_shown_bytes<'py>(
+    python: Python<'py>,
+    textures: &DrawingTextures,
+) -> [Bound<'py, PyBytes>; 4] {
+    let [mut first_corners, mut shown, mut boxes, mut poses] = [const { Vec::new() }; 4];
+    for (first_corner, shown_where, pose, shown_in) in textures.grids_shown() {
+        poses.extend(pose.to_le_bytes());
+        first_corners.extend((first_corner as u32).to_le_bytes());
+        shown.push(match shown_where {
+            ShownWhere::InItsBox => 0,
+            ShownWhere::Anywhere => 1,
+            ShownWhere::Nowhere => 2,
+        });
+        boxes.extend(shown_in.iter().flat_map(|number| number.to_le_bytes()));
+    }
+    [first_corners, shown, boxes, poses].map(|bytes| PyBytes::new(python, &bytes))
 }

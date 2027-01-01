@@ -16,6 +16,7 @@ import numpy
 import pytest
 from materialx_stand_ins import (
     NO_LIGHTS,
+    NO_VERTEX_SHARED,
     StandInGpu,
     a_scene_render_s_materials,
     copies_what_is_behind,
@@ -126,6 +127,7 @@ def a_street(tmp_path: Path, materials: int = 12, meshes: int = 40) -> "tuple[An
             numpy.array([(*middle, 0.1, 0.1, 0.1) for *_corners, middle in see_through], dtype="<f8").tobytes(),
             bytes(8 * len(see_through)),
         ],
+        **NO_VERTEX_SHARED,
         **NO_LIGHTS,
     )
     views = []
