@@ -4,7 +4,6 @@
 
 import json
 import os
-import resource
 import statistics
 import sys
 import time
@@ -696,6 +695,7 @@ def test_a_reactive_helper_whose_descriptors_sit_above_1024_keeps_running(stand_
     select()`; it escapes the loop, the helper's thread dies, and neither the
     bag nor the `carry_links` below is ever answered.
     """
+    resource = pytest.importorskip("resource", reason="Windows sets no descriptor limit")
     soft_limit, hard_limit = resource.getrlimit(resource.RLIMIT_NOFILE)
     descriptors_needed = 2048
     if hard_limit != resource.RLIM_INFINITY and hard_limit < descriptors_needed:

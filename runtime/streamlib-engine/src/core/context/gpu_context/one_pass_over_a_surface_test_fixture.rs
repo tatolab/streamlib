@@ -23,7 +23,7 @@ use crate::core::context::pass_declaration::{
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::HasAReservedWriteSubmitted;
 use crate::core::context::{
     BoundKernel, BoundResource, GpuContextLimitedAccess, PassListBoundForOneSubmission,
-    PooledTextureHandle, TextureAccessLeft, TexturePoolDescriptor, TextureRegistration,
+    PooledTextureHandle, TexturePoolDescriptor, TextureRegistration,
 };
 use crate::core::rhi::{
     Buffer, PixelBuffer, ShaderCompilationTargetStage, TextureFormat, TextureSourceLayout,
@@ -194,10 +194,9 @@ impl OnePassOverASurface {
                 Ok((picture, kernel))
             })
             .expect("a kernel and the picture it draws");
-        gpu.register_texture_left_as(
+        gpu.register_texture_staying_in_the_allocating_process(
             picture_id,
             picture.texture().clone(),
-            TextureAccessLeft::never_written(),
         );
         let picture_registration = gpu
             .producer_registered_texture_for_surface_id(picture_id)
@@ -492,6 +491,31 @@ impl OnePassOverASurface {
 
     pub(crate) fn lowered(&self) -> &[LoweredPassNamed] {
         &self.lowered
+    }
+
+    /// One list of this one's pass and `later`'s after it, keeping this one's
+    /// picture.
+    pub(crate) fn followed_by(mut self, mut later: Self) -> Self {
+        // `later` was lowered as a list of its own, whose table's places come
+        // after this list's in the one they make together.
+        let places_of_this_list = self
+            .lowered
+            .iter()
+            .flat_map(|named| &named.accesses)
+            .filter_map(|access| access.place_in_the_list)
+            .max()
+            .map_or(0, |last| last + 1);
+        for access in later
+            .lowered
+            .iter_mut()
+            .flat_map(|named| &mut named.accesses)
+        {
+            if let Some(place) = &mut access.place_in_the_list {
+                *place += places_of_this_list;
+            }
+        }
+        self.lowered.append(&mut later.lowered);
+        self
     }
 
     /// Submit the list together with `later`, each recorded before either is

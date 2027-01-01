@@ -14,7 +14,7 @@
 //! Rig tier — it needs Vulkan Video encode and decode queues, so it runs only
 //! under `hardware-tests`.
 
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_os = "windows"))]
 
 #[path = "support/codec_round_trip_scoring.rs"]
 mod codec_round_trip_scoring;
@@ -22,8 +22,6 @@ mod codec_round_trip_scoring;
 mod rig_only_capability_skip;
 
 use std::collections::HashSet;
-use std::os::fd::{FromRawFd as _, OwnedFd};
-use std::os::unix::net::UnixStream;
 use std::sync::{Arc, OnceLock};
 
 use codec_round_trip_scoring::{
@@ -44,6 +42,7 @@ use streamlib_owned_device_video_codec_nodes::video_codec_host_protocol::{
     VideoAccessUnitToDecode, VideoCodecHostConnection, VideoCodecHostElementaryStream,
     VideoCodecHostReply, VideoCodecHostRequest, VideoDecodeGroupStart, VideoDecodeSessionRequest,
 };
+use streamlib_owned_device_video_codec_nodes::video_codec_host_socket::VideoCodecHostSocket;
 use streamlib_owned_device_video_codec_nodes::video_decoder_settings::VideoDecoderSettings;
 use streamlib_vulkan_video::{
     Codec, DecodedPictureDelivery, EncodePacket, Preset, RgbaPixelBufferProducedInAnotherProcess,
@@ -201,19 +200,17 @@ fn reference_imported_onto_the_owned_device(
 ) -> ReferenceInAPixelBuffer {
     let gpu = gpu_context();
     let exported_by_the_runtime = gpu
-        .create_opaque_fd_export_buffer(reference.rgba.len() as u64, false)
+        .create_opaque_handle_export_buffer(reference.rgba.len() as u64, false)
         .expect("an exportable host-visible buffer on the runtime's device");
     exported_by_the_runtime
         .write_from(&reference.rgba)
         .expect("the reference written into the runtime's buffer");
-    let (raw_fd, byte_size, _) = gpu
-        .export_storage_buffer_opaque_fd(&exported_by_the_runtime)
-        .expect("an opaque fd of the runtime's buffer");
-    // SAFETY: a fresh fd the export handed over, owned by nothing else.
-    let opaque_fd = unsafe { OwnedFd::from_raw_fd(raw_fd) };
-    let pixel_buffer = ConsumerVulkanBuffer::from_opaque_fd(
+    let (opaque_handle, byte_size, _) = gpu
+        .export_storage_buffer_opaque_handle(&exported_by_the_runtime)
+        .expect("an opaque handle to the runtime's buffer");
+    let pixel_buffer = ConsumerVulkanBuffer::from_opaque_handle(
         owned_device.consumer_vulkan_device(),
-        opaque_fd,
+        opaque_handle,
         byte_size,
     )
     .expect("the runtime's memory imports onto the owned device");
@@ -468,7 +465,8 @@ fn decode_sessions_share_the_video_codec_hosts_decode_device(codec: Codec) {
     std::thread::scope(|scope| {
         let sessions: Vec<_> = (0..DECODE_SESSIONS_SHARING_ONE_DEVICE)
             .map(|_| {
-                let (node_end, host_end) = UnixStream::pair().expect("a socket pair");
+                let (node_end, host_end) =
+                    VideoCodecHostSocket::pair().expect("both ends of a connection");
                 let devices = &devices;
                 scope.spawn(move || serve_one_video_codec_session(host_end, devices));
                 let mut node = VideoCodecHostConnection::over(node_end);
@@ -513,14 +511,14 @@ fn decode_sessions_share_the_video_codec_hosts_decode_device(codec: Codec) {
                             },
                         ))
                         .expect("the access unit is sent");
-                        let (reply, fds) = node
-                            .receive_with_fds::<VideoCodecHostReply>(
+                        let (reply, handles) = node
+                            .receive_with_handles::<VideoCodecHostReply>(
                                 MOST_PICTURE_BUFFERS_A_DECODE_SENDS,
                             )
                             .expect("the decode is answered")
                             .expect("the host keeps the session open");
                         let decoded = reply.into_the_decode().expect("the access unit decodes");
-                        assert_eq!(fds.len(), decoded.picture_buffers_sent());
+                        assert_eq!(handles.len(), decoded.picture_buffers_sent());
                         for picture in &decoded.pictures {
                             assert_eq!(
                                 (picture.width, picture.height),

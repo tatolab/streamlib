@@ -479,7 +479,7 @@ def test_a_texture_handle_round_trips_across_the_process_boundary(
         "the whole-VkDeviceMemory size can pad past the tight size but never under it"
     )
     # The recipe constants a conforming foreign re-import must reproduce —
-    # `new_opaque_fd_export`'s hardcoded shape, read back off the wire.
+    # `new_exported_as_an_opaque_handle`'s hardcoded shape, read back off the wire.
     assert export_metadata["vk_image_tiling"] == 0  # VK_IMAGE_TILING_OPTIMAL
     assert export_metadata["vk_image_usage_flags"] == 0x0F, (
         "TRANSFER_SRC | TRANSFER_DST | SAMPLED | STORAGE"
@@ -609,7 +609,8 @@ def test_each_raw_handle_flavor_refuses_by_name_off_its_platform(start_tatolabd_
         refusal = observation["export_iosurface"]
         assert refusal is not None, "export_iosurface exported off macOS"
         assert "export_iosurface is macOS-only" in refusal, refusal
-        assert "export_dma_buf" in refusal and "export_opaque_fd" in refusal, refusal
+        if sys.platform == "linux":
+            assert "export_dma_buf" in refusal and "export_opaque_fd" in refusal, refusal
 
 
 # ---------------------------------------------------------------------------

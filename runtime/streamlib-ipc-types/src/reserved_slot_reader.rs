@@ -15,7 +15,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::OutputPortViewer
 
 use crate::engine_owned_iceoryx2_domain::{
     ChannelDataServiceOpenError, ChannelDataServicePortFactory, ChannelDataServiceSubscriber,
-    ChannelReservedSlotSubscribeError, Iceoryx2DomainRefusal,
+    ChannelReservedSlotSubscribeError, Iceoryx2DomainRefusal, Iceoryx2NodeOpeningServices,
     bind_an_iceoryx2_listener_outside_every_child_process_start, channel_data_service_builder,
     create_iceoryx2_node_in_domain, create_the_reserved_slot_subscriber_of,
     engine_owned_iceoryx2_prefix_for_this_user,
@@ -183,8 +183,10 @@ impl OutputPortViewerReader {
                 "`{channel_service_name}` is not an iceoryx2 service name: {refusal:?}"
             ))
         })?;
+        let node_opening_services = Iceoryx2NodeOpeningServices::on(&iceoryx2_node)
+            .map_err(OutputPortViewerSubscribeRefusal::Domain)?;
         let channel_service =
-            match channel_data_service_builder(&iceoryx2_node, &service_name).open() {
+            match channel_data_service_builder(&node_opening_services, &service_name).open() {
                 Ok(channel_service) => channel_service,
                 Err(
                     ChannelDataServiceOpenError::DoesNotExist
@@ -206,7 +208,7 @@ impl OutputPortViewerReader {
                     "`{wake_service_name}` is not an iceoryx2 service name: {refusal:?}"
                 ))
             })?;
-        let wake_service = iceoryx2_node
+        let wake_service = node_opening_services
             .service_builder(&wake_service_name_for_iceoryx2)
             .event()
             .open()
@@ -216,6 +218,7 @@ impl OutputPortViewerReader {
                      `{channel_service_name}`: {failure:?}"
                 ))
             })?;
+        drop(node_opening_services);
         let wake_listener = bind_an_iceoryx2_listener_outside_every_child_process_start(
             &wake_service,
         )

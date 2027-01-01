@@ -11,7 +11,7 @@ requires-python = ">=3.12"
 license = { text = "GPL-3.0-only" }
 # PEP 639: `LICENSE` for our own terms, `THIRD-PARTY-NOTICES.md` for every
 # dependency's.
-# `LICENSE` is a symlink to the repo root, which maturin follows; the notices
+# `LICENSE` is a copy of the repo root's; the notices
 # are generated over this project's own closure by `scripts/generate-third-party-notices.sh
 # packages/tatolab-rtmp`.
 license-files = ["LICENSE", "THIRD-PARTY-NOTICES.md"]
@@ -59,6 +59,7 @@ venv = ".venv"
 # it describes. `mypy.stubtest` is what checks the stub against the real binary.
 reportMissingModuleSource = "none"
 
-# What the Marketplace files this module under.
+# What the Marketplace files this module under, and the platforms a release publishes it for.
 [tool.tatolab.catalog]
 category = "I/O & codecs"
+platforms = ["linux-x86_64", "macos-arm64", "windows-x86_64"]

@@ -27,7 +27,7 @@ pyo3 = { version = "0.29.2", features = ["abi3-py312"] }
 # the stage, and authors through edit targets.
 openusd = "=0.9.0"
 # glTF 2.0 and GLB, read into a USD layer so every scene file is one stage.
-gltf = { version = "1.4.1", default-features = false, features = ["names", "utils", "extras", "KHR_lights_punctual"] }
+gltf = { version = "1.4.1", default-features = false, features = ["names", "utils", "extras", "extensions", "KHR_lights_punctual", "KHR_materials_emissive_strength", "KHR_materials_ior", "KHR_materials_specular", "KHR_materials_transmission", "KHR_materials_volume", "KHR_texture_transform"] }
 # The `targetNames` a glTF mesh's extras give its morph targets.
 serde_json = "1"
 # The PNG, JPEG and Radiance HDR images a scene's textures read, decoded to RGBA pixels:
@@ -38,16 +38,24 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 exr = { version = "1.74", default-features = false }
 # The tangents of a mesh that authors none, as MikkTSpace generates them for Blender and glTF.
 mikktspace = { version = "0.3", default-features = false, features = ["glam"] }
+# A mesh in fewer triangles, for where it is drawn small: a wrapper over meshoptimizer.
+meshopt = "0.7"
 # The image files a MaterialX document names, read from its XML.
 quick-xml = "0.37"
 # A .gltf's buffers written into its JSON as `data:` URIs.
 base64 = "0.22"
 thiserror = "2.0.17"
+# The MP3 and WAV files a scene's sounds play, decoded to samples.
+symphonia = { version = "0.5.4", default-features = false, features = ["mp3", "pcm", "wav"] }
 # The 16-bit floats an OpenEXR or Radiance HDR texture's texels are held and uploaded in.
 half = "2"
 
 [dev-dependencies]
 tempfile = "3"
+
+[target.'cfg(windows)'.dev-dependencies]
+# A link to a folder that an ordinary Windows account may create.
+junction = "2.1"
 
 # Not a member of the engine workspace: an extension wheel is built exactly as a
 # third party would build one, with its own root, its own lockfile and its own

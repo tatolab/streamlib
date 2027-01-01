@@ -9,6 +9,8 @@ use crate::vulkan::rhi::device::vulkan_device::export_pool_sentinels::{
 };
 #[cfg(target_os = "linux")]
 use vma::Alloc as _;
+#[cfg(target_os = "linux")]
+use vulkanalia_vma as vma;
 
 /// Every export pool the device created holds a tiny sentinel for the
 /// device's life — the anchor NVIDIA's per-handle-type export state needs
@@ -40,17 +42,20 @@ fn every_export_pool_the_device_created_keeps_a_tiny_sentinel_for_its_life() {
     if device.dma_buf_image_pool_tiled().is_some() {
         expected_labels.push("dma_buf_image_tiled");
     }
-    if device.opaque_fd_buffer_pool().is_some() {
-        expected_labels.push("opaque_fd_host_visible");
+    if device.opaque_handle_buffer_pool().is_some() {
+        expected_labels.push("opaque_handle_host_visible");
     }
-    if device.opaque_fd_buffer_pool_host_cached().is_some() {
-        expected_labels.push("opaque_fd_host_cached");
+    if device.opaque_handle_buffer_pool_host_cached().is_some() {
+        expected_labels.push("opaque_handle_host_cached");
     }
-    if device.opaque_fd_buffer_pool_device_local().is_some() {
-        expected_labels.push("opaque_fd_device_local");
+    if device.opaque_handle_buffer_pool_device_local().is_some() {
+        expected_labels.push("opaque_handle_device_local");
     }
-    if device.opaque_fd_image_pool().is_some() {
-        expected_labels.push("opaque_fd_image");
+    if device.opaque_handle_image_pool().is_some() {
+        expected_labels.push("opaque_handle_image");
+    }
+    if crate::core::test_support::skipped_for_want_of_memory_export_by(&device) {
+        return;
     }
     if expected_labels.is_empty() {
         println!("Skipping — no export pools on this driver, so no sentinels expected");
@@ -126,7 +131,10 @@ fn an_export_pool_sentinel_dropped_before_the_device_frees_its_pool_allocation()
         Some(d) => d,
         None => return,
     };
-    let Some(pinned_pool) = device.opaque_fd_buffer_pool_pinned_to_one_memory_type() else {
+    if crate::core::test_support::skipped_for_want_of_memory_export_by(&device) {
+        return;
+    }
+    let Some(pinned_pool) = device.opaque_handle_buffer_pool_pinned_to_one_memory_type() else {
         println!("Skipping — no OPAQUE_FD buffer pool on this driver");
         return;
     };
@@ -143,10 +151,10 @@ fn an_export_pool_sentinel_dropped_before_the_device_frees_its_pool_allocation()
     let sentinel = make_export_pool_buffer_sentinel(
         &device,
         pinned_pool,
-        "opaque_fd_host_visible",
+        "opaque_handle_host_visible",
         vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD,
         vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT,
-        MappedOpaqueFdBufferHostAccessPattern::SequentialWrite.vma_allocation_create_flags(),
+        MappedOpaqueHandleBufferHostAccessPattern::SequentialWrite.vma_allocation_create_flags(),
     )
     .expect("a tiny OPAQUE_FD sentinel allocates");
     assert_eq!(

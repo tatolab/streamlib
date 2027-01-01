@@ -10,6 +10,8 @@ use std::fmt;
 
 use crate::core::error::Result;
 use crate::core::graph::cast_exposed_name_to_url_safe;
+#[cfg(windows)]
+use crate::windows::computer_name::this_hosts_name;
 
 /// The mDNS domain macOS appends to a hostname, matched case-insensitively.
 const MDNS_LOCAL_DOMAIN_SUFFIX: &str = ".local";
@@ -17,8 +19,9 @@ const MDNS_LOCAL_DOMAIN_SUFFIX: &str = ".local";
 /// What names a machine whose host reports no usable name.
 const MACHINE_NAME_FOR_A_HOST_REPORTING_NO_USABLE_NAME: &str = "unnamed-machine";
 
-/// The most bytes this reads a hostname into. `HOST_NAME_MAX` is 64 on Linux
-/// and 255 on Apple; POSIX allows a longer name to be truncated.
+/// The most bytes this reads a hostname into. `HOST_NAME_MAX` is 64 on Linux and 255 on Apple;
+/// POSIX allows a longer name to be truncated.
+#[cfg(unix)]
 const HOST_NAME_BUFFER_BYTES: usize = 256;
 
 /// The name this machine is addressed by, cast.
@@ -146,6 +149,7 @@ fn resolve_the_machine_name(host_name: Option<String>) -> ResolvedMachineName {
 }
 
 /// This machine's hostname, or `None` when it reports none.
+#[cfg(unix)]
 fn this_hosts_name() -> Option<String> {
     let mut buffer = vec![0u8; HOST_NAME_BUFFER_BYTES];
     // SAFETY: the buffer is `HOST_NAME_BUFFER_BYTES` long and that is the length

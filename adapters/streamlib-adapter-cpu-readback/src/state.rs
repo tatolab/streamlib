@@ -34,7 +34,7 @@ use streamlib_surface_adapter::{SurfaceFormat, SurfaceRegistration};
 ///   typically does not import the source image; image transitions are
 ///   host-only) + `Vec<Arc<ConsumerVulkanBuffer>>` (imported via
 ///   `from_dma_buf_fds`) + `Arc<ConsumerVulkanTimelineSemaphore>`
-///   (imported via `from_imported_opaque_fd`).
+///   (imported via `from_imported_opaque_handle`).
 pub struct HostSurfaceRegistration<P: DevicePrivilege> {
     /// Source surface texture. Host-side this is the `VkImage` the
     /// adapter copies to/from; consumer-side this slot is populated only

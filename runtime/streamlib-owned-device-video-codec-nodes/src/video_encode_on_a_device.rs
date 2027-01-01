@@ -8,8 +8,8 @@
 //! that GPU, or one the node's helper opened for itself.
 
 use std::collections::HashMap;
+#[cfg(target_os = "linux")]
 use std::os::fd::{FromRawFd as _, IntoRawFd as _, OwnedFd};
-use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
@@ -22,8 +22,8 @@ use streamlib_consumer_rhi::{
 };
 use streamlib_surface_client::{
     CheckedOutPixelBuffer, CheckedOutPixelBufferMemory, CheckedOutSurface, CheckedOutTexture,
-    CheckedOutTextureMemory, check_out_surface_on_surface_share, connect_to_surface_share_socket,
-    pool_slot_key_of_surface_id,
+    CheckedOutTextureMemory, SurfaceShareConnection, check_out_surface_on_surface_share,
+    connect_to_surface_share, pool_slot_key_of_surface_id,
 };
 use streamlib_vulkan_video::{
     EncodeSubmission, FrameNotHandedToTheEncoder, Preset, RgbaPixelBufferProducedInAnotherProcess,
@@ -35,6 +35,7 @@ use streamlib_vulkan_video::{
 use crate::VideoCodecNodeIdentity;
 use crate::encode_session_the_gpu_outlasted::EncodeSessionTheGpuOutlasted;
 use crate::encoded_video_publication::EncodedFramesCollected;
+use crate::frame_size_the_encoder_was_refused::FrameSizeTheEncoderWasRefused;
 use crate::image_frame_on_the_video_port::{
     ImageFrameReadByTheEncoder, ImageFrameStatedByItsMessage,
 };
@@ -188,11 +189,12 @@ pub struct VideoEncodeOnADevice {
     device: Arc<OwnedVulkanVideoCodecDevice>,
     /// Shared with every source the encoder keeps: surface-share lets go of a
     /// connection's check-outs as it closes.
-    surface_share_connection: Arc<UnixStream>,
+    surface_share_connection: Arc<SurfaceShareConnection>,
     imported_pixel_buffers: HashMap<String, Arc<ConsumerVulkanBuffer>>,
     imported_textures: TexturesImportedOntoTheEncodeDevice,
     minted_session: Option<VideoEncodeSessionMintedFromAFrame>,
     session_mint_gate: VideoCodecRetryGate,
+    frame_size_refused_for_good: FrameSizeTheEncoderWasRefused,
     next_frame_must_be_a_sync_point: bool,
     /// Set when a session is minted and cleared once a frame's outcome
     /// reports it, so a mint whose first frame failed is still reported.
@@ -211,7 +213,7 @@ impl VideoEncodeOnADevice {
         surface_share_socket_path: &Path,
     ) -> Result<Self, String> {
         let node_type_name = node.node_type_name;
-        let surface_share_connection = connect_to_surface_share_socket(surface_share_socket_path)
+        let surface_share_connection = connect_to_surface_share(surface_share_socket_path)
             .map_err(|connect_failure| {
             format!(
                 "{node_type_name}: the surface-share socket refused a connection: {connect_failure}"
@@ -226,6 +228,7 @@ impl VideoEncodeOnADevice {
             imported_textures: TexturesImportedOntoTheEncodeDevice::default(),
             minted_session: None,
             session_mint_gate: VideoCodecRetryGate::default(),
+            frame_size_refused_for_good: FrameSizeTheEncoderWasRefused::default(),
             next_frame_must_be_a_sync_point: false,
             session_minted_and_not_yet_reported: false,
             frames_not_checked_out: 0,
@@ -331,6 +334,8 @@ impl VideoEncodeOnADevice {
         as_a_sync_point: bool,
     ) -> Result<VideoFrameEncodeOutcome, String> {
         let node_type_name = self.node.node_type_name;
+        self.frame_size_refused_for_good
+            .refuse_a_frame_of_the_size_refused(frame.width, frame.height)?;
         if self.minted_session.is_none()
             && !self.session_mint_gate.a_try_may_be_made_at(Instant::now())
         {
@@ -565,8 +570,9 @@ impl VideoEncodeOnADevice {
             self.imported_textures.let_go_of_every_one();
         }
         let consumer_vulkan_device = self.device.consumer_vulkan_device();
-        let produce_done_timeline_fd = checked_out.produce_done_timeline_fd;
-        let (memory_fd, imported) = match checked_out.memory {
+        let produce_done_timeline_handle = checked_out.produce_done_timeline_handle;
+        let imported = match checked_out.memory {
+            #[cfg(target_os = "linux")]
             CheckedOutTextureMemory::DmaBuf {
                 memory_fd,
                 drm_format_modifier,
@@ -574,7 +580,7 @@ impl VideoEncodeOnADevice {
                 plane_strides,
             } => {
                 let raw_memory_fd = memory_fd.into_raw_fd();
-                let imported = ConsumerVulkanTexture::import_render_target_dma_buf(
+                ConsumerVulkanTexture::import_render_target_dma_buf(
                     consumer_vulkan_device,
                     &[raw_memory_fd],
                     &plane_offsets,
@@ -584,39 +590,43 @@ impl VideoEncodeOnADevice {
                     checked_out.height,
                     format,
                     checked_out.allocation_byte_size,
-                );
-                (raw_memory_fd, imported)
+                )
+                .inspect_err(|_| {
+                    // SAFETY: Vulkan refused the fd, so it is still ours alone.
+                    drop(unsafe { OwnedFd::from_raw_fd(raw_memory_fd) });
+                })
             }
-            CheckedOutTextureMemory::OpaqueFd {
-                memory_fd,
+            CheckedOutTextureMemory::OpaqueHandle {
+                memory_handle,
                 vk_memory_type_index,
                 ..
-            } => {
-                let raw_memory_fd = memory_fd.into_raw_fd();
-                let imported = ConsumerVulkanTexture::from_opaque_fd(
-                    consumer_vulkan_device,
-                    raw_memory_fd,
-                    checked_out.width,
-                    checked_out.height,
-                    format,
-                    checked_out.vk_image_usage_flags,
-                    checked_out.allocation_byte_size,
-                    vk_memory_type_index,
-                );
-                (raw_memory_fd, imported)
+            } => ConsumerVulkanTexture::from_opaque_handle(
+                consumer_vulkan_device,
+                memory_handle,
+                checked_out.width,
+                checked_out.height,
+                format,
+                checked_out.vk_image_usage_flags,
+                checked_out.allocation_byte_size,
+                vk_memory_type_index,
+            ),
+            #[cfg(target_os = "windows")]
+            CheckedOutTextureMemory::D3d11Texture { .. } => {
+                return Err(format!(
+                    "{node_type_name}: texture {surface_id:?} is a Direct3D 11 texture made for a \
+                     window, which the encoder does not read"
+                ));
             }
         };
         let imported = imported.map_err(|import_failure| {
-            // SAFETY: Vulkan refused the fd, so it is still ours alone.
-            drop(unsafe { OwnedFd::from_raw_fd(memory_fd) });
             format!(
                 "{node_type_name}: texture {surface_id:?} did not import onto the encode device: \
                  {import_failure}"
             )
         })?;
-        let produce_done = produce_done_timeline_fd
+        let produce_done = produce_done_timeline_handle
             .map(|produce_done_fd| {
-                ConsumerVulkanTimelineSemaphore::from_imported_owned_fd(
+                ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle(
                     consumer_vulkan_device,
                     produce_done_fd,
                 )
@@ -656,6 +666,7 @@ impl VideoEncodeOnADevice {
         let consumer_vulkan_device = self.device.consumer_vulkan_device();
         let plane0_size = checked_out.plane_sizes.first().copied().unwrap_or(0);
         let imported = match checked_out.memory {
+            #[cfg(target_os = "linux")]
             CheckedOutPixelBufferMemory::DmaBuf { plane_fds } => {
                 let [plane_fd] = <[OwnedFd; 1]>::try_from(plane_fds).map_err(|delivered| {
                     format!(
@@ -679,13 +690,13 @@ impl VideoEncodeOnADevice {
                     )
                 })?
             }
-            CheckedOutPixelBufferMemory::OpaqueFd {
-                memory_fd,
+            CheckedOutPixelBufferMemory::OpaqueHandle {
+                memory_handle,
                 vk_memory_type_index,
                 ..
-            } => ConsumerVulkanBuffer::from_opaque_fd_at_stated_memory_type_index(
+            } => ConsumerVulkanBuffer::from_opaque_handle_at_stated_memory_type_index(
                 consumer_vulkan_device,
-                memory_fd,
+                memory_handle,
                 plane0_size,
                 vk_memory_type_index,
             )
@@ -758,8 +769,11 @@ impl VideoEncodeOnADevice {
                     ));
                 }
                 Err(VideoCodecRefusal::ForGood(mint_failure)) => {
-                    self.session_mint_gate.failed_for_good();
-                    return Err(format!("{mint_failure}; every later frame is discarded"));
+                    return Err(self.frame_size_refused_for_good.record_the_size_refused(
+                        frame.width,
+                        frame.height,
+                        &mint_failure,
+                    ));
                 }
             }
         }

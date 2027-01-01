@@ -32,7 +32,9 @@ from tatolab.sdk import (
 
 FRAME_WIDTH = 64
 FRAME_HEIGHT = 16
-FRAMES_TO_PUBLISH = 8
+#: Frames enough that the source outlasts the start of every other node: a kernel still being built, the
+#: sink's helper and the project's function node pool each lose the frames published before them.
+FRAMES_TO_PUBLISH = 2000
 RAMP_RED_STEP = 4
 CONSTANT_GREEN = 100
 CONSTANT_BLUE = 60

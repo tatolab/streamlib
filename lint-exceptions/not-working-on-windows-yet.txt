@@ -1,0 +1,12 @@
+# <crate> <does-not-compile | tests-do-not-compile | compiles-with-parts-left-out> <what Windows is missing>
+# Every other workspace crate must compile and lint for Windows. A crate that compiles only
+# because its platform code is left out there says so here. `cargo xtask
+# check-workspace-compiles-for-windows` reads this list; an entry only goes away, or moves
+# along that order, from does-not-compile towards compiles-with-parts-left-out.
+streamlib-adapter-cuda compiles-with-parts-left-out everything but its DLPack module
+streamlib-adapter-opengl compiles-with-parts-left-out the whole adapter
+streamlib-adapter-skia compiles-with-parts-left-out the whole adapter
+streamlib-engine compiles-with-parts-left-out it lends no DMA-BUF image and reads no texture another process made
+streamlib-python-wheel compiles-with-parts-left-out it refuses DMA-BUF and IOSurface handles
+streamlib-surface-adapter compiles-with-parts-left-out the check that a crashed helper gives its surfaces back
+tatolab-cli tests-do-not-compile its tests stand in for a runtime with a Unix socket

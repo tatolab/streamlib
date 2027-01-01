@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, OnceLock};
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use parking_lot::Mutex;
 use streamlib_asset_media_facts::{
@@ -65,7 +66,7 @@ pub(crate) struct AssetMediaFactsReadsInThisRuntime {
 pub(crate) fn asset_media_facts_readers_beside_this_executable()
 -> AssetMediaFactsReadersOfThisRuntime {
     let video_poster_frame_helper = std::env::current_exe()
-        .and_then(std::fs::canonicalize)
+        .and_then(resolve_every_link_in)
         .ok()
         .and_then(|this_executable| {
             Some(

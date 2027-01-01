@@ -422,7 +422,38 @@ fn the_v1_18_table_appends_the_device_frame_write_on_the_beat_after_every_v1_17_
         offset_of!(ModuleHostTable, device_frame_write_on_the_projects_beat),
         16 + 52 * POINTER
     );
-    assert_eq!(size_of::<ModuleHostTable>(), 16 + 53 * POINTER);
+}
+
+/// Minor 19 appends the import of memory behind an opaque Windows handle after the minor 18
+/// write of a device frame.
+#[test]
+fn the_v1_19_table_appends_the_opaque_win32_handle_import_after_every_v1_18_field() {
+    assert_eq!(
+        offset_of!(ModuleHostTable, surface_import_opaque_win32_handle),
+        16 + 53 * POINTER
+    );
+}
+
+/// Minor 20 appends the import of a shared Direct3D 11 texture after the minor 19 import of
+/// memory behind an opaque Windows handle.
+#[test]
+fn the_v1_20_table_appends_the_d3d11_texture_import_after_every_v1_19_field() {
+    assert_eq!(
+        offset_of!(ModuleHostTable, surface_import_d3d11_texture),
+        16 + 54 * POINTER
+    );
+}
+
+/// Minor 21 appends the marks of a recording after the minor 20 import of a shared Direct3D 11
+/// texture.
+#[test]
+fn the_v1_21_table_appends_the_blocks_and_values_after_every_v1_20_field() {
+    assert_eq!(offset_of!(ModuleHostTable, block_begin), 16 + 55 * POINTER);
+    assert_eq!(offset_of!(ModuleHostTable, block_end), 16 + 56 * POINTER);
+    assert_eq!(offset_of!(ModuleHostTable, report_value), 16 + 57 * POINTER);
+    assert_eq!(size_of::<ModuleHostTable>(), 16 + 58 * POINTER);
+    assert_eq!(size_of::<ModuleHostTableTimedBlockHandle>(), 8);
+    assert_eq!(align_of::<ModuleHostTableTimedBlockHandle>(), 8);
 }
 
 /// A payload descriptor lays out as the engine's 64-byte channel-sample
@@ -534,6 +565,88 @@ fn a_dma_buf_import_puts_its_geometry_then_its_name_then_its_planes() {
     assert_eq!(
         size_of::<ModuleHostTableDmaBufImport>(),
         after_the_name + 80
+    );
+}
+
+#[test]
+fn an_opaque_win32_handle_import_puts_its_handle_then_its_name_then_its_geometry_and_planes() {
+    let after_the_name = 3 * POINTER;
+    for (field, offset, expected) in [
+        (
+            "memory_handle",
+            offset_of!(ModuleHostTableOpaqueWin32HandleImport, memory_handle),
+            0,
+        ),
+        (
+            "pixel_format",
+            offset_of!(ModuleHostTableOpaqueWin32HandleImport, pixel_format),
+            POINTER,
+        ),
+        (
+            "allocation_byte_size",
+            offset_of!(ModuleHostTableOpaqueWin32HandleImport, allocation_byte_size),
+            after_the_name,
+        ),
+        (
+            "memory_type_index",
+            offset_of!(ModuleHostTableOpaqueWin32HandleImport, memory_type_index),
+            after_the_name + 8,
+        ),
+        (
+            "width",
+            offset_of!(ModuleHostTableOpaqueWin32HandleImport, width),
+            after_the_name + 12,
+        ),
+        (
+            "height",
+            offset_of!(ModuleHostTableOpaqueWin32HandleImport, height),
+            after_the_name + 16,
+        ),
+        (
+            "plane_count",
+            offset_of!(ModuleHostTableOpaqueWin32HandleImport, plane_count),
+            after_the_name + 20,
+        ),
+        (
+            "plane_offsets_bytes",
+            offset_of!(ModuleHostTableOpaqueWin32HandleImport, plane_offsets_bytes),
+            after_the_name + 24,
+        ),
+        (
+            "plane_strides_bytes",
+            offset_of!(ModuleHostTableOpaqueWin32HandleImport, plane_strides_bytes),
+            after_the_name + 56,
+        ),
+    ] {
+        assert_eq!(offset, expected, "{field}");
+    }
+    assert_eq!(
+        size_of::<ModuleHostTableOpaqueWin32HandleImport>(),
+        after_the_name + 88
+    );
+}
+
+#[test]
+fn a_d3d11_texture_import_puts_its_handle_then_its_name_then_its_geometry() {
+    assert_eq!(
+        offset_of!(ModuleHostTableD3D11TextureImport, texture_handle),
+        0
+    );
+    assert_eq!(
+        offset_of!(ModuleHostTableD3D11TextureImport, pixel_format),
+        POINTER
+    );
+    assert_eq!(
+        offset_of!(ModuleHostTableD3D11TextureImport, width),
+        3 * POINTER
+    );
+    assert_eq!(
+        offset_of!(ModuleHostTableD3D11TextureImport, height),
+        3 * POINTER + 4
+    );
+    assert_eq!(
+        size_of::<ModuleHostTableD3D11TextureImport>(),
+        3 * POINTER + 8
     );
 }
 

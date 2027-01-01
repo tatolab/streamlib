@@ -7,10 +7,14 @@ use parking_lot::{Mutex, MutexGuard};
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
-use crate::core::rhi::ComputeBindingKind;
+use crate::core::rhi::{ComputeBindingKind, DESCRIPTOR_SET_OF_THE_RAY_COUNT};
 use crate::core::{Error, Result};
 
-use super::{BindingResource, ComputeDispatchSlot, PendingState, VulkanComputeKernelInner};
+use super::pipeline_counting_rays::PipelineRecordedThrough;
+use super::{
+    BindingResource, ComputeDispatchSlot, PassCountingItsRays, PendingState,
+    VulkanComputeKernelInner,
+};
 
 impl VulkanComputeKernelInner {
     /// Run the kernel: write all staged descriptors, record bind+push+dispatch,
@@ -66,6 +70,7 @@ impl VulkanComputeKernelInner {
             slot.command_buffer,
             slot.descriptor_set,
             &pending,
+            None,
             group_count_x,
             group_count_y,
             group_count_z,
@@ -84,7 +89,8 @@ impl VulkanComputeKernelInner {
                 .command_buffer_infos(&cmd_infos)
                 .build();
 
-            let this_submission = self.vulkan_device.submit_to_queue_naming_its_completion(
+            let this_submission = self.vulkan_device.submit_to_queue_as(
+                &self.label,
                 self.queue,
                 &[submit],
                 slot.fence,
@@ -136,6 +142,7 @@ impl VulkanComputeKernelInner {
     pub(crate) fn record(
         &self,
         command_buffer: vk::CommandBuffer,
+        counting_its_rays: Option<PassCountingItsRays>,
         group_count_x: u32,
         group_count_y: u32,
         group_count_z: u32,
@@ -146,6 +153,7 @@ impl VulkanComputeKernelInner {
             command_buffer,
             self.record_descriptor_set,
             &pending,
+            counting_its_rays,
             group_count_x,
             group_count_y,
             group_count_z,
@@ -159,6 +167,7 @@ impl VulkanComputeKernelInner {
         command_buffer: vk::CommandBuffer,
         batch_descriptor_set: usize,
         staged: &PendingState,
+        counting_its_rays: Option<PassCountingItsRays>,
         group_count_x: u32,
         group_count_y: u32,
         group_count_z: u32,
@@ -179,6 +188,7 @@ impl VulkanComputeKernelInner {
             command_buffer,
             descriptor_set,
             staged,
+            counting_its_rays,
             group_count_x,
             group_count_y,
             group_count_z,
@@ -212,32 +222,50 @@ impl VulkanComputeKernelInner {
         command_buffer: vk::CommandBuffer,
         descriptor_set: vk::DescriptorSet,
         pending: &PendingState,
+        counting_its_rays: Option<PassCountingItsRays>,
         group_count_x: u32,
         group_count_y: u32,
         group_count_z: u32,
     ) -> Result<()> {
         self.flush_descriptor_writes(descriptor_set, pending)?;
+        let PipelineRecordedThrough {
+            pipeline,
+            pipeline_layout,
+        } = counting_its_rays.map_or(
+            PipelineRecordedThrough {
+                pipeline: self.shared_pipeline.pipeline,
+                pipeline_layout: self.shared_pipeline.pipeline_layout,
+            },
+            |counting| counting.through,
+        );
 
         unsafe {
-            self.device.cmd_bind_pipeline(
-                command_buffer,
-                vk::PipelineBindPoint::COMPUTE,
-                self.shared_pipeline.pipeline,
-            );
+            self.device
+                .cmd_bind_pipeline(command_buffer, vk::PipelineBindPoint::COMPUTE, pipeline);
 
             self.device.cmd_bind_descriptor_sets(
                 command_buffer,
                 vk::PipelineBindPoint::COMPUTE,
-                self.shared_pipeline.pipeline_layout,
+                pipeline_layout,
                 0,
                 &[descriptor_set],
                 &[],
             );
+            if let Some(counting) = counting_its_rays {
+                self.device.cmd_bind_descriptor_sets(
+                    command_buffer,
+                    vk::PipelineBindPoint::COMPUTE,
+                    pipeline_layout,
+                    DESCRIPTOR_SET_OF_THE_RAY_COUNT,
+                    &[counting.descriptor_set],
+                    &[counting.byte_offset_of_the_count],
+                );
+            }
 
             if self.push_constant_size > 0 {
                 self.device.cmd_push_constants(
                     command_buffer,
-                    self.shared_pipeline.pipeline_layout,
+                    pipeline_layout,
                     vk::ShaderStageFlags::COMPUTE,
                     0,
                     &pending.push_constants,
@@ -260,6 +288,7 @@ impl VulkanComputeKernelInner {
             Vec::with_capacity(self.bindings.len());
         let mut image_infos: Vec<vk::DescriptorImageInfo> = Vec::with_capacity(self.bindings.len());
         let mut writes: Vec<vk::WriteDescriptorSet> = Vec::with_capacity(self.bindings.len());
+        let mut acceleration_structures: Vec<vk::AccelerationStructureKHR> = Vec::new();
 
         // Build the *_info vectors first so all slot pointers are stable, then
         // build writes that reference them by index.
@@ -268,6 +297,7 @@ impl VulkanComputeKernelInner {
             ty: vk::DescriptorType,
             buffer_idx: Option<usize>,
             image_idx: Option<usize>,
+            acceleration_structure_idx: Option<usize>,
         }
         let mut slots: Vec<Slot> = Vec::with_capacity(self.bindings.len());
 
@@ -295,6 +325,7 @@ impl VulkanComputeKernelInner {
                         ty: vk::DescriptorType::STORAGE_BUFFER,
                         buffer_idx: Some(idx),
                         image_idx: None,
+                        acceleration_structure_idx: None,
                     });
                 }
                 (
@@ -318,6 +349,7 @@ impl VulkanComputeKernelInner {
                         ty: vk::DescriptorType::UNIFORM_BUFFER,
                         buffer_idx: Some(idx),
                         image_idx: None,
+                        acceleration_structure_idx: None,
                     });
                 }
                 (
@@ -337,6 +369,7 @@ impl VulkanComputeKernelInner {
                         ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
                         buffer_idx: None,
                         image_idx: Some(idx),
+                        acceleration_structure_idx: None,
                     });
                 }
                 (
@@ -355,6 +388,7 @@ impl VulkanComputeKernelInner {
                         ty: vk::DescriptorType::SAMPLED_IMAGE,
                         buffer_idx: None,
                         image_idx: Some(idx),
+                        acceleration_structure_idx: None,
                     });
                 }
                 (ComputeBindingKind::StorageImage, BindingResource::StorageImage { view }) => {
@@ -370,6 +404,21 @@ impl VulkanComputeKernelInner {
                         ty: vk::DescriptorType::STORAGE_IMAGE,
                         buffer_idx: None,
                         image_idx: Some(idx),
+                        acceleration_structure_idx: None,
+                    });
+                }
+                (
+                    ComputeBindingKind::AccelerationStructure,
+                    BindingResource::AccelerationStructure { handle },
+                ) => {
+                    let idx = acceleration_structures.len();
+                    acceleration_structures.push(*handle);
+                    slots.push(Slot {
+                        binding: spec.binding,
+                        ty: vk::DescriptorType::ACCELERATION_STRUCTURE_KHR,
+                        buffer_idx: None,
+                        image_idx: None,
+                        acceleration_structure_idx: Some(idx),
                     });
                 }
                 _ => {
@@ -380,6 +429,18 @@ impl VulkanComputeKernelInner {
                 }
             }
         }
+
+        // The structure a write names travels in a struct chained to it, which
+        // is kept in place here until the writes are made.
+        let mut acceleration_structure_writes: Vec<vk::WriteDescriptorSetAccelerationStructureKHR> =
+            acceleration_structures
+                .iter()
+                .map(|handle| {
+                    vk::WriteDescriptorSetAccelerationStructureKHR::builder()
+                        .acceleration_structures(std::slice::from_ref(handle))
+                        .build()
+                })
+                .collect();
 
         for slot in &slots {
             let mut write = vk::WriteDescriptorSet::builder()
@@ -392,7 +453,14 @@ impl VulkanComputeKernelInner {
             if let Some(i) = slot.image_idx {
                 write = write.image_info(std::slice::from_ref(&image_infos[i]));
             }
-            writes.push(write.build());
+            let mut write = write.build();
+            if let Some(i) = slot.acceleration_structure_idx {
+                // `descriptor_count` comes from the buffer or image slice, and
+                // this write has neither.
+                write.descriptor_count = 1;
+                write.next = std::ptr::from_mut(&mut acceleration_structure_writes[i]).cast();
+            }
+            writes.push(write);
         }
 
         unsafe {

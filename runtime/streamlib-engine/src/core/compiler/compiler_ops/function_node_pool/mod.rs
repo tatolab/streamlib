@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The project's function node pool: one helper per project that evaluates each
-//! island no reader can evaluate itself and publishes its output on a channel.
+//! island no reader can evaluate itself and publishes its output on a channel, once on each tick
+//! of the project's beat at that tick's own time. An island that hands a picture, audio or
+//! another heavy message on as it read it is carried by a second pool, which keeps up with a
+//! source off the beat by looking more often than the beat falls.
 //!
 //! A link from such an island into its reader is carried as two: the island
 //! into an input of the pool, and a channel from the matching output of the
@@ -12,14 +15,14 @@ use serde_json::Value as JsonValue;
 
 mod carries_handed_to_the_running_pool;
 pub(crate) use carries_handed_to_the_running_pool::{
-    CarriesHandedToTheRunningFunctionNodePool, hand_the_running_function_node_pool_its_carries,
+    CarriesHandedToTheRunningFunctionNodePool, hand_each_running_function_node_pool_its_carries,
 };
 
 use super::function_node_island::runs_inside_the_read_of_each_node_it_feeds;
 use crate::core::NodeRunId;
 use crate::core::descriptors::{
     DeclaredPinType, NodeClassImportPath, NodeClassShortName, NodeDescriptor, NodeKind,
-    PinAnnotations, PinDeclaration, PortDescriptor, ResolvedPin,
+    PinAnnotations, PinDeclaration, PinType, PortDescriptor, ResolvedPin,
 };
 use crate::core::error::{Error, Result};
 use crate::core::execution::ProcessExecution;
@@ -77,8 +80,83 @@ const CARRY_OUTPUT_PORT_KEY: &str = "output_port";
 /// built with.
 const CARRY_WRITTEN_AT_SETUP_KEY: &str = "written_at_setup";
 
-/// How often the pool evaluates every island it carries.
-pub(crate) const FUNCTION_NODE_POOL_INTERVAL_MS: u32 = 10;
+/// The input value of the pool that hands messages on, saying it does.
+const HANDS_MESSAGES_ON_INPUT: &str = "hands_messages_on";
+
+/// How often the pool that hands messages on looks for one.
+const INTERVAL_MS_OF_THE_POOL_HANDING_MESSAGES_ON: u32 = 10;
+
+/// Which of a project's two function node pools carries an island.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FunctionNodePoolKind {
+    /// Values its function nodes compute, once on each tick of the beat.
+    ValuesOnEachTick,
+    /// Pictures, audio and other heavy messages handed on as they were read.
+    MessagesHandedOn,
+}
+
+impl FunctionNodePoolKind {
+    const EACH: [Self; 2] = [Self::ValuesOnEachTick, Self::MessagesHandedOn];
+
+    /// The kind of the pool node `pool`.
+    pub(crate) fn of(pool: &crate::core::graph::GraphNode) -> Self {
+        if pool.input_values.get(HANDS_MESSAGES_ON_INPUT) == Some(&JsonValue::Bool(true)) {
+            Self::MessagesHandedOn
+        } else {
+            Self::ValuesOnEachTick
+        }
+    }
+
+    /// How a pool of this kind is run.
+    pub(crate) fn process_execution(self) -> ProcessExecution {
+        ProcessExecution::Continuous {
+            interval_ms: match self {
+                Self::ValuesOnEachTick => 0,
+                Self::MessagesHandedOn => INTERVAL_MS_OF_THE_POOL_HANDING_MESSAGES_ON,
+            },
+        }
+    }
+
+    /// The pool that carries the island whose output is `source`.
+    fn carrying(graph: &Graph, source: &OutputLinkPortRef) -> Self {
+        let carries_a_value = || {
+            the_pin_a_link_out_of_an_output_carries(graph, source.node_run_id(), source.port_name())
+                .is_some_and(|pin| is_a_value_function_nodes_compute(&pin.pin_type))
+        };
+        if hands_a_message_on_unread(graph, source) && !carries_a_value() {
+            Self::MessagesHandedOn
+        } else {
+            Self::ValuesOnEachTick
+        }
+    }
+}
+
+/// Whether a value of `pin_type` is one function nodes compute, a number or a record, rather than
+/// a stream's picture, audio or other heavy message.
+fn is_a_value_function_nodes_compute(pin_type: &PinType) -> bool {
+    match message_kind_of(pin_type) {
+        Some(DataChannelPayloadDescriptorKind::RecordsMessage) => true,
+        Some(DataChannelPayloadDescriptorKind::ChannelsBlock) => {
+            !matches!(pin_type, PinType::Audio {})
+        }
+        _ => false,
+    }
+}
+
+/// Whether the output `source` hands on the message one of its node's inputs read.
+fn hands_a_message_on_unread(graph: &Graph, source: &OutputLinkPortRef) -> bool {
+    graph
+        .traversal()
+        .v(source.node_run_id())
+        .first()
+        .and_then(|node| {
+            node.ports
+                .outputs
+                .iter()
+                .find(|port| port.name == source.port_name())
+        })
+        .is_some_and(|port| the_input_an_output_takes_the_type_of(port).is_some())
+}
 
 const FUNCTION_NODE_POOL_SHORT_NAME: &str = "FunctionNodePool";
 
@@ -216,34 +294,72 @@ fn the_island_upstream_of_runs_a_node_as_python(
     false
 }
 
-/// The project's pool node, if it has one.
-pub(crate) fn the_function_node_pool_of(graph: &Graph) -> Option<NodeRunId> {
+/// The project's pool node of `kind`, if it has one.
+pub(crate) fn the_function_node_pool_of(
+    graph: &Graph,
+    kind: FunctionNodePoolKind,
+) -> Option<NodeRunId> {
     graph
         .traversal()
         .v(())
         .iter()
-        .find(|node| is_the_function_node_pool_type(&node.node_type))
+        .find(|node| {
+            is_the_function_node_pool_type(&node.node_type)
+                && FunctionNodePoolKind::of(node) == kind
+        })
         .map(|node| node.id.clone())
 }
 
 /// Carry each link of `links_to_add` whose reader cannot evaluate its island through the
-/// project's function node pool, adding the pool when the project has none; the carries handed
-/// to a pool already running, which its helper takes without a restart.
+/// project's function node pool of its kind, adding that pool when the project has none; the
+/// carries handed to each pool already running, which its helper takes without a restart.
 pub(crate) fn carry_each_island_its_reader_cannot_evaluate_through_the_function_node_pool(
     graph: &mut Graph,
     nodes_to_add: &mut Vec<NodeRunId>,
     links_to_add: &mut Vec<LinkUniqueId>,
-) -> Result<Option<CarriesHandedToTheRunningFunctionNodePool>> {
-    let carried: Vec<LinkUniqueId> = links_to_add
+) -> Result<Vec<CarriesHandedToTheRunningFunctionNodePool>> {
+    let carried: Vec<(LinkUniqueId, FunctionNodePoolKind)> = links_to_add
         .iter()
         .filter(|link_id| needs_the_function_node_pool(graph, link_id))
-        .cloned()
+        .filter_map(|link_id| {
+            let link = graph.traversal().e(link_id).first()?;
+            Some((
+                link_id.clone(),
+                FunctionNodePoolKind::carrying(graph, link.source()),
+            ))
+        })
         .collect();
-    if carried.is_empty() {
-        return Ok(None);
+    let mut handed_to_a_running_pool = Vec::new();
+    for kind in FunctionNodePoolKind::EACH {
+        let carried_by_this_pool: Vec<LinkUniqueId> = carried
+            .iter()
+            .filter(|(_, carried_by)| *carried_by == kind)
+            .map(|(link_id, _)| link_id.clone())
+            .collect();
+        if !carried_by_this_pool.is_empty() {
+            handed_to_a_running_pool.extend(carry_links_through_the_pool_of_kind(
+                graph,
+                kind,
+                carried_by_this_pool,
+                nodes_to_add,
+                links_to_add,
+            )?);
+        }
     }
+    Ok(handed_to_a_running_pool)
+}
+
+/// Carry each link of `carried` through the project's pool of `kind`, adding it when the project
+/// has none; the carries handed to it when it is already running.
+fn carry_links_through_the_pool_of_kind(
+    graph: &mut Graph,
+    kind: FunctionNodePoolKind,
+    carried: Vec<LinkUniqueId>,
+    nodes_to_add: &mut Vec<NodeRunId>,
+    links_to_add: &mut Vec<LinkUniqueId>,
+) -> Result<Option<CarriesHandedToTheRunningFunctionNodePool>> {
     let mut the_running_pool_before_the_carries = None;
-    let pool_id = match the_function_node_pool_of(graph) {
+    let pool_id = match the_function_node_pool_of(graph, kind) {
         Some(running_pool) if !nodes_to_add.contains(&running_pool) => {
             the_running_pool_before_the_carries =
                 graph.traversal().v(&running_pool).first().map(|pool| {
@@ -258,12 +374,13 @@ pub(crate) fn carry_each_island_its_reader_cannot_evaluate_through_the_function_
         }
         Some(pool_being_added) => pool_being_added,
         None => {
+            let mut input_values = serde_json::json!({ FUNCTION_NODE_POOL_CARRIES_INPUT: [] });
+            if kind == FunctionNodePoolKind::MessagesHandedOn {
+                input_values[HANDS_MESSAGES_ON_INPUT] = JsonValue::Bool(true);
+            }
             let pool_id = graph
                 .traversal_mut()
-                .add_v(NodeSpec::new(
-                    the_function_node_pool_type()?,
-                    serde_json::json!({ FUNCTION_NODE_POOL_CARRIES_INPUT: [] }),
-                ))?
+                .add_v(NodeSpec::new(the_function_node_pool_type()?, input_values))?
                 .first()
                 .ok_or_else(|| {
                     Error::GraphError("the function node pool could not be added".to_string())
@@ -312,17 +429,7 @@ fn carry_one_link_through_the_pool(
             .ok_or_else(|| Error::LinkNotFound(link_id.to_string()))?;
         (link.source().clone(), link.to_port().clone())
     };
-    let hands_a_message_on_unread = graph
-        .traversal()
-        .v(source.node_run_id())
-        .first()
-        .and_then(|node| {
-            node.ports
-                .outputs
-                .iter()
-                .find(|port| port.name == source.port_name())
-        })
-        .is_some_and(|port| the_input_an_output_takes_the_type_of(port).is_some());
+    let hands_a_message_on_unread = hands_a_message_on_unread(graph, &source);
     let feeds_an_input_its_reader_is_first_built_with = graph
         .is_an_input_its_node_is_first_built_with(
             destination.node_run_id(),
@@ -468,8 +575,12 @@ pub(crate) struct LinkCarriedThroughTheFunctionNodePool<'graph> {
 pub(crate) fn the_links_carried_through_the_function_node_pool_of(
     graph: &Graph,
 ) -> Vec<LinkCarriedThroughTheFunctionNodePool<'_>> {
-    let Some(function_node_pool) = the_function_node_pool_of(graph) else {
-        return Vec::new();
+    let is_a_function_node_pool = |node_id: &NodeRunId| {
+        graph
+            .traversal()
+            .v(node_id)
+            .first()
+            .is_some_and(|node| is_the_function_node_pool_type(&node.node_type))
     };
     let mut halves_of_each_carried_link: Vec<(LinkUniqueId, Option<&Link>, Option<&Link>)> =
         Vec::new();
@@ -488,7 +599,7 @@ pub(crate) fn the_links_carried_through_the_function_node_pool_of(
             }
         };
         let (_, into_the_pool, out_of_the_pool) = &mut halves_of_each_carried_link[index];
-        if link.source().node_run_id() == &function_node_pool {
+        if is_a_function_node_pool(link.source().node_run_id()) {
             *out_of_the_pool = Some(link);
         } else {
             *into_the_pool = Some(link);

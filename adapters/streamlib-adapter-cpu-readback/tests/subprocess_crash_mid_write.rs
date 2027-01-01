@@ -3,7 +3,7 @@
 
 //! Crash semantics for the cpu-readback adapter.
 //!
-//! Post-Path-E (#562) the cpu-readback adapter spans the same
+//! The cpu-readback adapter spans the same
 //! cross-process FD-passing boundary as the Vulkan / OpenGL adapters:
 //! the host pre-allocates the source `VkImage`, the per-plane staging
 //! `VkBuffer`s, and the timeline; the subprocess imports them via the
@@ -17,7 +17,7 @@
 //! the per-surface state releases and the next `acquire_*` succeeds —
 //! the same RAII coverage the Vulkan host-side crash test gives.
 
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 
 #[path = "common.rs"]
 mod common;

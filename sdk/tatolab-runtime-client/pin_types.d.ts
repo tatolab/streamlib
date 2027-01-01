@@ -190,7 +190,8 @@ export type NamedPinTypeImportPath = string;
 export type PinFlow = "value" | "stream" | "trigger";
 
 /**
- * What a pin states besides its type. None of it decides a link.
+ * What a pin states besides its type. Of it, only its meaning decides a link, where a node type
+ * states that it converts one meaning into another.
  */
 export interface PinAnnotations {
   /**
@@ -469,7 +470,8 @@ export interface PinDeclaration {
    */
   flow: PinFlow;
   /**
-   * What it states besides its type, none of which decides a link.
+   * What it states besides its type. Of it, only its meaning decides a link, where a node
+   * type states that it converts one meaning into another.
    */
   annotations?: PinAnnotations;
   /**

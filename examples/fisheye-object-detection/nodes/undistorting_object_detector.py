@@ -141,9 +141,11 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 
     // The radius test asks whether a circle holds anything; the frame is a
     // rectangle. A texel straight above the center can reach past the top edge,
-    // where the sampler would clamp it into a smeared band.
+    // where the sampler would clamp it into a smeared band. The outermost texels
+    // reach half a texel past their centers, so a radius recovered a rounding
+    // away from the edge's own still reads the edge.
     float2 last_texel = float2(extent) - 1.0;
-    if (any(source_texel < float2(0.0)) || any(source_texel > last_texel)) {
+    if (any(source_texel < float2(-0.5)) || any(source_texel > last_texel + 0.5)) {
         undistorted_frame[invocation.xy] = float4(0.0, 0.0, 0.0, 1.0);
         return;
     }
@@ -165,10 +167,10 @@ class DetectedObject:
     class_index: int
     class_name: str
     confidence: float
-    left: int
-    top: int
-    right: int
-    bottom: int
+    left: float
+    top: float
+    right: float
+    bottom: float
 
 
 def lens_coefficient_push_constants(
@@ -238,6 +240,15 @@ def UndistortingObjectDetector(
             ),
         ]
     ] = Input("yolov8n.pt"),
+    draws_the_boxes: Input[
+        Annotated[
+            bool,
+            Description(
+                "Whether each detection's box is drawn on the frame handed on. Off, to show the boxes "
+                "some other way over the very frame they were found in."
+            ),
+        ]
+    ] = Input(True),
     fisheye_frame_from_upstream: InputPin[
         Annotated[
             Texture, StreamDelivery("newest"), Description("Barrelled frames from the lens"), Label("Fisheye")
@@ -247,7 +258,7 @@ def UndistortingObjectDetector(
         Annotated[
             Texture,
             TexturePixelFormats(FRAME_TEXTURE_FORMAT),
-            Description("The rectified frames with their boxes drawn on"),
+            Description("The rectified frames the detections were found in, with their boxes drawn on unless turned off"),
             Label("Annotated video"),
         ]
     ],
@@ -312,14 +323,8 @@ def UndistortingObjectDetector(
         if boxes is None or len(boxes) == 0:
             return []
 
-        # One host transfer of a few dozen numbers: the slicing that draws the
-        # boxes needs Python ints. The pixels stay on the GPU.
-        corners = (
-            detector_input_geometry.boxes_to_source(boxes.xyxy)
-            .round()
-            .to(torch.int32)
-            .tolist()
-        )
+        # One host transfer of a few dozen numbers. The pixels stay on the GPU.
+        corners = detector_input_geometry.boxes_to_source(boxes.xyxy).tolist()
         class_indices = torch.as_tensor(boxes.cls).to(torch.int32).tolist()
         confidences = torch.as_tensor(boxes.conf).tolist()
         return [
@@ -327,10 +332,10 @@ def UndistortingObjectDetector(
                 class_index=class_index,
                 class_name=detector.model.names[class_index],
                 confidence=round(confidence, 4),
-                left=max(0, min(int(left), width - 1)),
-                top=max(0, min(int(top), height - 1)),
-                right=max(0, min(int(right), width)),
-                bottom=max(0, min(int(bottom), height)),
+                left=max(0.0, min(left, width - 1.0)),
+                top=max(0.0, min(top, height - 1.0)),
+                right=max(0.0, min(right, float(width))),
+                bottom=max(0.0, min(bottom, float(height))),
             )
             for (left, top, right, bottom), class_index, confidence in zip(
                 corners, class_indices, confidences
@@ -344,8 +349,8 @@ def UndistortingObjectDetector(
         # capture sizes.
         edge = max(2, height // 240)
         for detection in detections:
-            left, top = detection.left, detection.top
-            right, bottom = detection.right, detection.bottom
+            left, top = round(detection.left), round(detection.top)
+            right, bottom = round(detection.right), round(detection.bottom)
             if right - left < edge or bottom - top < edge:
                 continue
             box_colors = loaded_detector.get().box_colors
@@ -403,15 +408,17 @@ def UndistortingObjectDetector(
                 detector_model_input.geometry,
             )
 
-        with undistorted_frame_texture.as_device_tensor() as rectified_pixels:
-            draw_boxes_into(torch.from_dlpack(rectified_pixels), detections)
+        if draws_the_boxes.get():
+            with undistorted_frame_texture.as_device_tensor() as rectified_pixels:
+                draw_boxes_into(torch.from_dlpack(rectified_pixels), detections)
 
         report_detections(ctx.time, detections)
-        # Stamped with the capture's timestamp: downstream orders by it.
+        # Both stamped with the capture's timestamp: downstream orders by it, and draws the
+        # detections on the frame they were found in.
         annotated_frame_to_downstream.write(
             TextureToWrite.of_texture(undistorted_frame_texture, frame.color),
             timestamp_ns=frame.timestamp_ns,
         )
-        detections_to_downstream.write(detections)
+        detections_to_downstream.write(detections, timestamp_ns=frame.timestamp_ns)
 
     return each_frame

@@ -26,6 +26,9 @@ from pathlib import Path
 
 import pytest
 
+if sys.platform == "win32":
+    pytest.skip("its projects hold a virtual camera, which has no Windows build", allow_module_level=True)
+
 from camera_under_test import reason_this_rig_has_no_camera, the_camera_under_test
 from conftest import TatolabdUnderTest
 from device_nodes_on_a_mac_projects import TATO_STUDIO_CAMERA_DEVICE_UID
@@ -34,6 +37,10 @@ from project_runs_on_tatolabd import PROJECT_FILE_NAME, write_a_hand_written_gra
 
 #: The runs of each probe the test reads once frames reach it.
 RUNS_READ = 300
+
+#: Once the camera has begun, how long is recorded of it.
+RUNS_BEFORE_RECORDING = 60
+SECONDS_RECORDED = 3.0
 
 #: The share of its frames, in percent, the camera drops, so some ticks are skipped.
 PERCENT_OF_FRAMES_THE_CAMERA_DROPS = 5
@@ -120,7 +127,7 @@ def vivid_at_720p_60_dropping_frames() -> Iterator[str]:
     controls = subprocess.run(
         ["v4l2-ctl", "-d", camera_device, "--list-ctrls"],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=True,
     ).stdout
     if "percentage_of_dropped_buffers" not in controls:
@@ -246,6 +253,60 @@ def test_a_camera_drives_the_beat_so_frame_n_is_read_on_tick_n_and_its_drops_are
         start_tatolabd_running_project, tmp_path / "project", vivid_at_720p_60_dropping_frames, 60
     )
     assert_the_beat_followed_the_cameras_frames(tatolabd)
+
+
+@pytest.mark.requires_gpu
+@pytest.mark.rig_only_capability(reason="a camera")
+def test_a_recording_shows_the_pictures_a_camera_lost_and_how_each_was_captured_and_sent(
+    start_tatolabd_running_project: StartTatolabdRunningProject,
+    vivid_at_720p_60_dropping_frames: str,
+    tmp_path: Path,
+):
+    """Fail-without-fix: a camera that skips pictures looks like a project that stutters."""
+    tatolabd = run_the_camera_driving_the_beat(
+        start_tatolabd_running_project, tmp_path / "project", vivid_at_720p_60_dropping_frames, 60
+    )
+    tatolabd.await_marker("FOLLOWER_READ", occurrence=RUNS_BEFORE_RECORDING)
+    local_api = tatolabd.local_api_client()
+    (project,) = local_api.list_open_projects()
+    started = local_api.call_tool(
+        "start_recording", {"project_id": project["project_id"], "seconds": 30}
+    )
+    time.sleep(SECONDS_RECORDED)
+    local_api.call_tool("stop_recording", {"recording_id": started["recording_id"]})
+
+    def ask(sql: str) -> "list[list[object]]":
+        return local_api.call_tool(
+            "query_recording",
+            {"recording_id": started["recording_id"], "sql": sql, "at_most": 1000},
+        )["rows"]
+
+    rose_by = dict(
+        ask(
+            "select figure.name, max(counter.value) - min(counter.value) "
+            "from counter join track figure on counter.track_id = figure.id "
+            "where figure.name like 'pictures %' group by figure.name"
+        )
+    )
+    captured, lost = rose_by["pictures captured"], rose_by["pictures lost by the camera"]
+    # Of about 180 frames, 5% are dropped at random: some are, and far from most.
+    assert 0 < lost < captured / 2, rose_by
+    assert abs(rose_by["pictures sent"] - captured) <= 1, rose_by
+    [[longest_ms]] = ask(
+        "select max(counter.value) from counter join track on counter.track_id = track.id "
+        "where track.name = 'capture to sending, ms'"
+    )
+    assert 0 < longest_ms < 1_000
+    blocks = dict(
+        ask(
+            "select block.name, count(*) from slice block "
+            "join track blocks on block.track_id = blocks.id "
+            "join track node on blocks.parent_id = node.id "
+            "where blocks.name = 'blocks' and node.name = 'main-camera' group by block.name"
+        )
+    )
+    for name in ("take from the camera", "convert", "send"):
+        assert abs(blocks[name] - captured) <= 2, (blocks, rose_by)
 
 
 @pytest.mark.requires_gpu

@@ -356,3 +356,96 @@ async fn a_refused_edit_naming_its_comp_is_kept_on_the_change_feed() {
         "comp_not_found"
     );
 }
+
+/// A contents edit naming its comp by the comp's asset is asked of the node it names, not
+/// refused for where the node is. Fail-without-fix: it is refused as inside a placed comp.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_contents_edit_naming_the_comp_by_its_asset_is_asked_of_its_node() {
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_whose_main_comp_holds_one_source();
+    engine.a_comp_loaded_from_its_graph_document(&project, "main");
+
+    let refusal = engine
+        .the_answer_or_the_refusal_of(
+            "transact",
+            json!({ "operations": [{
+                        "operation": "edit_node_contents",
+                        "comp": project.comp_asset_of("main"),
+                        "node": SOURCE_NODE_UUID,
+                        "edit": { "path": "/World/Chair",
+                                  "properties": { "translate": [1, 2, 3] } },
+                    }],
+                    "author": an_agent_named("alice") }),
+        )
+        .await
+        .expect_err("a source holds no contents to edit");
+
+    let refusal = format!("{refusal:?}");
+    assert!(refusal.contains("edits"), "{refusal}");
+    assert!(!refusal.contains("placed comp"), "{refusal}");
+}
+
+/// Two contents edits of one node through two placements of its comp, in one transaction, are
+/// refused before the node is asked, and so is an edit whose level does not hold the node it
+/// names. Fail-without-fix: the node is asked, and refuses as one with no contents.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_contents_edit_is_refused_before_its_node_is_asked_when_it_would_undo_another() {
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_whose_main_comp_holds_one_source();
+    engine.a_comp_loaded_from_its_graph_document(&project, "main");
+    let comp_asset = project.comp_asset_of("main");
+    let sink = engine.a_sink_linked_from_the_source_of_main(&project).await;
+    let placing = engine
+        .a_node_of_main_collapsed_into_sub(&project, &sink)
+        .await;
+    let placed = super::collapsed_selection_and_placed_comp_tests::the_comp_asset_placed_by(
+        &project.the_graph_document_of("main"),
+        &placing,
+    );
+    let again = the_edit_applied(
+        &engine,
+        "transact",
+        json!({ "operations": [
+            { "operation": "add_node", "comp": comp_asset, "as": "again",
+              "type": COMP_NODE_TYPE, "name": "sub-again" },
+            { "operation": "set_node_input_value", "comp": comp_asset,
+              "node": "again", "input": "comp", "value": { "asset": placed } },
+        ] }),
+    )
+    .await;
+    let placing_again = again["added_nodes"][0]["node"].as_str().unwrap().to_owned();
+    let the_edit_at = |level: &str, node: &str| {
+        json!({ "operation": "edit_node_contents", "comp": comp_asset, "level": [level],
+                "node": node, "edit": { "path": "/World/Chair" } })
+    };
+    let drawn_in = |level: &str| the_uuid_a_held_node_takes_under(level, &sink);
+
+    let through_both = engine
+        .the_answer_or_the_refusal_of(
+            "transact",
+            json!({ "operations": [the_edit_at(&placing, &drawn_in(&placing)),
+                                   the_edit_at(&placing_again, &drawn_in(&placing_again))],
+                    "author": an_agent_named("alice") }),
+        )
+        .await
+        .expect_err("the second edit would undo the first");
+    let at_another_level = engine
+        .the_answer_or_the_refusal_of(
+            "transact",
+            json!({ "operations": [the_edit_at(&placing, &drawn_in(&placing_again))],
+                    "author": an_agent_named("alice") }),
+        )
+        .await
+        .expect_err("the level holds no such node");
+
+    let through_both = format!("{through_both:?}");
+    assert!(
+        through_both.contains("cannot follow another operation on that node"),
+        "{through_both}"
+    );
+    let at_another_level = format!("{at_another_level:?}");
+    assert!(
+        at_another_level.contains("NodeNotFound"),
+        "{at_another_level}"
+    );
+}

@@ -19,11 +19,12 @@ use crate::core::context::{
     GraphicsFramesInFlightOfOneNode, PassListCompletionRead, PassListGpuTimes, PassListInFlight,
 };
 use crate::core::error::{Error, Result};
+use crate::core::graph::GraphicsTimeMeasuredOfANode;
 
 /// One batch handed off at its submit, under its number, and whose its GPU
 /// times are once it completes.
 struct GraphicsBatchHandedOffAtItsSubmit {
-    batch_number: u64,
+    numbered: PassListNumbered,
     in_flight: PassListInFlight,
     kept_for: GpuTimesKeptFor,
 }
@@ -51,6 +52,10 @@ pub(crate) struct PassListsOfOneHelper {
     frames_in_flight: Option<Arc<GraphicsFramesInFlightOfOneNode>>,
     /// The frame of the node a batch was last admitted for.
     latest_frame_admitted: Option<u64>,
+    /// The depth the node's latest frame on a tick of the beat ran at, `None`
+    /// once a frame of it runs on none.
+    depth_in_its_latest_tick: Option<u32>,
+    graphics_time_of_the_node: Arc<GraphicsTimeMeasuredOfANode>,
 }
 
 /// Whether a batch may submit: admitted, with its frame's reservation where it
@@ -69,6 +74,18 @@ pub(crate) struct PassListNumbered {
 }
 
 impl PassListsOfOneHelper {
+    /// What a helper keeps before its first batch, the GPU times of each noted
+    /// on `graphics_time_of_the_node`.
+    pub(crate) fn of_the_node_measured_on(
+        graphics_time_of_the_node: Arc<GraphicsTimeMeasuredOfANode>,
+    ) -> Self {
+        graphics_time_of_the_node.note_that_the_node_starts_over();
+        Self {
+            graphics_time_of_the_node,
+            ..Self::default()
+        }
+    }
+
     /// Read, without blocking, whether each batch handed off at its submit
     /// has completed, as [`GpuContext::read_the_completion_of_a_pass_list`]
     /// reads it, keeping the GPU times of each that has for the next reply. A
@@ -81,18 +98,18 @@ impl PassListsOfOneHelper {
     ) -> Result<()> {
         let mut still_running = VecDeque::with_capacity(self.handed_off_at_their_submit.len());
         while let Some(GraphicsBatchHandedOffAtItsSubmit {
-            batch_number,
+            numbered,
             in_flight,
             kept_for,
         }) = self.handed_off_at_their_submit.pop_front()
         {
             match gpu.read_the_completion_of_a_pass_list(in_flight) {
                 Ok(PassListCompletionRead::Completed(gpu_times)) => {
-                    self.keep_the_gpu_times(batch_number, gpu_times, kept_for);
+                    self.keep_the_gpu_times(numbered, gpu_times, kept_for);
                 }
                 Ok(PassListCompletionRead::StillRunning(in_flight)) => {
                     still_running.push_back(GraphicsBatchHandedOffAtItsSubmit {
-                        batch_number,
+                        numbered,
                         in_flight,
                         kept_for,
                     });
@@ -101,8 +118,9 @@ impl PassListsOfOneHelper {
                     still_running.extend(self.handed_off_at_their_submit.drain(..));
                     self.handed_off_at_their_submit = still_running;
                     return Err(Error::GpuError(format!(
-                        "batch {batch_number} of this node's graphics draws, answered once the \
-                         GPU had it, did not complete: {read_failure}"
+                        "batch {} of this node's graphics draws, answered once the GPU had it, \
+                         did not complete: {read_failure}",
+                        numbered.batch_number
                     )));
                 }
             }
@@ -118,7 +136,22 @@ impl PassListsOfOneHelper {
     ) -> impl Iterator<Item = (u64, PassListInFlight)> + use<> {
         std::mem::take(&mut self.handed_off_at_their_submit)
             .into_iter()
-            .map(|handed_off| (handed_off.batch_number, handed_off.in_flight))
+            .map(|handed_off| (handed_off.numbered.batch_number, handed_off.in_flight))
+    }
+
+    /// Note the depth the node's frame runs at in its tick of the beat, `None`
+    /// for a frame on none.
+    pub(crate) fn note_the_depth_in_its_tick(&mut self, depth: Option<u32>) {
+        self.depth_in_its_latest_tick = depth;
+    }
+
+    /// The node's frames counted against its project's budget, `None` before
+    /// one is admitted, and the depth its latest ran at, or was dropped at, in
+    /// its tick of the beat.
+    pub(crate) fn frames_counted_and_the_depth_of_the_latest(
+        &self,
+    ) -> (Option<Arc<GraphicsFramesInFlightOfOneNode>>, Option<u32>) {
+        (self.frames_in_flight.clone(), self.depth_in_its_latest_tick)
     }
 
     /// Whether a batch of the node's frame `frame_number` was admitted already;
@@ -189,26 +222,31 @@ impl PassListsOfOneHelper {
     /// complete, its GPU times then kept for whom `kept_for` names.
     pub(crate) fn keep_until_it_completes(
         &mut self,
-        batch_number: u64,
+        numbered: PassListNumbered,
         in_flight: PassListInFlight,
         kept_for: GpuTimesKeptFor,
     ) {
         self.handed_off_at_their_submit
             .push_back(GraphicsBatchHandedOffAtItsSubmit {
-                batch_number,
+                numbered,
                 in_flight,
                 kept_for,
             });
     }
 
-    /// Keep the GPU times of the completed batch `batch_number` for whom
-    /// `kept_for` names; those kept for no one are let go of.
+    /// Note the GPU times of the completed batch `numbered` as its node's
+    /// graphics time, and keep them for whom `kept_for` names.
     pub(crate) fn keep_the_gpu_times(
         &mut self,
-        batch_number: u64,
+        PassListNumbered {
+            batch_number,
+            frame_number,
+        }: PassListNumbered,
         gpu_times: PassListGpuTimes,
         kept_for: GpuTimesKeptFor,
     ) {
+        self.graphics_time_of_the_node
+            .note_a_completed_list(frame_number, &gpu_times);
         match kept_for {
             GpuTimesKeptFor::TheNextReply => {
                 self.gpu_times_no_reply_carried_yet.push(
@@ -270,11 +308,19 @@ impl PassListsOfOneHelper {
             if let Some(running) = self
                 .handed_off_at_their_submit
                 .iter_mut()
-                .find(|running| running.batch_number == batch_number)
+                .find(|running| running.numbered.batch_number == batch_number)
             {
                 running.kept_for = GpuTimesKeptFor::NoOne;
             }
         }
+    }
+
+    /// The node's graphics time, as `graph` shows it.
+    #[cfg(test)]
+    pub(crate) fn graphics_time_of_the_node(
+        &self,
+    ) -> Option<crate::core::graph::GraphicsTimeOfANode> {
+        self.graphics_time_of_the_node.graphics_time()
     }
 
     /// How many batches the helper handed off at their submit are still

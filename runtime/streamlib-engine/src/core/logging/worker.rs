@@ -25,6 +25,7 @@ use streamlib_runtime_client_contract::runtime_log_event_pretty_rendering::forma
 use crate::core::logging::config::ResolvedTunables;
 use crate::core::logging::project_log_route::{ProjectLogRoute, ProjectLogRouteEntry};
 use crate::core::logging::record::LogRecord;
+use crate::core::media_clock::MediaClock;
 
 /// Signals sent to the drain worker over the doorbell channel.
 #[derive(Debug)]
@@ -319,6 +320,7 @@ fn a_record_saying_records_were_dropped(
 ) -> LogRecord {
     LogRecord {
         host_ts: now_ns(),
+        emitted_at_monotonic_ns: MediaClock::now().as_nanos() as u64,
         level: LogLevel::Warn,
         target: "streamlib::logging".into(),
         message: format!("dropped {dropped_record_count} log records"),

@@ -6,17 +6,24 @@
 //! Preview Surface material each is bound to with its textures decoded to RGBA pixels, the
 //! lights and the first camera.
 
-mod blend_shapes;
+mod alike_materials;
+pub(crate) mod blend_shapes;
+mod bound_geometry;
+mod built_in_shapes;
 mod camera_cards;
 mod decoded_textures;
 mod drawn_materials;
 mod drawn_meshes;
 mod face_filter;
-mod lights_and_camera;
+pub(crate) mod lights_and_camera;
 mod materialx_source;
+mod mesh_parts;
 mod mesh_tangents;
+mod meshes_in_instances;
 mod prim_transform;
-mod skinning;
+pub(crate) mod skinning;
+mod surface_heights;
+mod texture_coordinates;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -26,22 +33,32 @@ use openusd::{gf, sdf, usd};
 
 pub use blend_shapes::DrawnBlendShapes;
 pub(crate) use blend_shapes::blend_shape_weights_of;
+pub use bound_geometry::BoundGeometry;
+pub(crate) use built_in_shapes::is_drawn_as_a_mesh;
 pub(crate) use drawn_materials::{
     CLEARCOAT, CLEARCOAT_ROUGHNESS, DIFFUSE_COLOR, EDITABLE_INPUTS, EMISSIVE_COLOR, EditableInput,
     IOR, METALLIC, NORMAL, OCCLUSION, OPACITY, ROUGHNESS, SPECULAR_COLOR, TRANSLATED_FROM,
-    TRANSLATED_FROM_GLTF, bound_preview_surface, texture_feeding,
+    TRANSLATED_FROM_GLTF, bound_material_path, bound_preview_surface, resolved_asset_path,
+    texture_feeding,
 };
-pub(crate) use face_filter::is_face_anchor;
+pub(crate) use drawn_meshes::is_invisible;
 pub use face_filter::{DrawnBackground, DrawnFace, HEAD_TRANSFORM};
-pub use materialx_source::{DrawnMaterialX, MaterialXImage};
+pub(crate) use face_filter::{FACE_ANCHOR, is_face_anchor, meters_per_unit};
+pub use materialx_source::{DrawnMaterialX, GivenMaterialXValue, MaterialXImage, MaterialXSource};
+pub(crate) use materialx_source::{attribute_giving, given_values, materialx_source_of};
 pub(crate) use mesh_tangents::{generated_tangents, tangent_perpendicular_to};
+pub use meshes_in_instances::LeftOutOfInstances;
 pub use prim_transform::PivotAndAxes;
 pub(crate) use prim_transform::{
-    RESET_XFORM_STACK, TRANSFORM_OPERATION_NAMESPACE, XFORM_OP_ORDER, is_a_transform_operation,
-    prim_pose, transform_time_span, world_transform, world_transform_at,
+    OrderEntry, RESET_XFORM_STACK, TRANSFORM_OPERATION_NAMESPACE, XFORM_OP_ORDER, as_it_applies,
+    is_a_transform_operation, local_transform_in_order, matrix_with_the_value, operation_matrix,
+    order_of, prim_pose, transform_time_span, world_transform, world_transform_at,
 };
 pub(crate) use skinning::joint_poses_of;
 pub use skinning::{DrawnSkin, INFLUENCES_PER_POINT, JOINT_POSE_NAMESPACE};
+pub use surface_heights::SurfaceHeights;
+pub(crate) use texture_coordinates::CornersReadFor;
+pub use texture_coordinates::{TextureCoordinatesRead, TexturePlacement};
 
 use crate::scene_refusal::SceneRefusal;
 
@@ -49,7 +66,7 @@ use crate::scene_refusal::SceneRefusal;
 const DEFAULT_TEXTURE_COORDINATES_PRIMVAR: &str = "st";
 
 /// `path` and each of its ancestors, nearest first, short of the absolute root.
-fn ancestors_and_self(path: &sdf::Path) -> impl Iterator<Item = sdf::Path> {
+pub(crate) fn ancestors_and_self(path: &sdf::Path) -> impl Iterator<Item = sdf::Path> {
     std::iter::successors(Some(path.clone()), sdf::Path::parent).take_while(|at| !at.is_abs_root())
 }
 
@@ -88,7 +105,7 @@ fn number_of(attribute: &usd::Attribute) -> Option<f64> {
 
 /// The value of `attribute` at `time` as one number, authored as a double or a float; its
 /// default value where `time` is `None`.
-fn number_at(attribute: &usd::Attribute, time: Option<usd::TimeCode>) -> Option<f64> {
+pub(crate) fn number_at(attribute: &usd::Attribute, time: Option<usd::TimeCode>) -> Option<f64> {
     match attribute.get_at::<f64>(time) {
         Ok(Some(double)) => Some(double),
         _ => attribute.get_at::<f32>(time).ok().flatten().map(f64::from),
@@ -98,6 +115,12 @@ fn number_at(attribute: &usd::Attribute, time: Option<usd::TimeCode>) -> Option<
 /// The composed value of `attribute` as a bool.
 fn bool_of(attribute: &usd::Attribute) -> Option<bool> {
     attribute.get::<bool>().ok().flatten()
+}
+
+/// The composed value of `attribute` as a switch, or `None` where nothing is authored: a wire
+/// into a prim that authors no such bool drives it as a number, on from one half.
+fn switch_of(attribute: &usd::Attribute) -> Option<bool> {
+    bool_of(attribute).or_else(|| number_of(attribute).map(|on| on >= 0.5))
 }
 
 /// The composed value of `attribute` as three numbers, authored as doubles or floats.
@@ -118,7 +141,8 @@ fn triple_at(attribute: &usd::Attribute, time: Option<usd::TimeCode>) -> Option<
 /// Everything a renderer draws of a stage.
 #[derive(Debug, Clone, Default)]
 pub struct SceneDrawing {
-    /// Every mesh the stage shows, in the stage's prim order.
+    /// Every mesh the stage shows, in the stage's prim order, then every mesh inside an instance,
+    /// in the same order.
     pub meshes: Vec<DrawnMesh>,
     /// Every material a mesh is bound to; a mesh names one by its index here.
     pub materials: Vec<DrawnMaterial>,
@@ -134,8 +158,11 @@ pub struct SceneDrawing {
     pub occluders: Vec<DrawnMesh>,
     /// The live face each head occluder under a face anchor also hides what is behind with.
     pub faces: Vec<DrawnFace>,
-    /// The first camera of the stage, in prim order, if it has one.
-    pub camera: Option<DrawnCamera>,
+    /// Every visible camera of the stage, in prim order; the face points are seen through the
+    /// first.
+    pub cameras: Vec<DrawnCamera>,
+    /// Whether the stage holds a face anchor, which the first camera places.
+    pub holds_a_face_anchor: bool,
     /// Which axis of the stage points up.
     pub up_axis: UpAxis,
     /// A number no other stage's geometry has, the same for each drawing of a stage while its
@@ -152,19 +179,27 @@ pub struct SceneDrawing {
     /// shape: every mesh under one is drawn once for each copy, in a draw of its own, and in no
     /// other draw.
     pub instanced: Vec<String>,
+    /// The meshes inside the stage's instances the drawing has no room for.
+    pub left_out_of_instances: LeftOutOfInstances,
+    /// The instance each mesh inside one is placed by, the outermost, by the mesh's path: the
+    /// prim an edit moves, as what is inside an instance takes none.
+    pub instance_of_mesh: HashMap<String, String>,
 }
 
 impl SceneDrawing {
     /// Which of `instanced` the mesh at `path` is under, by its index there; `None` for a mesh
     /// drawn once.
     pub fn instanced_object_of(&self, path: &str) -> Option<usize> {
-        self.instanced.iter().position(|prim| {
-            path == prim
-                || path
-                    .strip_prefix(prim.as_str())
-                    .is_some_and(|rest| rest.starts_with('/'))
-        })
+        self.instanced
+            .iter()
+            .position(|prim| is_at_or_under(path, prim))
     }
+}
+
+/// Whether the prim at `path` is the one at `prim` or under it.
+pub(crate) fn is_at_or_under(path: &str, prim: &str) -> bool {
+    path.strip_prefix(prim)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// A dome light's image, which lights the scene from every direction.
@@ -182,6 +217,9 @@ pub struct DrawnEnvironment {
 pub struct DrawnMesh {
     /// The mesh prim's path.
     pub path: String,
+    /// Which part of the mesh prim it is: 0 for all of it or the faces none of its material
+    /// subsets hold, and from 1 for those the first subset holds, in the order it holds them.
+    pub part: usize,
     /// The transform the mesh composes to through its parents, which takes its corners into
     /// the stage's space.
     pub world: Mat4d,
@@ -194,6 +232,9 @@ pub struct DrawnMesh {
     /// Each corner's texture coordinates, `(0, 0)` at an image's bottom left; all zero where
     /// the mesh has none.
     pub texture_coordinates: Arc<[[f32; 2]]>,
+    /// Each corner's coordinates in the second set its material names, all zero where the mesh has
+    /// none of that name, or `None` where its material reads one set alone.
+    pub second_texture_coordinates: Option<Arc<[[f32; 2]]>>,
     /// Each corner's tangent, the way its texture's `s` runs, with `w` saying which way `t`
     /// runs: the mesh's own `primvars:tangents`, or MikkTSpace's where it authors none.
     pub tangents: Arc<[[f32; 4]]>,
@@ -258,9 +299,14 @@ pub struct DrawnMaterial {
     pub normal: Option<TextureRead>,
     /// The ambient occlusion map, if it has one.
     pub occlusion: Option<TextureRead>,
+    /// The height map read in the scene's units after its scale and bias, if it has one, which
+    /// only a surface drawn through MaterialX shows. A height with no texture moves nothing.
+    pub displacement: Option<TextureRead>,
     /// The primvar of a mesh its textures take their coordinates from, `st` unless it names
-    /// another.
+    /// another: its height map's, or its normal map's, where they name several.
     pub texture_coordinates_primvar: String,
+    /// The primvar those of its textures that read another take theirs from, if any does.
+    pub second_texture_coordinates_primvar: Option<String>,
     /// The specular workflow, clearcoat and index of refraction, which only MaterialX's own
     /// Preview Surface draws.
     pub specular: SpecularInputs,
@@ -271,15 +317,15 @@ pub struct DrawnMaterial {
 /// What a material draws through.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MaterialShading {
-    /// The color pass's own Preview Surface: a material the layer a glTF file is read into
-    /// writes.
-    ColorPass,
     /// MaterialX's own `UsdPreviewSurface`, the material translated to it: a Preview Surface the
-    /// stage authors with no `mtlx` render context.
+    /// stage authors with no `mtlx` render context, or what a mesh bound to no material draws as.
     PreviewSurfaceInMaterialX,
+    /// MaterialX's own `gltf_pbr`, the material translated to it: one the layer a glTF file is
+    /// read into writes, as a Preview Surface with what glTF's own model takes past it.
+    GltfPbrInMaterialX(Box<GltfPbrInputs>),
     /// The MaterialX document the material's `mtlx` render context names; its Preview Surface's
-    /// inputs are what the color pass draws it with where that document's shader cannot be made.
-    MaterialXDocument(DrawnMaterialX),
+    /// inputs are what the matte stand-in draws it with where that document's shader cannot be made.
+    MaterialXDocument(Box<DrawnMaterialX>),
 }
 
 impl DrawnMaterial {
@@ -291,10 +337,50 @@ impl DrawnMaterial {
         }
     }
 
-    /// Whether the material is translated to MaterialX's own `UsdPreviewSurface`.
+    /// Whether the material is translated to MaterialX's own `UsdPreviewSurface` or `gltf_pbr`.
     pub fn translated_to_materialx(&self) -> bool {
-        matches!(self.shading, MaterialShading::PreviewSurfaceInMaterialX)
+        matches!(
+            self.shading,
+            MaterialShading::PreviewSurfaceInMaterialX | MaterialShading::GltfPbrInMaterialX(_)
+        )
     }
+
+    /// What glTF's own model takes past the Preview Surface, for a glTF file's material.
+    pub fn gltf_pbr(&self) -> Option<&GltfPbrInputs> {
+        match &self.shading {
+            MaterialShading::GltfPbrInMaterialX(inputs) => Some(inputs),
+            _ => None,
+        }
+    }
+}
+
+/// What a glTF file's material holds past its Preview Surface.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GltfPbrInputs {
+    /// What the surface holds where it transmits light, and then its Preview Surface's opacity is
+    /// the share of light that does not pass; otherwise that opacity is its alpha.
+    pub transmitting: Option<GltfTransmission>,
+    /// How strongly a dielectric reflects, 0 to 1.
+    pub specular: MaterialInput<f32>,
+    /// The color a dielectric reflects seen head on.
+    pub specular_color: MaterialInput<[f32; 3]>,
+    /// The color of the sheen of a cloth's fibers, black for none.
+    pub sheen_color: MaterialInput<[f32; 3]>,
+    /// How rough that sheen is, 0 to 1.
+    pub sheen_roughness: MaterialInput<f32>,
+    /// The clearcoat's tangent-space normal map, read in -1..1 after its scale and bias.
+    pub clearcoat_normal: Option<TextureRead>,
+}
+
+/// What a glTF file's material that transmits light holds beside how much.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GltfTransmission {
+    /// How much of the surface there is, 0 to 1, its reflection included.
+    pub alpha: MaterialInput<f32>,
+    /// The alpha below which the surface is cut away, or 0 to blend it.
+    pub alpha_cutoff: f32,
+    /// How thick the volume the surface bounds is, or 0 for a thin sheet, which bends no light.
+    pub thickness: MaterialInput<f32>,
 }
 
 /// A Preview Surface's specular workflow, clearcoat and index of refraction, each the
@@ -356,6 +442,8 @@ pub struct TextureRead {
     pub srgb: bool,
     /// How the texture repeats past its edges across and down.
     pub wrap: [TextureWrap; 2],
+    /// Where on the surface it is read.
+    pub coordinates: TextureCoordinatesRead,
 }
 
 /// How a texture is read past its edges, as `UsdUVTexture`'s `wrapS` and `wrapT` say.
@@ -413,6 +501,16 @@ impl TextureChannel {
             Self::A => "a",
         }
     }
+
+    /// Which of a texel's four numbers the channel is, the first of all three colors'.
+    pub(crate) fn index(self) -> usize {
+        match self {
+            Self::Rgb | Self::R => 0,
+            Self::G => 1,
+            Self::B => 2,
+            Self::A => 3,
+        }
+    }
 }
 
 /// One texture's pixels, row by row from the image's top.
@@ -423,6 +521,8 @@ pub struct DrawnTexture {
     pub width: u32,
     pub height: u32,
     pub texels: TextureTexels,
+    /// Whether every texel's alpha is 1.
+    pub is_opaque: bool,
 }
 
 /// A texture's RGBA pixels, shared, so a drawing made again from the same decoded texture does
@@ -445,6 +545,84 @@ impl TextureTexels {
         }
     }
 
+    /// Whether every texel's alpha is 1.
+    pub(super) fn are_opaque(&self) -> bool {
+        const OPAQUE_HALF: u16 = half::f16::ONE.to_bits();
+        match self {
+            Self::Rgba8(rgba) => rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|texel| texel[3] == u8::MAX),
+            Self::Rgba16Float(rgba) => rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|texel| texel[3] == OPAQUE_HALF),
+        }
+    }
+
+    /// The least and the greatest the texels' `channel` may hold: 0 to 1 for eight-bit texels, and
+    /// for floats 0 or what they do hold past it, whichever is farther.
+    pub(crate) fn range_of(&self, channel: TextureChannel) -> [f32; 2] {
+        // The bits of a half are its sign, then its size in the order of the sizes.
+        const SIGN: u16 = 0x8000;
+        let Self::Rgba16Float(halves) = self else {
+            return [0.0, 1.0];
+        };
+        let (below, above) =
+            halves
+                .iter()
+                .skip(channel.index())
+                .step_by(4)
+                .fold((0, 0), |(below, above), &bits| {
+                    let size = (bits & !SIGN).min(half::f16::MAX.to_bits());
+                    if bits & SIGN == 0 {
+                        (below, size.max(above))
+                    } else {
+                        (size.max(below), above)
+                    }
+                });
+        [
+            -half::f16::from_bits(below).to_f32(),
+            half::f16::from_bits(above).to_f32(),
+        ]
+    }
+
+    /// The mean of the texels' `channel`, its first where it is several, 0 to 1 for eight-bit
+    /// texels, each made linear first where `srgb` says they are sRGB; `None` for a texture with
+    /// none. Floats are linear already.
+    pub fn mean_of(&self, channel: TextureChannel, srgb: bool) -> Option<f32> {
+        let at = match channel {
+            TextureChannel::Rgb | TextureChannel::R => 0,
+            TextureChannel::G => 1,
+            TextureChannel::B => 2,
+            TextureChannel::A => 3,
+        };
+        let (sum, count) = match self {
+            Self::Rgba8(rgba) => {
+                rgba.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .fold((0.0, 0_u64), |(sum, count), texel| {
+                        let held = f64::from(texel[at]) / 255.0;
+                        (
+                            sum + if srgb { linear_of_srgb(held) } else { held },
+                            count + 1,
+                        )
+                    })
+            }
+            Self::Rgba16Float(rgba) => rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .fold((0.0, 0_u64), |(sum, count), texel| {
+                    (sum + half::f16::from_bits(texel[at]).to_f64(), count + 1)
+                }),
+        };
+        (count > 0).then(|| (sum / count as f64) as f32)
+    }
+
     /// Whether the texels are floats, which are linear whatever their file.
     pub fn is_float(&self) -> bool {
         matches!(self, Self::Rgba16Float(_))
@@ -457,6 +635,15 @@ impl TextureTexels {
             Self::Rgba8(_) => "rgba8_unorm",
             Self::Rgba16Float(_) => "rgba16_float",
         }
+    }
+}
+
+/// The linear value of an sRGB `held`, both 0 to 1.
+fn linear_of_srgb(held: f64) -> f64 {
+    if held <= 0.04045 {
+        held / 12.92
+    } else {
+        ((held + 0.055) / 1.055).powf(2.4)
     }
 }
 
@@ -479,13 +666,14 @@ pub struct DecodedTextures {
 /// A light, by its schema.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DrawnLightKind {
-    /// Light from far away along the light's -Z, as the sun's.
-    Distant,
-    /// Light from a point, or a sphere of `radius`, at the light's origin.
+    /// Light from far away along the light's -Z, as the sun's, from a disk seen `angle_degrees`
+    /// wide.
+    Distant { angle_degrees: f32 },
+    /// Light from a point, or a sphere whose radius in the world is `radius`, at the light's origin.
     Sphere { radius: f32 },
-    /// Light from a rectangle facing the light's -Z.
+    /// Light from a rectangle facing the light's -Z, its sides as the light's transform finds them.
     Rect { width: f32, height: f32 },
-    /// Light from a disk facing the light's -Z.
+    /// Light from a disk facing the light's -Z, its radius as the light's transform finds it.
     Disk { radius: f32 },
     /// Light from every direction, as a sky's; its image's top pole along its own +Z where
     /// `pole_is_z`, along its +Y otherwise.
@@ -503,8 +691,10 @@ pub struct DrawnLight {
     pub world: Mat4d,
     pub color: [f32; 3],
     /// How bright it is: its intensity scaled by two to the power of its exposure, as the
-    /// radiance a rect or disk light sends from its face, divided by its area where it normalizes
-    /// its power, and as how much a sphere light shines in each direction, the radiance times
+    /// radiance a rect or disk light sends from its face, divided by its area in the world where it
+    /// normalizes its power, as what a distant light lights a surface facing it by, its radiance
+    /// over its disk where it does not normalize, and as how much a sphere light shines in each
+    /// direction, the radiance times
     /// the disk it shows, which is a quarter of its intensity where it normalizes or is a point.
     pub intensity: f32,
     /// The half angle of the cone a spot light shines in, in degrees, if it shapes one.
@@ -512,12 +702,19 @@ pub struct DrawnLight {
     /// How far in from its cone's edge a spot light fades in, as a share of the cone: 0 for a
     /// hard edge.
     pub cone_softness: f32,
+    /// Whether what stands in its way keeps its light from what lies behind.
+    pub casts_shadow: bool,
+    /// How soft its shadow's edges are, as a multiple of how soft its size makes them: 1 as its
+    /// size does, 0 for hard ones.
+    pub shadow_softness: f32,
+    /// How much of its light a surface mirrors to the eye, beside what it scatters of it: 1 for all.
+    pub mirrored: f32,
     /// The index in `textures` of the image a rect light shows across its face, if it names one
     /// that can be read.
     pub texture: Option<usize>,
 }
 
-/// The camera a renderer looks through: where it is, which way it looks (its -Z) and its lens.
+/// A camera a renderer may look through: where it is, which way it looks (its -Z) and its lens.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawnCamera {
     /// The camera prim's path.
@@ -530,15 +727,10 @@ pub struct DrawnCamera {
     pub vertical_aperture: f32,
     /// The nearest and farthest distances it draws.
     pub clipping_range: [f32; 2],
-}
-
-impl DrawnCamera {
-    /// How far a perspective lens's frame reaches across and up at a distance of one, half each
-    /// way: the tangents of half its angles of view.
-    pub fn tan_half_angles(&self) -> [f64; 2] {
-        [self.horizontal_aperture, self.vertical_aperture]
-            .map(|aperture| f64::from(aperture) / (2.0 * f64::from(self.focal_length)))
-    }
+    /// The focal length over how wide the lens's opening is; 0 for a lens that focuses everything.
+    pub f_stop: f32,
+    /// How far from the camera what is in focus is, in scene units.
+    pub focus_distance: f32,
 }
 
 /// The axis `stage`'s `upAxis` names, Y for one that names none.
@@ -554,9 +746,8 @@ fn up_axis_of(stage: &usd::Stage) -> UpAxis {
     }
 }
 
-/// The prim types a drawing holds something of.
+/// The prim types a drawing holds something of, beside those drawn as a mesh.
 pub(crate) const DRAWN_TYPES: &[&str] = &[
-    "Mesh",
     "CameraCard",
     "CameraBackground",
     "HeadOccluder",
@@ -568,18 +759,6 @@ pub(crate) const DRAWN_TYPES: &[&str] = &[
     "DomeLight",
 ];
 
-/// Each mesh's geometry, read once while the stage's geometry stays the same: its triangles, by
-/// the mesh's path and the primvar its texture coordinates are read from, and its blend shapes'
-/// and skin's, by its path. A drawing then only places, weighs and poses them.
-#[derive(Debug, Default)]
-pub struct BoundGeometry {
-    /// The stage's geometry generation the meshes' were read at.
-    generation: u64,
-    /// Each mesh's triangles, `None` for one with no faces.
-    triangles: HashMap<(String, String), Option<MeshTriangles>>,
-    meshes: HashMap<String, (Option<DrawnBlendShapes>, Option<DrawnSkin>)>,
-}
-
 /// A mesh's triangles as `DrawnMesh` holds them, with what else of the mesh's own attributes a
 /// drawing takes: its display color, whether it is double sided, and how many points it has.
 #[derive(Debug, Clone)]
@@ -587,6 +766,7 @@ struct MeshTriangles {
     positions: Arc<[[f32; 3]]>,
     normals: Arc<[[f32; 3]]>,
     texture_coordinates: Arc<[[f32; 2]]>,
+    second_texture_coordinates: Option<Arc<[[f32; 2]]>>,
     tangents: Arc<[[f32; 4]]>,
     corner_points: Arc<[u32]>,
     display_color: [f32; 3],
@@ -594,35 +774,33 @@ struct MeshTriangles {
     point_count: usize,
 }
 
-/// Read what a renderer draws of `stage`: every defined, active and visible prim's mesh, the
+/// Read what a renderer draws of `stage`: every defined, active and visible mesh and USD shape, the
 /// materials and textures they read, the lights, the camera cards, camera backgrounds and head
-/// occluders, and the camera Scene Render looks through. Each texture is decoded once into
+/// occluders, and the cameras. Each texture is decoded once into
 /// `decoded` and taken from it after, and each mesh's blend shapes and skin are read once into
 /// `bound` while the stage's geometry stays at `geometry_generation`, a number no other stage's
-/// geometry has.
+/// geometry has. The meshes inside instances past `most_triangles` in all are left out.
 pub(crate) fn drawing_of_the_stage(
     stage: &usd::Stage,
     decoded: &mut DecodedTextures,
     bound: &mut BoundGeometry,
     geometry_generation: u64,
+    most_triangles: usize,
 ) -> Result<SceneDrawing, SceneRefusal> {
-    if bound.generation != geometry_generation {
-        bound.generation = geometry_generation;
-        bound.triangles.clear();
-        bound.meshes.clear();
-    }
+    bound.begin_a_drawing_of(geometry_generation);
     let mut paths = Vec::new();
     stage
-        .traverse(usd::PrimPredicate::DEFAULT, |path| paths.push(path.clone()))
+        .traverse(usd::PrimPredicate::DEFAULT_PROXIES, |path| {
+            paths.push(path.clone())
+        })
         .map_err(SceneRefusal::stage)?;
     let mut drawing = SceneDrawing {
         up_axis: up_axis_of(stage),
         geometry_generation: Some(geometry_generation),
         ..SceneDrawing::default()
     };
-    let looked_through = face_filter::first_camera_path(stage)?;
-    let mut materials_by_path: HashMap<String, Option<usize>> = HashMap::new();
-    let mut textures_by_path: HashMap<String, usize> = HashMap::new();
+    let mut materials = MaterialsDrawn::default();
+    let mut in_instances = Vec::new();
     for path in paths {
         let prim = stage.prim(path.clone()).map_err(SceneRefusal::stage)?;
         let type_name = prim
@@ -630,47 +808,29 @@ pub(crate) fn drawing_of_the_stage(
             .map_err(SceneRefusal::stage)?
             .map(|token| token.as_str().to_owned())
             .unwrap_or_default();
+        drawing.holds_a_face_anchor |= type_name == FACE_ANCHOR;
         // A prim of a type nothing draws, such as a character's many blend shapes, is passed
         // over before its visibility is looked up through every prim above it.
-        if !DRAWN_TYPES.contains(&type_name.as_str()) || drawn_meshes::is_invisible(stage, &path)? {
+        let is_drawn = is_drawn_as_a_mesh(&type_name) || DRAWN_TYPES.contains(&type_name.as_str());
+        if !is_drawn || drawn_meshes::is_invisible(stage, &path)? {
             continue;
         }
         match type_name.as_str() {
-            "Mesh" => {
-                let material = match drawn_materials::bound_material_path(stage, &path)? {
-                    Some(material_path) => match materials_by_path.get(&material_path) {
-                        Some(index) => *index,
-                        None => {
-                            let index = drawn_materials::drawn_material(
-                                stage,
-                                &material_path,
-                                &mut drawing.textures,
-                                &mut textures_by_path,
-                                decoded,
-                                &mut drawing.unreadable_textures,
-                            )?
-                            .map(|material| {
-                                drawing.materials.push(material);
-                                drawing.materials.len() - 1
-                            });
-                            materials_by_path.insert(material_path, index);
-                            index
-                        }
-                    },
-                    None => None,
-                };
-                let texture_coordinates_primvar = material
-                    .and_then(|index| drawing.materials.get(index))
-                    .map_or(DEFAULT_TEXTURE_COORDINATES_PRIMVAR, |material| {
-                        material.texture_coordinates_primvar.as_str()
-                    });
-                let Some(mut mesh) =
-                    drawn_meshes::drawn_mesh(stage, &prim, texture_coordinates_primvar, bound)?
-                else {
-                    continue;
-                };
-                mesh.material = material;
-                drawing.meshes.push(mesh);
+            mesh if is_drawn_as_a_mesh(mesh) => {
+                let shared = meshes_in_instances::shared_path(&prim)?;
+                if shared != path.as_str() {
+                    in_instances.push((prim, shared));
+                } else {
+                    let parts = drawn_parts_with_their_materials(
+                        stage,
+                        &prim,
+                        &mut drawing,
+                        &mut materials,
+                        decoded,
+                        bound,
+                    )?;
+                    drawing.meshes.extend(parts);
+                }
             }
             "CameraCard" => drawing.cards.push(camera_cards::drawn_card(stage, &prim)?),
             "CameraBackground" => drawing.backgrounds.push(DrawnBackground {
@@ -689,8 +849,11 @@ pub(crate) fn drawing_of_the_stage(
                         .push(face_filter::drawn_face(stage, &prim, anchor)?);
                 }
             }
-            "Camera" if looked_through.as_ref() == Some(&path) => {
-                drawing.camera = Some(lights_and_camera::drawn_camera(stage, &prim)?);
+            // One inside an instance is drawn wherever that is, and has no place of its own.
+            "Camera" if meshes_in_instances::shared_path(&prim)? == path.as_str() => {
+                drawing
+                    .cameras
+                    .push(lights_and_camera::drawn_camera(stage, &prim)?);
             }
             light_type => {
                 if let Some(mut light) = lights_and_camera::drawn_light(stage, &prim, light_type)? {
@@ -700,7 +863,7 @@ pub(crate) fn drawing_of_the_stage(
                         light.texture = drawn_materials::texture_index(
                             &resolved,
                             &mut drawing.textures,
-                            &mut textures_by_path,
+                            &mut materials.textures_by_path,
                             decoded,
                             &mut drawing.unreadable_textures,
                         );
@@ -723,5 +886,92 @@ pub(crate) fn drawing_of_the_stage(
             }
         }
     }
+    meshes_in_instances::draw_the_meshes_in_instances(
+        stage,
+        in_instances,
+        &mut drawing,
+        &mut materials,
+        decoded,
+        bound,
+        most_triangles,
+    )?;
+    bound.let_go_of_normal_maps_turned_away();
     Ok(drawing)
+}
+
+/// The materials and textures a drawing has so far, by where each is read from.
+#[derive(Debug, Default)]
+struct MaterialsDrawn {
+    /// The index of each material in the drawing, `None` for one with nothing to draw: by its
+    /// path, or its prototype's for one inside an instance, which every instance shares.
+    materials_by_path: HashMap<String, Option<usize>>,
+    /// The index of each texture in the drawing.
+    textures_by_path: HashMap<String, usize>,
+}
+
+impl MaterialsDrawn {
+    /// Forget each material and texture the drawing no longer holds, keeping its first
+    /// `materials` and `textures`.
+    fn forget_those_past(&mut self, materials: usize, textures: usize) {
+        self.materials_by_path
+            .retain(|_, index| index.is_none_or(|index| index < materials));
+        self.textures_by_path.retain(|_, index| *index < textures);
+    }
+}
+
+/// The triangles of the mesh `prim`, a drawn mesh for each part of it a material subset binds a
+/// material to and one for the rest, each with its material; none for a mesh with no faces.
+fn drawn_parts_with_their_materials(
+    stage: &usd::Stage,
+    prim: &usd::Prim,
+    drawing: &mut SceneDrawing,
+    materials: &mut MaterialsDrawn,
+    decoded: &mut DecodedTextures,
+    bound: &mut BoundGeometry,
+) -> Result<Vec<DrawnMesh>, SceneRefusal> {
+    let parts = mesh_parts::parts_of(prim, &mut bound.parts)?;
+    let mut drawn = Vec::new();
+    for part in parts.drawn() {
+        let bound_at = parts.bound_at(stage, prim.path(), part)?;
+        let material = material_index(stage, &bound_at, drawing, materials, decoded)?;
+        let read_for = CornersReadFor::of(material.and_then(|index| drawing.materials.get(index)));
+        let mesh = drawn_meshes::drawn_mesh(stage, prim, &parts, part, read_for, bound)?;
+        drawn.extend(mesh.map(|mesh| DrawnMesh { material, ..mesh }));
+    }
+    Ok(drawn)
+}
+
+/// The index in `drawing` of the material bound at the prim at `path`, which `drawing` takes
+/// where it does not hold it yet, or `None` where none is bound or it has nothing to draw.
+fn material_index(
+    stage: &usd::Stage,
+    path: &sdf::Path,
+    drawing: &mut SceneDrawing,
+    materials: &mut MaterialsDrawn,
+    decoded: &mut DecodedTextures,
+) -> Result<Option<usize>, SceneRefusal> {
+    let Some(material_path) = drawn_materials::bound_material_path(stage, path)? else {
+        return Ok(None);
+    };
+    let material_prim = stage
+        .prim(material_path.as_str())
+        .map_err(SceneRefusal::stage)?;
+    let shared = meshes_in_instances::shared_path(&material_prim)?;
+    if let Some(index) = materials.materials_by_path.get(&shared) {
+        return Ok(*index);
+    }
+    let index = drawn_materials::drawn_material(
+        stage,
+        &material_path,
+        &mut drawing.textures,
+        &mut materials.textures_by_path,
+        decoded,
+        &mut drawing.unreadable_textures,
+    )?
+    .map(|material| {
+        drawing.materials.push(material);
+        drawing.materials.len() - 1
+    });
+    materials.materials_by_path.insert(shared, index);
+    Ok(index)
 }

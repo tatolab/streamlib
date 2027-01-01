@@ -33,6 +33,7 @@ pub fn a_temporary_directory_within_the_socket_path_budget() -> std::io::Result<
 
 /// Give `temporary_directory` exactly owner-only mode, whatever umask it was
 /// made under.
+#[cfg(unix)]
 pub fn at_owner_only_mode(
     temporary_directory: tempfile::TempDir,
 ) -> std::io::Result<tempfile::TempDir> {
@@ -40,11 +41,20 @@ pub fn at_owner_only_mode(
     std::fs::set_permissions(
         temporary_directory.path(),
         std::fs::Permissions::from_mode(
-            streamlib_runtime_client_contract::directory_at_an_explicit_mode::OWNER_ONLY_DIRECTORY_MODE,
+            streamlib_runtime_client_contract::owner_only_directory::OWNER_ONLY_DIRECTORY_MODE,
         ),
     )?;
     Ok(temporary_directory)
 }
 
-#[cfg(test)]
+/// `temporary_directory` as it is: Windows makes it inside this user's own folder, whose access
+/// list it inherits.
+#[cfg(windows)]
+pub fn at_owner_only_mode(
+    temporary_directory: tempfile::TempDir,
+) -> std::io::Result<tempfile::TempDir> {
+    Ok(temporary_directory)
+}
+
+#[cfg(all(test, unix))]
 mod tests;

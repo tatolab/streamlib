@@ -23,7 +23,8 @@ def test_a_draw_binds_vertex_and_index_buffers_and_an_optional_depth_target():
     makes; a depth target is named only by a depth-tested kernel's draw."""
     parameters = inspect.signature(GraphicsKernel.draw).parameters
     for name in ("vertex_buffers", "index_buffer", "index_type", "index_count",
-                 "first_index", "vertex_offset", "vertex_count"):
+                 "first_index", "vertex_offset", "index_ranges", "range_count",
+                 "first_range", "vertex_count"):
         assert name in parameters, f"a draw takes `{name}`"
     assert parameters["vertex_count"].default is None, (
         "an indexed draw counts indices, so vertex_count is optional"
@@ -92,6 +93,11 @@ def test_a_geometry_buffer_is_made_on_either_access_from_bytes_or_a_size_and_wri
         assert parameters["byte_size"].default is None
     assert {"byte_size", "usage", "write"} <= set(dir(GeometryBuffer))
     assert list(inspect.signature(GeometryBuffer.write).parameters) == ["self", "data", "offset"]
+
+
+def test_the_meshes_a_vertex_buffer_holds_are_named_for_a_recording_to_count():
+    parameters = inspect.signature(GeometryBuffer.name_the_meshes).parameters
+    assert list(parameters) == ["self", "first_vertices", "names"]
 
 
 def test_a_draw_in_a_pass_list_takes_the_kernel_then_what_a_draw_takes_then_its_name():

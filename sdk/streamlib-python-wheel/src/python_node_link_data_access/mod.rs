@@ -37,13 +37,18 @@ use streamlib::sdk::iceoryx2::{
 };
 use streamlib::sdk::node_interpreter::NODE_INTERPRETER_NODE_RUN_ID_ENVIRONMENT_VARIABLE;
 
+use crate::python_helper_scheduling_loop::WaitedDescriptorNumber;
 use crate::python_node_declaration::read_a_channel_count_or_the_source_spelling;
 use crate::python_port_payload::PythonPortPayloadLoan;
 
+mod blocks_and_values_of_a_node;
 mod helper_wiring_and_port_lending;
 mod input_port_reads;
 mod output_port_writes_and_loans;
 
+pub(crate) use blocks_and_values_of_a_node::{
+    PythonBlocksAndValuesOfThisHelpersNode, PythonGarbageCollectionUnderWay, PythonTimedBlock,
+};
 pub(crate) use input_port_reads::{
     MessageKindOfTheRead, MessageKindsOfTheRead, PicturesTheInputTakes, PortPayloadReadShape,
     image_frame_of_the_read,
@@ -102,6 +107,8 @@ pub(crate) struct HelperProcessDataPlaneLentToNativeCode {
     /// Lent port names, each cast the way bare `@node` casts it.
     pub(crate) lent_input_port_names: Vec<String>,
     pub(crate) lent_output_port_names: Vec<String>,
+    /// The board what the native code marks is taken to; `None` before the helper is set up.
+    pub(crate) loss_count_board_writer: Option<Arc<HelperProcessLossCountBoardWriter>>,
 }
 
 /// Build a helper process's own data plane, with its own iceoryx2 node.
@@ -196,10 +203,10 @@ impl PythonNodeLinkDataAccess {
     ///
     /// Owned by the listener, which lives as long as this object: the caller
     /// must not close it.
-    fn project_clock_board_publish_listener_fd(&self) -> Option<i32> {
+    fn project_clock_board_publish_listener_fd(&self) -> Option<WaitedDescriptorNumber> {
         self.project_clock_board_publish_listener
             .get()
-            .map(ProjectClockBoardPublishListener::file_descriptor)
+            .map(|listener| listener.waited_descriptor() as WaitedDescriptorNumber)
     }
 
     /// Take every project clock publish noted so far, so its fd waits for the
@@ -255,8 +262,22 @@ impl PythonNodeLinkDataAccess {
                 std::time::Duration::from_nanos(frame_interval_ns),
             );
         }
+        let board_writer = Arc::new(board_writer);
+        board_writer.start_writing_what_each_name_came_to();
+        if let Some(output_writer) = self.output_writer.get() {
+            output_writer.record_messages_on_the_board(
+                Arc::clone(&board_writer),
+                crate::python_helper_project_clock::this_helpers_project_is_recorded,
+            );
+        }
+        if let Some(input_mailboxes) = self.input_mailboxes.get() {
+            input_mailboxes.record_messages_on_the_board(
+                Arc::clone(&board_writer),
+                crate::python_helper_project_clock::this_helpers_project_is_recorded,
+            );
+        }
         self.loss_count_board_writer
-            .set(Arc::new(board_writer))
+            .set(board_writer)
             .map_err(|_| {
                 PyRuntimeError::new_err(format!(
                     "this helper already mirrors its loss counts onto a board, so the board \
@@ -536,7 +557,7 @@ impl PythonNodeLinkDataAccess {
                 if !input_mailboxes.has_listener() {
                     let notify_service = node
                         .open_or_create_notify_service(notify_service_name, notify_max_notifiers)?;
-                    input_mailboxes.set_listener(notify_service.create_listener()?);
+                    input_mailboxes.set_listener(notify_service.create_listener()?)?;
                 }
                 Ok(())
             })
@@ -569,8 +590,9 @@ impl PythonNodeLinkDataAccess {
     ///
     /// Owned by the listener: the caller must not close it, and must stop
     /// polling it before this object is dropped.
-    fn input_listener_fd(&self) -> Option<i32> {
-        self.input_mailboxes.get()?.listener_fd()
+    fn input_listener_fd(&self) -> Option<WaitedDescriptorNumber> {
+        let waited = self.input_mailboxes.get()?.listener_fd()?;
+        Some(waited as WaitedDescriptorNumber)
     }
 
     /// Clear the listener's pending events so its fd goes not-readable again.

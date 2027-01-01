@@ -17,7 +17,6 @@
 
 use vulkanalia::vk;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::rhi::Buffer;
 use crate::core::rhi::{BufferUsages, PixelBuffer};
 use crate::core::{Error, Result};
@@ -28,6 +27,9 @@ pub trait VulkanBufferLike {
     fn vk_buffer(&self) -> vk::Buffer;
     fn vk_buffer_size(&self) -> vk::DeviceSize;
     fn buffer_usages(&self) -> BufferUsages;
+    /// Whether the processor reaches its memory, so that a copy out of it into memory the processor
+    /// does not reach is an upload.
+    fn is_mapped_for_the_host(&self) -> bool;
 
     /// The buffer's handle and size for a binding in `role`, or a refusal
     /// naming the binding site when the buffer was not created for `role`.
@@ -51,40 +53,22 @@ pub trait VulkanBufferLike {
 
 impl VulkanBufferLike for PixelBuffer {
     fn vk_buffer(&self) -> vk::Buffer {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            self.buffer_ref().inner.buffer()
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            vk::Buffer::null()
-        }
+        self.buffer_ref().inner.buffer()
     }
 
     fn vk_buffer_size(&self) -> vk::DeviceSize {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            self.buffer_ref().inner.size()
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            0
-        }
+        self.buffer_ref().inner.size()
     }
 
     fn buffer_usages(&self) -> BufferUsages {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            self.buffer_ref().inner.buffer_usages()
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            BufferUsages::NONE
-        }
+        self.buffer_ref().inner.buffer_usages()
+    }
+
+    fn is_mapped_for_the_host(&self) -> bool {
+        !self.buffer_ref().inner.mapped_ptr().is_null()
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl VulkanBufferLike for Buffer {
     fn vk_buffer(&self) -> vk::Buffer {
         self.host_inner().buffer()
@@ -95,9 +79,11 @@ impl VulkanBufferLike for Buffer {
     fn buffer_usages(&self) -> BufferUsages {
         self.host_inner().buffer_usages()
     }
+    fn is_mapped_for_the_host(&self) -> bool {
+        !self.host_inner().mapped_ptr().is_null()
+    }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl VulkanBufferLike for crate::vulkan::rhi::HostVulkanBuffer {
     fn vk_buffer(&self) -> vk::Buffer {
         self.buffer()
@@ -108,5 +94,8 @@ impl VulkanBufferLike for crate::vulkan::rhi::HostVulkanBuffer {
     fn buffer_usages(&self) -> BufferUsages {
         // The inherent accessor, which method resolution prefers over this one.
         crate::vulkan::rhi::HostVulkanBuffer::buffer_usages(self)
+    }
+    fn is_mapped_for_the_host(&self) -> bool {
+        !self.mapped_ptr().is_null()
     }
 }

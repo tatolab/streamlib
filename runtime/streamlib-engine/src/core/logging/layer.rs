@@ -22,6 +22,7 @@ use crate::core::logging::config::ResolvedTunables;
 use crate::core::logging::project_log_route::the_project_log_route_entry_of_this_thread;
 use crate::core::logging::record::LogRecord;
 use crate::core::logging::worker::{DrainWorkerRecordQueue, now_ns};
+use crate::core::media_clock::MediaClock;
 use streamlib_runtime_client_contract::runtime_log_event::{LogLevel, Source};
 
 pub(crate) struct JsonlSinkLayer {
@@ -68,6 +69,9 @@ impl JsonlSinkLayer {
     /// Queue `record`, stamped with the route of the calling thread.
     pub(crate) fn enqueue_in_this_threads_route(&self, mut record: LogRecord) {
         record.project_log_route_entry = the_project_log_route_entry_of_this_thread();
+        if let Some(entry) = &record.project_log_route_entry {
+            entry.record_a_line_of_its_project(&record);
+        }
         self.record_queue.enqueue(record);
     }
 }
@@ -85,6 +89,7 @@ where
 
         let record = LogRecord {
             host_ts: now_ns(),
+            emitted_at_monotonic_ns: MediaClock::now().as_nanos() as u64,
             level,
             target: metadata.target().to_string(),
             message: visitor.message.unwrap_or_default(),

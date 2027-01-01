@@ -43,4 +43,11 @@ generated_license_texts="$(
 } > "$notices_file.partial"
 mv "$notices_file.partial" "$notices_file"
 
+# The packages under sdk/ ship the engine workspace's notices.
+if [[ "$project_directory" -ef "$workspace_root" ]]; then
+  for sdk_notices_file in sdk/*/THIRD-PARTY-NOTICES.md; do
+    cp "$notices_file" "$sdk_notices_file"
+  done
+fi
+
 echo "wrote $notices_file"

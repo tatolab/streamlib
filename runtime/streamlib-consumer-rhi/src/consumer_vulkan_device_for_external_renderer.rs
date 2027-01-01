@@ -17,10 +17,10 @@ use std::os::fd::{FromRawFd as _, IntoRawFd as _, OwnedFd};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use streamlib_surface_client::CheckedOutTexture;
-#[cfg(target_os = "linux")]
-use streamlib_surface_client::CheckedOutTextureMemory;
 #[cfg(target_os = "macos")]
 use streamlib_surface_client::OwnedMachSendRight;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use streamlib_surface_client::{CheckedOutTextureMemory, OwnedSurfaceShareHandle};
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
@@ -234,8 +234,9 @@ impl ConsumerVulkanDeviceForExternalRenderer {
 
     /// Import a node output texture checked out over surface-share as a
     /// render target, joining its timeline pair: on Linux its memory crossed
-    /// as a DMA-BUF or OPAQUE_FD, on macOS as an IOSurface. Refused for a
-    /// texture this process did not acquire to write.
+    /// as a DMA-BUF or OPAQUE_FD, on Windows as an OPAQUE_WIN32 handle, on
+    /// macOS as an IOSurface. Refused for a texture this process did not
+    /// acquire to write.
     pub fn import_node_output_texture_as_render_target(
         &self,
         surface_id: &str,
@@ -256,7 +257,7 @@ impl ConsumerVulkanDeviceForExternalRenderer {
         self.import_render_target_over_the_platform_handles(surface_id, format, checked_out)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn import_render_target_over_the_platform_handles(
         &self,
         surface_id: &str,
@@ -265,6 +266,7 @@ impl ConsumerVulkanDeviceForExternalRenderer {
     ) -> Result<ExternalRendererRenderTarget> {
         let device = &self.consumer_vulkan_device;
         let texture = match checked_out.memory {
+            #[cfg(target_os = "linux")]
             CheckedOutTextureMemory::DmaBuf {
                 memory_fd,
                 plane_offsets,
@@ -288,8 +290,8 @@ impl ConsumerVulkanDeviceForExternalRenderer {
                     drop(unsafe { OwnedFd::from_raw_fd(raw_memory_fd) });
                 })?
             }
-            CheckedOutTextureMemory::OpaqueFd {
-                memory_fd,
+            CheckedOutTextureMemory::OpaqueHandle {
+                memory_handle,
                 vk_memory_type_index,
                 exporting_device_uuid,
             } => {
@@ -297,62 +299,66 @@ impl ConsumerVulkanDeviceForExternalRenderer {
                 refuse_a_target_without_render_attachment_usage(surface_id, vk_image_usage_flags)?;
                 if exporting_device_uuid != device.physical_device_uuid() {
                     return Err(ConsumerRhiError::Gpu(format!(
-                        "texture {surface_id:?} was exported by another GPU; an OPAQUE_FD \
-                         import onto {} would read the wrong memory",
+                        "texture {surface_id:?} was exported by another GPU; importing \
+                         it onto {} would read the wrong memory",
                         device.name()
                     )));
                 }
-                let raw_memory_fd = memory_fd.into_raw_fd();
-                ConsumerVulkanTexture::from_opaque_fd(
+                ConsumerVulkanTexture::from_opaque_handle(
                     device,
-                    raw_memory_fd,
+                    memory_handle,
                     checked_out.width,
                     checked_out.height,
                     format,
                     vk_image_usage_flags,
                     checked_out.allocation_byte_size,
                     vk_memory_type_index,
-                )
-                .inspect_err(|_| {
-                    // SAFETY: Vulkan takes the fd only on success.
-                    drop(unsafe { OwnedFd::from_raw_fd(raw_memory_fd) });
-                })?
+                )?
+            }
+            #[cfg(target_os = "windows")]
+            CheckedOutTextureMemory::D3d11Texture { .. } => {
+                return Err(ConsumerRhiError::Gpu(format!(
+                    "texture {surface_id:?} is a Direct3D 11 texture made for a window, which a \
+                     renderer does not draw into"
+                )));
             }
         };
         Ok(ExternalRendererRenderTarget {
             texture,
+            // On Windows the handle only waits, and signaling through it loses the device.
+            // No reader needs the signal: a frame is published once its fence retired it.
+            #[cfg(target_os = "windows")]
+            produce_done_timeline: None,
+            #[cfg(target_os = "linux")]
             produce_done_timeline: self.import_timeline_edge(
                 surface_id,
                 "produce_done",
-                checked_out.produce_done_timeline_fd,
+                checked_out.produce_done_timeline_handle,
             )?,
             _consume_done_timeline: self.import_timeline_edge(
                 surface_id,
                 "consume_done",
-                checked_out.consume_done_timeline_fd,
+                checked_out.consume_done_timeline_handle,
             )?,
         })
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn import_timeline_edge(
         &self,
         surface_id: &str,
         edge_name: &str,
-        edge_fd: Option<OwnedFd>,
+        edge_handle: Option<OwnedSurfaceShareHandle>,
     ) -> Result<Option<ConsumerVulkanTimelineSemaphore>> {
-        let Some(edge_fd) = edge_fd else {
+        let Some(edge_handle) = edge_handle else {
             return Ok(None);
         };
-        let raw_edge_fd = edge_fd.into_raw_fd();
-        ConsumerVulkanTimelineSemaphore::from_imported_opaque_fd(
+        ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle(
             &self.consumer_vulkan_device,
-            raw_edge_fd,
+            edge_handle,
         )
         .map(Some)
         .map_err(|import_failure| {
-            // SAFETY: Vulkan takes the fd only on success.
-            drop(unsafe { OwnedFd::from_raw_fd(raw_edge_fd) });
             ConsumerRhiError::Gpu(format!(
                 "texture {surface_id:?}'s {edge_name} timeline would not import: {import_failure}"
             ))
@@ -451,12 +457,6 @@ impl ConsumerVulkanDeviceForExternalRenderer {
 
         let owning_family =
             consumer_vulkan_device.queue_family_owning(render_target.texture.image());
-        let source_queue_family_index = if consumer_vulkan_device.supports_qfot_acquire_unmodified()
-        {
-            vk::QUEUE_FAMILY_EXTERNAL
-        } else {
-            owning_family
-        };
         let acquire_discarding_prior_contents = vk::ImageMemoryBarrier2::builder()
             .src_stage_mask(vk::PipelineStageFlags2::NONE)
             .src_access_mask(vk::AccessFlags2::empty())
@@ -466,7 +466,7 @@ impl ConsumerVulkanDeviceForExternalRenderer {
             )
             .old_layout(vk::ImageLayout::UNDEFINED)
             .new_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
-            .src_queue_family_index(source_queue_family_index)
+            .src_queue_family_index(vk::QUEUE_FAMILY_EXTERNAL)
             .dst_queue_family_index(owning_family)
             .image(render_target.texture.image())
             .subresource_range(whole_color_subresource_range())
@@ -535,9 +535,9 @@ impl ExternalRendererFrame<'_> {
     }
 
     /// Release the target to the engine from the layout the renderer's
-    /// commands left it in, submit, signal the crossing's produce-done edge,
-    /// and wait for the frame to retire. Answers the layout to publish over
-    /// surface-share.
+    /// commands left it in, submit, signal the crossing's produce-done edge
+    /// (except on Windows), and wait for the frame to retire. Answers the
+    /// layout to publish over surface-share.
     pub fn submit_and_wait(
         mut self,
         layout_the_renderer_left_the_target_in: VulkanLayout,
@@ -704,7 +704,7 @@ mod tests {
     /// Fail-without-fix: import whatever was checked out, and a renderer
     /// drawing into a frame another node writes signals a completion value
     /// that node's write reserved.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     #[test]
     fn a_texture_only_checked_out_is_refused_as_a_render_target() {
         let vulkan_device_uuid =
@@ -728,13 +728,13 @@ mod tests {
             current_image_layout: 0,
             vk_image_usage_flags: vk::ImageUsageFlags::COLOR_ATTACHMENT.bits(),
             the_process_asking_acquired_it_to_write: Some(false),
-            memory: CheckedOutTextureMemory::OpaqueFd {
-                memory_fd: OwnedFd::from(read_end),
+            memory: CheckedOutTextureMemory::OpaqueHandle {
+                memory_handle: OwnedSurfaceShareHandle::from(read_end),
                 vk_memory_type_index: 0,
                 exporting_device_uuid: [0; 16],
             },
-            produce_done_timeline_fd: None,
-            consume_done_timeline_fd: None,
+            produce_done_timeline_handle: None,
+            consume_done_timeline_handle: None,
         };
         let refusal = device
             .import_node_output_texture_as_render_target("another-nodes-frame", checked_out)

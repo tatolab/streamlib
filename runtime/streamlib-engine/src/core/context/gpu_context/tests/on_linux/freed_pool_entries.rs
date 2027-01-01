@@ -119,8 +119,12 @@ fn a_stopped_projects_pool_entries_are_freed_and_their_ids_retired() {
     let live_service = crate::core::test_support::LiveSurfaceShareServiceForATest::wired_into(&gpu);
     let check_out_leases = live_service.check_out_leases();
     let stopped_project = crate::core::runtime::LoadedProjectTag::numbered_for_a_test(1);
-    let stopped_projects_view =
-        gpu.view_for_one_loaded_project(stopped_project, None, &std::env::temp_dir());
+    let stopped_projects_view = gpu.view_for_one_loaded_project(
+        stopped_project,
+        None,
+        &std::env::temp_dir(),
+        Arc::default(),
+    );
     let engines_shape = PixelBufferPoolKey {
         width: LEASE_TEST_SURFACE_WIDTH * 2,
         ..LEASE_TEST_SURFACE_SHAPE
@@ -241,8 +245,12 @@ fn a_stopped_projects_entry_leased_until_its_helpers_connection_closes_is_freed_
     let live_service = crate::core::test_support::LiveSurfaceShareServiceForATest::wired_into(&gpu);
     let check_out_leases = live_service.check_out_leases();
     let stopped_project = crate::core::runtime::LoadedProjectTag::numbered_for_a_test(1);
-    let stopped_projects_view =
-        gpu.view_for_one_loaded_project(stopped_project, None, &std::env::temp_dir());
+    let stopped_projects_view = gpu.view_for_one_loaded_project(
+        stopped_project,
+        None,
+        &std::env::temp_dir(),
+        Arc::default(),
+    );
     let leased_frame = stopped_projects_view
         .acquire_pixel_buffer(
             LEASE_TEST_SURFACE_WIDTH,
@@ -293,8 +301,12 @@ fn a_freed_pixel_buffer_slot_whose_canvas_a_reader_holds_is_destroyed_only_once_
         return;
     };
     let stopped_project = crate::core::runtime::LoadedProjectTag::numbered_for_a_test(1);
-    let stopped_projects_view =
-        gpu.view_for_one_loaded_project(stopped_project, None, &std::env::temp_dir());
+    let stopped_projects_view = gpu.view_for_one_loaded_project(
+        stopped_project,
+        None,
+        &std::env::temp_dir(),
+        Arc::default(),
+    );
     let (frame, buffer) = stopped_projects_view
         .acquire_pixel_buffer(
             LEASE_TEST_SURFACE_WIDTH,
@@ -364,8 +376,12 @@ fn a_freed_entry_is_destroyed_only_once_the_gpu_work_submitted_before_its_releas
         return;
     };
     let stopped_project = crate::core::runtime::LoadedProjectTag::numbered_for_a_test(1);
-    let stopped_projects_view =
-        gpu.view_for_one_loaded_project(stopped_project, None, &std::env::temp_dir());
+    let stopped_projects_view = gpu.view_for_one_loaded_project(
+        stopped_project,
+        None,
+        &std::env::temp_dir(),
+        Arc::default(),
+    );
     let (frame, buffer) = stopped_projects_view
         .acquire_pixel_buffer(
             LEASE_TEST_SURFACE_WIDTH,
@@ -646,15 +662,22 @@ fn a_stopping_project_lets_go_of_what_the_holds_keep_for_work_completed_since_th
         .submit_waiting_and_signaling_timeline(Some((&gate, 1)), None)
         .expect("the work is held back");
     let kept_by_a_hold = Arc::new(());
-    gpu.hold_until_the_submission_completes(
-        GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(recorder.latest_submission()),
-        Box::new(Arc::clone(&kept_by_a_hold)),
-    );
+    let submission =
+        GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(recorder.latest_submission());
+    gpu.hold_until_the_submission_completes(submission, Box::new(Arc::clone(&kept_by_a_hold)));
     gpu.let_go_of_pass_list_holds_whose_submission_completed();
     held_back_work.let_go();
-    recorder
-        .wait_for_completion()
-        .expect("the work completes once let go");
+    // The holds read the queue's completion timeline, which a host may see signaled after the
+    // recorder's fence.
+    assert!(
+        gpu.device()
+            .wait_for_every_queue_submission_in_snapshot(
+                &submission,
+                std::time::Duration::from_secs(10)
+            )
+            .expect("the wait on the work"),
+        "the work completes once let go"
+    );
     let kept_past_its_completion = Arc::strong_count(&kept_by_a_hold) > 1;
 
     gpu.free_every_unheld_shared_pool_entry_the_project_last_acquired(

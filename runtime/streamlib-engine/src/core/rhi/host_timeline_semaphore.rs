@@ -5,7 +5,7 @@
 //!
 //! Wraps `Arc<`[`crate::vulkan::rhi::HostVulkanTimelineSemaphore`]`>` behind an
 //! opaque handle; Clone/Drop refcount it directly, and
-//! wait/signal/current_value/export_opaque_fd read the inner.
+//! wait/signal/current_value/export_opaque_handle read the inner.
 //!
 //! Sibling shape of [`super::Buffer`] / [`super::RhiColorConverter`]:
 //! every field is an opaque pointer, the byte layout is pinned by a
@@ -15,9 +15,7 @@
 //! (SurfaceStore-style), so the envelope needs only one vtable pointer,
 //! not a parent-vtable-plus-methods-vtable pair.
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::ffi::c_void;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::sync::Arc;
 
 /// Host-side wire envelope for an OPAQUE_FD-exportable timeline
@@ -28,12 +26,11 @@ use std::sync::Arc;
 /// [`crate::core::context::GpuContext::create_exportable_timeline_semaphore`]
 /// via the FullAccess `create_exportable_timeline_semaphore` slot;
 /// resolved consumer-side by the SDK twin's wait/signal/current_value/
-/// export_opaque_fd methods.
+/// export_opaque_handle methods.
 ///
 /// Layout-stable: `handle` is `Arc::into_raw(Arc<HostVulkanTimelineSemaphore>)`
 /// (the same inner pointer the SurfaceStore `register_texture` path
 /// derefs for its `produce_done` / `consume_done` sidecars).
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[repr(C)]
 pub struct HostTimelineSemaphore {
     /// Opaque handle to the host's `Arc<HostVulkanTimelineSemaphore>`
@@ -45,12 +42,9 @@ pub struct HostTimelineSemaphore {
 // interior (a `vulkanalia::Device` clone + `vk::Semaphore`) is Send+Sync.
 // Refcount bookkeeping crosses the cdylib boundary through the methods
 // vtable but always runs in host-compiled code.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 unsafe impl Send for HostTimelineSemaphore {}
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 unsafe impl Sync for HostTimelineSemaphore {}
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl HostTimelineSemaphore {
     /// Mint the wire envelope from an owned
     /// `Arc<HostVulkanTimelineSemaphore>`. Leaks one strong count via
@@ -61,7 +55,6 @@ impl HostTimelineSemaphore {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl Clone for HostTimelineSemaphore {
     fn clone(&self) -> Self {
         if !self.handle.is_null() {
@@ -79,7 +72,6 @@ impl Clone for HostTimelineSemaphore {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl Drop for HostTimelineSemaphore {
     fn drop(&mut self) {
         if !self.handle.is_null() {
@@ -94,7 +86,6 @@ impl Drop for HostTimelineSemaphore {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl std::fmt::Debug for HostTimelineSemaphore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("HostTimelineSemaphore").finish()

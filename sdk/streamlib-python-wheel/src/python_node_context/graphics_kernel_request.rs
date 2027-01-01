@@ -9,12 +9,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use pyo3::create_exception;
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use pyo3::types::PyDict;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_attached_from_any_thread::attached_from_any_thread;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 use crate::python_node_context::kernels::PythonGraphicsKernel;
 
@@ -74,7 +71,6 @@ impl PythonGraphicsKernelRequest {
     /// neither the frame nor its draws wait for the compile. The thread waits however long the
     /// builds queued ahead of it take, so a build is refused only by the engine's own words or a
     /// channel to the parent that closed.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn building(
         registration: Py<PyDict>,
         push_constant_size: u32,

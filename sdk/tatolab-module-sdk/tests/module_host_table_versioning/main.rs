@@ -12,30 +12,34 @@ use tatolab_module_sdk::module_host_table_abi::{
     MODULE_HOST_TABLE_AUDIO_SAMPLE_FORMAT_ANY, MODULE_HOST_TABLE_AUDIO_SAMPLE_FORMAT_F32,
     MODULE_HOST_TABLE_AUDIO_SAMPLE_FORMAT_I16, MODULE_HOST_TABLE_CALL_CREATES_A_KERNEL,
     MODULE_HOST_TABLE_CALL_OPENS_A_DEVICE, MODULE_HOST_TABLE_CALL_STARTS_A_SESSION,
-    MODULE_HOST_TABLE_PAYLOAD_DESCRIPTOR_BODY_BYTES, MODULE_HOST_TABLE_STATUS_DEVICE_MISSING,
-    MODULE_HOST_TABLE_STATUS_DEVICE_NOT_PERMITTED, MODULE_HOST_TABLE_STATUS_EMPTY,
-    MODULE_HOST_TABLE_STATUS_ENDED, MODULE_HOST_TABLE_STATUS_OK, MODULE_HOST_TABLE_STATUS_REFUSED,
-    MODULE_HOST_TABLE_STATUS_TIMED_OUT, MODULE_HOST_TABLE_TIMESTAMP_NOW,
+    MODULE_HOST_TABLE_PAYLOAD_DESCRIPTOR_BODY_BYTES, MODULE_HOST_TABLE_STATUS_DEVICE_BUSY,
+    MODULE_HOST_TABLE_STATUS_DEVICE_MISSING, MODULE_HOST_TABLE_STATUS_DEVICE_NOT_PERMITTED,
+    MODULE_HOST_TABLE_STATUS_EMPTY, MODULE_HOST_TABLE_STATUS_ENDED, MODULE_HOST_TABLE_STATUS_OK,
+    MODULE_HOST_TABLE_STATUS_REFUSED, MODULE_HOST_TABLE_STATUS_TIMED_OUT,
+    MODULE_HOST_TABLE_TIMESTAMP_NOW,
     MODULE_HOST_TABLE_VIRTUAL_CAMERA_FRAME_EVERY_BUFFER_IS_HELD_BY_THE_CONSUMER,
     ModuleHostTableAudioBlockRequestedByDevice, ModuleHostTableAudioBlockRequestedByDeviceCallback,
     ModuleHostTableAudioCaptureStreamRequest, ModuleHostTableAudioPlaybackStreamRequest,
     ModuleHostTableAudioStreamFormat, ModuleHostTableAudioStreamHandle, ModuleHostTableBytes,
     ModuleHostTableCapturedAudioBlock, ModuleHostTableCapturedAudioBlockCallback,
     ModuleHostTableColorInfo, ModuleHostTableComputedValueEndHandle,
-    ModuleHostTableDeviceFrameWrite, ModuleHostTableDmaBufImport, ModuleHostTableErrorMessage,
-    ModuleHostTableHostMemoryPixels, ModuleHostTableHostMemoryPixelsToFill,
-    ModuleHostTableIOSurfaceImport, ModuleHostTableNodeOutputTextureRequest,
+    ModuleHostTableD3D11TextureImport, ModuleHostTableDeviceFrameWrite,
+    ModuleHostTableDmaBufImport, ModuleHostTableErrorMessage, ModuleHostTableHostMemoryPixels,
+    ModuleHostTableHostMemoryPixelsToFill, ModuleHostTableIOSurfaceImport,
+    ModuleHostTableNodeOutputTextureRequest, ModuleHostTableOpaqueWin32HandleImport,
     ModuleHostTableOpenedAudioPlaybackStream, ModuleHostTablePayloadDescriptor,
     ModuleHostTablePortHandle, ModuleHostTableReadMessage, ModuleHostTableSharedNativeServiceLease,
     ModuleHostTableSharedNativeServiceLeaseHandle, ModuleHostTableStatus,
-    ModuleHostTableSurfaceHandle, ModuleHostTableUtf8, ModuleHostTableVirtualCameraStreamHandle,
+    ModuleHostTableSurfaceHandle, ModuleHostTableTimedBlockHandle, ModuleHostTableUtf8,
+    ModuleHostTableVirtualCameraStreamHandle,
 };
 use tatolab_module_sdk::{
     MODULE_HOST_TABLE_ABI_MAJOR, MODULE_HOST_TABLE_ABI_MINOR, ModuleHost,
     ModuleHostAudioCaptureStreamRequest, ModuleHostAudioPlaybackStreamRequest,
     ModuleHostAudioSampleFormat, ModuleHostAudioStreamFormat, ModuleHostCallTooSlowForAFrame,
     ModuleHostColorInfo, ModuleHostDeviceStoppedServing, ModuleHostDeviceStreamEnded,
-    ModuleHostError, ModuleHostForeignDmaBuf, ModuleHostForeignIOSurface,
+    ModuleHostEndOfADevicesValue, ModuleHostError, ModuleHostForeignD3D11Texture,
+    ModuleHostForeignDmaBuf, ModuleHostForeignIOSurface, ModuleHostForeignOpaqueWin32Handle,
     ModuleHostHostMemoryPixels, ModuleHostHostMemoryPixelsToFill, ModuleHostLogLevel,
     ModuleHostNodeOutputTextureRequest, ModuleHostSharedNativeServiceState, ModuleHostTable,
     ModuleHostVirtualCameraFramePresentation, ModuleHostWhyTheDeviceRefused,
@@ -43,6 +47,7 @@ use tatolab_module_sdk::{
 };
 
 mod audio_and_virtual_camera_stream_tests;
+mod blocks_and_values_tests;
 mod port_surface_and_node_host_verb_tests;
 mod stood_up_audio_and_virtual_camera_streams;
 mod table_loading_tests;
@@ -78,6 +83,7 @@ struct StoodUpNodeHost {
     calls_asked_about_in_a_frame: Mutex<Vec<(u32, String)>>,
     computed_value_ends: Mutex<Vec<String>>,
     device_frames_written: Mutex<Vec<(u64, i64, ModuleHostTableStatus)>>,
+    marks: Mutex<Vec<String>>,
 }
 
 /// What the stood-up host knows of the one playback stream it opens.
@@ -273,6 +279,58 @@ unsafe extern "C" fn import_dma_buf_as_surface_3(
             dma_buf_import.allocation_byte_size,
         ));
     unsafe { (*imported_surface).value = 3 };
+    MODULE_HOST_TABLE_STATUS_OK
+}
+
+unsafe extern "C" fn import_opaque_win32_handle_as_surface_10(
+    node_host: *mut c_void,
+    opaque_win32_handle_import: *const ModuleHostTableOpaqueWin32HandleImport,
+    imported_surface: *mut ModuleHostTableSurfaceHandle,
+    _error_message: *mut ModuleHostTableErrorMessage,
+) -> ModuleHostTableStatus {
+    // SAFETY: the SDK passes a live request and a live out-pointer.
+    let import = unsafe { &*opaque_win32_handle_import };
+    let pixel_format = unsafe { import.pixel_format.as_str() }.unwrap_or("");
+    node_host_of(node_host)
+        .surface_calls
+        .lock()
+        .unwrap()
+        .push(format!(
+            "import handle={:#x} memory_type={} {}x{} {pixel_format} planes={} offsets={:?} \
+             strides={:?} size={}",
+            import.memory_handle.addr(),
+            import.memory_type_index,
+            import.width,
+            import.height,
+            import.plane_count,
+            import.plane_offsets_bytes,
+            import.plane_strides_bytes,
+            import.allocation_byte_size,
+        ));
+    unsafe { (*imported_surface).value = 10 };
+    MODULE_HOST_TABLE_STATUS_OK
+}
+
+unsafe extern "C" fn import_d3d11_texture_as_surface_11(
+    node_host: *mut c_void,
+    d3d11_texture_import: *const ModuleHostTableD3D11TextureImport,
+    imported_surface: *mut ModuleHostTableSurfaceHandle,
+    _error_message: *mut ModuleHostTableErrorMessage,
+) -> ModuleHostTableStatus {
+    // SAFETY: the SDK passes a live request and a live out-pointer.
+    let import = unsafe { &*d3d11_texture_import };
+    let pixel_format = unsafe { import.pixel_format.as_str() }.unwrap_or("");
+    node_host_of(node_host)
+        .surface_calls
+        .lock()
+        .unwrap()
+        .push(format!(
+            "import d3d11={:#x} {}x{} {pixel_format}",
+            import.texture_handle.addr(),
+            import.width,
+            import.height,
+        ));
+    unsafe { (*imported_surface).value = 11 };
     MODULE_HOST_TABLE_STATUS_OK
 }
 
@@ -649,15 +707,47 @@ unsafe extern "C" fn refuse_a_device_opened_in_a_frame(
     MODULE_HOST_TABLE_STATUS_OK
 }
 
-unsafe extern "C" fn a_verb_added_at_minor_19(_node_host: *mut c_void) -> u32 {
-    19
+fn record_a_mark(node_host: *mut c_void, mark: String) {
+    node_host_of(node_host).marks.lock().unwrap().push(mark);
 }
 
-/// v1.18's fields, then one verb a later minor appended.
+unsafe extern "C" fn record_a_block_begun_as_block_12(
+    node_host: *mut c_void,
+    name: ModuleHostTableUtf8,
+) -> ModuleHostTableTimedBlockHandle {
+    // SAFETY: the SDK passes a live view.
+    let name = unsafe { name.as_str() }.unwrap();
+    record_a_mark(node_host, format!("begin {name}"));
+    ModuleHostTableTimedBlockHandle { value: 12 }
+}
+
+unsafe extern "C" fn record_a_block_ended(
+    node_host: *mut c_void,
+    block: ModuleHostTableTimedBlockHandle,
+    failed: u32,
+) {
+    record_a_mark(node_host, format!("end {} failed={failed}", block.value));
+}
+
+unsafe extern "C" fn record_a_value_reported(
+    node_host: *mut c_void,
+    name: ModuleHostTableUtf8,
+    value: f64,
+) {
+    // SAFETY: the SDK passes a live view.
+    let name = unsafe { name.as_str() }.unwrap();
+    record_a_mark(node_host, format!("{name} is {value}"));
+}
+
+unsafe extern "C" fn a_verb_added_at_minor_22(_node_host: *mut c_void) -> u32 {
+    22
+}
+
+/// v1.21's fields, then one verb a later minor appended.
 #[repr(C)]
-struct ModuleHostTableAtMinor19 {
-    fields_of_minor_18: ModuleHostTable,
-    a_verb_added_at_minor_19: unsafe extern "C" fn(*mut c_void) -> u32,
+struct ModuleHostTableAtMinor22 {
+    fields_of_minor_21: ModuleHostTable,
+    a_verb_added_at_minor_22: unsafe extern "C" fn(*mut c_void) -> u32,
 }
 
 /// The stood-up host's write of a device frame: it calls the write, then records the frame's
@@ -754,10 +844,10 @@ fn stood_up_node_host() -> &'static StoodUpNodeHost {
     Box::leak(Box::new(StoodUpNodeHost::default()))
 }
 
-fn v1_18_table_over(node_host: &'static StoodUpNodeHost) -> ModuleHostTable {
+fn v1_21_table_over(node_host: &'static StoodUpNodeHost) -> ModuleHostTable {
     ModuleHostTable {
         abi_major: 1,
-        abi_minor: 18,
+        abi_minor: 21,
         table_size_bytes: std::mem::size_of::<ModuleHostTable>() as u64,
         node_host: std::ptr::from_ref(node_host).cast_mut().cast(),
         node_host_retain: retain,
@@ -814,5 +904,10 @@ fn v1_18_table_over(node_host: &'static StoodUpNodeHost) -> ModuleHostTable {
         computed_value_end_by_its_device: record_a_computed_value_ended_once,
         computed_value_end_release: record_a_released_computed_value_end,
         device_frame_write_on_the_projects_beat: record_a_device_frame_then_write_it,
+        surface_import_opaque_win32_handle: import_opaque_win32_handle_as_surface_10,
+        surface_import_d3d11_texture: import_d3d11_texture_as_surface_11,
+        block_begin: record_a_block_begun_as_block_12,
+        block_end: record_a_block_ended,
+        report_value: record_a_value_reported,
     }
 }

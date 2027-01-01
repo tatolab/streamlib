@@ -599,6 +599,7 @@ pub(super) fn a_graph_response_of(nodes: Vec<GraphNodeOutput>) -> GraphResponse 
         groups: Vec::new(),
         studio: None,
         function_node_pool: None,
+        function_node_pool_handing_messages_on: None,
     }
 }
 
@@ -681,6 +682,7 @@ fn the_render_matches_a_runtime_link_whose_ports_the_runtime_cast() {
         groups: Vec::new(),
         studio: None,
         function_node_pool: None,
+        function_node_pool_handing_messages_on: None,
     };
     resolution
         .variables_as_drawn
@@ -717,6 +719,7 @@ fn the_render_carries_each_runtime_links_id_and_drops_a_drawn_link_whose_reader_
         groups: Vec::new(),
         studio: None,
         function_node_pool: None,
+        function_node_pool_handing_messages_on: None,
     };
     resolution
         .variables_as_drawn
@@ -782,6 +785,7 @@ fn the_render_lists_each_setting_of_a_variable_node_as_an_input_reading_its_valu
         groups: Vec::new(),
         studio: None,
         function_node_pool: None,
+        function_node_pool_handing_messages_on: None,
     };
     resolution
         .variables_as_drawn

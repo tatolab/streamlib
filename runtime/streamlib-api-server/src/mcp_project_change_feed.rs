@@ -21,13 +21,13 @@ use serde_json::json;
 use streamlib_project_repository::{
     AppliedProjectTransaction, ProjectActionIdempotencyKey, ProjectChangeFeedAnnouncement,
     ProjectChangeOnTheFeed, ProjectRepositoriesOpenInThisRuntime, ProjectRepository,
-    ProjectRepositoryRefusal, ProjectTransactionAuthor, ProjectTransactionAuthorKind,
-    ProjectTransactionUndoState,
+    ProjectRepositoryRefusal, ProjectTransactionAuthor, ProjectTransactionUndoState,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AssetMediaFactsReadOnTheWire, ControlOperationRefusalOnTheWire,
     ProjectChangeFeedEntryOnTheWire, ProjectTransactionOnTheWire,
-    ProjectTransactionsResourceContents, RefusedProjectActionOnTheWire,
+    ProjectTransactionRequestOnTheWire, ProjectTransactionsResourceContents,
+    RefusedProjectActionOnTheWire,
 };
 use tokio::sync::broadcast::error::RecvError;
 use tokio_util::sync::CancellationToken;
@@ -75,7 +75,7 @@ impl ProjectActionsRefusedSinceTheRuntimeStarted {
     ) {
         let refused_at_unix_seconds = the_wall_clock_in_unix_seconds();
         let refused_action = RefusedProjectActionOnTheWire {
-            author_kind: author_kind_on_the_wire(&refused.author.kind).to_owned(),
+            author_kind: refused.author.kind.as_str().to_owned(),
             author_name: refused.author.name.clone(),
             mode: refused.mode.to_owned(),
             operations: refused.operations_as_requested,
@@ -182,14 +182,6 @@ pub(crate) fn the_wall_clock_in_unix_seconds() -> i64 {
         })
 }
 
-fn author_kind_on_the_wire(author_kind: &ProjectTransactionAuthorKind) -> &'static str {
-    match author_kind {
-        ProjectTransactionAuthorKind::Person => "person",
-        ProjectTransactionAuthorKind::Agent => "agent",
-        ProjectTransactionAuthorKind::Runtime => "runtime",
-    }
-}
-
 /// The change feed of the project whose UUID is `project`.
 pub(crate) fn project_transactions_resource_uri(project: Uuid) -> String {
     format!(
@@ -284,15 +276,25 @@ pub(crate) async fn announce_project_transactions_until_the_listen_ends(
 }
 
 /// The change feed of the project `project_repository` holds, as its resource and
-/// `read_project_changes` render it.
+/// `read_project_changes` render it: since `since_unix_seconds` where it is given, and the newest
+/// transactions without it.
 pub(crate) fn the_change_feed_of_the_project(
     project_repository: &ProjectRepository,
     project_actions_refused: &ProjectActionsRefusedSinceTheRuntimeStarted,
     asset_media_facts_reads: &crate::asset_media_facts_reads::AssetMediaFactsReadsInThisRuntime,
+    since_unix_seconds: Option<i64>,
 ) -> Result<ProjectTransactionsResourceContents, ProjectRepositoryRefusal> {
     let project = project_repository.project_file().project;
-    let applied_transactions = project_repository
-        .applied_transactions_newest_first(PROJECT_TRANSACTIONS_RESOURCE_TRANSACTION_COUNT)?;
+    let applied_transactions = match since_unix_seconds {
+        Some(since) => project_repository.transactions_applied_since_newest_first(since)?,
+        None => project_repository
+            .applied_transactions_newest_first(PROJECT_TRANSACTIONS_RESOURCE_TRANSACTION_COUNT)?,
+    };
+    let is_asked_for = |at: i64| since_unix_seconds.is_none_or(|since| at >= since);
+    let mut media_facts_read = asset_media_facts_reads.the_finished_reads_newest_first(project);
+    media_facts_read.retain(|(read_at, _)| is_asked_for(*read_at));
+    let mut refused = project_actions_refused.the_refused_actions_newest_first(project);
+    refused.retain(|(refused_at, _)| is_asked_for(*refused_at));
     let undo_state_of_each_transaction = project_repository.the_undo_state_of_each_transaction()?;
     Ok(ProjectTransactionsResourceContents {
         project: project.to_string(),
@@ -300,8 +302,8 @@ pub(crate) fn the_change_feed_of_the_project(
         transactions: the_change_feed_newest_first(
             applied_transactions,
             &undo_state_of_each_transaction,
-            asset_media_facts_reads.the_finished_reads_newest_first(project),
-            project_actions_refused.the_refused_actions_newest_first(project),
+            media_facts_read,
+            refused,
         ),
     })
 }
@@ -326,6 +328,7 @@ pub(crate) async fn read_project_transactions_resource(
             &project_repository.lock(),
             &project_actions_refused,
             &asset_media_facts_reads,
+            None,
         )
         .map_err(|refusal| {
             McpError::internal_error(format!("project {project}'s history could not be read: {refusal}"), None)
@@ -351,14 +354,22 @@ pub(crate) fn project_transaction_on_the_wire(
         transaction,
         commit,
         applied_at_unix_seconds,
+        ..
     } = applied;
     ProjectTransactionOnTheWire {
         format_version: transaction.format_version,
         transaction: transaction.transaction.to_string(),
         commit,
         parent_commit: transaction.parent_commit,
-        author_kind: author_kind_on_the_wire(&transaction.author.kind).to_owned(),
+        author_kind: transaction.author.kind.as_str().to_owned(),
         author_name: transaction.author.name,
+        request: transaction
+            .author
+            .request
+            .map(|request| ProjectTransactionRequestOnTheWire {
+                id: request.id,
+                text: request.text,
+            }),
         operations: transaction
             .operations
             .iter()
@@ -371,6 +382,12 @@ pub(crate) fn project_transaction_on_the_wire(
             .collect(),
         undoes: transaction.undoes.map(|undone| undone.to_string()),
         redoes: transaction.redoes.map(|redone| redone.to_string()),
+        takes_back: transaction
+            .takes_back
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
+        accepts_change: transaction.accepts_change,
         idempotency_key: transaction
             .idempotency_key
             .map(|idempotency_key| idempotency_key.as_str().to_owned()),

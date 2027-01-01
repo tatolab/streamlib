@@ -8,7 +8,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::concurrent_helper_draw_batch_tests::A_BATCH_REACHES_THE_QUEUE_WITHIN;
+use super::batches_held_back_under_test::A_BATCH_REACHES_THE_QUEUE_WITHIN;
 use super::*;
 use crate::core::rhi::TextureDescriptor;
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
@@ -40,7 +40,7 @@ fn a_reader_while_a_batch_is_submitted_is_answered_its_value_and_its_layout() {
     let picture = sandbox
         .host_inner()
         .device()
-        .create_texture_opaque_fd_export(&descriptor)
+        .create_texture_exported_as_an_opaque_handle(&descriptor)
         .expect("an OPAQUE_FD render target");
     sandbox
         .escalate(|full| {

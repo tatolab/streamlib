@@ -516,8 +516,16 @@ impl CompGraphTransactionExecutor<'_> {
         {
             return Ok(applied_before);
         }
-        let requests =
-            self.with_each_contents_edit_made_by_its_node(requests, project_id_of_each_request)?;
+        let requests = if makes_a_contents_edit {
+            self.with_each_contents_edit_made_by_its_node(
+                requests,
+                project_id_of_each_request,
+                &project_locations,
+                mode,
+            )?
+        } else {
+            requests
+        };
         self.apply_to_the_comps_each_names(
             requests,
             &where_each_applies,

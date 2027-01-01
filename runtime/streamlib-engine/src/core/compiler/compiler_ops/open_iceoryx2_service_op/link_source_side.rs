@@ -242,6 +242,15 @@ pub(crate) fn open_the_source_side_of_a_link(
                     chunk_ceiling_bytes: channel_ceiling_bytes,
                 },
             )?;
+            if let Some(output_writer) = &output_writer {
+                output_writer
+                    .output_frames_kept_by_its_output_links()
+                    .note_a_wired_output_link(
+                        link_id.as_str(),
+                        destination.input_port_delivery.depth,
+                        destination.input_port_delivery.borrow_quota,
+                    );
+            }
             (
                 None,
                 output_writer.map(SourceSideOfALinkWiredOn::ANativeNodesOutputWriter),

@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
-use super::{EndedWhenLetGo, LoadedProjectInThisRuntime};
+use super::LoadedProjectInThisRuntime;
+use super::tasks_ended_when_let_go::EndedWhenLetGo;
 use crate::core::compiler::PendingOperation;
 use crate::core::compiler::compiler_ops::function_node_island::{
     hand_each_reader_an_island_evaluating_the_nodes_again_when_it_changed,
@@ -166,7 +167,6 @@ impl LoadedProjectInThisRuntime {
         .map_err(ProjectStartRefusal::as_a(
             ProjectFailureKind::ProjectClockNotRunnable,
         ))?;
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         crate::vulkan::rhi::device::device_loss::refuse_where_the_gpu_is_lost()
             .map_err(ProjectStartRefusal::as_a(ProjectFailureKind::GpuLost))?;
         *self.status.lock() = RuntimeStatus::Starting;
@@ -191,6 +191,16 @@ impl LoadedProjectInThisRuntime {
                     ProjectFailureKind::ProjectClockBoardNotMade,
                 ))?,
         );
+        self.this_projects_identity_and_handles
+            .performance_recorder
+            .tell_the_helpers_reading(&project_clock);
+        self.compiler.scope(|graph, _tx| {
+            graph
+                .values_wires_carry_into_settings()
+                .record_the_messages_with(Arc::clone(
+                    &self.this_projects_identity_and_handles.performance_recorder,
+                ));
+        });
         let budget = gpu.graphics_frames_in_flight_budget();
         budget.follow_the_project_clock(Arc::clone(&project_clock));
         budget.let_each_node_have_in_flight(
@@ -212,8 +222,8 @@ impl LoadedProjectInThisRuntime {
             engine.iceoryx2_node.clone(),
             Arc::clone(&audio_clock),
             engine.runtime_directory.clone(),
-            #[cfg(target_os = "linux")]
-            engine.surface_socket_path.clone(),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            engine.surface_share_service_path.clone(),
             #[cfg(target_os = "macos")]
             engine.surface_share_mach_service_rendezvous.clone(),
             Arc::clone(&engine.shared_native_services),
@@ -238,6 +248,8 @@ impl LoadedProjectInThisRuntime {
                 ProjectFailureKind::GraphCompileFailed,
             ))?;
         self.start_the_hand_over_of_what_wires_into_settings_carry(&this_projects_runtime_context);
+        self.start_measuring_its_live_performance(&this_projects_runtime_context);
+        self.start_telling_of_its_node_reports_and_link_states(&this_projects_runtime_context);
 
         let earlier_step_coordinator = self.step_coordinator.lock().take();
         if let Some(earlier_step_coordinator) = earlier_step_coordinator {
@@ -353,18 +365,16 @@ impl LoadedProjectInThisRuntime {
             .join("cache")
             .join("pipeline-cache");
 
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         let surface_store = Some(
             self.engine_resources_shared_by_every_project
                 .a_connected_surface_store_owned_by(self.surface_owner_key())?,
         );
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        let surface_store = None;
 
         Ok(engine_gpu_context.view_for_one_loaded_project(
             self.project_tag(),
             surface_store,
             &pipeline_cache_directory,
+            Arc::clone(&self.this_projects_identity_and_handles.performance_recorder),
         ))
     }
 
@@ -405,6 +415,8 @@ impl LoadedProjectInThisRuntime {
         {
             hand_over.abort();
         }
+        *self.measuring_its_live_performance.lock() = None;
+        *self.telling_of_its_node_reports_and_link_states.lock() = None;
 
         let step_coordinator = self.step_coordinator.lock().take();
         if let Some(step_coordinator) = step_coordinator {

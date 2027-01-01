@@ -3,6 +3,7 @@
 
 use std::fmt::Write;
 use std::sync::{Arc, Mutex, Once};
+use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 
 use tracing::field::{Field, Visit};
 use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
@@ -12,10 +13,20 @@ use crate::core::error::Result;
 use crate::core::nodes::NODE_REGISTRY;
 
 mod a_gpu_device_or_a_skip_for_tests;
+#[cfg(target_os = "windows")]
+pub(crate) mod a_program_that_opens_shared_d3d11_textures;
+#[cfg(target_os = "linux")]
+mod a_texture_released_by_its_helper_for_tests;
+#[cfg(windows)]
+mod an_executable_shell_script_on_windows;
 mod an_input_handed_to_its_node_for_a_test;
+mod readable_within_for_tests;
 mod recording_far_side_link_delivery;
-pub(crate) use a_gpu_device_or_a_skip_for_tests::{gpu_or_skip, gpu_sandbox_or_skip};
+pub(crate) use a_gpu_device_or_a_skip_for_tests::{
+    gpu_exporting_memory_or_skip, gpu_or_skip, gpu_sandbox_or_skip,
+};
 pub(crate) use an_input_handed_to_its_node_for_a_test::make_in1_an_input_handed_to_its_node;
+pub(crate) use readable_within_for_tests::is_readable_within;
 pub(crate) use recording_far_side_link_delivery::{
     ReclaimedLink, RecordingOutOfProcessFarSideLinkDelivery,
 };
@@ -382,6 +393,7 @@ impl<S: tracing::Subscriber> Layer<S> for CapturedTracingEvents {
 
 /// A `sleep` parked in a process group of its own, standing in for a helper
 /// process.
+#[cfg(unix)]
 pub(crate) fn a_process_parked_in_a_process_group_of_its_own() -> std::process::Child {
     use std::os::unix::process::CommandExt;
     let mut command = std::process::Command::new("sleep");
@@ -406,6 +418,7 @@ pub(crate) fn a_process_parked_in_a_process_group_of_its_own() -> std::process::
 ///
 /// Signal 0 rather than a wait: a group's members are not necessarily this
 /// process's children.
+#[cfg(unix)]
 pub(crate) fn a_process_group_is_gone_within(
     process_group_id: libc::pid_t,
     budget: std::time::Duration,
@@ -494,12 +507,22 @@ pub(crate) fn path_of_the_test(module_path: &str, test_name: &str) -> String {
     format!("{in_the_crate}::{test_name}")
 }
 
+/// Write `script` to `path` as an executable.
+#[cfg(windows)]
+pub(crate) fn write_an_executable_script_from_a_child_process(
+    path: &std::path::Path,
+    script: &str,
+) {
+    an_executable_shell_script_on_windows::write_an_executable_script(path, script);
+}
+
 /// Write `script` to `path` as an executable, from a short-lived shell.
 ///
 /// A file this process writes and then execs can fail with ETXTBSY: another
 /// test's thread that forks in between hands its child the still-open write
 /// descriptor until that child execs. Written from a child process, the
 /// descriptor never enters this process's table.
+#[cfg(unix)]
 pub(crate) fn write_an_executable_script_from_a_child_process(
     path: &std::path::Path,
     script: &str,
@@ -525,39 +548,63 @@ pub(crate) fn write_an_executable_script_from_a_child_process(
     );
 }
 
+/// Whether the test skips, as the device of `gpu` hands no memory to another
+/// process or graphics API.
+#[must_use = "the caller returns when this is true"]
+pub(crate) fn skipped_for_want_of_memory_export(gpu: &crate::core::context::GpuContext) -> bool {
+    skipped_for_want_of_memory_export_by(&gpu.device().inner)
+}
+
+/// Whether the test skips, as `device` hands no memory to another process or
+/// graphics API. Asked on Windows alone: macOS shares memory without the Vulkan
+/// extension this reads, and on Linux a device without it fails the test.
+#[must_use = "the caller returns when this is true"]
+pub(crate) fn skipped_for_want_of_memory_export_by(
+    device: &crate::vulkan::rhi::HostVulkanDevice,
+) -> bool {
+    rig_only_capability_skip::skip_unless_this_machine_has(
+        rig_only_capability_skip::RigOnlyCapability::MemoryExport,
+        cfg!(not(windows)) || device.supports_external_memory(),
+    )
+}
+
 pub(crate) use crate::core::runtime::a_temporary_directory_for_a_test::{
     a_temporary_directory_at_owner_only_mode, at_owner_only_mode,
 };
 
 /// A live surface-share service wired into a GPU context as the engine's own
 /// store, so what the engine registers reaches a real service.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) struct LiveSurfaceShareServiceForATest {
-    pub(crate) state: crate::linux::surface_share::SurfaceShareState,
-    service: crate::linux::surface_share::UnixSocketSurfaceService,
+    pub(crate) state: crate::linux_and_windows_surface_share::SurfaceShareState,
+    service: crate::linux_and_windows_surface_share::SurfaceShareService,
+    #[cfg(target_os = "linux")]
     socket_path: std::path::PathBuf,
+    #[cfg(target_os = "linux")]
     _socket_dir: tempfile::TempDir,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 impl LiveSurfaceShareServiceForATest {
     /// A started service, its store installed as `gpu`'s engine store.
     pub(crate) fn wired_into(gpu: &crate::core::context::GpuContext) -> Self {
         use std::sync::Arc;
 
         use crate::core::context::SurfaceStore;
-        use crate::linux::surface_share::{SurfaceShareState, UnixSocketSurfaceService};
+        use crate::linux_and_windows_surface_share::{SurfaceShareService, SurfaceShareState};
 
+        #[cfg(target_os = "linux")]
         let socket_dir =
             a_temporary_directory_at_owner_only_mode().expect("temp dir for the test socket");
+        #[cfg(target_os = "linux")]
         let socket_path = socket_dir.path().join("surface-share.sock");
+        #[cfg(target_os = "windows")]
+        let socket_path = streamlib_runtime_client_contract::windows_named_pipe_stream::a_pipe_path_no_other_process_guesses(
+                "streamlib-surface-share-test",
+            );
         let state = SurfaceShareState::new();
-        let mut service = UnixSocketSurfaceService::new(state.clone(), socket_path.clone());
+        let mut service = SurfaceShareService::new(state.clone(), socket_path.clone());
         service.start().expect("service start");
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while !socket_path.exists() && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
         let store = SurfaceStore::new_reading_check_out_leases(
             socket_path.to_string_lossy().into_owned(),
             "R-live-surface-share-service-for-a-test".to_string(),
@@ -569,22 +616,27 @@ impl LiveSurfaceShareServiceForATest {
         Self {
             state,
             service,
+            #[cfg(target_os = "linux")]
             socket_path,
+            #[cfg(target_os = "linux")]
             _socket_dir: socket_dir,
         }
     }
 
     /// What a consumer process connects to the service by: its socket's path.
+    #[cfg(target_os = "linux")]
     pub(crate) fn address_a_consumer_process_connects_to(&self) -> &std::ffi::OsStr {
         self.socket_path.as_os_str()
     }
 
     /// The service's lease table.
+    #[cfg(target_os = "linux")]
     pub(crate) fn check_out_leases(&self) -> &crate::core::context::SurfaceCheckOutLeaseRegistry {
         self.state.check_out_leases()
     }
 
     /// Whether the service holds a registration under `surface_id`.
+    #[cfg(target_os = "linux")]
     pub(crate) fn is_registered(&self, surface_id: &str) -> bool {
         self.state.get_surface_planes(surface_id).is_some()
     }
@@ -709,11 +761,7 @@ pub(crate) fn a_view_in(
     let folder = project_directory
         .join(streamlib_project_repository::PROJECT_VIEWS_DIRECTORY)
         .join(view_folder_name);
-    streamlib_runtime_client_contract::directory_at_an_explicit_mode::create_directory_and_its_missing_parents_at_mode(
-        &folder,
-        streamlib_runtime_client_contract::directory_at_an_explicit_mode::OWNER_ONLY_DIRECTORY_MODE,
-    )
-    .expect("the view's folder");
+    create_an_owner_only_directory_and_its_missing_parents(&folder).expect("the view's folder");
     std::fs::write(
         folder.join(streamlib_project_repository::TATOLAB_VIEW_MANIFEST_FILE_NAME),
         serde_json::to_vec(manifest).expect("the manifest serializes"),

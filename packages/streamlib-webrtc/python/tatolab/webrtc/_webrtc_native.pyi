@@ -21,6 +21,7 @@ __all__ = [
     "WhepPlayerThreadEnded",
     "WhepSessionNotOpened",
     "WhepSignalingFailed",
+    "WhipFigures",
     "WhipPeerConnectionFailed",
     "WhipSession",
     "WhipSessionNotOpened",
@@ -58,13 +59,28 @@ def monotonic_now_ns() -> int:
     """
 
 @final
+class WhipFigures:
+    """What a node shows of every WHIP session it opens, live and in a recording: what each stream
+    sent, what its receiver lost and asked for again, and how long a round trip takes."""
+
+    def __new__(cls, module_host_table: object) -> WhipFigures:
+        """Show them on the node whose `ctx.open_module_host_table()` returned
+        `module_host_table`."""
+
+@final
 class WhipSession:
     """One WHIP publishing session: at most one video and one audio track."""
 
     def __new__(
-        cls, endpoint_url: str, bearer_token: str | None = None
+        cls,
+        endpoint_url: str,
+        bearer_token: str | None = None,
+        figures: WhipFigures | None = None,
     ) -> WhipSession:
-        """Construct without connecting — the first media frame is what connects."""
+        """Construct without connecting — the first media frame is what connects.
+
+        `figures`, when given, shows what the session sends while it is open.
+        """
 
     def connect(
         self, *, video: bool, audio: bool, audio_channels: int | None = None

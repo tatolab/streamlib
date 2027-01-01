@@ -10,8 +10,9 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::Escalat
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateGraphicsBindingKind, EscalateRequestCopyPass, EscalateRequestDeclareFrameProgram,
     EscalateRequestDrawPass, EscalateRequestDrawPassBinding, EscalateRequestDrawPassDraw,
-    EscalateRequestDrawPassIndexBuffer, EscalateRequestDrawPassIndexType,
-    EscalateRequestDrawPassScissor, EscalateRequestDrawPassUniformBuffer,
+    EscalateRequestDrawPassIndexBuffer, EscalateRequestDrawPassIndexRanges,
+    EscalateRequestDrawPassIndexType, EscalateRequestDrawPassScissor,
+    EscalateRequestDrawPassShadingRates, EscalateRequestDrawPassUniformBuffer,
     EscalateRequestDrawPassVertexBuffer, EscalateRequestDrawPassViewport, EscalateRequestExtent,
     EscalateRequestExtentRule, EscalateRequestFrameProgramResource, EscalateRequestPass,
     EscalateRequestPassTarget, EscalateRequestTargetLoadOp, EscalateRequestTargetStoreOp,
@@ -60,7 +61,11 @@ pub(super) struct DrawUnderTest {
     pub(super) uniform_buffers: Vec<EscalateRequestDrawPassUniformBuffer>,
     pub(super) draw: EscalateRequestDrawPassDraw,
     pub(super) index_buffer: Option<IndexBufferUnderTest>,
+    /// The surface id of the buffer of index ranges the draw reads.
+    pub(super) index_ranges: Option<String>,
     pub(super) depth_target_uuid: Option<String>,
+    /// The surface id of the texture of the rates the draw shades its tiles at.
+    pub(super) shading_rates: Option<String>,
     pub(super) viewport: Option<EscalateRequestDrawPassViewport>,
     pub(super) scissor: Option<EscalateRequestDrawPassScissor>,
 }
@@ -179,6 +184,7 @@ fn draw_pass_of(
     resources: &mut ResourcesUnderTest,
 ) -> EscalateRequestDrawPass {
     EscalateRequestDrawPass {
+        draws: Vec::new(),
         name: None,
         kernel_id: draw.kernel_id.clone(),
         bindings: draw
@@ -215,6 +221,11 @@ fn draw_pass_of(
             .depth_target_uuid
             .as_deref()
             .map(|surface_id| target_of(resources, surface_id, 0, 0, draw.keep_depth_target)),
+        shading_rates: draw.shading_rates.as_deref().map(|surface_id| {
+            EscalateRequestDrawPassShadingRates {
+                resource: resources.of(surface_id),
+            }
+        }),
         vertex_buffers: draw
             .vertex_buffers
             .iter()
@@ -229,6 +240,11 @@ fn draw_pass_of(
                 index_type: index_buffer.index_type.clone(),
                 offset: index_buffer.offset.clone(),
                 resource: resources.of(&index_buffer.surface_uuid),
+            }
+        }),
+        index_ranges: draw.index_ranges.as_deref().map(|surface_id| {
+            EscalateRequestDrawPassIndexRanges {
+                resource: resources.of(surface_id),
             }
         }),
         draw: draw.draw.clone(),

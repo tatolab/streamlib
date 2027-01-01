@@ -1,9 +1,10 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Importing DMA-BUF, OPAQUE_FD and host-pointer memory, and freeing, mapping and counting what was imported.
+//! Importing DMA-BUF, opaque-handle and host-pointer memory, and freeing, mapping and counting what was imported.
 
 use super::*;
+use crate::opaque_handle::{OwnedOpaqueHandle, allocate_memory_importing_an_opaque_handle};
 
 impl ConsumerVulkanDevice {
     /// Find the first memory type whose bit is set in `type_filter` and
@@ -142,79 +143,80 @@ impl ConsumerVulkanDevice {
         Ok(memory)
     }
 
-    /// Import an OPAQUE_FD file descriptor as `VkDeviceMemory` bound to
-    /// the memory type index the **exporter** allocated from. Pairs with
-    /// the host's `export_opaque_fd_memory`; for DMA-BUF FDs use
+    /// Import an opaque handle as `VkDeviceMemory` bound to the memory type
+    /// index the **exporter** allocated from. Pairs with the host's
+    /// `export_opaque_handle_to_memory`; for DMA-BUF FDs use
     /// [`Self::import_dma_buf_memory`].
     ///
-    /// The conforming import for this handle type: OPAQUE_FD has no
-    /// `vkGetMemoryFdPropertiesKHR` query, so an importer cannot derive a
-    /// compatible index and must be told the exporter's — which is why
-    /// the surface-share registration publishes it.
+    /// The conforming import for this handle type: it has no properties
+    /// query, so an importer cannot derive a compatible index and must be
+    /// told the exporter's, which is why the surface-share registration
+    /// publishes it.
     ///
-    /// fd ownership transfers to the Vulkan driver on success — caller
-    /// must NOT close `fd` afterwards. On error the caller still owns
-    /// `fd`. Pairs with [`Self::free_imported_memory`].
-    #[tracing::instrument(level = "trace", skip(self), fields(fd, allocation_size))]
-    pub fn import_opaque_fd_memory_at_stated_memory_type_index(
+    /// Pairs with [`Self::free_imported_memory`].
+    #[tracing::instrument(level = "trace", skip(self, opaque_handle), fields(allocation_size))]
+    pub fn import_opaque_handle_memory_at_stated_memory_type_index(
         &self,
-        fd: i32,
+        opaque_handle: OwnedOpaqueHandle,
         allocation_size: vk::DeviceSize,
         memory_type_index: u32,
     ) -> Result<vk::DeviceMemory> {
-        self.import_opaque_fd_memory(fd, allocation_size, memory_type_index, None)
+        self.import_opaque_handle_memory(opaque_handle, allocation_size, memory_type_index, None)
     }
 
-    /// [`Self::import_opaque_fd_memory_at_stated_memory_type_index`] for an
-    /// exporter's dedicated image allocation, imported dedicated to `image`,
-    /// the image it will bind. Same fd ownership rules.
+    /// [`Self::import_opaque_handle_memory_at_stated_memory_type_index`] for
+    /// an exporter's dedicated image allocation, imported dedicated to
+    /// `image`, the image it will bind.
     ///
     /// An image import that is not dedicated binds as a plain allocation,
     /// and on NVIDIA some such imports sample as all zeros.
-    #[tracing::instrument(level = "trace", skip(self), fields(fd, allocation_size))]
-    pub fn import_opaque_fd_memory_dedicated_to_image_at_stated_memory_type_index(
+    #[tracing::instrument(level = "trace", skip(self, opaque_handle), fields(allocation_size))]
+    pub fn import_opaque_handle_memory_dedicated_to_image_at_stated_memory_type_index(
         &self,
-        fd: i32,
+        opaque_handle: OwnedOpaqueHandle,
         allocation_size: vk::DeviceSize,
         memory_type_index: u32,
         image: vk::Image,
     ) -> Result<vk::DeviceMemory> {
-        self.import_opaque_fd_memory(fd, allocation_size, memory_type_index, Some(image))
+        self.import_opaque_handle_memory(
+            opaque_handle,
+            allocation_size,
+            memory_type_index,
+            Some(image),
+        )
     }
 
-    fn import_opaque_fd_memory(
+    fn import_opaque_handle_memory(
         &self,
-        fd: i32,
+        opaque_handle: OwnedOpaqueHandle,
         allocation_size: vk::DeviceSize,
         memory_type_index: u32,
         dedicated_to_image: Option<vk::Image>,
     ) -> Result<vk::DeviceMemory> {
-        let mut import_info = vk::ImportMemoryFdInfoKHR::builder()
-            .handle_type(vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD)
-            .fd(fd)
-            .build();
         let mut dedicated_allocation_info = vk::MemoryDedicatedAllocateInfo::builder()
             .image(dedicated_to_image.unwrap_or_default())
             .build();
-
-        let mut alloc_info_builder = vk::MemoryAllocateInfo::builder()
+        let mut allocate_info = vk::MemoryAllocateInfo::builder()
             .allocation_size(allocation_size)
-            .memory_type_index(memory_type_index)
-            .push_next(&mut import_info);
+            .memory_type_index(memory_type_index);
         if dedicated_to_image.is_some() {
-            alloc_info_builder = alloc_info_builder.push_next(&mut dedicated_allocation_info);
+            allocate_info = allocate_info.push_next(&mut dedicated_allocation_info);
         }
-        let alloc_info = alloc_info_builder.build();
 
-        let memory = unsafe { self.device.allocate_memory(&alloc_info, None) }.map_err(|e| {
+        // SAFETY: the size and the type are the exporter's, and the device
+        // was created with the extension, which it requires.
+        let memory = unsafe {
+            allocate_memory_importing_an_opaque_handle(&self.device, opaque_handle, allocate_info)
+        }
+        .map_err(|e| {
             ConsumerRhiError::Gpu(format!(
-                "ConsumerVulkanDevice: OPAQUE_FD memory import failed: {e}"
+                "ConsumerVulkanDevice: importing memory from an opaque handle failed: {e}"
             ))
         })?;
 
         let count = self.live_allocation_count.fetch_add(1, Ordering::Relaxed) + 1;
         tracing::debug!(
-            "ConsumerVulkanDevice: imported OPAQUE_FD ({} bytes, type={}, live={})",
+            "ConsumerVulkanDevice: imported memory from an opaque handle ({} bytes, type={}, live={})",
             allocation_size,
             memory_type_index,
             count
@@ -289,7 +291,7 @@ impl ConsumerVulkanDevice {
     }
 
     /// Free imported memory. Pair with [`Self::import_dma_buf_memory`],
-    /// [`Self::import_opaque_fd_memory_at_stated_memory_type_index`] or
+    /// [`Self::import_opaque_handle_memory_at_stated_memory_type_index`] or
     /// [`Self::import_host_pointer_memory`]. Calling on memory not allocated
     /// through one of those methods is undefined behavior at the Vulkan
     /// level.

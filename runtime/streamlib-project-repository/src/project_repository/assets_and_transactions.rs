@@ -4,6 +4,9 @@
 use super::*;
 use crate::comp_fragment_references::each_view_placed_by_its_folder_placed_by_its_type;
 use crate::project_file::OcioName;
+use streamlib_runtime_client_contract::once_no_program_holds_it::{
+    read_a_file_once_no_program_holds_it, remove_a_file_once_no_program_holds_it,
+};
 
 impl ProjectRepository {
     /// Every asset, ordered by UUID: each sidecar's, and each comp's, read from its graph
@@ -121,6 +124,20 @@ impl ProjectRepository {
             .collect()
     }
 
+    /// Every transaction applied since `since_unix_seconds`, newest first.
+    pub fn transactions_applied_since_newest_first(
+        &self,
+        since_unix_seconds: i64,
+    ) -> Result<Vec<AppliedProjectTransaction>, ProjectRepositoryRefusal> {
+        self.each_applied_transaction_newest_first()?
+            .take_while(|applied| {
+                applied.as_ref().map_or(true, |applied| {
+                    applied.applied_at_unix_seconds >= since_unix_seconds
+                })
+            })
+            .collect()
+    }
+
     /// The transaction history holds under the key a caller sent, which an action sent again
     /// under that key answers instead of applying again; `None` when the caller sent no key.
     pub fn the_transaction_applied_under_a_key_the_caller_sent(
@@ -199,7 +216,7 @@ impl ProjectRepository {
         for waiting in std::mem::take(&mut self.asset_files_waiting_for_their_import).into_values()
         {
             if waiting.removed_when_the_import_is_refused && waiting.file.exists() {
-                let _ = std::fs::remove_file(&waiting.file);
+                let _ = remove_a_file_once_no_program_holds_it(&waiting.file);
             }
         }
         applied.map(ProjectActionApplyOutcome::AppliedNow)
@@ -300,7 +317,9 @@ impl ProjectRepository {
             .get(&the_comp)
             .filter(|asset| asset.kind == ProjectAssetKind::Comp)
             .ok_or(ProjectRepositoryRefusal::NoSuchProject(the_comp))?;
-        let bytes = std::fs::read(comp_asset.path.on_disk_under(&self.project_directory))?;
+        let bytes = read_a_file_once_no_program_holds_it(
+            comp_asset.path.on_disk_under(&self.project_directory),
+        )?;
         let mut document = CompGraphDocument::from_bytes(&bytes).map_err(|why| {
             ProjectRepositoryRefusal::GraphDocumentUnreadable {
                 path: comp_asset.path.to_string(),
@@ -399,8 +418,10 @@ impl ProjectRepository {
         operations: Vec<ProjectOperation>,
         lineage: ProjectTransactionLineage,
     ) -> Result<AppliedProjectTransaction, ProjectRepositoryRefusal> {
+        // A running comp was changed before this saves the change; a file is written just after.
+        let took_effect_at = Instant::now();
         refuse_an_author_without_a_name(author)?;
-        if operations.is_empty() {
+        if operations.is_empty() && !matches!(lineage, ProjectTransactionLineage::AcceptanceOf(_)) {
             return Err(ProjectRepositoryRefusal::EmptyTransaction);
         }
         let mut staged_assets = self.every_asset()?;
@@ -408,7 +429,7 @@ impl ProjectRepository {
         let mut staged_project_file = self.project_file.clone();
         let mut comp_documents_taken_out: BTreeSet<ProjectRelativeAssetPath> = BTreeSet::new();
         let files_a_reversal_finds_on_disk =
-            self.files_a_reversal_finds_on_disk(lineage, &operations)?;
+            self.files_a_reversal_finds_on_disk(&lineage, &operations)?;
         for operation in &operations {
             match operation {
                 ProjectOperation::CompDocument(comp_document_operation) => {
@@ -491,11 +512,20 @@ impl ProjectRepository {
             }
         }
         refuse_project_settings_the_project_cannot_hold(&staged_project_file, &staged_assets)?;
-        let (undoes, redoes) = match lineage {
-            ProjectTransactionLineage::NewEdit => (None, None),
-            ProjectTransactionLineage::UndoOf(undone) => (Some(undone), None),
-            ProjectTransactionLineage::RedoOf(redone) => (None, Some(redone)),
-        };
+        let (mut undoes, mut redoes) = (None, None);
+        let (mut takes_back, mut accepts_change) = (Vec::new(), None);
+        match lineage {
+            ProjectTransactionLineage::NewEdit => {}
+            ProjectTransactionLineage::UndoOf(undone) => undoes = Some(undone),
+            ProjectTransactionLineage::RedoOf(redone) => redoes = Some(redone),
+            ProjectTransactionLineage::TakingBack(taken_back) => takes_back = taken_back,
+            ProjectTransactionLineage::AcceptanceOf(change) => accepts_change = Some(change),
+        }
+        for operation in &operations {
+            if let ProjectOperation::File(file_operation) = operation {
+                self.record_the_file_when_history_holds_other_bytes(file_operation.path())?;
+            }
+        }
         let parent_commit = self.commit_the_files_when_history_holds_none()?;
         let transaction = ProjectTransaction {
             format_version: PROJECT_TRANSACTION_FORMAT_VERSION,
@@ -510,6 +540,8 @@ impl ProjectRepository {
             operations,
             undoes,
             redoes,
+            takes_back,
+            accepts_change,
             idempotency_key: idempotency_key.cloned(),
             actions: actions_as_sent,
             inputs_overridden_by_links,
@@ -623,10 +655,18 @@ impl ProjectRepository {
                 return Err(refusal);
             }
         };
+        let files_an_undo_puts_back = transaction
+            .operations
+            .iter()
+            .filter_map(|operation| match operation {
+                ProjectOperation::File(file_operation) => Some(file_operation.path().as_str()),
+                _ => None,
+            })
+            .collect();
         let committed = self
-            .tracked_files(&staged_assets)
+            .tracked_files_with_those_an_undo_puts_back(&staged_assets, &files_an_undo_puts_back)
             .and_then(|tracked_files| {
-                self.history.commit_tracked_files(
+                self.history.commit_project_files(
                     &tracked_files,
                     author,
                     &transaction_commit_message(&transaction_as_recorded)?,
@@ -669,6 +709,7 @@ impl ProjectRepository {
             transaction,
             commit,
             applied_at_unix_seconds,
+            took_effect_at: Some(took_effect_at),
         })
     }
 }

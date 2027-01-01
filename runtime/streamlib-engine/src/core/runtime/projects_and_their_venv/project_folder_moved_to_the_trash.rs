@@ -24,5 +24,8 @@ pub(crate) fn move_a_folder_to_the_trash(folder: &Path) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     let moved =
         crate::linux::folder_moved_to_the_freedesktop_trash::move_the_folder_to_the_trash(folder);
+    #[cfg(windows)]
+    let moved =
+        crate::windows::folder_moved_to_the_recycle_bin::move_the_folder_to_the_recycle_bin(folder);
     moved
 }

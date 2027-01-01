@@ -117,9 +117,14 @@ float hash31(float3 p) {
     return frac((p.x + p.y) * p.z);
 }
 
+// Two 16-bit floats, through an instruction every GPU has; `f16tof32` needs one with 16-bit float math.
+float2 unpack_two_halves(uint packed) {
+    return spirv_asm { result:$$float2 = OpExtInst glsl450 UnpackHalf2x16 $packed; };
+}
+
 float2 band_clock_and_level(int band) {
     uint word = frame.bands[band / 4][band % 4];
-    return float2(f16tof32(word & 0xFFFFu), f16tof32(word >> 16));
+    return unpack_two_halves(word);
 }
 
 float3 eye_position() {

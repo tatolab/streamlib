@@ -10,7 +10,7 @@
 //! engine to lean on.
 
 use std::collections::BTreeSet;
-use std::io::Read;
+use std::hash::{BuildHasher, RandomState};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -134,15 +134,16 @@ fn is_a_per_build_nonce(candidate: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-/// 128 bits from the operating system's random source, as 32 lowercase hex
-/// digits.
-pub(crate) fn mint_per_build_nonce() -> std::io::Result<String> {
-    let mut nonce_bytes = [0u8; 16];
-    std::fs::File::open("/dev/urandom")?.read_exact(&mut nonce_bytes)?;
-    Ok(nonce_bytes
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect())
+/// 128 bits keyed by the operating system's random source, as 32 lowercase hex
+/// digits. The standard library reads that source on every platform only to key
+/// its hash maps, so the nonce is two hashes under such a key.
+pub(crate) fn mint_per_build_nonce() -> String {
+    let randomly_keyed_hash = RandomState::new();
+    [0u8, 1]
+        .map(|half_of_the_nonce| {
+            format!("{:016x}", randomly_keyed_hash.hash_one(half_of_the_nonce))
+        })
+        .concat()
 }
 
 pub(crate) fn git_command_resolving_the_checkout_of(directory: &Path) -> Command {

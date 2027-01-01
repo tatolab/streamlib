@@ -173,6 +173,7 @@ const GRAPH_DOCUMENT_KEYS: GraphDocumentObjectKeys = GraphDocumentObjectKeys {
         "condition",
         "extensions",
         "function_node_pool",
+        "function_node_pool_handing_messages_on",
         "machine",
         "references",
         "runtime_name",

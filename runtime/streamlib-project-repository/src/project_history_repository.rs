@@ -1,16 +1,15 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use git2::{FileMode, ObjectType, Oid, Repository, Signature, Sort};
 
+use crate::history_blobs_of_unchanged_files::HistoryBlobsOfUnchangedFiles;
+use crate::project_history_directory::PROJECT_HISTORY_DIRECTORY;
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
 use crate::project_transaction::ProjectTransactionAuthor;
-
-/// Where a project's history sits, relative to the project: a bare Git repository the runtime alone writes.
-pub const PROJECT_HISTORY_DIRECTORY: &str = ".tatolab/history.git";
 
 /// The branch every committed transaction lands on.
 pub const PROJECT_HISTORY_BRANCH: &str = "main";
@@ -40,11 +39,21 @@ pub struct ProjectHistoryCommitWritten {
     pub committed_at_unix_seconds: i64,
 }
 
+/// What a commit records of one file.
+pub(crate) enum TrackedFile {
+    /// These bytes.
+    Bytes(Vec<u8>),
+    /// What the file at this path on disk holds, read only where it changed since the last
+    /// commit.
+    OnDisk(PathBuf),
+}
+
 /// A project's history, a local Git repository written through libgit2 with one branch and no
 /// remote; the one place the crate touches Git.
 pub struct ProjectHistoryRepository {
     history_directory: PathBuf,
     repository: Repository,
+    blobs_of_unchanged_files: HistoryBlobsOfUnchangedFiles,
 }
 
 impl ProjectHistoryRepository {
@@ -63,6 +72,9 @@ impl ProjectHistoryRepository {
         Ok(Self {
             history_directory: history_directory.to_path_buf(),
             repository,
+            blobs_of_unchanged_files: HistoryBlobsOfUnchangedFiles::of_the_history_in(
+                history_directory,
+            ),
         })
     }
 
@@ -80,6 +92,9 @@ impl ProjectHistoryRepository {
         Ok(Self {
             history_directory: history_directory.to_path_buf(),
             repository,
+            blobs_of_unchanged_files: HistoryBlobsOfUnchangedFiles::of_the_history_in(
+                history_directory,
+            ),
         })
     }
 
@@ -111,7 +126,46 @@ impl ProjectHistoryRepository {
         author: &ProjectTransactionAuthor,
         message: &str,
     ) -> Result<ProjectHistoryCommitWritten, ProjectRepositoryRefusal> {
-        let tree_oid = self.write_tree(tracked_files)?;
+        let mut blobs = BTreeMap::new();
+        for (path, bytes) in tracked_files {
+            blobs.insert(path.clone(), self.repository.blob(bytes)?);
+        }
+        self.commit_blobs(&blobs, author, message)
+    }
+
+    /// Commit `project_files`, each by its project-relative path, as the whole tree on `main`.
+    pub(crate) fn commit_project_files(
+        &self,
+        project_files: &BTreeMap<String, TrackedFile>,
+        author: &ProjectTransactionAuthor,
+        message: &str,
+    ) -> Result<ProjectHistoryCommitWritten, ProjectRepositoryRefusal> {
+        let mut on_disk = BTreeMap::new();
+        let mut blobs = BTreeMap::new();
+        for (path, project_file) in project_files {
+            match project_file {
+                TrackedFile::Bytes(bytes) => {
+                    blobs.insert(path.clone(), self.repository.blob(bytes)?);
+                }
+                TrackedFile::OnDisk(file) => {
+                    on_disk.insert(path.as_str(), file.as_path());
+                }
+            }
+        }
+        blobs.extend(
+            self.blobs_of_unchanged_files
+                .blobs_of(&self.repository, &on_disk)?,
+        );
+        self.commit_blobs(&blobs, author, message)
+    }
+
+    fn commit_blobs(
+        &self,
+        blobs: &BTreeMap<String, Oid>,
+        author: &ProjectTransactionAuthor,
+        message: &str,
+    ) -> Result<ProjectHistoryCommitWritten, ProjectRepositoryRefusal> {
+        let tree_oid = self.write_tree(blobs)?;
         let tree = self.repository.find_tree(tree_oid)?;
         let signature = Signature::now(&author.name, &author.commit_email())?;
         let parent = match self.head_commit_oid()? {
@@ -164,12 +218,52 @@ impl ProjectHistoryRepository {
         }
     }
 
+    /// The project-relative path of every file `main`'s newest commit holds, read without their
+    /// bytes.
+    pub(crate) fn file_paths_at_head(&self) -> Result<BTreeSet<String>, ProjectRepositoryRefusal> {
+        let mut file_paths = BTreeSet::new();
+        if let Some(head_oid) = self.head_commit_oid()? {
+            let tree = self.repository.find_commit(head_oid)?.tree()?;
+            tree.walk(git2::TreeWalkMode::PreOrder, |directory, entry| {
+                if entry.kind() == Some(ObjectType::Blob) {
+                    file_paths.insert(format!("{directory}{}", entry.name().unwrap_or_default()));
+                }
+                git2::TreeWalkResult::Ok
+            })?;
+        }
+        Ok(file_paths)
+    }
+
     /// Every file the commit `commit` holds, by project-relative path.
     pub fn files_at_commit(
         &self,
         commit: &str,
     ) -> Result<BTreeMap<String, Vec<u8>>, ProjectRepositoryRefusal> {
         self.files_at_commit_oid(Oid::from_str(commit)?)
+    }
+
+    /// The bytes the commit `commit` holds at the project-relative `path`, `None` where it holds
+    /// no file there.
+    pub fn file_at_commit(
+        &self,
+        commit: &str,
+        path: &str,
+    ) -> Result<Option<Vec<u8>>, ProjectRepositoryRefusal> {
+        let tree = self
+            .repository
+            .find_commit(Oid::from_str(commit)?)?
+            .tree()?;
+        let entry = match tree.get_path(Path::new(path)) {
+            Ok(entry) => entry,
+            Err(error) if error.code() == git2::ErrorCode::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        if entry.kind() != Some(ObjectType::Blob) {
+            return Ok(None);
+        }
+        Ok(Some(
+            self.repository.find_blob(entry.id())?.content().to_vec(),
+        ))
     }
 
     fn files_at_commit_oid(
@@ -214,30 +308,23 @@ impl ProjectHistoryRepository {
         }
     }
 
-    fn write_tree(
-        &self,
-        tracked_files: &BTreeMap<String, Vec<u8>>,
-    ) -> Result<Oid, ProjectRepositoryRefusal> {
+    fn write_tree(&self, blobs: &BTreeMap<String, Oid>) -> Result<Oid, ProjectRepositoryRefusal> {
         let mut root = TrackedDirectory::default();
-        for (path, bytes) in tracked_files {
-            root.insert(path.split('/').collect::<Vec<_>>().as_slice(), bytes)?;
+        for (path, blob) in blobs {
+            root.insert(path.split('/').collect::<Vec<_>>().as_slice(), *blob)?;
         }
         root.write_into(&self.repository)
     }
 }
 
 #[derive(Default)]
-struct TrackedDirectory<'bytes> {
-    files: BTreeMap<String, &'bytes [u8]>,
-    directories: BTreeMap<String, TrackedDirectory<'bytes>>,
+struct TrackedDirectory {
+    files: BTreeMap<String, Oid>,
+    directories: BTreeMap<String, TrackedDirectory>,
 }
 
-impl<'bytes> TrackedDirectory<'bytes> {
-    fn insert(
-        &mut self,
-        segments: &[&str],
-        bytes: &'bytes [u8],
-    ) -> Result<(), ProjectRepositoryRefusal> {
+impl TrackedDirectory {
+    fn insert(&mut self, segments: &[&str], blob: Oid) -> Result<(), ProjectRepositoryRefusal> {
         let conflict = |name: &str| ProjectRepositoryRefusal::TrackedFileAndFolderShareAName {
             name: name.to_owned(),
         };
@@ -247,7 +334,7 @@ impl<'bytes> TrackedDirectory<'bytes> {
                 if self.directories.contains_key(*file_name) {
                     return Err(conflict(file_name));
                 }
-                self.files.insert((*file_name).to_owned(), bytes);
+                self.files.insert((*file_name).to_owned(), blob);
                 Ok(())
             }
             [directory, rest @ ..] => {
@@ -257,16 +344,15 @@ impl<'bytes> TrackedDirectory<'bytes> {
                 self.directories
                     .entry((*directory).to_owned())
                     .or_default()
-                    .insert(rest, bytes)
+                    .insert(rest, blob)
             }
         }
     }
 
     fn write_into(&self, repository: &Repository) -> Result<Oid, ProjectRepositoryRefusal> {
         let mut builder = repository.treebuilder(None)?;
-        for (file_name, bytes) in &self.files {
-            let blob_oid = repository.blob(bytes)?;
-            builder.insert(file_name, blob_oid, FileMode::Blob.into())?;
+        for (file_name, blob) in &self.files {
+            builder.insert(file_name, *blob, FileMode::Blob.into())?;
         }
         for (directory_name, directory) in &self.directories {
             let tree_oid = directory.write_into(repository)?;
@@ -285,6 +371,7 @@ mod tests {
         ProjectTransactionAuthor {
             kind: ProjectTransactionAuthorKind::Agent,
             name: "builder".to_owned(),
+            request: None,
         }
     }
 

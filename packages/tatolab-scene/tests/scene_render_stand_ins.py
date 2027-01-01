@@ -6,19 +6,23 @@ keeps what it is handed, and the rooms they open."""
 
 from __future__ import annotations
 
+import contextlib
 import re
+import time
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Callable, Sequence
 
 import numpy
 from scene_render_frame_program_stand_in import FrameDroppedStandIn, FrameProgramStandIn
 from tatolab.scene import SceneRender
-from tatolab.sdk import Transform
+from tatolab.scene.scene_state import AddedObject
+from tatolab.sdk import Color, Transform, performance
 
 #: The most textures of one shape a frame program copies into that one node may hold, as the
 #: engine counts them.
-TEXTURES_A_FRAME_PROGRAM_COPIES_INTO_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE = 32
+TEXTURES_A_FRAME_PROGRAM_COPIES_INTO_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE = 40
 
 A_ROOM_WITH_A_FLOOR_USDA = """#usda 1.0
 (
@@ -96,10 +100,12 @@ class StorageBufferStandIn:
 class RecordingOutputPin:
     def __init__(self) -> None:
         self.writes: "list[Any]" = []
+        self.stamps: "list[int | None]" = []
 
     def write(self, value: Any, timestamp_ns: "int | None" = None, **keywords: Any) -> None:
-        del timestamp_ns, keywords
+        del keywords
         self.writes.append(value)
+        self.stamps.append(timestamp_ns)
 
 
 class TextureStandIn:
@@ -164,6 +170,8 @@ class GeometryBufferStandIn:
     def __init__(self, data: bytes, usage: "list[str]") -> None:
         self.data, self.usage = bytearray(data), usage
         self.writes = 1
+        #: The meshes named in it each time they were, by the vertex each starts at.
+        self.meshes_named: "list[dict[int, str]]" = []
 
     @property
     def byte_size(self) -> int:
@@ -174,22 +182,20 @@ class GeometryBufferStandIn:
         self.data[offset : offset + len(data)] = data
         self.writes += 1
 
+    def name_the_meshes(self, first_vertices: "list[int]", names: "list[str]") -> None:
+        self.meshes_named.append(dict(zip(first_vertices, names, strict=True)))
+
     def floats(self) -> "list[float]":
         return numpy.frombuffer(bytes(self.data), dtype="<f4").tolist()
 
 
 class PassListStandIn:
     """A pass list that runs its copies and draws, in order, when its `with` block ends without
-    raising, and records the kernels it drew; then each pass took the GPU `DRAW_MS` and the whole submission
-    `GPU_EXECUTION_MS`, which arrive with the next batch's reply as the engine's do, the engine's
-    CPU took `THROUGH_THE_SUBMIT_MS` up to the submission and waited `GPU_WAIT_MS` on the GPU,
+    raising, and records the kernels it drew; then the engine's CPU took `THROUGH_THE_SUBMIT_MS` up to the submission and waited `GPU_WAIT_MS` on the GPU,
     and the rest of the split took the times below."""
 
-    DRAW_MS = 0.25
     THROUGH_THE_SUBMIT_MS = 0.125
     GPU_WAIT_MS = 2.5
-    GPU_EXECUTION_MS = 2.0
-    PASSES_WITHOUT_A_TIME = 0
     BUILDING_MS = 0.5
     WIRE_MS = 0.75
     PARENT_DECODE_MS = 0.0625
@@ -199,7 +205,7 @@ class PassListStandIn:
     SENT_NS = 5_000_000
     RETURNED_NS = 15_000_000
     #: The most draws of one kernel a batch holds, as the engine counts them.
-    DRAWS_OF_ONE_KERNEL = 8
+    DRAWS_OF_ONE_KERNEL = 16
 
     def __init__(self, gpu: "GpuStandIn") -> None:
         self.gpu = gpu
@@ -208,8 +214,6 @@ class PassListStandIn:
         # Each pass in call order: a draw's kernel and arguments, or a copy's source and
         # destination, by the name it was given.
         self.passes: "list[tuple[str, Any, Any, str | None]]" = []
-        self.batch_number: "int | None" = None
-        self.gpu_times_of_completed_batches: "list[SimpleNamespace]" = []
         self.cpu_ms_through_the_submit: "float | None" = None
         self.gpu_wait_ms: "float | None" = None
         self.building_ms: "float | None" = None
@@ -223,10 +227,6 @@ class PassListStandIn:
     def __enter__(self) -> "PassListStandIn":
         return self
 
-    def gpu_time_of_each_pass(self, names: "list[str]") -> "list[tuple[str, float]] | None":
-        """The GPU's time on each pass of `names`, by name, as a later list's reply carries it."""
-        return [(name, self.DRAW_MS) for name in names]
-
     def draw(self, kernel: Any, name: "str | None" = None, **arguments: Any) -> None:
         drawn_before = sum(kernel is drawn for drawn, _ in self.recorded)
         assert drawn_before < self.DRAWS_OF_ONE_KERNEL, "one kernel drawn more often than a list holds"
@@ -239,20 +239,27 @@ class PassListStandIn:
     def __exit__(self, exception_type: Any, *rest: Any) -> None:
         if exception_type is not None:
             return
-        # A list of copies out of pixel buffers alone fills textures from the CPU: it is counted
-        # apart from the batches of draws, and refused only by a refused fill.
-        if self.passes and all(
-            kind == "copy" and getattr(first, "surface_id", first) in self.gpu.pixel_buffers
-            for kind, first, *_ in self.passes
-        ):
+        # A list of copies out of pixel buffers, and of what a texture held before one lands in it,
+        # fills textures from the CPU: it is counted apart from the batches of draws, and refused
+        # only by a refused fill.
+        copies_alone = all(kind == "copy" for kind, *_ in self.passes)
+        out_of_pixel_buffers = copies_alone and [
+            getattr(first, "surface_id", first) in self.gpu.pixel_buffers for _, first, *_ in self.passes
+        ]
+        if out_of_pixel_buffers and any(out_of_pixel_buffers):
             if self.gpu.refusing == "fill":
                 self.gpu.refusing = None
                 raise RuntimeError("the GPU refused the fill")
             if self.gpu.refusing == "fill past the budget":
                 self.gpu.refusing = None
                 raise FrameDroppedStandIn("the fill's frame has two frames on the GPU already")
-            for _, first, second, _ in self.passes:
-                self.gpu.copy_surface_to_surface(first.surface_id, second)
+            for (_, first, second, _), out_of_a_pixel_buffer in zip(self.passes, out_of_pixel_buffers):
+                if out_of_a_pixel_buffer:
+                    self.gpu.copy_surface_to_surface(first.surface_id, second)
+                    continue
+                assert "copy_src" in first.usage and "copy_dst" in second.usage
+                assert not first.closed and not second.closed
+                second.pixels[...] = first.pixels
             self.gpu.fills.append([second for _, _, second, _ in self.passes])
             return
         # As the engine, every copy is checked before anything is recorded: a refused one, or a
@@ -267,17 +274,6 @@ class PassListStandIn:
             else:
                 first.draw(**second)
         self.batches.append([kernel for kernel, _ in self.recorded])
-        self.batch_number = len(self.batches)
-        self.gpu_times_of_completed_batches = self.gpu.times_no_reply_carried
-        self.gpu.times_no_reply_carried = [
-            SimpleNamespace(
-                batch_number=self.batch_number,
-                gpu_time_of_each_pass=self.gpu_time_of_each_pass(
-                    [name or f"{kind} {index} of this batch" for index, (kind, _, _, name) in enumerate(self.passes)]
-                ),
-                gpu_execution_ms=self.GPU_EXECUTION_MS,
-            )
-        ]
         self.cpu_ms_through_the_submit = self.THROUGH_THE_SUBMIT_MS
         self.gpu_wait_ms = self.GPU_WAIT_MS
         self.building_ms = self.BUILDING_MS
@@ -302,10 +298,10 @@ class GpuStandIn:
         # `"copy"` for the next copy, `"batch"` for the next batch of draws, a pass list's or a
         # frame program's, or `"pool <format>"` for the next pool texture of that format.
         self.refusing: "str | None" = None
+        # Whether a frame is being drawn, while which the engine creates no kernel.
+        self.in_a_frame = False
         # Each batch of draws submitted, as the kernels it drew in order.
         self.batches: "list[list[Any]]" = []
-        # The GPU times of the latest batch, which the next batch's reply carries.
-        self.times_no_reply_carried: "list[SimpleNamespace]" = []
         # Each kernel asked for off the frame.
         self.requested: "list[RequestedKernelStandIn]" = []
         # Each frame program, by its name, as a node keeps one per name.
@@ -316,6 +312,11 @@ class GpuStandIn:
         self.pixel_buffers: "dict[str, TextureStandIn]" = {}
         # Each list filling textures from pixel buffers, as the textures it copied into.
         self.fills: "list[list[TextureStandIn]]" = []
+        self.compute_kernels: "list[RecordingComputeKernel]" = []
+        # Whether this GPU traces rays from a dispatch, as many do not.
+        self.traces_rays = False
+        # Each scene built for rays to be traced through.
+        self.traced_scenes: "list[TracedSceneStandIn]" = []
 
     def pass_list(self) -> "PassListStandIn":
         return PassListStandIn(self)
@@ -333,14 +334,36 @@ class GpuStandIn:
         return request
 
     def create_geometry_buffer(
-        self, data: bytes, usage: "list[str]", byte_size: "int | None" = None
+        self, data: "bytes | None", usage: "list[str]", byte_size: "int | None" = None
     ) -> GeometryBufferStandIn:
         if self.refusing == "geometry" or [self.refusing] == usage:
             self.refusing = None
             raise RuntimeError(f"the GPU refused a {usage[0]} geometry buffer")
-        buffer = GeometryBufferStandIn(data.ljust(byte_size or len(data), b"\0"), usage)
+        assert usage != ["storage"] and not {"storage", "index"} <= set(usage), "as the engine refuses them"
+        held = data or b""
+        buffer = GeometryBufferStandIn(held.ljust(byte_size or len(held), b"\0"), usage)
         self.buffers.append(buffer)
         return buffer
+
+    def create_compute_kernel(self, **arguments: Any) -> "RecordingComputeKernel":
+        if not self.traces_rays and "RayQuery" in arguments["source"]:
+            raise RuntimeError("the kernel needs RayQueryKHR, which this GPU does not have")
+        if self.in_a_frame:
+            raise RuntimeError("`create_compute_kernel` creates a kernel and can't run every frame")
+        kernel = RecordingComputeKernel(arguments)
+        self.compute_kernels.append(kernel)
+        return kernel
+
+    def build_scene_of_triangle_meshes(
+        self, vertices: Any, stride: int, meshes: "list[tuple[int, int]]", placed: bytes, *,
+        position_offset: int = 0, label: str = "", built_again: "Sequence[int]" = (),
+    ) -> TracedSceneStandIn:
+        assert "acceleration_structure_input" in vertices.usage, "rays are traced through a buffer made for it"
+        assert meshes and all(count >= 3 and count % 3 == 0 for _, count in meshes), "whole triangles"
+        if self.refusing == "traced scene":
+            raise RuntimeError("the GPU has no memory for the scene's structure")
+        self.traced_scenes.append(TracedSceneStandIn(vertices, meshes, placed, built_again))
+        return self.traced_scenes[-1]
 
     def copy_surface_to_surface(self, source_surface_id: str, destination: TextureStandIn) -> None:
         if self.refusing == "copy":
@@ -428,6 +451,28 @@ class GpuStandIn:
         return texture
 
 
+class TracedSceneStandIn:
+    """What rays are traced through, keeping the meshes it was built of and each placement."""
+
+    def __init__(self, vertices: Any, meshes: "list[tuple[int, int]]", placed: bytes, built_again: "Sequence[int]") -> None:
+        self.vertices, self.meshes, self.may_be_built_again = vertices, list(meshes), list(built_again)
+        # Each build of some of them again: the corners and each mesh with its first corner.
+        self.builds: "list[tuple[Any, list[tuple[int, int]]]]" = []
+        self.room = len(placed) // 56
+        self.placements = [placed]
+
+    def place(self, placed: bytes) -> None:
+        assert len(placed) // 56 <= self.room, "no more are placed than it was built with"
+        self.placements.append(placed)
+
+    def build_again(self, corners: Any, meshes: "list[tuple[int, int]]") -> None:
+        assert "acceleration_structure_input" in corners.usage and meshes
+        for mesh, first in meshes:
+            assert mesh in self.may_be_built_again, "a mesh the scene was built to build again"
+            assert 12 * (first + self.meshes[mesh][1]) <= corners.byte_size, "within its corners"
+        self.builds.append((corners, list(meshes)))
+
+
 class RecordingKernel:
     """A kernel that records each draw, and paints its color target with `painting` when one
     is given, as the GPU draws the pass."""
@@ -462,7 +507,7 @@ class RecordingKernel:
             # An image's copy draws the written image into its chain's first level, and the area
             # lights' table copy draws the written table into the texture it is read through.
             (target,) = arguments["color_targets"]
-            target.pixels[:] = copied.pixels
+            target.pixels[: copied.pixels.shape[0], : copied.pixels.shape[1]] = copied.pixels
             target.copied_from = copied.surface_id
         if self.painting is not None:
             (target,) = arguments["color_targets"]
@@ -488,6 +533,17 @@ class RequestedKernelStandIn:
         return self._kernel
 
 
+class RecordingComputeKernel:
+    """A compute kernel that records each dispatch."""
+
+    def __init__(self, arguments: "dict[str, Any]") -> None:
+        self.arguments = arguments
+        self.dispatches: "list[dict[str, Any]]" = []
+
+    def dispatch(self, **arguments: Any) -> None:
+        self.dispatches.append(arguments)
+
+
 class FullGpuStandIn:
     def __init__(self) -> None:
         self.kernels: "list[RecordingKernel]" = []
@@ -505,10 +561,21 @@ class ContextStandIn:
         self.not_ready: "list[str]" = []
         self.ready_reports = 0
         self.time = 0
+        self.tick: Any = None
         self.contents_reports: "list[Any]" = []
         self.timings: "list[tuple[str, float]]" = []
+        # The blocks timed by name, those under way when each finished, and what each value was reported as.
+        self.blocks: "list[tuple[str, tuple[str, ...]]]" = []
+        self.under_way: "list[str]" = []
+        self.values: "dict[str, list[float]]" = {}
         # A Scene Render's `scene_linear` picture, as each frame writes it.
         self.scene_linear = RecordingOutputPin()
+        # Its `video_mask` picture, likewise.
+        self.video_mask = RecordingOutputPin()
+        # Its `motion` picture, likewise.
+        self.motion = RecordingOutputPin()
+        # What it hands a node that blurs what is out of focus.
+        self.depth_in_focus, self.lens_blur = RecordingOutputPin(), RecordingOutputPin()
         # A project holding no project file, so its color config is OCIO's ACES studio config.
         self.project_directory = "/a/project/holding/no/project/file"
 
@@ -525,6 +592,35 @@ class ContextStandIn:
     def report_timing(self, name: str, milliseconds: float) -> None:
         self.timings.append((name, milliseconds))
 
+    @contextlib.contextmanager
+    def timed_block(self, name: str) -> "Iterator[None]":
+        """Keep the block, and its time as a timing too, as the graph shows it."""
+        self.under_way.append(name)
+        began = time.perf_counter()
+        try:
+            yield
+        finally:
+            assert self.under_way.pop() == name
+            self.blocks.append((name, tuple(self.under_way)))
+            self.timings.append((name, (time.perf_counter() - began) * 1000.0))
+
+    def report_a_value(self, name: object, value: float) -> None:
+        self.values.setdefault(str(name), []).append(value)
+
+    def keeping_its_blocks(self, function: "Callable[..., Any]") -> "Callable[..., Any]":
+        """`function`, its blocks and values kept here while it runs, as the helper process does."""
+
+        def kept(*arguments: Any) -> Any:
+            performance.install_helper_process_sink(self)
+            self.gpu_limited_access.in_a_frame = True
+            try:
+                return function(*arguments)
+            finally:
+                self.gpu_limited_access.in_a_frame = False
+                performance.install_helper_process_sink(None)
+
+        return kept
+
 
 class EditorViewInputs:
     """A Scene Render's view camera and pick, as Studio sets them live, and its editor view."""
@@ -536,6 +632,7 @@ class EditorViewInputs:
         self.height = ValueInput(36)
         self.pick_at = ValueInput(None)
         self.view_prim = ValueInput(None)
+        self.view_copy = ValueInput(None)
         self.editor_view = RecordingOutputPin()
 
 
@@ -544,51 +641,81 @@ def a_scene_render(
     width: "ValueInput | None" = None,
     editor: "EditorViewInputs | None" = None,
     cards: "ValueInput | None" = None,
+    material_pictures: "ValueInput | None" = None,
     face_points: "StatesArriving | None" = None,
+    camera: "ValueInput | None" = None,
     play_camera_time_samples: "ValueInput | None" = None,
     ambient_occlusion: "ValueInput | None" = None,
     reflections: "ValueInput | None" = None,
+    bounced_light: "ValueInput | None" = None,
+    ambient_occlusion_shader: "ValueInput | None" = None,
+    shadow_shader: "ValueInput | None" = None,
+    shadows: "ValueInput | None" = None,
     anti_aliasing: "ValueInput | None" = None,
-    bloom: "ValueInput | None" = None,
+    drawn_size: "ValueInput | None" = None,
+    shading_by_need: "ValueInput | None" = None,
     light_wrap: "ValueInput | None" = None,
+    haze: "ValueInput | None" = None,
+    haze_color: "ValueInput | None" = None,
+    focus_distance: "ValueInput | None" = None,
     shown_through_view: "ValueInput | None" = None,
-    record_each_frame: "ValueInput | None" = None,
+    traces_rays: bool = False,
 ) -> "tuple[Any, ContextStandIn, StatesArriving, RecordingOutputPin, RecordingOutputPin]":
     ctx, states, render, depth = ContextStandIn(), StatesArriving(), RecordingOutputPin(), RecordingOutputPin()
     editor = editor or EditorViewInputs()
+    ctx.gpu_limited_access.traces_rays = traces_rays
     each_frame = SceneRender.__wrapped__(
         scene=states,
         width=width or ValueInput(64),
         height=ValueInput(32),
         exposure=exposure if isinstance(exposure, ValueInput) else ValueInput(exposure),
+        camera=camera or ValueInput(""),
         play_camera_time_samples=play_camera_time_samples or ValueInput(False),
-        record_each_frame=record_each_frame or ValueInput(False),
         ambient_occlusion=ambient_occlusion or ValueInput(True),
         reflections=reflections or ValueInput(True),
+        # Off but where a test is of it, so a frame's passes are the ones each test names.
+        bounced_light=bounced_light or ValueInput(False),
+        ambient_occlusion_shader=ambient_occlusion_shader or ValueInput(""),
+        shadow_shader=shadow_shader or ValueInput(""),
+        shadows=shadows or ValueInput(True),
         # The finish and the light wrap are off unless a test turns them on, so a test of
         # another pass sees the color pass's light reach the tone map.
         anti_aliasing=anti_aliasing or ValueInput(False),
-        bloom=bloom or ValueInput(False),
-        bloom_strength=ValueInput(0.3),
-        bloom_threshold=ValueInput(1.0),
+        drawn_size=drawn_size or ValueInput(1.0),
+        shading_by_need=shading_by_need or ValueInput(False),
         light_wrap=light_wrap or ValueInput(0.0),
+        haze=haze or ValueInput(0.0),
+        haze_color=haze_color or ValueInput(Color(1.0, 1.0, 1.0)),
+        focus_distance=focus_distance or ValueInput(None),
         shown_on_display=ValueInput("sRGB - Display"),
         shown_through_view=shown_through_view or ValueInput("ACES 2.0 - SDR 100 nits (Rec.709)"),
         view_camera=editor.camera,
         view_field_of_view=editor.field_of_view,
         view_width=editor.width,
         view_height=editor.height,
+        surfaces_drawn_without=ValueInput("nothing"),
         pick_at=editor.pick_at,
         view_prim=editor.view_prim,
+        view_copy=editor.view_copy,
         cards=cards or ValueInput([]),
+        material_pictures=material_pictures or ValueInput([]),
         face_points=face_points or StatesArriving(),
         render=render,
         scene_linear=ctx.scene_linear,
+        video_mask=ctx.video_mask,
         depth=depth,
+        motion=ctx.motion,
+        depth_in_focus=ctx.depth_in_focus,
+        lens_blur=ctx.lens_blur,
         editor_view=editor.editor_view,
         ctx=ctx,
     )
-    return each_frame, ctx, states, render, depth
+    return ctx.keeping_its_blocks(each_frame), ctx, states, render, depth
+
+
+def driving(part: str, *drives: "tuple[str, float | tuple[float, ...]]", placement: Any = None) -> "tuple[AddedObject, ...]":
+    """What a Model node adds to the scene to drive `part`: its attributes, and where it is."""
+    return (AddedObject("Mover", "", placement, part=part, drives=tuple(("", *each) for each in drives)),)
 
 
 def the_room(tmp_path: Path) -> Path:
@@ -601,6 +728,12 @@ def kernel_labeled(ctx: ContextStandIn, label: str) -> RecordingKernel:
     """The kernel the node made under `label`."""
     (kernel,) = [kernel for kernel in ctx.gpu_full_access.kernels if kernel.arguments.get("label") == label]
     return kernel
+
+
+def matte_kernel(ctx: ContextStandIn) -> RecordingKernel:
+    """The kernel drawing the opaque surfaces of a scene, matte: the stand-in GPU builds no surface's
+    own shader, so every one of them waits."""
+    return kernel_labeled(ctx, "scene-render-matte")
 
 
 def uploaded(ctx: ContextStandIn, texture_format: str, width: int) -> "list[TextureStandIn]":

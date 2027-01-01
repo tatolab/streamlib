@@ -11,6 +11,8 @@ from collections.abc import Sequence
 from os import PathLike
 from typing import Any, ClassVar, final
 
+from .scene_state import AddedCamera, AddedLight, MaterialState
+
 # pyo3 builds this from what the module registers, so the stub carries it too.
 __all__ = [
     "BLEND_SHAPE_WEIGHT_NAMESPACE",
@@ -19,6 +21,13 @@ __all__ = [
     "SceneStage",
     "default_prim_of",
     "editable_material_inputs",
+    "first_visible_camera",
+    "gain_of_the_sound_at",
+    "gltf_animation_length",
+    "meshes_laid_out",
+    "sound_samples",
+    "sounds_of",
+    "time_and_length_units",
 ]
 
 #: The namespace of the attribute a blend shape's weight is read from and a wire drives:
@@ -61,6 +70,25 @@ class SceneStage:
         """The first and last time code the prim at `prim_path`'s transform holds a time
         sample at, through its own transform operations and its parents', or `None` where it
         is not time-sampled."""
+    def animation_span(self) -> tuple[float, float] | None:
+        """When the scene file's own animation starts and ends, in seconds on its time line, or
+        `None` for a file that animates nothing a renderer draws."""
+    def play(
+        self,
+        under: str,
+        but_not_under: list[str],
+        driven: "Sequence[tuple[str, str]]",
+        seconds: float,
+    ) -> None:
+        """Set each attribute the animation under the prim `under` moves to its value at
+        `seconds` on its file's time line, but not those of prims under `but_not_under` or in
+        `driven`, each `(prim, attribute)`, which a wire drives. `/` plays the scene file's
+        own."""
+    def attributes_played_under(self, under: str) -> list[tuple[str, str]]:
+        """Each `(prim, attribute)` the animation played under the prim `under` moves; empty
+        while none is."""
+    def stop_playing(self) -> None:
+        """Stop playing every animation, so what each moves composes from its file again."""
     def pose_of(
         self, prim_path: str
     ) -> (
@@ -82,10 +110,6 @@ class SceneStage:
     def bound_surface_of(self, prim_path: str) -> str | None:
         """The path of the Preview Surface shader the prim at `prim_path` is bound to, whose
         `inputs:` attributes its material inputs are, or `None` for a prim bound to none."""
-
-    def pose_part_set_by(self, prim_path: str, attribute: str) -> str | None:
-        """The part of the prim at `prim_path`'s pose, `"translate"`, `"rotate"` or `"scale"`,
-        that its `attribute` sets, or `None` where it sets none."""
 
     def pivot_and_axes_of(
         self, prim_path: str
@@ -120,6 +144,24 @@ class SceneStage:
         value and the file of the texture that feeds it. `None` for a prim bound to no Preview
         Surface."""
 
+    def materialx_source_of(self, material_path: str) -> "tuple[str, str | None] | None":
+        """The MaterialX document the material prim at `material_path` draws through, as
+        `(document, material name or None)`, or `None` for a prim that names none."""
+
+    def bound_material_of(self, prim_path: str) -> str | None:
+        """The path of the material the prim at `prim_path` is drawn with, or `None` for a prim
+        bound to none the stage holds."""
+
+    def given_materialx_values_of(self, material_path: str) -> "list[tuple[str, list[float]]]":
+        """Each value the material prim at `material_path` gives an input of its document, as
+        `(input, numbers)`, the input named by its node and its own name with `:` between them;
+        one number alone goes to every component of the input."""
+
+    def give_a_materialx_value(self, material_path: str, input: str, numbers: "Sequence[float]") -> None:
+        """Give `input` of the document the material prim at `material_path` draws through the
+        value `numbers`, one to four of them, in the override layer. Raises `ValueError` for a
+        prim that draws through no document."""
+
     def set_material_input(
         self, prim_path: str, input: str, value: float | tuple[float, float, float]
     ) -> None:
@@ -139,9 +181,9 @@ class SceneStage:
 
     def driven_value_of(
         self, prim_path: str, attribute: str
-    ) -> float | tuple[float, float, float] | list[float] | None:
+    ) -> float | tuple[float, ...] | list[float] | None:
         """The composed value of the prim at `prim_path`'s `attribute` as a wire drives it: a
-        number, `(r, g, b)`-like for a three-component attribute, a matrix as the transform's 16
+        number, a tuple for an attribute of several components, a matrix as the transform's 16
         numbers that drive it, or `None`."""
 
     def overrides_usda(self) -> str:
@@ -151,28 +193,49 @@ class SceneStage:
         """Replace the override layer with `overrides_usda` without reading the scene file again.
         Raises `ValueError` for a broken layer, and the stage keeps the one it had."""
     def replace_added(
-        self, objects: "list[tuple[str, str, tuple[float, ...] | None, bool, str | None, bool]]"
-    ) -> None:
+        self, objects: "list[tuple[str, str, tuple[float, ...] | None, bool, str | None, bool, str | None]]"
+    ) -> list[str]:
         """Replace the objects nodes down the scene wire added with `objects`, each `(name, shape
         file, placement as a `Transform`'s 16 numbers or `None`, visible, part or `None`,
-        instanced)`, an instanced one drawn as copies in draws of their own: each
+        instanced, material path or `None`)`, an instanced one drawn as copies in draws of their own,
+        and one with a material drawn with it in place of its own: each
         with no part a prim under `/Added` referencing its file, at the origin with no
         placement, and each naming a part the object already in the scene it drives instead,
         stronger than an edit, its placement kept with none. Raises `ValueError` for a shape
-        that does not open, or a part the scene defines no prim at or that an added object is."""
+        that does not open, or a part the scene defines no prim at or that an added object is.
+        Hands back the path of the prim of each object with no part, in order."""
 
-    def drawing_textures(self) -> DrawingTextures:
-        """What a renderer draws of the stage, laid out as the vertices and textures the Scene
-        Render node's shaders read. Raises `ValueError` for a scene with more to draw than a
-        Scene Render draws."""
+    def replace_added_lights(self, lights: "Sequence[AddedLight]") -> list[str]:
+        """Replace the lights Light nodes down the scene wire added with `lights`, each a prim
+        under `/AddedLights`. Raises `ValueError` for a kind that is not a light's or a number
+        that is not finite, and the stage keeps the lights it had. Hands back the path of each
+        light's prim, in order."""
+
+    def replace_added_cameras(self, cameras: "Sequence[AddedCamera]") -> list[str]:
+        """Replace the cameras Scene Camera nodes down the scene wire added with `cameras`, each a
+        prim under `/AddedCameras`. Raises `ValueError` for a number that is not finite or a field
+        of view past 180 degrees, and the stage keeps the cameras it had. Hands back the path of
+        each camera's prim, in order."""
+
+    def replace_added_materials(self, materials: "Sequence[MaterialState]") -> list[str]:
+        """Replace the materials Material nodes down the scene wire handed on with `materials`,
+        each a prim under `/AddedMaterials`. Raises `ValueError` for a file that is not there or
+        does not read, or a value no input takes, and the stage keeps the ones it had. Hands back
+        the path of each one's prim, in order."""
+
+    def drawing_textures(self, told_apart: list[str] = ...) -> DrawingTextures:
+        """What a renderer draws of the stage, laid out as Scene Render's shaders read it, the
+        materials drawn alike as one but those at the paths `told_apart`. Raises `ValueError` for a
+        scene with more to draw than a Scene Render draws."""
     def drawing_textures_with_moved_prims(
         self, earlier: DrawingTextures, driven: list[tuple[str, str]]
     ) -> DrawingTextures | None:
-        """`earlier`, this stage's last drawing, with each mesh at or under a prim whose
-        transform operation `driven` names, as `(prim, attribute)`, placed where it stands now,
-        without laying the stage out again. `None` where one of those attributes is not a
-        transform operation, or one of those prims holds something else a drawing reads, a
-        skeleton, or a mesh a move does not place alone, which only `drawing_textures` draws."""
+        """`earlier`, this stage's last drawing, with each mesh, light and camera at or under a prim
+        whose transform operation `driven` names, as `(prim, attribute)`, placed where it stands
+        now, and each mesh posed and weighed by the joints, the skeletons' animations and the blend
+        shapes it names, without laying the stage out again. `None` where one of those attributes
+        does something else, or one of those prims holds something else a drawing reads or a mesh a
+        move does not place alone, which only `drawing_textures` draws."""
 
 @final
 class DrawingTextures:
@@ -195,11 +258,15 @@ class DrawingTextures:
     FACE_GRID_CELLS: ClassVar[int]
     """How many cells a face's grid has along each side."""
     TEXELS_PER_MATERIAL_INPUT: ClassVar[int]
+    READ_AT_THE_FIRST_SET: ClassVar[float]
+    READ_AT_THE_SECOND_SET: ClassVar[float]
     TEXELS_PER_MATERIAL: ClassVar[int]
     TEXELS_PER_LIGHT: ClassVar[int]
     TEXELS_PER_BLEND_SHAPE_POINT: ClassVar[int]
     TEXELS_PER_SKINNED_POINT: ClassVar[int]
     TEXELS_PER_JOINT: ClassVar[int]
+    #: The most triangles a Scene Render draws.
+    MOST_TRIANGLES: ClassVar[int]
     #: The most images the shaders read: the length of the array of textures they declare.
     MOST_IMAGES: ClassVar[int]
 
@@ -222,24 +289,49 @@ class DrawingTextures:
         """Each object drawn as many copies, as `(prim path, first_corner, corner_count)`, its
         meshes' corners laid out together, in the order `replace_added` named them."""
     @property
+    def instanced_boxes(self) -> list[tuple[tuple[float, float, float], tuple[float, float, float]] | None]:
+        """The box each of `instanced` fills, as `bounds` gives one, or `None` for one of no corners."""
+    @property
+    def glowing_parts(self) -> bytes:
+        """Each part of a mesh that glows with one color, where it stands, as 16 little-endian
+        floats: its middle and the index of the instanced object it is of, or -1; `F` and `Q`'s zz;
+        its xx, xy, xz and yy; the light it sends and `Q`'s yz. Seen from the unit direction `v` its
+        front faces cover `(sqrt(v Q v) + v . F) / 2` of area."""
+    @property
+    def meshes_shown(self) -> "list[bytes]":
+        """Each mesh laid out, in order, as four arrays: its first corner, a `uint32`; whether a
+        draw of the scene shows it in its box alone, 0, anywhere, 1, or nowhere, 2, a byte; the
+        box's middle and half its widths, six `float64`; and the number of the pose its skin and
+        blend shapes hold it in, a `uint64`, 0 for a mesh with neither. Then each simpler mesh, four
+        `float64`: the first corner of the mesh it stands for, where its own corners are in
+        `vertex_of_each_corner` and how many, and how far off it lies, as a share of half the
+        diagonal of its box; those of one mesh after each other, the finest first."""
+    @property
     def see_through(self) -> list[tuple[int, int, tuple[float, float, float]]]:
         """Each see-through mesh's corners and where it stands, in the order they are laid out:
         `(first_corner, corner_count, (x, y, z))`, so a draw can lay them farthest first."""
     @property
-    def materialx_materials(
-        self,
-    ) -> "list[tuple[str, str, str | None, list[tuple[str, int]], list[tuple[int, int]]]]":
-        """Each material drawn through MaterialX, as `(material path, document, material name or
-        None, [(image file as the document names it, image index)], [(first corner, corner
-        count)])`, the corners those of every mesh bound to it."""
+    def materialx_materials(self) -> "list[dict[str, Any]]":
+        """Each material drawn through a MaterialX document, as `{"index", "path", "document",
+        "material", "images", "given", "opaque", "see_through", "copied"}`: `material` the document's
+        material by name, or `None` for its first; `images` each `(image file as the document names
+        it, image index)`; `given` the values the stage gives its document's inputs, as
+        `SceneStage.given_materialx_values_of` lists them; and its corners as
+        `preview_surface_materials` holds them."""
     @property
     def preview_surface_materials(self) -> "list[dict[str, Any]]":
-        """Each Preview Surface drawn through MaterialX's own `UsdPreviewSurface`, as `{"index",
-        "path", "inputs", "use_specular_workflow", "opacity_mode", "opacity_threshold", "opaque",
-        "see_through"}`: each input under its Preview Surface name as its value's numbers or its
-        texture read, `{"image", "channel", "scale", "bias", "srgb", "wrap"}`; `opaque` each
-        opaque mesh's `(first corner, corner count)` and `see_through` each see-through mesh's
-        `(first corner, corner count, (x, y, z))`."""
+        """Each Preview Surface and glTF file's material drawn, as `{"index", "path", "model",
+        "inputs", "opacity", "opacity_mode", "glass", "opaque", "see_through", "copied"}`, the meshes
+        bound to no material as one at index -1: `model` the MaterialX node it draws through,
+        `UsdPreviewSurface` or `gltf_pbr`; each input under that node's name for it as its value's
+        numbers or its texture read, `{"image", "channel", "scale", "bias", "srgb", "wrap",
+        "second_set", "placement"}`, `placement` `None` or how its coordinates are moved, `(across,
+        up, moved)`, a pair each;
+        `opacity` its number, or `None` where a texture feeds it; `glass` whether what is behind it
+        shows bent through it; `opaque` each opaque mesh's `(first corner, corner count)`,
+        `see_through` each see-through mesh's `(first corner, corner count, (x, y, z))`, and
+        `copied` each mesh of an instanced object, drawn once for each of its copies, as `(object,
+        first corner, corner count, whether it is see-through)`."""
     @property
     def records(self) -> bytes:
         """The records texture's texels, four little-endian floats each, row by row."""
@@ -249,7 +341,7 @@ class DrawingTextures:
     def deformations(self) -> bytes:
         """The deformations texture's texels, four little-endian floats each, row by row: every
         blend shape's offset of each point and of its normal, then every skinned point's joints and
-        their weights."""
+        their weights, then each corner's second texture coordinates, two corners a texel."""
     @property
     def deformation_rows(self) -> int: ...
     @property
@@ -262,7 +354,9 @@ class DrawingTextures:
     @property
     def first_light_texel(self) -> int: ...
     @property
-    def light_count(self) -> int: ...
+    def lights(self) -> "list[tuple[str, str]]":
+        """The path and kind of each light the records texture holds, by its index: `distant`,
+        `sphere`, `spot`, `rect`, `disk` or `dome`."""
     @property
     def stage_number(self) -> int:
         """A number no other opened stage has, the same for every drawing of one stage: an
@@ -272,12 +366,24 @@ class DrawingTextures:
     def image_paths(self) -> "list[str]":
         """The path of every image a material or a light reads, by the index its records
         name."""
+    @property
+    def images_read(self) -> "tuple[list[list[int]], list[int]]":
+        """The indices of the images each material's record names, by the material's index, then
+        those the lights' records name."""
+    @property
+    def images_of_the_shapes(self) -> "list[int]":
+        """The indices of the images saying what shape the surfaces are, their opacity and their
+        heights: all that a draw of their shadows reads."""
     def image(self, index: int) -> "tuple[int, int, str]":
         """Image `index` of `image_paths` as `(width, height, format)`, its format
         `rgba8_unorm` or `rgba16_float`. Raises `IndexError` for an index past the images."""
     def image_texels(self, index: int) -> bytes:
         """Image `index`'s texels, row by row from the top, in the format `image` names, a
         float's little-endian. Raises `IndexError` for an index past the images."""
+    @property
+    def vertex_of_each_corner(self) -> bytes:
+        """The vertex each corner is drawn as, a `uint32` each by the corner's index: the first
+        corner that holds all a draw reads of it. After them those of the simpler meshes."""
     @property
     def vertices_generation(self) -> int:
         """A number no other vertices have, the same as the drawing before's when this drawing
@@ -305,17 +411,27 @@ class DrawingTextures:
         """Every texture a material reads that could not be read or decoded, as
         `(path, reason)`."""
     @property
+    def left_out_of_instances(self) -> tuple[int, int]:
+        """The meshes inside the stage's instances that are not drawn, as the scene has more than
+        `MOST_TRIANGLES`, as `(meshes, triangles)`."""
+    @property
     def bounds(
         self,
     ) -> tuple[tuple[float, float, float], tuple[float, float, float]] | None:
         """The box the stage's meshes fill, as `(lowest, highest)`, or `None` for a stage with
         nothing to draw."""
+    @property
+    def mesh_spheres(self) -> bytes:
+        """Where each mesh the bounds take in stands, as four little-endian float32s: the middle
+        of its box in the stage's space, and half the box's diagonal."""
     def view(
         self,
         width: int,
         height: int,
         framed: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None,
         camera_world: Sequence[float] | None = None,
+        camera: str | None = None,
+        copies: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None,
     ) -> tuple[
         list[float], tuple[float, float, float], tuple[float, float, float], float, float, bool
     ]:
@@ -325,15 +441,24 @@ class DrawingTextures:
         draws between and whether it is orthographic. A stage without a camera is framed around
         `framed`, a `bounds` of an earlier drawing, or around its own bounds without one.
 
-        `camera_world`, a Transform's sixteen numbers row by row, places the stage's camera
-        there with the same lens, as it stands at another time code; a stage without a camera
-        ignores it."""
-    @property
-    def camera_path(self) -> str | None:
-        """The path of the camera the drawing looks through, or `None` for a stage without
-        one."""
+        `camera` is the path of the camera to look through, the stage's first for `None` and for
+        one the stage does not have. `camera_world`, a Transform's sixteen numbers row by row,
+        places it there with the same lens, as it stands at another time code; a stage without a
+        camera ignores it. `copies`, the box the copies of its instanced objects fill together,
+        is drawn whole too, as `bounds` leaves them out."""
+    def cameras(self, width: int, height: int) -> list[tuple[str, float, float, bool, float, float]]:
+        """Every camera of the stage, in prim order, as `(path, half_width, half_height,
+        orthographic, opening, focus_distance)`: half of what a picture `width` by `height` pixels shows through it, at a
+        distance of one from a perspective camera and at any from an orthographic one, how wide its
+        lens's opening is, 0 for one that focuses everything, and how far away what is in focus is,
+        both in scene units."""
     def editor_view(
-        self, width: int, height: int, camera: Sequence[float], field_of_view: float
+        self,
+        width: int,
+        height: int,
+        camera: Sequence[float],
+        field_of_view: float,
+        copies: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None,
     ) -> tuple[
         tuple[
             list[float], tuple[float, float, float], tuple[float, float, float], float, float, bool
@@ -346,11 +471,43 @@ class DrawingTextures:
         field of view is `field_of_view` degrees. Handed back as `(view, view_matrix,
         projection_matrix)`: `view` as `view` hands it back, and the two matrices as sixteen
         numbers row by row, each multiplying a column, that take a point from the stage's space
-        to the camera's and from there to Vulkan's clip space."""
+        to the camera's and from there to Vulkan's clip space. `copies` as `view` takes it."""
     def path_of_mesh(self, index: int) -> str | None:
         """The path of the mesh whose corners name `index`, as the pick pass draws `index + 1`;
         `None` for an index no mesh has."""
 
+
+def meshes_laid_out(
+    textures: DrawingTextures, named_before: "DrawingTextures | None" = None
+) -> "tuple[list[int], list[str]] | None":
+    """The first corner of each mesh `textures` lays out, in order, and the mesh's prim path: `None`
+    where `named_before`, the drawing those were last asked of, holds the same."""
+
+def sounds_of(stage: SceneStage) -> "list[dict[str, Any]]":
+    """Each sound of `stage`, its `SpatialAudio` prims that name a file, in prim order: its `path`,
+    `file`, whether it is `spatial`, `loops`, is played `from_the_stage_start` and
+    `stops_at_the_end_time`, its `start`, `end` and `media_offset` in seconds, its `gain`, whether
+    the `gain_changes` over time, and `full_volume_within`, in meters or `None`. Those under an
+    invisible or inactive prim, and those inside an instance, are left out."""
+
+def gain_of_the_sound_at(stage: SceneStage, path: str, time_code: float) -> float:
+    """How loud the sound at `path` of `stage` is played at `time_code`."""
+
+def first_visible_camera(stage: SceneStage) -> "str | None":
+    """The path of the first visible camera of `stage`, or `None` for a stage without one."""
+
+def time_and_length_units(stage: SceneStage) -> tuple[float, float]:
+    """How many time codes a second of the time line of `stage` holds, and how many meters one of
+    its units is."""
+
+def sound_samples(path: str) -> tuple[int, int, bytes]:
+    """The MP3 or WAV file at `path` as `(samples a second, channels, samples)`: the samples are
+    little-endian 32-bit floats, one of each channel after another. Raises `ValueError` for a file
+    that does not decode."""
+
+def gltf_animation_length(path: str) -> "float | None":
+    """How long the first animation of the glTF or GLB file at `path` is, in seconds, or `None`
+    for a file with none. Raises `ValueError` for a file that does not read."""
 
 def default_prim_of(path: str) -> "str | None":
     """The default prim the USD file at `path` names, which a Model adds of it, or `None` where

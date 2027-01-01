@@ -20,11 +20,7 @@ use super::texture::Texture;
 /// Holds the platform-specific command buffer by value (no Arc —
 /// command buffers are single-use, not shared).
 pub(crate) struct CommandBufferInner {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) inner: crate::vulkan::rhi::VulkanCommandBuffer,
-
-    #[cfg(target_os = "windows")]
-    pub(crate) inner: crate::windows::rhi::DX12CommandBuffer,
 
     /// Every texture a recorded command names, held until the submit: a
     /// pooled texture with no other holder may be freed.
@@ -36,7 +32,6 @@ pub(crate) struct CommandBufferInner {
 /// Command buffers batch GPU operations for submission.
 ///
 /// On Vulkan, this wraps VkCommandBuffer.
-/// On DX12, this wraps ID3D12CommandList.
 ///
 /// **Single-use.** Deliberately NOT `Clone` — `commit(self)` and
 /// `commit_and_wait(self)` consume the handle by value. The
@@ -54,8 +49,7 @@ pub struct CommandBuffer {
 // SAFETY: `handle` points at a `Box<CommandBufferInner>` that owns its
 // underlying platform-native command buffer. Send/Sync follow from the
 // platform-native command buffer's own contract (VkCommandBuffer is
-// Send; MTLCommandBuffer is Send via Apple's threading guarantees;
-// DX12 command lists are likewise).
+// Send).
 unsafe impl Send for CommandBuffer {}
 unsafe impl Sync for CommandBuffer {}
 
@@ -80,7 +74,6 @@ impl CommandBuffer {
             return;
         }
         let inner = self.host_inner_mut();
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             use crate::host_rhi::HostTextureExt;
             inner

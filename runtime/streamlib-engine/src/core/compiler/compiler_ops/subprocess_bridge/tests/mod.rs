@@ -3,7 +3,6 @@
 
 use super::*;
 use std::io::{BufReader, BufWriter, Write};
-use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
@@ -17,7 +16,8 @@ use crate::core::nodes::{
 
 use crate::core::compiler::compiler_ops::subprocess_escalate::{
     ESCALATE_OP_ANSWERED_BY_NOTHING, ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL,
-    ESCALATE_OP_BUILDING_A_GRAPHICS_KERNEL, WhatAHelperPlacedNodeReaches,
+    ESCALATE_OP_BUILDING_A_GRAPHICS_KERNEL, ESCALATE_OP_WAITING_FOR_ROOM_FOR_ANOTHER_FRAME,
+    WhatAHelperPlacedNodeReaches,
 };
 
 use crate::core::shared_native_services::{
@@ -176,13 +176,13 @@ mod incoming_frame_routing {
 }
 
 mod a_helper_that_stopped_reading_its_socket;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod frame_program_worker_tests;
+#[cfg(target_os = "linux")]
+mod graphics_kernels_built_logged;
 mod lifecycle_commands_to_one_subprocess;
 mod link_delivery_to_a_subprocess_past_its_setup_command;
 mod reader_and_escalate_workers;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use frame_program_worker_tests::{
     BridgeWithAFrameProgramChannel, FrameProgramWorkerUnderTest,
     LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER, a_stale_delta_of, the_helpers_side_of,
@@ -207,6 +207,14 @@ fn tear_the_bridge_down_and_join_its_threads(bridge: SubprocessBridge) {
     threads.tear_down_keeping_its_threads(bridge);
     let still_running =
         threads.join_each_thread_ending_within(A_TORN_DOWN_BRIDGES_THREADS_END_WITHIN);
+    assert_eq!(
+        threads.leave_each_kernel_build_outlasting(
+            A_TORN_DOWN_BRIDGES_THREADS_END_WITHIN,
+            &KernelBuildsLeftRunning::default(),
+        ),
+        0,
+        "a kernel build outlasted {A_TORN_DOWN_BRIDGES_THREADS_END_WITHIN:?}"
+    );
     assert!(
         still_running.is_empty(),
         "the bridge threads {still_running:?} did not end within \
@@ -243,7 +251,7 @@ fn log_frame_does_not_leak_to_lifecycle_channel() {
         return;
     };
 
-    let (parent_end, child_end) = UnixStream::pair().expect("socketpair");
+    let (parent_end, child_end) = HelperProcessStream::pair().expect("socketpair");
     let bridge = SubprocessBridge::new(
         parent_end,
         None,
@@ -298,7 +306,7 @@ fn lifecycle_frame_still_routes_to_lifecycle_channel() {
         return;
     };
 
-    let (parent_end, child_end) = UnixStream::pair().expect("socketpair");
+    let (parent_end, child_end) = HelperProcessStream::pair().expect("socketpair");
     let bridge = SubprocessBridge::new(
         parent_end,
         None,
@@ -337,8 +345,8 @@ fn the_native_escalate_socket_answers_escalates_and_refuses_everything_else() {
         return;
     };
 
-    let (parent_end, _child_end) = UnixStream::pair().expect("socketpair");
-    let (native_parent_end, native_child_end) = UnixStream::pair().expect("socketpair");
+    let (parent_end, _child_end) = HelperProcessStream::pair().expect("socketpair");
+    let (native_parent_end, native_child_end) = HelperProcessStream::pair().expect("socketpair");
     let bridge = SubprocessBridge::new(
         parent_end,
         Some(native_parent_end),
@@ -425,8 +433,8 @@ fn a_native_escalate_counts_among_the_requests_read_from_its_helper() {
         return;
     };
 
-    let (parent_end, _child_end) = UnixStream::pair().expect("socketpair");
-    let (native_parent_end, native_child_end) = UnixStream::pair().expect("socketpair");
+    let (parent_end, _child_end) = HelperProcessStream::pair().expect("socketpair");
+    let (native_parent_end, native_child_end) = HelperProcessStream::pair().expect("socketpair");
     let bytes_read_from_the_helper = Arc::new(BytesReadFromAHelperProcess::default());
     let bridge = SubprocessBridge::new(
         parent_end,
@@ -484,7 +492,7 @@ fn a_helper_waiting_on_a_service_lease_ends_in_time(test: &str, asked_to_stop: b
         })
         .expect("offer");
 
-    let (parent_end, child_end) = UnixStream::pair().expect("socketpair");
+    let (parent_end, child_end) = HelperProcessStream::pair().expect("socketpair");
     let bridge = SubprocessBridge::new(
         parent_end,
         None,
@@ -602,7 +610,7 @@ fn bridge_drop_releases_a_crashed_helpers_surface_share_registrations() {
     use std::collections::HashSet;
 
     use crate::core::context::SurfaceStore;
-    use crate::linux::surface_share::{SurfaceShareState, UnixSocketSurfaceService};
+    use crate::linux_and_windows_surface_share::{SurfaceShareService, SurfaceShareState};
 
     let Some(gpu) = gpu_or_skip(TEST) else {
         return;
@@ -612,7 +620,7 @@ fn bridge_drop_releases_a_crashed_helpers_surface_share_registrations() {
     let socket_dir =
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().expect("socket dir");
     let socket_path = socket_dir.path().join("bridge-teardown.sock");
-    let mut service = UnixSocketSurfaceService::new(state.clone(), socket_path.clone());
+    let mut service = SurfaceShareService::new(state.clone(), socket_path.clone());
     service.start().expect("service start");
 
     let runtime_id = "bridge-teardown-test-runtime";
@@ -634,7 +642,7 @@ fn bridge_drop_releases_a_crashed_helpers_surface_share_registrations() {
     };
 
     for cycle in 0..2 {
-        let (parent_end, child_end) = UnixStream::pair().expect("socketpair");
+        let (parent_end, child_end) = HelperProcessStream::pair().expect("socketpair");
         let bridge = SubprocessBridge::new(
             parent_end,
             None,

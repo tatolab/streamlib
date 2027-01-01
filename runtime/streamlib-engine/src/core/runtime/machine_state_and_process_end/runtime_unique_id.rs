@@ -140,7 +140,6 @@ impl From<RuntimeUniqueId> for String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::ffi::OsStrExt;
 
     fn refusal_of(pinned: &OsStr) -> String {
         RuntimeUniqueId::from_pinned(pinned)
@@ -191,7 +190,14 @@ mod tests {
     #[test]
     fn an_empty_or_non_utf8_pinned_id_is_refused() {
         assert!(refusal_of(OsStr::new("")).contains("empty"));
-        assert!(refusal_of(OsStr::from_bytes(b"id-\xff")).contains("not UTF-8"));
+        #[cfg(unix)]
+        let not_utf8 = <OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"id-\xff");
+        #[cfg(windows)]
+        let not_utf8 = &<std::ffi::OsString as std::os::windows::ffi::OsStringExt>::from_wide(&[
+            u16::from(b'i'),
+            0xd800,
+        ]);
+        assert!(refusal_of(not_utf8).contains("not UTF-8"));
     }
 
     #[test]

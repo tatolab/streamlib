@@ -1,6 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use rspirv_reflect::rspirv::dr::Operand;
+use rspirv_reflect::spirv::Capability;
+
 use super::*;
 
 pub(crate) fn shader_program(
@@ -63,7 +66,7 @@ pub(crate) fn shader_program_taking_values(
     .unwrap_or_else(|refusal| panic!("{function_name}: {refusal}"))
 }
 
-fn tint() -> ShaderNodeProgram {
+pub(crate) fn tint() -> ShaderNodeProgram {
     shader_program(
         "tint",
         "return float4(image.pixel.rgb * amount, image.pixel.a);",
@@ -81,7 +84,7 @@ fn invert() -> ShaderNodeProgram {
     )
 }
 
-fn blur() -> ShaderNodeProgram {
+pub(crate) fn blur() -> ShaderNodeProgram {
     shader_program(
         "blur",
         "return (image.sample(float2(0.25, 0.5)) + image.sample(float2(0.75, 0.5))) * 0.5;",
@@ -151,7 +154,7 @@ fn from_member(member_index: usize) -> ShaderNodeIslandMemberInput {
     ShaderNodeIslandMemberInput::ImageFromTheMember(member_index)
 }
 
-fn chain_of(programs: Vec<(&str, ShaderNodeProgram)>) -> ShaderNodeIslandProgram {
+pub(crate) fn chain_of(programs: Vec<(&str, ShaderNodeProgram)>) -> ShaderNodeIslandProgram {
     let members = programs
         .into_iter()
         .enumerate()
@@ -229,7 +232,12 @@ fn a_kernel_whose_member_reads_no_pixel_of_its_image_declares_no_binding_for_it(
     let entry_point = ShaderNodeIslandKernel::entry_point(0);
     let spirv = crate::core::rhi::SlangShaderSourceCompiler::new()
         .compile_or_reuse(
-            &kernels[0].compute_kernel_slang_source(&island, 0, &backings),
+            &kernels[0].compute_kernel_slang_source(
+                &island,
+                0,
+                &backings,
+                TextureFormat::Rgba8Unorm,
+            ),
             crate::core::rhi::ShaderCompilationTargetStage::Compute,
             &entry_point,
             &entry_point,
@@ -271,6 +279,31 @@ fn a_node_sampling_beyond_its_pixel_splits_the_chain_storing_what_it_reads() {
     assert_eq!(
         kernels[1].image_arguments,
         [ShaderNodeKernelImageArgument::StoredOutputOf(0)]
+    );
+}
+
+#[test]
+fn each_member_writes_the_kind_of_picture_its_first_image_is() {
+    let island = ShaderNodeIslandProgram::of_the_members(vec![
+        member("blur", blur(), vec![read_at("light")]),
+        member("invert", invert(), vec![from_member(0)]),
+        member("blend", blend(), vec![read_at("camera"), from_member(1)]),
+    ])
+    .unwrap();
+    let formats = island.output_format_of_each_member(|input_port| {
+        if input_port == "light" {
+            TextureFormat::Rgba16Float
+        } else {
+            TextureFormat::Rgba8Unorm
+        }
+    });
+    assert_eq!(
+        formats,
+        [
+            TextureFormat::Rgba16Float,
+            TextureFormat::Rgba16Float,
+            TextureFormat::Rgba8Unorm
+        ]
     );
 }
 
@@ -401,6 +434,7 @@ fn a_fused_kernel_declares_each_function_once_and_hands_each_member_the_pixel_be
         &island,
         0,
         &[ShaderNodeImageInputBacking::Rgba8PixelBuffer],
+        TextureFormat::Rgba8Unorm,
     );
     assert_eq!(source.matches("float4 tint(").count(), 1, "{source}");
     assert!(
@@ -449,6 +483,7 @@ fn a_color_and_a_vector_carry_one_push_constant_per_part_and_reach_the_shader_wh
         &island,
         0,
         &[ShaderNodeImageInputBacking::Rgba8PixelBuffer],
+        TextureFormat::Rgba8Unorm,
     );
     assert!(source.contains("    float number_0_3;\n"), "{source}");
     assert!(source.contains("    float number_1_1;\n"), "{source}");
@@ -487,8 +522,27 @@ fn an_island_reading_a_value_as_the_wrong_count_of_numbers_is_refused() {
     );
 }
 
+fn numbers_not_every_device_serves_a_shader_declares(spirv: &[u8]) -> Vec<Capability> {
+    rspirv_reflect::Reflection::new_from_spirv(spirv)
+        .unwrap()
+        .0
+        .capabilities
+        .iter()
+        .flat_map(|instruction| &instruction.operands)
+        .filter_map(|operand| match operand {
+            Operand::Capability(
+                capability @ (Capability::Float16
+                | Capability::Int16
+                | Capability::Float64
+                | Capability::Int64
+                | Capability::Int8),
+            ) => Some(*capability),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn every_kernel_compiles_for_every_backing_and_reflects_the_bindings_it_declares() {
     use crate::core::rhi::{
         ShaderCompilationTargetStage, SlangShaderSourceCompiler, derive_bindings_from_spirv,
@@ -524,7 +578,15 @@ fn every_kernel_compiles_for_every_backing_and_reflects_the_bindings_it_declares
         [vec!["tint"], vec!["blur", "blend"], vec!["tint_and_shift"]]
     );
     let compiler = SlangShaderSourceCompiler::new();
-    for backing in ShaderNodeImageInputBacking::EVERY_BACKING {
+    let every_backing_with_each_output_format = ShaderNodeImageInputBacking::EVERY_BACKING
+        .into_iter()
+        .flat_map(|backing| {
+            [
+                (backing, TextureFormat::Rgba8Unorm),
+                (backing, TextureFormat::Rgba16Float),
+            ]
+        });
+    for (backing, output_format) in every_backing_with_each_output_format {
         for (kernel_index, kernel) in kernels.iter().enumerate() {
             let backings: Vec<ShaderNodeImageInputBacking> = kernel
                 .image_arguments
@@ -532,19 +594,29 @@ fn every_kernel_compiles_for_every_backing_and_reflects_the_bindings_it_declares
                 .map(|argument| match argument {
                     ShaderNodeKernelImageArgument::ReadAt(_) => backing,
                     ShaderNodeKernelImageArgument::StoredOutputOf(_) => {
-                        ShaderNodeImageInputBacking::Rgba8PixelBuffer
+                        ShaderNodeImageInputBacking::SampledTexture
                     }
                 })
                 .collect();
             let entry_point = ShaderNodeIslandKernel::entry_point(kernel_index);
             let spirv = compiler
                 .compile_or_reuse(
-                    &kernel.compute_kernel_slang_source(&island, kernel_index, &backings),
+                    &kernel.compute_kernel_slang_source(
+                        &island,
+                        kernel_index,
+                        &backings,
+                        output_format,
+                    ),
                     ShaderCompilationTargetStage::Compute,
                     &entry_point,
                     &entry_point,
                 )
                 .unwrap_or_else(|refusal| panic!("{backing:?} kernel {kernel_index}: {refusal}"));
+            assert_eq!(
+                numbers_not_every_device_serves_a_shader_declares(&spirv),
+                [],
+                "{backing:?} kernel {kernel_index}"
+            );
             let (reflected, push_constant_byte_len) = derive_bindings_from_spirv(&spirv).unwrap();
             crate::core::rhi::reconcile_compute_binding_declarations(
                 &ShaderNodeIslandKernel::declared_bindings(&backings),

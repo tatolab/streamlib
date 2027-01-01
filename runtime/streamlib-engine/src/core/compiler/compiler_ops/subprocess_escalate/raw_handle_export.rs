@@ -5,17 +5,14 @@
 //! ordered against the GPU's use of it, as [`handle_order_a_raw_handle_export`]
 //! states.
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::graphics::wait_for_the_gpu_reads_of_a_pixel_buffer;
 use super::handle_lifecycle::EscalateHandleRegistry;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestOrderARawHandleExport;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseOk,
 };
 use crate::core::context::GpuContextLimitedAccess;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::error::Result;
 
 /// Order a raw-handle export before the helper hands the handle out: a raw
@@ -28,7 +25,6 @@ use crate::core::error::Result;
 ///   copied out of it has completed, and every later list of the helper
 ///   copying out of it is waited on before its reply, until the helper lets
 ///   go of the pixel buffer. Lists of other helpers are not ordered.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn handle_order_a_raw_handle_export(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
@@ -65,7 +61,6 @@ pub(super) fn handle_order_a_raw_handle_export(
 /// pixel buffer holds from its check of the note through the recording of its
 /// reads: each such list either sees the note and is waited on before its
 /// reply, or recorded its reads first, which the wait then waits for.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn order_a_pixel_buffers_raw_handle_export_after_every_copy_out_of_it(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
@@ -77,15 +72,4 @@ fn order_a_pixel_buffers_raw_handle_export_after_every_copy_out_of_it(
         helper_buffers.note_a_pixel_buffer_handed_out_as_a_raw_handle(surface_id);
     }
     wait_for_the_gpu_reads_of_a_pixel_buffer(sandbox, registry, surface_id)
-}
-
-/// No raw handle is handed out on this platform.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub(super) fn handle_order_a_raw_handle_export(
-    _sandbox: &GpuContextLimitedAccess,
-    _registry: &EscalateHandleRegistry,
-    request_id: String,
-    _request: EscalateRequestOrderARawHandleExport,
-) -> EscalateResponse {
-    super::escalate_op_unavailable_on_this_platform(request_id, "order_a_raw_handle_export")
 }

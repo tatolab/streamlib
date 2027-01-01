@@ -3,13 +3,13 @@
 
 """The loader is pointed at the wheel's driver additively, and only once.
 
-A stock Mac has no Vulkan driver, and neither has a Linux machine with no GPU
-driver installed, so the wheel carries one: MoltenVK on macOS, lavapipe on
-Linux. It must reach the loader without displacing a driver the user installed,
+A stock Mac has no Vulkan driver, and neither has a Linux or Windows machine
+with no GPU driver installed, so the wheel carries one: MoltenVK on macOS,
+lavapipe on Linux and Windows. It must reach the loader without displacing a driver the user installed,
 and without overriding a user who has chosen their drivers explicitly.
 
 The lend `cargo xtask build-runtime` lays out carries that driver beside
-`_engine` on macOS and Linux and nothing of it elsewhere; those tests read the
+`_engine`; those tests read the
 lend first on `PYTHONPATH` and fail when `tatolab.runtime` came from anywhere
 else.
 """
@@ -27,11 +27,11 @@ from tatolab.runtime._bundled_vulkan_driver import (
 )
 from test_wheel_portability import runtime_unit_lend_directory
 
-# What `scripts/stage_macos_bundled_vulkan_driver.sh` and
-# `scripts/stage_linux_bundled_vulkan_driver.sh` write, per platform.
+# What `cargo xtask build-runtime` stages, per platform.
 BUNDLED_VULKAN_DRIVER_FILE_NAMES_PER_PLATFORM = {
     "darwin": ("libvulkan.1.dylib", "libMoltenVK.dylib", "MoltenVK_icd.json"),
     "linux": ("libvulkan.so.1", "libvulkan_lvp.so", "lvp_icd.x86_64.json"),
+    "win32": ("vulkan-1.dll", "vulkan_lvp.dll", "lvp_icd.x86_64.json"),
 }
 
 
@@ -98,26 +98,19 @@ def lent_runtime_package_directory() -> Path:
 
 
 def test_the_bundled_manifest_is_the_one_the_platform_stages():
-    bundled_vulkan_driver_file_names = BUNDLED_VULKAN_DRIVER_FILE_NAMES_PER_PLATFORM.get(sys.platform)
-    if bundled_vulkan_driver_file_names is None:
-        pytest.skip(f"{sys.platform} stages no bundled Vulkan driver")
-
-    assert BUNDLED_ICD_MANIFEST_FILE_NAME in bundled_vulkan_driver_file_names
+    assert BUNDLED_ICD_MANIFEST_FILE_NAME in BUNDLED_VULKAN_DRIVER_FILE_NAMES_PER_PLATFORM[sys.platform]
 
 
-def test_the_lend_carries_the_platforms_driver_beside_the_engine_on_macos_and_linux_and_none_elsewhere(
+def test_the_lend_carries_the_platforms_driver_beside_the_engine(
     lent_runtime_package_directory: Path,
 ):
     bundled_vulkan_driver_directory = lent_runtime_package_directory / "_vulkan_driver"
-    bundled_vulkan_driver_file_names = BUNDLED_VULKAN_DRIVER_FILE_NAMES_PER_PLATFORM.get(sys.platform)
 
-    assert list(lent_runtime_package_directory.glob("_engine*.so")), lent_runtime_package_directory
-    if bundled_vulkan_driver_file_names is None:
-        assert not bundled_vulkan_driver_directory.exists(), bundled_vulkan_driver_directory
-        return
+    engine_file_name_pattern = "_engine*.pyd" if sys.platform == "win32" else "_engine*.so"
+    assert list(lent_runtime_package_directory.glob(engine_file_name_pattern)), lent_runtime_package_directory
     missing_driver_files = [
         driver_file_name
-        for driver_file_name in bundled_vulkan_driver_file_names
+        for driver_file_name in BUNDLED_VULKAN_DRIVER_FILE_NAMES_PER_PLATFORM[sys.platform]
         if not (bundled_vulkan_driver_directory / driver_file_name).is_file()
     ]
     assert missing_driver_files == [], bundled_vulkan_driver_directory

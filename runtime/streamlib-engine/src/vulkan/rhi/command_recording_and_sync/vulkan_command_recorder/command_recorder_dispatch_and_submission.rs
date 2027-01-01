@@ -3,6 +3,7 @@
 
 //! Compute dispatch, submission with timeline semaphores, and waiting for completion.
 
+use super::command_recorder_work_counts::WhatAPassWasGiven;
 use super::*;
 
 /// One offscreen pass checked against its kernel, for the recording that
@@ -31,7 +32,14 @@ impl RhiCommandRecorderInner {
     ) -> Result<()> {
         self.expect_recording("record_dispatch")?;
         self.keep_a_kernel_recorded(AKernelBeingRecorded::Compute(kernel));
-        kernel.record(self.command_buffer, group_x, group_y, group_z)
+        let counting_its_rays = self.count_the_rays_of_the_pass_being_counted(kernel);
+        kernel.record(
+            self.command_buffer,
+            counting_its_rays,
+            group_x,
+            group_y,
+            group_z,
+        )
     }
 
     /// Record one staged dispatch into the recorder's command buffer, through
@@ -47,9 +55,11 @@ impl RhiCommandRecorderInner {
     ) -> Result<()> {
         self.expect_recording("record_staged_dispatch")?;
         self.keep_a_kernel_recorded(AKernelBeingRecorded::Compute(dispatch.kernel()));
+        let counting_its_rays = self.count_the_rays_of_the_pass_being_counted(dispatch.kernel());
         dispatch.record_into_batch_descriptor_set(
             self.command_buffer,
             batch_descriptor_set,
+            counting_its_rays,
             group_x,
             group_y,
             group_z,
@@ -113,8 +123,21 @@ impl RhiCommandRecorderInner {
             .kernel
             .begin_the_rendering_scope_of(self.command_buffer, &first.checked, stores);
         for pass in passes {
-            pass.kernel
-                .record_the_draw_of(self.command_buffer, &pass.checked);
+            let counted_by_its_meshes = pass
+                .checked
+                .meshes()
+                .and_then(|meshes| self.count_a_draw_by_its_meshes(pass.checked.draws(), meshes));
+            let counted = if counted_by_its_meshes.is_some() {
+                None
+            } else {
+                self.begin_counting_a_pass(|| WhatAPassWasGiven::Draws(pass.checked.draws()))
+            };
+            pass.kernel.record_the_draw_of(
+                self.command_buffer,
+                &pass.checked,
+                counted_by_its_meshes.as_ref(),
+            );
+            self.end_counting_a_pass(counted);
             self.record_a_gpu_timestamp_mark();
         }
         first.kernel.end_the_rendering_scope(self.command_buffer);
@@ -124,7 +147,6 @@ impl RhiCommandRecorderInner {
     /// Submit with the given semaphore waits and signals. Mirrors
     /// [`Self::submit_inner`]'s recorder-state and fence bookkeeping so the
     /// next [`Self::begin`] waits correctly.
-    #[cfg(any(target_os = "linux", target_os = "macos", test))]
     pub(crate) fn submit_with_semaphores(
         &mut self,
         waits: &[vk::SemaphoreSubmitInfo],
@@ -138,7 +160,6 @@ impl RhiCommandRecorderInner {
     /// of `signals` once it has completed. Submitted to the compute queue, it
     /// waits for the submissions `used_before_by` names; the caller notes the
     /// list on every resource it uses once this answers.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[tracing::instrument(level = "trace", skip_all, fields(label = %self.label, signals = signals.len()))]
     pub(crate) fn submit_a_pass_list(
         &mut self,
@@ -181,6 +202,7 @@ impl RhiCommandRecorderInner {
                     &[submit],
                     self.completion_fence,
                     what_it_uses,
+                    self.how_a_recording_times_its_submission(),
                 )
                 .map_err(|e| {
                     Error::GpuError(format!(
@@ -218,7 +240,7 @@ impl RhiCommandRecorderInner {
     /// another process signals, since a submission's wait has no timeout.
     /// Each signal/wait value MUST be strictly greater than its timeline's
     /// current counter (Vulkan disallows monotonic regressions).
-    #[cfg(all(target_os = "linux", test))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), test))]
     #[tracing::instrument(level = "trace", skip(self, wait, signal), fields(label = %self.label))]
     pub(crate) fn submit_waiting_and_signaling_timeline(
         &mut self,
@@ -233,7 +255,6 @@ impl RhiCommandRecorderInner {
     /// runs, and signaling each `(timeline, signal_value)` of `signals` once
     /// it has completed. Each signal value MUST be strictly greater than its
     /// timeline's current counter and every value already submitted to it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[tracing::instrument(level = "trace", skip(self, wait, signals), fields(label = %self.label, signals = signals.len()))]
     pub(crate) fn submit_waiting_and_signaling_timelines(
         &mut self,
@@ -378,6 +399,7 @@ impl RhiCommandRecorderInner {
                     &[submit],
                     self.completion_fence,
                     WhatASubmissionUses::Unsaid,
+                    self.how_a_recording_times_its_submission(),
                 )
                 .map_err(|e| {
                     Error::GpuError(format!(
@@ -415,6 +437,7 @@ impl RhiCommandRecorderInner {
             *state = ended_as;
         }
         self.record_the_closing_gpu_timestamp();
+        self.close_the_work_counts();
         unsafe { self.device.end_command_buffer(self.command_buffer) }.map_err(|e| {
             Error::GpuError(format!(
                 "RhiCommandRecorder '{}': end_command_buffer: {e}",
@@ -434,6 +457,8 @@ impl RhiCommandRecorderInner {
         self.submission_in_flight = how;
         self.note_the_submission_on_the_kernels_it_recorded();
         self.note_the_submission_wrote_its_gpu_timestamps();
+        self.note_the_submission_counts_its_passes();
+        self.work_known.note_the_submission();
     }
 
     /// Wait out the latest submission, made with others' and signaling no

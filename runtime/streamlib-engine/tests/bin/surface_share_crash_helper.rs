@@ -19,7 +19,7 @@ use std::io::Write;
 use std::os::unix::io::RawFd;
 
 #[cfg(target_os = "linux")]
-use streamlib_surface_client::{connect_to_surface_share_socket, send_request_with_fds};
+use streamlib_surface_client::{connect_to_surface_share, send_request_with_fds};
 
 /// The socket this fixture is killed on is Linux-only, so off Linux the
 /// binary exists to keep the target compiling and nothing drives it.
@@ -52,7 +52,7 @@ fn main() {
     let runtime_id =
         std::env::var("STREAMLIB_RUNTIME_ID").expect("STREAMLIB_RUNTIME_ID must be set");
 
-    let stream = connect_to_surface_share_socket(&socket_path).expect("connect");
+    let stream = connect_to_surface_share(&socket_path).expect("connect");
     let send_fd = make_memfd_with(b"crash-helper-fixture-payload");
 
     let req = serde_json::json!({

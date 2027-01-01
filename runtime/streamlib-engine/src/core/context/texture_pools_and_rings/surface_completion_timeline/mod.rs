@@ -13,10 +13,10 @@ use std::time::Duration;
 
 use parking_lot::{Condvar, Mutex, MutexGuard};
 
+use crate::core::child_process_lifetime::the_process_is_the_child_or_runs_for_it;
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 use crate::vulkan::rhi::device::device_loss;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use values_reserved_for_later_writes::{
     HasAReservedWriteSubmitted, SurfaceCompletionReserved,
 };
@@ -53,8 +53,8 @@ pub(crate) struct SurfaceCompletionTimeline {
     /// waited on before its batch is answered.
     exported_as_a_raw_handle: AtomicBool,
     /// The process id of the helper the surface was handed to write, whose own
-    /// renderer signals the timeline one past the count it reads;
-    /// [`NO_HELPER_PROCESS`] until it is.
+    /// renderer signals the timeline one past the count it reads, except on
+    /// Windows, where it signals nothing; [`NO_HELPER_PROCESS`] until it is.
     helper_process_that_may_signal_it: AtomicU32,
     /// How many of the next signals with no write a test has the queue refuse.
     #[cfg(all(test, target_os = "linux"))]
@@ -117,13 +117,14 @@ impl SurfaceCompletionTimeline {
             .store(helper_process_id, Ordering::Release);
     }
 
-    /// Whether the surface was handed to the process `process_id` to write.
+    /// Whether the process `process_id` is the helper the surface was handed to
+    /// write or, on Windows, one running in that helper's job.
     pub(crate) fn the_process_may_signal_it(&self, process_id: u32) -> bool {
-        process_id != NO_HELPER_PROCESS
-            && self
-                .helper_process_that_may_signal_it
-                .load(Ordering::Acquire)
-                == process_id
+        let helper_process_id = self
+            .helper_process_that_may_signal_it
+            .load(Ordering::Acquire);
+        helper_process_id != NO_HELPER_PROCESS
+            && the_process_is_the_child_or_runs_for_it(process_id, helper_process_id)
     }
 
     /// Whether the surface was ever handed to a helper process to write, so
@@ -203,7 +204,6 @@ impl SurfaceCompletionTimeline {
 
     /// Block at most `longest_wait` until every write submitted so far has
     /// completed; refused by name past it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn wait_for_every_submitted_write_at_most(
         &self,
         longest_wait: Duration,

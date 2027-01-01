@@ -8,7 +8,8 @@ use schemars::{JsonSchema, SchemaGenerator};
 use serde::{Deserialize, Serialize};
 pub use streamlib_runtime_client_contract::local_api_wire_contract::NodeStateOnTheWire;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    InputValueComesFromOnTheWire, NodeTypeOfOneProjectSource, ProjectTransactionOnTheWire,
+    InputValueComesFromOnTheWire, LivePerformanceMeasuredOnTheWire, NodeTypeOfOneProjectSource,
+    PicturesFinishedOnTheWire, ProjectTransactionOnTheWire,
 };
 use uuid::Uuid;
 
@@ -152,9 +153,11 @@ pub enum GraphChangeKindOnTheWire {
     NodeStateChanged,
     /// The project started, its start was refused, or it ended.
     StartedOrEnded,
-    /// A node's dropped or refused bag counts, the raise its `process()` keeps, why it is not
-    /// ready, what it holds, or a link's state changed; sent at most once every 500 ms per
-    /// project, and the client reads the graph again.
+    /// The raise a node's `process()` keeps, why it is not ready, its health, what it holds, the
+    /// work it does in the background, what its outputs carry, or a link's state changed, or it
+    /// timed a step of a new name; sent at most once every 500 ms per project, and the client
+    /// reads the graph again. Drops and refused messages are not told by it: a wire's drops are in
+    /// `live_performance_measured`, and an output's refused messages in `graph`.
     DropsRaisesOrLinkStatesChanged,
     /// The connection missed changes, or the project was loaded again or unloaded, and the client
     /// reads the graph again.
@@ -180,7 +183,7 @@ pub struct GraphChanged;
 impl ControlNotification for GraphChanged {
     type Params = GraphChangedNotificationParams;
     const METHOD_NAME: &'static str = "graph_changed";
-    const ONE_LINE_DOC: &'static str = "A change in the live graph of an open project the connection subscribed to: an edit, a node's new state, a start or end of the project, new drops, raises or link states, or `missed`.";
+    const ONE_LINE_DOC: &'static str = "A change in the live graph of an open project the connection subscribed to: an edit, a node's new state, a start or end of the project, new raises, contents or link states, or `missed`.";
     const SUBSCRIBED_BY_METHOD_NAME: &'static str = "subscribe_graph_changes";
     const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
@@ -229,6 +232,40 @@ impl ControlNotification for InputValueChanged {
     ];
 }
 
+/// `live_performance_measured`: what an open project the connection subscribed to did in each
+/// second it was not sent yet.
+pub struct LivePerformanceMeasured;
+
+impl ControlNotification for LivePerformanceMeasured {
+    type Params = LivePerformanceMeasuredOnTheWire;
+    const METHOD_NAME: &'static str = "live_performance_measured";
+    const ONE_LINE_DOC: &'static str = "What an open project the connection subscribed to did in each second not sent before: the last minute at once, then one second as each ends.";
+    const SUBSCRIBED_BY_METHOD_NAME: &'static str = "subscribe_live_performance";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const EXPOSURES: &'static [ControlOperationExposure] = &[
+        ControlOperationExposure::Studio,
+        ControlOperationExposure::Public,
+    ];
+}
+
+/// `pictures_finished`: when a node of an open project the connection subscribed to finished each
+/// picture it was not sent yet.
+pub struct PicturesFinished;
+
+impl ControlNotification for PicturesFinished {
+    type Params = PicturesFinishedOnTheWire;
+    const METHOD_NAME: &'static str = "pictures_finished";
+    const ONE_LINE_DOC: &'static str = "When a node of an open project the connection subscribed to finished each picture not sent before: those of the last minute at once, then up to four times a second.";
+    const SUBSCRIBED_BY_METHOD_NAME: &'static str = "subscribe_finished_pictures";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const EXPOSURES: &'static [ControlOperationExposure] = &[
+        ControlOperationExposure::Studio,
+        ControlOperationExposure::Public,
+    ];
+}
+
 /// What happened to the project actions a connection follows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -258,6 +295,42 @@ impl ControlNotification for ProjectActionChanged {
     const ONE_LINE_DOC: &'static str =
         "A project action changed, which `describe_project_action` describes, or `missed`.";
     const SUBSCRIBED_BY_METHOD_NAME: &'static str = "subscribe_project_action_changes";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const EXPOSURES: &'static [ControlOperationExposure] = &[
+        ControlOperationExposure::Studio,
+        ControlOperationExposure::Public,
+    ];
+}
+
+/// What happened to the runtime's performance recordings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordingChangeKindOnTheWire {
+    /// The recording named by `recording_id` began, ended, changed or is gone, or the limits
+    /// changed when it names none.
+    Changed,
+    /// The connection missed changes.
+    Missed,
+}
+
+/// `recordings_changed`'s params.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RecordingsChangedNotificationParams {
+    /// What happened; on either the client calls `list_recordings` again.
+    pub change: RecordingChangeKindOnTheWire,
+    /// The recording that changed, by id, when `change` is `changed` and it is not the limits.
+    pub recording_id: Option<String>,
+}
+
+/// `recordings_changed`: a performance recording, or the limits they are held to, changed.
+pub struct RecordingsChanged;
+
+impl ControlNotification for RecordingsChanged {
+    type Params = RecordingsChangedNotificationParams;
+    const METHOD_NAME: &'static str = "recordings_changed";
+    const ONE_LINE_DOC: &'static str = "A performance recording began, ended, changed or was deleted, or the limits they are held to changed, which `list_recordings` lists, or `missed`.";
+    const SUBSCRIBED_BY_METHOD_NAME: &'static str = "subscribe_recording_changes";
     const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
     const EXPOSURES: &'static [ControlOperationExposure] = &[
@@ -309,8 +382,11 @@ pub const CONTROL_NOTIFICATIONS: &[ControlNotificationDeclaration] = &[
     ControlNotificationDeclaration::of::<ProjectChanged>(),
     ControlNotificationDeclaration::of::<GraphChanged>(),
     ControlNotificationDeclaration::of::<InputValueChanged>(),
+    ControlNotificationDeclaration::of::<LivePerformanceMeasured>(),
+    ControlNotificationDeclaration::of::<PicturesFinished>(),
     ControlNotificationDeclaration::of::<ProjectActionChanged>(),
     ControlNotificationDeclaration::of::<ProjectLogRecordsWritten>(),
+    ControlNotificationDeclaration::of::<RecordingsChanged>(),
 ];
 
 #[cfg(test)]

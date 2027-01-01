@@ -21,25 +21,47 @@
 //! A texel at index `i` of a float texture sits at column `i % DATA_TEXTURE_WIDTH`, row
 //! `i / DATA_TEXTURE_WIDTH`.
 
+mod deformations;
+mod displaced_surfaces;
 mod drawing_view;
 mod drawn_grid_kind;
 mod environment;
 mod face_grid;
+mod glow_a_light_stands_on;
+mod glowing_objects;
+mod images_read;
 mod laid_out_vertices;
 mod light_records;
+mod material_records;
 mod materialx_corners;
 mod moved_meshes;
+mod posed_meshes;
 mod preview_surface_corners;
+mod simpler_meshes;
+mod surface_corners;
+mod vertices_shared;
 
+pub use deformations::Deformations;
+pub(crate) use deformations::{
+    MOST_TEXELS_OF_DIVIDED_SECOND_COORDINATES, deformation_texel_count, deformation_texels_of,
+    divides_second_coordinates,
+};
+use glow_a_light_stands_on::{LightsOnGlows, glow_to_stand_on};
+pub use glowing_objects::GlowingPart;
+use glowing_objects::glowing_parts_of;
+pub use light_records::PlacedLight;
 pub use materialx_corners::MaterialXCorners;
 use materialx_corners::note_the_materialx_corners;
-pub use moved_meshes::PlacedRecord;
+pub use moved_meshes::{PlacedRecord, PrimsMoved, ShownWhere};
+use posed_meshes::{PoseHeld, joint_texels, weight_texels};
 pub use preview_surface_corners::PreviewSurfaceCorners;
 use preview_surface_corners::note_the_preview_surface_corners;
+use surface_corners::CornersDrawn;
+pub use surface_corners::{CopiedCorners, SurfaceCorners};
 
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use openusd::gf::{Mat4d, Range3d};
 
@@ -48,18 +70,28 @@ pub use environment::LaidOutEnvironment;
 use environment::laid_out_environment;
 pub use face_grid::FACE_GRID_CELLS;
 use face_grid::{CORNERS_PER_FACE, face_grid_count, face_grids};
+pub use images_read::ImagesRead;
 
+use displaced_surfaces::heights_moving;
 use drawn_grid_kind::DrawnGridKind;
 pub use drawn_grid_kind::{
     GRID_KIND_BACKGROUND, GRID_KIND_FACE, GRID_KIND_OCCLUDER, GRID_KIND_SURFACE,
 };
-use laid_out_vertices::GridCorners;
 pub use laid_out_vertices::Vertices;
+use laid_out_vertices::{GridCorners, extents_texel, mesh_corner_count};
+pub(crate) use laid_out_vertices::{
+    second_coordinate_texels_of, triangle_count, triangles_laid_out,
+};
 pub use light_records::TEXELS_PER_LIGHT;
+use light_records::light_named;
+use material_records::push_material_records;
+pub use material_records::{
+    READ_AT_THE_FIRST_SET, READ_AT_THE_SECOND_SET, TEXELS_PER_MATERIAL, TEXELS_PER_MATERIAL_INPUT,
+};
 
 use crate::scene_drawing::{
-    DrawnBackground, DrawnCamera, DrawnCard, DrawnMesh, DrawnTexture, MaterialInput, NORMAL,
-    OCCLUSION, OpacityMode, SceneDrawing, TextureChannel, TextureRead, TextureWrap, UpAxis,
+    DrawnBackground, DrawnCamera, DrawnCard, DrawnMesh, DrawnTexture, MaterialInput, SceneDrawing,
+    UpAxis,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -89,16 +121,21 @@ pub const FACES_TURNED_AWAY: f32 = 1.0;
 /// A corner's faces drawn: only a face turned toward the eye.
 pub const FACES_TURNED_TOWARD: f32 = 2.0;
 
-/// The most triangles a Scene Render draws, so its vertices stay under 300 MB.
-pub const MOST_TRIANGLES: usize = 2_000_000;
+/// The most triangles a Scene Render draws, so its vertices stay under 900 MB on the GPU.
+pub const MOST_TRIANGLES: usize = 4_000_000;
 
 /// How many texels a mesh takes in the records texture: four rows of its transform, three of
 /// the transform its normals take, its material, its display color, its blend shapes: their
 /// first texel in the deformations texture, the mesh's point count, how many it has and the
 /// first texel of their weights in the records texture; and its skin: the first texel of its
 /// points' joints in the deformations texture, how many joints it has and the first texel of
-/// their transforms in the records texture.
-pub const TEXELS_PER_MESH: usize = 11;
+/// their transforms in the records texture; and how wide the box of its corners is along each of
+/// its own axes, which says how much glass a ray through a clear one crosses; and the mip level its
+/// corners read their material's height map at plus one, 0 where no heights move them, whether
+/// its glow is told in `glowing_parts`, and, where its material reads a second set of texture
+/// coordinates, their first texel in the deformations texture plus one, 0 where it reads one set,
+/// and the first of its corners, which that texel starts with.
+pub const TEXELS_PER_MESH: usize = 13;
 
 /// How many texels one point of one blend shape takes in the deformations texture: its offset,
 /// then its normal's.
@@ -119,20 +156,10 @@ pub const TEXELS_PER_JOINT: usize = 3;
 /// float, which counts whole numbers exactly up to here.
 pub const MOST_DEFORMATION_TEXELS: usize = 1 << 24;
 
-/// How many texels one material input takes: its value, then the index of its texture in
-/// `images`, the texture's scale, its bias, and how it is read.
-pub const TEXELS_PER_MATERIAL_INPUT: usize = 5;
-
 /// The most images the shaders read: the length of the array of textures they declare. An image
-/// past it is read as white, as an image that cannot be read is.
-pub const MOST_IMAGES: usize = 256;
-
-/// The material inputs, in the order a material record holds them.
-pub const MATERIAL_INPUTS: usize = 7;
-
-/// How many texels a material takes in the records texture: its opacity threshold, then each
-/// input.
-pub const TEXELS_PER_MATERIAL: usize = 1 + MATERIAL_INPUTS * TEXELS_PER_MATERIAL_INPUT;
+/// past it is read as white, as an image that cannot be read is. The shaders declare the array
+/// twice, and a fragment stage on macOS takes 1,024 samplers in all.
+pub const MOST_IMAGES: usize = 448;
 
 /// The most rows a float texture may have: the longest side every GPU the runtime draws on
 /// takes, so a scene with more records than fit is refused rather than failing on the GPU.
@@ -163,72 +190,24 @@ impl FloatTexture {
     }
 }
 
-/// The deformations texture: every blend shape's offsets and every skinned point's joints and
-/// weights, with a number no other one has, the same as the drawing before's when it holds the
-/// same, so a reader that uploaded that one need not upload it again.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Deformations {
-    pub texture: FloatTexture,
-    pub generation: u64,
-    /// The geometry generation of the stage it was laid out from, which a drawing of the same
-    /// generation keeps it for without laying it out again.
-    geometry_generation: Option<u64>,
-}
-
-/// How many deformations textures have been laid out, which numbers the next.
-static DEFORMATIONS_LAID_OUT: AtomicU64 = AtomicU64::new(0);
-
-impl Deformations {
-    /// `texels`, laid out from a stage's geometry at `geometry_generation`, as a deformations
-    /// texture: `earlier` when it holds them.
-    fn of_or_kept(
-        texels: &[Texel],
-        geometry_generation: Option<u64>,
-        earlier: Option<Arc<Self>>,
-    ) -> Arc<Self> {
-        let texture = FloatTexture::of(texels);
-        match earlier {
-            Some(earlier) if earlier.texture == texture => earlier,
-            _ => Arc::new(Self {
-                texture,
-                generation: DEFORMATIONS_LAID_OUT.fetch_add(1, Ordering::Relaxed),
-                geometry_generation,
-            }),
-        }
-    }
+/// Whether `mesh` is laid out after the rest, over what is behind it. A mesh drawn as copies is
+/// drawn in its own draw, in the order it is laid out, so it is never laid out as one.
+fn is_see_through(drawing: &SceneDrawing, mesh: &DrawnMesh) -> bool {
+    drawing.instanced_object_of(&mesh.path).is_none() && blends_over_what_is_behind(drawing, mesh)
 }
 
 /// Whether `mesh`'s material blends a partly transparent surface over what is behind it: one
-/// with no opacity threshold whose opacity is under 1 or read from a texture. A mesh drawn as
-/// copies is drawn in its own draw, in the order it is laid out, so it is never laid out as one.
-fn is_see_through(drawing: &SceneDrawing, mesh: &DrawnMesh) -> bool {
-    drawing.instanced_object_of(&mesh.path).is_none()
-        && mesh
-            .material
-            .and_then(|index| drawing.materials.get(index))
-            .is_some_and(|material| {
-                material.opacity_threshold <= 0.0
-                    && match material.opacity {
-                        MaterialInput::Value(opacity) => opacity < 1.0,
-                        MaterialInput::Texture(_) => true,
-                    }
-            })
-}
-
-/// How many texels `drawing`'s meshes' blend shapes and skins take in the deformations
-/// texture.
-fn deformation_texel_count(drawing: &SceneDrawing) -> usize {
-    drawing
-        .meshes
-        .iter()
-        .map(|mesh| {
-            mesh.blend_shapes.as_ref().map_or(0, |shapes| {
-                shapes.offsets.len() * TEXELS_PER_BLEND_SHAPE_POINT
-            }) + mesh.skin.as_ref().map_or(0, |skin| {
-                skin.joint_indices.len() * TEXELS_PER_SKINNED_POINT
-            })
+/// with no opacity threshold whose opacity is under 1 or read from a texture.
+fn blends_over_what_is_behind(drawing: &SceneDrawing, mesh: &DrawnMesh) -> bool {
+    mesh.material
+        .and_then(|index| drawing.materials.get(index))
+        .is_some_and(|material| {
+            material.opacity_threshold <= 0.0
+                && match material.opacity {
+                    MaterialInput::Value(opacity) => opacity < 1.0,
+                    MaterialInput::Texture(_) => true,
+                }
         })
-        .sum()
 }
 
 /// How many texels `drawing`'s meshes' blend shape weights and joint transforms take in the
@@ -270,30 +249,43 @@ pub struct DrawingTextures {
     /// How many corners the vertices hold.
     pub corner_count: usize,
     pub records: FloatTexture,
-    /// Every blend shape's offsets and every skinned point's joints and weights, shared with the
-    /// drawing before it when that held the same.
+    /// Every blend shape's offsets, every skinned point's joints and weights and the second texture
+    /// coordinates, shared with the drawing before it when that held the same.
     pub deformations: Arc<Deformations>,
     /// The index of the first material's first texel in the records texture.
     pub first_material_texel: usize,
     /// The index of the first light's first texel in the records texture.
     pub first_light_texel: usize,
-    /// How many lights the records texture holds.
-    pub light_count: usize,
+    /// The prim path and the kind of each light the records texture holds, by its index.
+    pub lights: Vec<(String, &'static str)>,
     /// Every texture a material or a light reads, by the index its records name, each uploaded
     /// at its own resolution; its texels are shared with the stage's decoded textures.
-    pub images: Vec<DrawnTexture>,
+    pub images: Arc<Vec<DrawnTexture>>,
+    /// Which of `images` each material's and the lights' records name.
+    pub images_read: ImagesRead,
     /// The box the meshes fill in the stage's space, or `None` for a stage with no meshes.
     pub bounds: Option<Range3d>,
-    /// Where each mesh record's grid stands, by its index, as `with_meshes_moved` places it.
+    /// Each part of a mesh that glows, whose light the bounce works out from it while no light
+    /// stands on the mesh.
+    pub glowing_parts: Arc<Vec<GlowingPart>>,
+    /// The glowing meshes its lights stand on.
+    pub lights_on_glows: LightsOnGlows,
+    /// Where each mesh record's grid stands, by its index, as `with_prims_moved` places it.
     pub placed_records: Vec<PlacedRecord>,
+    /// Where each light the records texture holds stands, by its index in `lights`.
+    pub placed_lights: Vec<PlacedLight>,
     /// The box the camera cards reach in the stage's space, which `bounds` takes in.
     pub reached_by_the_cards: Range3d,
-    /// The camera the stage holds, which the view looks through, if it holds one.
-    pub camera: Option<DrawnCamera>,
+    /// The cameras the stage holds, one of which the view looks through.
+    pub cameras: Vec<DrawnCamera>,
+    /// Whether the stage holds a face anchor, which the first camera places.
+    pub holds_a_face_anchor: bool,
     pub up_axis: UpAxis,
     /// The prim path of every mesh by the index its corners name, as an editor names the one a
     /// pick pass drew; a camera card and its shadow name the card.
-    pub mesh_paths: Vec<String>,
+    pub mesh_paths: Arc<Vec<String>>,
+    /// The instance each mesh inside one is placed by, by the mesh's path.
+    pub instance_of_mesh: Arc<HashMap<String, String>>,
     /// The prim path of every camera card, then every camera background, by its number less one,
     /// as its mesh record names it.
     pub card_paths: Vec<String>,
@@ -306,11 +298,11 @@ pub struct DrawingTextures {
     pub instanced: Vec<(String, Range<usize>)>,
     /// The image a dome light lights the scene from, if one has a readable image.
     pub environment: Option<LaidOutEnvironment>,
-    /// Each material drawn through MaterialX and the corners of the meshes bound to it, in the
-    /// order the materials are listed.
+    /// Each material drawn through a MaterialX document of its own and the corners of the meshes
+    /// bound to it, in the order the materials are listed.
     pub materialx_corners: Vec<MaterialXCorners>,
     /// Each Preview Surface translated to MaterialX and the corners of the meshes bound to it,
-    /// in the order the materials are listed.
+    /// in the order the materials are listed, after those of the meshes bound to no material.
     pub preview_surface_corners: Vec<PreviewSurfaceCorners>,
 }
 
@@ -366,8 +358,6 @@ fn flag(on: bool) -> f32 {
     f32::from(u8::from(on))
 }
 
-/// The transform a mesh's normals take under `world`: the inverse transpose of its rotation
-/// and scale, as rows, so a normal `n` lands at `n * N` as a point does.
 /// The texels a mesh record opens with: the rows of `world`, then the rows of its normal
 /// transform, each with what `after_the_normal_rows` sets after its three numbers.
 fn transform_texels(world: &Mat4d, after_the_normal_rows: [f32; 3]) -> [Texel; TRANSFORM_TEXELS] {
@@ -384,73 +374,12 @@ fn transform_texels(world: &Mat4d, after_the_normal_rows: [f32; 3]) -> [Texel; T
 /// How many texels of a mesh record `transform_texels` writes.
 const TRANSFORM_TEXELS: usize = 7;
 
+/// The transform a mesh's normals take under `world`: the inverse transpose of its rotation
+/// and scale, as rows, so a normal `n` lands at `n * N` as a point does.
 fn normal_transform(world: &Mat4d) -> [[f64; 3]; 3] {
-    let inverse = world.inverse().unwrap_or(Mat4d::IDENTITY);
+    let inverse = world.inverse_above(0.0).unwrap_or(Mat4d::IDENTITY);
     // Row `r` of the transpose of the inverse is column `r` of the inverse.
     std::array::from_fn(|row| std::array::from_fn(|column| inverse[(column, row)]))
-}
-
-/// A material input's value texel, its fourth float saying whether a texture feeds it, and
-/// the texture read that feeds it, if one does.
-fn input_texel<T: Copy>(
-    input: &MaterialInput<T>,
-    as_rgb: impl Fn(T) -> [f32; 3],
-) -> (Texel, Option<&TextureRead>) {
-    match input {
-        MaterialInput::Value(value) => {
-            let [r, g, b] = as_rgb(*value);
-            ([r, g, b, 0.0], None)
-        }
-        MaterialInput::Texture(read) => ([0.0, 0.0, 0.0, 1.0], Some(read)),
-    }
-}
-
-/// The value texel of an input only a texture can feed, `default` when none does, and that
-/// texture's read.
-fn optional_texture_texel(
-    default: [f32; 3],
-    read: Option<&TextureRead>,
-) -> (Texel, Option<&TextureRead>) {
-    let [r, g, b] = default;
-    ([r, g, b, flag(read.is_some())], read)
-}
-
-fn channel_number(channel: TextureChannel) -> f32 {
-    match channel {
-        TextureChannel::Rgb => 0.0,
-        TextureChannel::R => 1.0,
-        TextureChannel::G => 2.0,
-        TextureChannel::B => 3.0,
-        TextureChannel::A => 4.0,
-    }
-}
-
-fn wrap_number(wrap: TextureWrap) -> f32 {
-    match wrap {
-        TextureWrap::Repeat => 0.0,
-        TextureWrap::Clamp => 1.0,
-        TextureWrap::Mirror => 2.0,
-        TextureWrap::Black => 3.0,
-    }
-}
-
-/// The four texels after a material input's value: the index of its texture in `images`, its
-/// scale, its bias and how it is read, all zero for an input no texture feeds.
-fn texture_read_texels(read: Option<&TextureRead>) -> [Texel; 4] {
-    let Some(read) = read else {
-        return [[0.0; 4]; 4];
-    };
-    [
-        [read.texture as f32, 0.0, 0.0, 0.0],
-        read.scale,
-        read.bias,
-        [
-            channel_number(read.channel),
-            flag(read.srgb),
-            wrap_number(read.wrap[0]),
-            wrap_number(read.wrap[1]),
-        ],
-    ]
 }
 
 /// How many cells a camera card's grid has along each side, so its depth picture bends it
@@ -524,10 +453,7 @@ fn corner_count(drawing: &SceneDrawing) -> usize {
     drawing
         .meshes
         .iter()
-        .map(|mesh| {
-            mesh.positions.len()
-                * faces_drawn(mesh, DrawnGridKind::Mesh, is_see_through(drawing, mesh)).len()
-        })
+        .map(|mesh| mesh_corner_count(drawing, mesh))
         .chain(
             drawing
                 .occluders
@@ -549,10 +475,12 @@ fn background_quad(background: &DrawnBackground) -> DrawnMesh {
         positions: BACKGROUND_CORNERS.map(|[u, v]| [u, v, 0.0]).to_vec().into(),
         normals: vec![[0.0, 0.0, 1.0]; CORNERS_PER_BACKGROUND].into(),
         texture_coordinates: BACKGROUND_CORNERS.to_vec().into(),
+        second_texture_coordinates: None,
         tangents: flat_grid_tangents(CORNERS_PER_BACKGROUND),
         material: None,
         display_color: [1.0; 3],
         double_sided: true,
+        part: 0,
         corner_points: Vec::new().into(),
         blend_shapes: None,
         skin: None,
@@ -615,10 +543,12 @@ fn card_grid(card: &DrawnCard, up_axis: UpAxis) -> DrawnMesh {
         tangents: flat_grid_tangents(positions.len()),
         positions: positions.into(),
         texture_coordinates: texture_coordinates.into(),
+        second_texture_coordinates: None,
         material: None,
         // The record's color, which a card's video is multiplied by.
         display_color: card.video_gain,
         double_sided: true,
+        part: 0,
         corner_points: Vec::new().into(),
         blend_shapes: None,
         skin: None,
@@ -634,7 +564,7 @@ impl DrawingTextures {
         most_triangles: usize,
         longest: usize,
     ) -> Result<(), SceneRefusal> {
-        let triangles = corner_count(drawing) / 3;
+        let triangles = triangle_count(drawing);
         if triangles > most_triangles {
             return Err(SceneRefusal::TooLargeToDraw {
                 triangles,
@@ -673,16 +603,6 @@ impl DrawingTextures {
             deformations: earlier_deformations,
             vertices: earlier_vertices,
         } = earlier;
-        let kept_deformations = earlier_deformations.clone().filter(|earlier| {
-            drawing.geometry_generation.is_some()
-                && earlier.geometry_generation == drawing.geometry_generation
-        });
-        // The deformations' texels, laid out only where the earlier ones are not kept, and how
-        // many there are.
-        let mut deformations: Vec<Texel> = match kept_deformations {
-            Some(_) => Vec::new(),
-            None => Vec::with_capacity(deformation_texel_count(drawing)),
-        };
         // Each mesh's blend shape weights and joint transforms, and the record texel that names
         // where they land once the lights are laid out.
         let mut weights_of_each_mesh: Vec<(usize, &[f32])> = Vec::new();
@@ -745,11 +665,43 @@ impl DrawingTextures {
                     },
                 ))
                 .collect();
+        let is_drawn_see_through = |&at: &usize| {
+            let (mesh, grid_kind) = &in_stage_order[at];
+            grid_kind.is_drawn_see_through(is_see_through(drawing, mesh))
+        };
+        let (last, first): (Vec<usize>, Vec<usize>) =
+            (0..in_stage_order.len()).partition(is_drawn_see_through);
+        let first_see_through = first.len();
+        let in_drawn_order: Vec<usize> = first.into_iter().chain(last).collect();
+        let grids: Vec<_> = in_drawn_order
+            .iter()
+            .map(|&at| &in_stage_order[at])
+            .collect();
+        let vertices = Vertices::of_or_kept(drawing, &grids, first_see_through, earlier_vertices);
+        let kept_deformations = earlier_deformations
+            .clone()
+            .filter(|earlier| earlier.is_laid_out_from(drawing, &vertices.second_coordinates));
+        // The deformations' texels, laid out only where the earlier ones are not kept, and how
+        // many there are.
+        let mut deformations: Vec<Texel> = match kept_deformations {
+            Some(_) => Vec::new(),
+            None => Vec::with_capacity(deformation_texel_count(drawing)),
+        };
         // Where each grid's blend shapes and skin start in the deformations texture, laid out
         // in stage order, so a change of the order they are drawn in keeps the layout.
         let mut deformations_at: Vec<[usize; 2]> = Vec::with_capacity(in_stage_order.len());
         let mut deformation_texels = 0;
+        let mut mesh_before: Option<&str> = None;
         for (mesh, _) in &in_stage_order {
+            // The parts a mesh is drawn in follow each other and share its deformations.
+            if mesh.part > 0
+                && mesh_before == Some(mesh.path.as_str())
+                && let Some(&shared) = deformations_at.last()
+            {
+                deformations_at.push(shared);
+                continue;
+            }
+            mesh_before = Some(&mesh.path);
             let blend_shapes_at = deformation_texels;
             if let Some(shapes) = &mesh.blend_shapes {
                 deformation_texels += shapes.offsets.len() * TEXELS_PER_BLEND_SHAPE_POINT;
@@ -778,18 +730,15 @@ impl DrawingTextures {
             }
             deformations_at.push([blend_shapes_at, skin_at]);
         }
-        let is_drawn_see_through = |(mesh, grid_kind): &(&DrawnMesh, DrawnGridKind)| {
-            grid_kind.is_drawn_see_through(is_see_through(drawing, mesh))
-        };
-        let (last, first): (Vec<_>, Vec<_>) = in_stage_order
+        let first_second_coordinates = deformation_texels;
+        if kept_deformations.is_none() {
+            deformations.extend(&*vertices.second_coordinates);
+        }
+        let drawn = in_drawn_order
             .iter()
-            .zip(deformations_at)
-            .partition(|(grid, _)| is_drawn_see_through(grid));
-        let first_see_through = first.len();
-        let drawn: Vec<_> = first.into_iter().chain(last).collect();
-        let grids: Vec<_> = drawn.iter().map(|(grid, _)| *grid).collect();
-        let vertices = Vertices::of_or_kept(drawing, &grids, first_see_through, earlier_vertices);
+            .map(|&at| (&in_stage_order[at], deformations_at[at]));
         let mut mesh_paths = Vec::with_capacity(mesh_record_count(drawing));
+        let mut glowing_parts = Vec::new();
         let mut placed_records = Vec::with_capacity(mesh_record_count(drawing));
         let mut see_through_corners = Vec::new();
         let mut materialx_corners = std::collections::BTreeMap::new();
@@ -797,21 +746,47 @@ impl DrawingTextures {
         let mut card_shadow_casters: Option<Range<usize>> = None;
         let mut instanced_corners: Vec<Option<Range<usize>>> = vec![None; drawing.instanced.len()];
         for (mesh_index, ((&(mesh, grid_kind), [blend_shapes_at, skin_at]), grid_corners)) in
-            drawn.into_iter().zip(&vertices.grids).enumerate()
+            drawn.zip(&vertices.grids).enumerate()
         {
             let see_through = mesh_index >= first_see_through;
             let GridCorners {
                 corners,
                 local_bounds,
+                posed,
+                thickness_within,
+                displacement,
+                second_coordinates_at,
             } = grid_corners;
+            let heights = heights_moving(drawing, mesh, grid_kind);
+            let glows_in = glowing_parts_of(drawing, mesh, grid_kind, mesh_index);
             let mut placed = PlacedRecord {
                 world: mesh.world,
                 local_bounds: *local_bounds,
+                pose: 0,
                 framed: grid_kind.is_framed(),
-                moves_with_its_prim: matches!(grid_kind, DrawnGridKind::Mesh)
-                    && mesh.skin.is_none(),
+                heights_reach: displacement
+                    .and(heights)
+                    .map_or(0.0, |heights| heights.reach(&drawing.textures)),
+                has_heights: heights.is_some(),
+                moves_with_its_prim: matches!(grid_kind, DrawnGridKind::Mesh),
+                shown: match grid_kind {
+                    DrawnGridKind::Mesh => ShownWhere::InItsBox,
+                    DrawnGridKind::Instanced { .. } => ShownWhere::Nowhere,
+                    _ => ShownWhere::Anywhere,
+                },
                 see_through: None,
+                glow: matches!(
+                    grid_kind,
+                    DrawnGridKind::Mesh | DrawnGridKind::Instanced { .. }
+                )
+                .then(|| glow_to_stand_on(drawing, mesh, !glows_in.is_empty()))
+                .flatten(),
             };
+            if let Some(posed) = posed {
+                let held = PoseHeld::by(mesh);
+                placed.local_bounds = posed.bounds(local_bounds, &held);
+                placed.pose = held.number();
+            }
             bounds = bounds.union(placed.framed_bounds());
             if matches!(grid_kind, DrawnGridKind::Shadow { .. }) {
                 join(&mut card_shadow_casters, corners);
@@ -824,17 +799,33 @@ impl DrawingTextures {
                 corner_count: corners.len(),
                 middle: placed.middle(),
             });
-            if matches!(grid_kind, DrawnGridKind::Mesh) {
-                if see_through_mesh.is_none() {
-                    note_the_materialx_corners(&mut materialx_corners, drawing, mesh, corners);
+            let shaded = match grid_kind {
+                DrawnGridKind::Mesh => Some(match &see_through_mesh {
+                    Some(mesh) => CornersDrawn::SeeThrough(mesh.clone()),
+                    None => CornersDrawn::Opaque(corners.clone()),
+                }),
+                DrawnGridKind::Instanced { object } => Some(CornersDrawn::Copied(CopiedCorners {
+                    object,
+                    corners: corners.clone(),
+                    see_through: blends_over_what_is_behind(drawing, mesh),
+                })),
+                _ => None,
+            };
+            if let Some(shaded) = shaded {
+                if mesh
+                    .material
+                    .and_then(|index| drawing.materials.get(index))
+                    .is_some_and(|material| material.materialx().is_some())
+                {
+                    note_the_materialx_corners(&mut materialx_corners, drawing, mesh, shaded);
+                } else {
+                    note_the_preview_surface_corners(
+                        &mut preview_surface_corners,
+                        drawing,
+                        mesh,
+                        shaded,
+                    );
                 }
-                note_the_preview_surface_corners(
-                    &mut preview_surface_corners,
-                    drawing,
-                    mesh,
-                    corners,
-                    see_through_mesh.as_ref(),
-                );
             }
             placed.see_through = see_through_mesh.as_ref().map(|_| see_through_corners.len());
             placed_records.push(placed);
@@ -867,6 +858,19 @@ impl DrawingTextures {
                 skin_texel[1] = skin.joint_transforms.len() as f32;
             }
             records.push(skin_texel);
+            records.push(extents_texel(local_bounds, *thickness_within));
+            let height_level = displacement.map_or(0.0, |held| held.texels_a_side.log2() + 1.0);
+            let [second_coordinates, their_first_corner] = match second_coordinates_at {
+                Some(at) => [first_second_coordinates + at + 1, corners.start],
+                None => [0; 2],
+            };
+            records.push([
+                height_level,
+                0.0,
+                second_coordinates as f32,
+                their_first_corner as f32,
+            ]);
+            glowing_parts.extend(glows_in);
             mesh_paths.push(mesh.path.clone());
         }
 
@@ -879,71 +883,60 @@ impl DrawingTextures {
         bounds = bounds.union(reached_by_the_cards);
 
         let first_material_texel = records.len();
-        for material in &drawing.materials {
-            // The threshold, 1 where the opacity fades all of the surface's light, and 1 where
-            // MaterialX's own Preview Surface draws it.
-            let presence = f32::from(u8::from(material.opacity_mode == OpacityMode::Presence));
-            let translated = f32::from(u8::from(material.translated_to_materialx()));
-            records.push([material.opacity_threshold, presence, translated, 0.0]);
-            let rgb = |value: [f32; 3]| value;
-            let number = |value: f32| [value, value, value];
-            let inputs: [(Texel, Option<&TextureRead>); MATERIAL_INPUTS] = [
-                input_texel(&material.base_color, rgb),
-                input_texel(&material.opacity, number),
-                input_texel(&material.metallic, number),
-                input_texel(&material.roughness, number),
-                input_texel(&material.emissive, rgb),
-                optional_texture_texel(NORMAL.default, material.normal.as_ref()),
-                optional_texture_texel([OCCLUSION.default; 3], material.occlusion.as_ref()),
-            ];
-            for (value, read) in inputs {
-                records.push(value);
-                records.extend(texture_read_texels(read));
-            }
-        }
+        push_material_records(&mut records, drawing);
 
         let first_light_texel = records.len();
         let environment = laid_out_environment(drawing);
         light_records::push_light_records(&mut records, drawing, environment.as_ref());
+        let placed_lights: Vec<_> = drawing.lights.iter().map(PlacedLight::of).collect();
+        let lights_on_glows =
+            LightsOnGlows::found(&placed_lights, &placed_records, &vertices, None);
+        lights_on_glows.write_into(
+            &mut records,
+            &placed_records,
+            &placed_lights,
+            first_light_texel,
+        );
 
         for (blend_shape_texel, weights) in weights_of_each_mesh {
             records[blend_shape_texel][3] = records.len() as f32;
-            for some in weights.chunks(WEIGHTS_PER_TEXEL) {
-                let mut texel = [0.0; 4];
-                texel[..some.len()].copy_from_slice(some);
-                records.push(texel);
-            }
+            records.extend(weight_texels(weights));
         }
         for (skin_texel, joints) in joints_of_each_mesh {
             records[skin_texel][2] = records.len() as f32;
-            for joint in joints {
-                for column in 0..TEXELS_PER_JOINT {
-                    records.push(std::array::from_fn(|row| joint[(row, column)] as f32));
-                }
-            }
+            records.extend(joint_texels(joints));
         }
+
+        let deformations = kept_deformations.unwrap_or_else(|| {
+            Deformations::of_or_kept(
+                &deformations,
+                drawing,
+                &vertices.second_coordinates,
+                earlier_deformations,
+            )
+        });
 
         Self {
             corner_count: vertices.corner_count(),
             vertices,
             records: FloatTexture::of(&records),
-            deformations: kept_deformations.unwrap_or_else(|| {
-                Deformations::of_or_kept(
-                    &deformations,
-                    drawing.geometry_generation,
-                    earlier_deformations,
-                )
-            }),
+            deformations,
             first_material_texel,
             first_light_texel,
-            light_count: drawing.lights.len(),
-            images: drawing.textures.clone(),
+            lights: drawing.lights.iter().map(light_named).collect(),
+            images: Arc::new(drawing.textures.clone()),
+            images_read: ImagesRead::by(drawing),
             bounds: (!bounds.is_empty()).then_some(bounds),
+            glowing_parts: Arc::new(glowing_parts),
+            lights_on_glows,
             placed_records,
+            placed_lights,
             reached_by_the_cards,
-            camera: drawing.camera.clone(),
+            cameras: drawing.cameras.clone(),
+            holds_a_face_anchor: drawing.holds_a_face_anchor,
             up_axis: drawing.up_axis,
-            mesh_paths,
+            mesh_paths: Arc::new(mesh_paths),
+            instance_of_mesh: Arc::new(drawing.instance_of_mesh.clone()),
             card_paths: drawing
                 .cards
                 .iter()
@@ -975,7 +968,13 @@ impl DrawingTextures {
 }
 
 #[cfg(test)]
+mod alike_materials_tests;
+#[cfg(test)]
+mod blend_shape_tests;
+#[cfg(test)]
 mod face_grid_tests;
+#[cfg(test)]
+mod glowing_objects_tests;
 #[cfg(test)]
 mod instanced_tests;
 #[cfg(test)]
@@ -983,6 +982,12 @@ mod moved_meshes_tests;
 #[cfg(test)]
 mod see_through_tests;
 #[cfg(test)]
+mod simpler_meshes_tests;
+#[cfg(test)]
 mod skinning_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod texture_coordinates_tests;
+#[cfg(test)]
+mod vertices_shared_tests;

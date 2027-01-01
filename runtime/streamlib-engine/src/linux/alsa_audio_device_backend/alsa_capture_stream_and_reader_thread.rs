@@ -150,6 +150,7 @@ impl AlsaAudioCaptureStream {
                 self.opened_pcm.pcm,
                 device_status,
                 &self.device_name,
+                &self.failure_recorder,
             )? == DevicePeriodReadiness::NothingYet
             {
                 continue;
@@ -277,6 +278,7 @@ fn run_capture_reader_thread(inputs: CaptureReaderThreadInputs) {
             opened_pcm.pcm,
             &device_status,
             &device_name,
+            &failure_recorder,
         ) {
             Ok(DevicePeriodReadiness::Ready) => consecutive_silent_waits = 0,
             Ok(DevicePeriodReadiness::NothingYet) => {
@@ -323,6 +325,7 @@ fn run_capture_reader_thread(inputs: CaptureReaderThreadInputs) {
                 &device_name,
                 error_code,
                 AlsaStreamDirection::Capture,
+                &failure_recorder,
             ) == AlsaTransferRecovery::StreamIsUnusable
             {
                 break AlsaDeviceThreadExit::StreamCouldNotBeRecovered;
@@ -375,7 +378,7 @@ impl AlsaAudioDeviceBackend {
         )?;
 
         let (failure_recorder, liveness_report) =
-            DeviceStreamFailureRecorder::recording_into_a_new_report();
+            DeviceStreamFailureRecorder::recording_into_a_new_report_that_counts_lost_sound();
         Ok(AlsaAudioCaptureStream {
             opened_pcm: Arc::new(opened_pcm),
             capture_stream_format: negotiated.stream_format,

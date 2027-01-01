@@ -80,31 +80,7 @@ fn submit_to_queue_inherent_signature_is_streamlib_result() {
         HostVulkanDevice::submit_to_queue;
 }
 
-/// Issue #633 — `supports_qfot_acquire_unmodified` must equal the
-/// `has_acquire_unmodified` extension probe from `new()`.
-/// Trait-method route must agree with the inherent method.
-#[cfg_attr(
-    not(feature = "hardware-tests"),
-    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
-)]
-#[test]
-fn supports_qfot_acquire_unmodified_consistent_across_inherent_and_trait() {
-    let device = match try_create_device() {
-        Some(d) => d,
-        None => return,
-    };
-    let inherent = HostVulkanDevice::supports_qfot_acquire_unmodified(&device);
-    let via_trait =
-        <HostVulkanDevice as streamlib_consumer_rhi::VulkanRhiDevice>::supports_qfot_acquire_unmodified(&device);
-    assert_eq!(inherent, via_trait, "trait and inherent reports must agree");
-    assert_eq!(
-        inherent, device.has_acquire_unmodified,
-        "supports_qfot_acquire_unmodified must equal has_acquire_unmodified \
-         (VK_QUEUE_FAMILY_EXTERNAL is core 1.1 and always available)"
-    );
-}
-
-/// Issue #633 — QFOT acquire is a no-op when target is UNDEFINED.
+/// An acquire is a no-op when target is UNDEFINED.
 /// **Honest scope**: this asserts only that the call returns
 /// `Ok`, not that no GPU work was issued. Reverting the early
 /// return makes the helper attempt a barrier with

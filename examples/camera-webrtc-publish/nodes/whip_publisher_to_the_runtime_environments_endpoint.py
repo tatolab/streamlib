@@ -11,15 +11,18 @@ environment, so the variables are set where the runtime starts.
 import os
 from collections.abc import Callable
 
-from tatolab.sdk import RuntimeContextLimitedAccess, computed, node
-from tatolab.webrtc import PublishedTracks, WhipSessionPublishing
+from tatolab.sdk import RuntimeContextFullAccess, RuntimeContextLimitedAccess, computed, node
+from tatolab.webrtc import PublishedTracks, WhipFigures, WhipSessionPublishing
 
 WHIP_URL_ENVIRONMENT_VARIABLE = "STREAMLIB_WHIP_URL"
 WHIP_BEARER_TOKEN_ENVIRONMENT_VARIABLE = "STREAMLIB_WHIP_BEARER_TOKEN"
 
 
-def whip_session_publishing_to_the_runtime_environments_endpoint() -> WhipSessionPublishing:
-    """A session publishing to `url`, with its `bearer_token` when one is set, from `tatolabd`'s environment."""
+def whip_session_publishing_to_the_runtime_environments_endpoint(
+    figures: WhipFigures,
+) -> WhipSessionPublishing:
+    """A session publishing to `url`, with its `bearer_token` when one is set, from `tatolabd`'s environment,
+    showing what it sends in `figures`."""
     whip_url = os.environ.get(WHIP_URL_ENVIRONMENT_VARIABLE)
     if not whip_url:
         raise ValueError(
@@ -31,7 +34,7 @@ def whip_session_publishing_to_the_runtime_environments_endpoint() -> WhipSessio
     # Cloudflare Stream authenticates by the key in the URL's path and needs no
     # token; an endpoint that wants RFC 9725's `Authorization: Bearer` takes one.
     bearer_token = os.environ.get(WHIP_BEARER_TOKEN_ENVIRONMENT_VARIABLE) or None
-    return WhipSessionPublishing(whip_url, bearer_token)
+    return WhipSessionPublishing(whip_url, bearer_token, figures)
 
 
 @node.meta(
@@ -39,13 +42,14 @@ def whip_session_publishing_to_the_runtime_environments_endpoint() -> WhipSessio
 )
 @node(paced_by_real_time=True)
 def WhipPublisherToTheRuntimeEnvironmentsEndpoint(
-    *, tracks: PublishedTracks
+    *, tracks: PublishedTracks, ctx: RuntimeContextFullAccess
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """A `WhipPublisher` session at `STREAMLIB_WHIP_URL`, sent `STREAMLIB_WHIP_BEARER_TOKEN`, with no setting."""
     inbound_links = tracks.inbound_link_names()
+    figures = WhipFigures(ctx.open_module_host_table())
 
     def publishing_set_up() -> WhipSessionPublishing:
-        publishing = whip_session_publishing_to_the_runtime_environments_endpoint()
+        publishing = whip_session_publishing_to_the_runtime_environments_endpoint(figures)
         publishing.set_up(inbound_links)
         return publishing
 

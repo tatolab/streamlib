@@ -38,6 +38,7 @@ fn a_drawn_link_read_through_a_variable_says_what_its_running_link_converts_and_
         groups: Vec::new(),
         studio: None,
         function_node_pool: None,
+        function_node_pool_handing_messages_on: None,
     };
     resolution
         .variables_as_drawn
@@ -100,6 +101,7 @@ fn a_gets_variable_renders_as_a_menu_of_the_variables_it_may_read_and_its_value_
         groups: Vec::new(),
         studio: None,
         function_node_pool: None,
+        function_node_pool_handing_messages_on: None,
     };
     resolution
         .variables_as_drawn
@@ -171,6 +173,7 @@ fn a_get_whose_setter_holds_a_node_renders_its_value_of_any_type() {
         groups: Vec::new(),
         studio: None,
         function_node_pool: None,
+        function_node_pool_handing_messages_on: None,
     };
     resolution
         .variables_as_drawn

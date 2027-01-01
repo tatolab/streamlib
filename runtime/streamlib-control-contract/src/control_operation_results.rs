@@ -46,6 +46,24 @@ pub struct SubscribeInputValueChangesResult {
     pub projects: Vec<String>,
 }
 
+/// What `subscribe_live_performance` answers: the open projects the connection is now sent what
+/// they do in each second of.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SubscribeLivePerformanceResult {
+    /// Every open project the connection is subscribed to the live performance of, by project id,
+    /// this call's among them.
+    pub projects: Vec<String>,
+}
+
+/// What `subscribe_finished_pictures` answers: the node the connection is now sent the pictures of.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SubscribeFinishedPicturesResult {
+    /// The open project, by project id.
+    pub project_id: String,
+    /// The node, by the graph `id` the call named.
+    pub node: Uuid,
+}
+
 /// What `subscribe_project_log_records` answers: the projects the connection is now told of new
 /// log records of.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -62,6 +80,10 @@ pub struct SubscribeProjectActionChangesResult {
     /// The id of each project action queued or running as the subscription began.
     pub actions_under_way: Vec<String>,
 }
+
+/// What `subscribe_recording_changes` answers: nothing but that the connection is subscribed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SubscribeRecordingChangesResult {}
 
 /// Which side of a refused connection was built against the older contract, and so is the one
 /// to update.

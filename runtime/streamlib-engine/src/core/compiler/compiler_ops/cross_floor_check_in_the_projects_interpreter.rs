@@ -143,6 +143,8 @@ mod tests {
         assert_eq!(
             arguments,
             [
+                std::ffi::OsStr::new("-X"),
+                std::ffi::OsStr::new("utf8"),
                 std::ffi::OsStr::new("-I"),
                 std::ffi::OsStr::new("-m"),
                 std::ffi::OsStr::new(CROSS_FLOOR_CHECK_MODULE),

@@ -7,6 +7,7 @@ The real module is held whole, and a deliberately broken copy of a real
 Protocol shows the gate catches each way a native class can drift from it.
 """
 
+import sys
 import types
 from typing import Any, Protocol
 
@@ -78,6 +79,11 @@ def _monotonic_timer_findings(
     )
 
 
+@pytest.mark.xfail(
+    sys.platform == "win32",
+    reason="the engine exports no frame program on Windows",
+    strict=True,
+)
 def test_the_engine_conforms_to_tatolab_sdk_and_its_stub():
     findings = all_conformance_findings(
         _engine,
@@ -338,6 +344,11 @@ def test_the_timer_start_is_held_to_the_native_timer_constructor():
     ]
 
 
+@pytest.mark.xfail(
+    sys.platform == "win32",
+    reason="the engine exports no frame program on Windows",
+    strict=True,
+)
 def test_a_name_declared_in_the_stub_and_as_a_protocol_is_reported():
     stub_source = ENGINE_STUB_PATH.read_text() + (
         "\nclass GpuSurfaceHandle:\n    def close(self) -> None: ...\n"
@@ -354,6 +365,11 @@ def test_a_name_declared_in_the_stub_and_as_a_protocol_is_reported():
     assert "declared in tatolab.sdk and in _engine.pyi" in findings["GpuSurfaceHandle"]
 
 
+@pytest.mark.xfail(
+    sys.platform == "win32",
+    reason="the engine exports no frame program on Windows",
+    strict=True,
+)
 def test_a_name_the_engine_exports_and_nothing_declares_is_reported():
     stub_source = ENGINE_STUB_PATH.read_text().replace(
         "def engine_build_id_compiled_into_this_extension() -> str:",

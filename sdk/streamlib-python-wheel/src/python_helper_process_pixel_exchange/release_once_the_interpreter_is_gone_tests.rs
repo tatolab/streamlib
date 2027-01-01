@@ -4,10 +4,12 @@
 //! A capsule's deleter can run once the interpreter is gone, dropping the
 //! release the surface it held owes the parent.
 
+use std::sync::Arc;
+
 use pyo3::prelude::*;
 
-use super::HelperSurfaceReleaseDebt;
 use super::tensor_steps_taken::steps_taken_over;
+use super::{HelperProcessGpuExchangeClient, HelperSurfaceReleaseDebt};
 
 /// End the interpreter a test initialized on this thread, in a process no
 /// other test shares.
@@ -29,8 +31,18 @@ pub(super) fn end_the_interpreter_of_this_tests_process() {
 fn a_release_owed_once_the_interpreter_is_gone_is_skipped() {
     let surface_id = "released-past-the-interpreter";
     Python::initialize();
-    let release =
-        Python::attach(|python| HelperSurfaceReleaseDebt::owed_through(python.None(), surface_id));
+    let exchange_client = Python::attach(|python| {
+        Arc::new(HelperProcessGpuExchangeClient::new(
+            python.None(),
+            python.None(),
+            "release-past-the-interpreter-under-test",
+            Err(streamlib_consumer_rhi::ConsumerRhiError::Configuration(
+                "no device is named to a test that only releases".to_string(),
+            )),
+            "helper:release-past-the-interpreter".to_string(),
+        ))
+    });
+    let release = HelperSurfaceReleaseDebt::owed_through(exchange_client, surface_id);
     end_the_interpreter_of_this_tests_process();
 
     drop(release);

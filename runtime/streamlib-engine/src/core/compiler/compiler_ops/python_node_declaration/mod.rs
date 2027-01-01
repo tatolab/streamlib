@@ -6,7 +6,7 @@ use crate::core::descriptors::{
     AUDIO_WINDOW_CHANNELS_FOLLOWING_THE_SOURCE, AudioWindowContract,
     AudioWindowContractDeclaredValues, DeclaredPinType, FunctionNodeLanguage, NodeClassImportPath,
     NodeClassShortName, NodeDescriptor, NodeInputMode, NodeKind, NodeRuntime, NodeScheduling,
-    NodeValueLifetime, PinDeclaration, PinGroupDescriptor, PortDescriptor,
+    NodeValueLifetime, PinDeclaration, PinGroupDescriptor, PinsConvertedBetween, PortDescriptor,
     refuse_audio_window_beside_a_skipping_delivery_profile,
 };
 use crate::core::execution::{ExecutionConfig, ProcessExecution, ThreadPriority};
@@ -129,7 +129,8 @@ impl PythonNodeDeclaration {
         descriptor.outputs = read_port_descriptors(described_node_type, PortDirection::Output)?;
         descriptor.pin_groups = read_pin_groups(described_node_type)?;
         declare_each_typed_port(&mut descriptor, typed_ports)?;
-        descriptor.conversion = read_whether_it_states_a_conversion(described_node_type)?;
+        (descriptor.conversion, descriptor.converts_between) =
+            read_the_conversion_it_states(described_node_type)?;
         if let Some(refusal) = descriptor
             .refusal_of_a_port_whose_type_no_input_finds()
             .or_else(|| descriptor.refusal_of_a_frame_rate_no_input_holds())
@@ -164,15 +165,23 @@ impl PythonNodeDeclaration {
 }
 
 /// Whether a described node type states that it converts its one wired input's type into its
-/// output's; refused when the statement is not a bool, and false when it makes none.
-fn read_whether_it_states_a_conversion(
+/// output's, false when it does not, and each pair of its pins it states it converts between.
+/// Refused when the statement is neither a bool nor a list of such pairs.
+fn read_the_conversion_it_states(
     described_node_type: &serde_json::Value,
-) -> std::result::Result<bool, String> {
+) -> std::result::Result<(bool, Vec<PinsConvertedBetween>), String> {
     match described_node_type.get(DESCRIBED_CONVERSION_KEY) {
-        None | Some(serde_json::Value::Null) => Ok(false),
-        Some(serde_json::Value::Bool(states_a_conversion)) => Ok(*states_a_conversion),
+        None | Some(serde_json::Value::Null) => Ok((false, Vec::new())),
+        Some(serde_json::Value::Bool(states_a_conversion)) => {
+            Ok((*states_a_conversion, Vec::new()))
+        }
+        Some(pairs @ serde_json::Value::Array(_)) => serde_json::from_value(pairs.clone())
+            .map(|pairs| (false, pairs))
+            .map_err(|refusal| {
+                format!("{DESCRIBED_CONVERSION_KEY} holds no pairs of pins: {refusal}")
+            }),
         Some(other) => Err(format!(
-            "{DESCRIBED_CONVERSION_KEY} must be a bool, got {}",
+            "{DESCRIBED_CONVERSION_KEY} must be a bool or a list of pairs of pins, got {}",
             json_kind_name(other)
         )),
     }

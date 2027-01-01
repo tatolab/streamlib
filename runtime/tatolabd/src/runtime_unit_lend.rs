@@ -14,12 +14,13 @@ use streamlib::sdk::node_interpreter::{
     NODE_INTERPRETER_BOOTSTRAP_PATH_IN_THE_LEND_DIRECTORY, lend_directory_in_the_runtime_unit,
     node_interpreter_bootstrap_path,
 };
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 /// The lend beside this process's own executable, canonical, or the refusal
 /// naming where it was looked for.
 pub(crate) fn the_lend_beside_this_executable() -> Result<PathBuf, String> {
     let this_executable = std::env::current_exe()
-        .and_then(std::fs::canonicalize)
+        .and_then(resolve_every_link_in)
         .map_err(|cannot_name_this_executable| {
             format!(
                 "cannot name this executable's own path, so there is no lend to find beside it: \
@@ -60,14 +61,12 @@ pub(crate) fn the_lend_beside_the_executable(
             &lend_directories_looked_at,
         ));
     };
-    lend_directory
-        .canonicalize()
-        .map_err(|cannot_be_canonicalized| {
-            format!(
-                "the lend at {} cannot be canonicalized: {cannot_be_canonicalized}",
-                lend_directory.display()
-            )
-        })
+    resolve_every_link_in(lend_directory).map_err(|cannot_be_canonicalized| {
+        format!(
+            "the lend at {} cannot be canonicalized: {cannot_be_canonicalized}",
+            lend_directory.display()
+        )
+    })
 }
 
 fn no_lend_refusal_naming_where_it_looked(lend_directories_looked_at: &[PathBuf]) -> String {
@@ -123,7 +122,7 @@ mod tests {
     #[test]
     fn the_lend_is_found_beside_the_executables_bin_directory() {
         let runtime_unit = tempfile::TempDir::new().unwrap();
-        let runtime_unit_root = runtime_unit.path().canonicalize().unwrap();
+        let runtime_unit_root = resolve_every_link_in(runtime_unit.path()).unwrap();
         let executable = a_runtime_unit_with_its_lend(&runtime_unit_root);
 
         assert_eq!(
@@ -181,7 +180,7 @@ mod tests {
     fn the_lend_is_found_in_the_resources_of_the_app_bundle_holding_the_executable() {
         let temporary_directory = tempfile::TempDir::new().unwrap();
         let (app_bundle_contents, executable) =
-            tatolabd_in_an_app_bundle(&temporary_directory.path().canonicalize().unwrap());
+            tatolabd_in_an_app_bundle(&resolve_every_link_in(temporary_directory.path()).unwrap());
         lend_the_app_bundle(&app_bundle_contents);
 
         assert_eq!(
@@ -195,7 +194,7 @@ mod tests {
     fn the_app_bundles_lend_is_preferred_over_a_runtime_unit_shaped_lend_in_contents() {
         let temporary_directory = tempfile::TempDir::new().unwrap();
         let (app_bundle_contents, executable) =
-            tatolabd_in_an_app_bundle(&temporary_directory.path().canonicalize().unwrap());
+            tatolabd_in_an_app_bundle(&resolve_every_link_in(temporary_directory.path()).unwrap());
         lend_the_app_bundle(&app_bundle_contents);
         a_runtime_unit_with_its_lend(&app_bundle_contents);
 

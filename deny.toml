@@ -252,6 +252,11 @@ expression = "GPL-3.0-only"
 license-files = []
 
 [[licenses.clarify]]
+name = "tatolab-directshow-camera"
+expression = "GPL-3.0-only"
+license-files = []
+
+[[licenses.clarify]]
 name = "tatolab-read-track"
 expression = "GPL-3.0-only"
 license-files = []
@@ -273,5 +278,10 @@ license-files = []
 
 [[licenses.clarify]]
 name = "tatolab-module-sdk-macros"
+expression = "GPL-3.0-only"
+license-files = []
+
+[[licenses.clarify]]
+name = "streamlib-windows-virtual-camera-contract"
 expression = "GPL-3.0-only"
 license-files = []

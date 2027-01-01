@@ -7,6 +7,7 @@
 use super::*;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 /// Each file of `directory` outside its `.venv`, zipped into `archive` under `top_folder/`, as a
 /// GitHub archive wraps a repository.
@@ -67,6 +68,7 @@ async fn a_project_imported_from_a_zip_into(
         interpreter.parent().expect("the venv's bin"),
     )
     .expect("the venv's bin directory");
+    std::fs::write(project_directory.join(".venv/pyvenv.cfg"), "").expect("the venv's config");
     write_an_executable_script_from_a_child_process(
         &interpreter,
         STUB_VENV_INTERPRETER_ANSWERING_THE_PROBE,
@@ -83,7 +85,7 @@ async fn a_project_imported_from_a_zip_of_one_loads_its_comp_as_a_project_of_its
     let zipped = ProjectWithGraphDocuments::holding(the_graph_of_main_with_a_node_uuid());
     let imported_under =
         a_temporary_directory_at_owner_only_mode().expect("a folder to import into");
-    let imported_under = std::fs::canonicalize(imported_under.path()).expect("the folder resolves");
+    let imported_under = resolve_every_link_in(imported_under.path()).expect("the folder resolves");
     let project_directory = imported_under.join("cell");
 
     let imported = a_project_imported_from_a_zip_into(
@@ -132,7 +134,7 @@ async fn a_project_imported_from_a_zip_of_one_runs_its_project() {
     let zipped = ProjectWithGraphDocuments::holding(the_graph_of_main_with_a_node_uuid());
     let imported_under =
         a_temporary_directory_at_owner_only_mode().expect("a folder to import into");
-    let imported_under = std::fs::canonicalize(imported_under.path()).expect("the folder resolves");
+    let imported_under = resolve_every_link_in(imported_under.path()).expect("the folder resolves");
     let project_directory = imported_under.join("cell");
 
     a_project_imported_from_a_zip_into(

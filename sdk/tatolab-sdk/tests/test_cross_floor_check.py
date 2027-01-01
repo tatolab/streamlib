@@ -18,7 +18,9 @@ from pathlib import Path
 import pytest
 
 from tatolab.sdk import _cross_floor_check
+from tatolab.sdk._compiled_model import _COMPILER_BY_DEVICE_TYPE
 from tatolab.sdk._cross_floor_check import (
+    CrossFloorCheckReport,
     check_app_directory_for_floor_bindings,
     find_floor_bindings_in_project_manifest,
     find_floor_bindings_in_python_source,
@@ -231,6 +233,12 @@ def test_a_cuda_method_call_is_named():
         ("ctx.gpu_full_access.create_ray_tracing_kernel(stages, groups)", "create_ray_tracing_kernel", None),
         ("ctx.gpu_full_access.build_triangles_blas(vertices, indices)", "build_triangles_blas", None),
         ("ctx.gpu_full_access.build_tlas(instances)", "build_tlas", None),
+        (
+            "ctx.gpu_limited_access.build_scene_of_triangle_meshes(corners, 48, meshes, placed)",
+            "build_scene_of_triangle_meshes",
+            None,
+        ),
+        ("frame.build_meshes_again(scene, corners, meshes)", "build_meshes_again", None),
         ("ctx.gpu_full_access.export_dma_buf(surface)", "export_dma_buf", "export_iosurface"),
         ("ctx.gpu_full_access.export_opaque_fd(surface)", "export_opaque_fd", "export_iosurface"),
         ("ctx.gpu_full_access.import_dma_buf(fd, 64, 64)", "import_dma_buf", None),
@@ -319,7 +327,7 @@ def test_a_floor_bound_dependency_without_a_marker_is_named_with_its_line():
         (10, "mlx"),
         (13, "mlx-lm"),
     ]
-    assert 'cupy-cuda13x>=14.2; sys_platform == "linux"' in findings[0][2]
+    assert 'cupy-cuda13x>=14.2; sys_platform != "darwin"' in findings[0][2]
     assert 'sys_platform == "darwin"' in findings[1][2]
 
 
@@ -481,12 +489,20 @@ def test_the_module_run_over_a_portable_project_prints_nothing(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_the_project_packages_own_python_binds_to_no_floor():
+def test_the_project_packages_own_python_binds_to_no_floor_outside_its_model_compilers():
     assert (PROJECT_PACKAGE_DIRECTORY / "__init__.py").is_file(), (
         f"the gate must read the package's own Python, not {PROJECT_PACKAGE_DIRECTORY}"
     )
+    # Each is imported only for a model whose inputs are on its kind of device.
+    model_compilers = {
+        PROJECT_PACKAGE_DIRECTORY / f"{module.rpartition('.')[2]}.py"
+        for module in _COMPILER_BY_DEVICE_TYPE.values()
+    }
     report = check_app_directory_for_floor_bindings(PROJECT_PACKAGE_DIRECTORY)
+    outside_the_compilers = CrossFloorCheckReport(
+        [finding for finding in report.findings if finding.file not in model_compilers]
+    )
 
-    assert report.findings == [], render_cross_floor_warning_block(
-        report, PROJECT_PACKAGE_DIRECTORY
+    assert outside_the_compilers.findings == [], render_cross_floor_warning_block(
+        outside_the_compilers, PROJECT_PACKAGE_DIRECTORY
     )

@@ -9,8 +9,8 @@ use super::*;
 use super::pass_declaration::{
     AccessUsage, ClearValue, ComputePass, DeclaredResource, DeclaredResourceKind,
     DeclaredTextureDescriptor, ExportedTexture, HistoryView, LoadOp, NamedResource,
-    PassDeclaration, PassIndex, PassKind, PassList, RasterDraw, RasterPass, ResourceAccess,
-    ResourceIndex,
+    PassDeclaration, PassIndex, PassKind, PassList, PassStages, RasterDraw, RasterPass,
+    ResourceAccess, ResourceIndex,
 };
 use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
 use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
@@ -19,6 +19,7 @@ use crate::vulkan::rhi::{OffscreenDraw, StagedGraphicsDrawBindings};
 
 mod accesses_of_a_lowered_pass;
 mod lowered_passes;
+mod meshes_built_again;
 mod mip_chain_fill;
 mod raster_pass;
 mod what_a_lowered_pass_touches;
@@ -28,9 +29,10 @@ pub(crate) use accesses_of_a_lowered_pass::LoweredAccess;
 use accesses_of_a_lowered_pass::the_accesses_of;
 use lowered_passes::refused_in_the_pass_named;
 pub(crate) use lowered_passes::{
-    LoweredBoundStorageBuffer, LoweredBoundTexture, LoweredComputeBinding, LoweredComputePass,
-    LoweredPass, LoweredPassNamed, LoweredRasterPass, LoweredTarget,
+    LoweredBoundStorageBuffer, LoweredComputeBinding, LoweredComputePass, LoweredPass,
+    LoweredPassNamed, LoweredRasterPass, LoweredTarget,
 };
+use meshes_built_again::lower_meshes_built_again;
 pub(crate) use mip_chain_fill::LoweredMipChainFill;
 use mip_chain_fill::lower_a_mip_chain_fill;
 pub(crate) use whole_texture_clear::LoweredClear;
@@ -44,6 +46,8 @@ pub(crate) enum BoundResource {
     /// A buffer of vertices or indices a draw pulls from.
     GeometryBuffer(crate::core::rhi::Buffer),
     PixelBuffer(crate::core::rhi::PixelBuffer),
+    /// A top-level structure rays are traced through.
+    AccelerationStructure(crate::vulkan::rhi::VulkanAccelerationStructure),
 }
 
 /// A resource a list binds, and the surface id it was resolved for.
@@ -53,6 +57,17 @@ pub(crate) struct ResourceBoundUnderItsSurfaceId {
 }
 
 impl BoundResource {
+    /// `buffer`, which a shader's storage binding names: one resource with the
+    /// geometry buffer a draw pulls from or a scene is built over, where it was
+    /// made to be one.
+    pub(crate) fn of_a_buffer_a_shader_binds(buffer: crate::core::rhi::Buffer) -> Self {
+        if buffer.is_bound_as_geometry() {
+            Self::GeometryBuffer(buffer)
+        } else {
+            Self::StorageBuffer(buffer)
+        }
+    }
+
     /// The kind of resource a table declares this as.
     pub(crate) fn kind(&self) -> DeclaredResourceKind {
         match self {
@@ -60,6 +75,7 @@ impl BoundResource {
             Self::StorageBuffer(_) => DeclaredResourceKind::StorageBuffer,
             Self::GeometryBuffer(_) => DeclaredResourceKind::GeometryBuffer,
             Self::PixelBuffer(_) => DeclaredResourceKind::PixelBuffer,
+            Self::AccelerationStructure(_) => DeclaredResourceKind::AccelerationStructure,
         }
     }
 
@@ -67,7 +83,10 @@ impl BoundResource {
     pub(crate) fn texture_registration(&self) -> Option<&TextureRegistration> {
         match self {
             Self::Texture(registration) => Some(registration),
-            Self::StorageBuffer(_) | Self::GeometryBuffer(_) | Self::PixelBuffer(_) => None,
+            Self::StorageBuffer(_)
+            | Self::GeometryBuffer(_)
+            | Self::PixelBuffer(_)
+            | Self::AccelerationStructure(_) => None,
         }
     }
 
@@ -78,22 +97,24 @@ impl BoundResource {
             Self::StorageBuffer(buffer) | Self::GeometryBuffer(buffer) => {
                 buffer.completion_timeline()
             }
-            Self::PixelBuffer(_) => None,
+            Self::PixelBuffer(_) | Self::AccelerationStructure(_) => None,
         }
     }
 
-    /// The Vulkan buffer this names; `None` for a texture.
+    /// The Vulkan buffer this names, for an acceleration structure the one it
+    /// lies in; `None` for a texture.
     pub(crate) fn vulkan_buffer(&self) -> Option<vulkanalia::vk::Buffer> {
         use crate::vulkan::rhi::VulkanBufferLike as _;
         match self {
             Self::Texture(_) => None,
             Self::StorageBuffer(buffer) | Self::GeometryBuffer(buffer) => Some(buffer.vk_buffer()),
             Self::PixelBuffer(pixel_buffer) => Some(pixel_buffer.vk_buffer()),
+            Self::AccelerationStructure(scene) => Some(scene.host_inner().storage_buffer()),
         }
     }
 
     /// This resource as a surface copy takes one; `None` for a geometry
-    /// buffer, which no copy names.
+    /// buffer and an acceleration structure, which no copy names.
     fn as_a_surface_backing(&self) -> Option<ResolvedSurfaceBacking> {
         match self {
             Self::Texture(registration) => Some(ResolvedSurfaceBacking::RegisteredTexture(
@@ -105,7 +126,7 @@ impl BoundResource {
             Self::StorageBuffer(buffer) => {
                 Some(ResolvedSurfaceBacking::StorageBuffer(buffer.clone()))
             }
-            Self::GeometryBuffer(_) => None,
+            Self::GeometryBuffer(_) | Self::AccelerationStructure(_) => None,
         }
     }
 
@@ -120,6 +141,9 @@ impl BoundResource {
                 BoundAllocation::Buffer(buffer.vk_buffer())
             }
             Self::PixelBuffer(pixel_buffer) => BoundAllocation::Buffer(pixel_buffer.vk_buffer()),
+            Self::AccelerationStructure(scene) => {
+                BoundAllocation::Buffer(scene.host_inner().storage_buffer())
+            }
         }
     }
 }
@@ -361,6 +385,30 @@ impl PassListBoundForOneSubmission {
         bound_kernel_id
     }
 
+    /// The access of a pass tracing rays through `top_level` at `binding`.
+    pub(crate) fn trace_through_the_acceleration_structure(
+        &mut self,
+        binding: u32,
+        top_level: crate::vulkan::rhi::VulkanAccelerationStructure,
+    ) -> ResourceAccess {
+        ResourceAccess::of(
+            self.resource_of_the_acceleration_structure(top_level),
+            AccessUsage::AccelerationStructureTraced { binding },
+            PassStages::COMPUTE_SHADER,
+        )
+    }
+
+    /// What the list's accesses name `top_level` by, whichever pass names it.
+    pub(crate) fn resource_of_the_acceleration_structure(
+        &mut self,
+        top_level: crate::vulkan::rhi::VulkanAccelerationStructure,
+    ) -> NamedResource {
+        self.resource_of_the_surface(
+            &format!("acceleration structure {:p}", top_level.handle),
+            BoundResource::AccelerationStructure(top_level),
+        )
+    }
+
     /// The kernel `kernel_id` is bound to; refused by name for one bound to
     /// none.
     fn kernel(&self, kernel_id: &str) -> Result<&BoundKernel> {
@@ -405,6 +453,17 @@ impl PassListBoundForOneSubmission {
         })
     }
 
+    /// Every texture the list names, one only copied from included, with the
+    /// surface id it was resolved under; one view of each temporal history.
+    pub(crate) fn textures_bound_with_their_surface_ids(
+        &self,
+    ) -> impl Iterator<Item = (&str, &TextureRegistration)> {
+        self.bound.iter().filter_map(|bound| match &bound.resource {
+            BoundResource::Texture(registration) => Some((bound.surface_id.as_str(), registration)),
+            _ => None,
+        })
+    }
+
     /// Every texture some pass draws, binds or copies into, with the surface
     /// id it was resolved under, for the layouts the submission leaves to be
     /// published. A texture only copied from comes back to the layout it was
@@ -413,6 +472,7 @@ impl PassListBoundForOneSubmission {
         &self,
     ) -> Vec<(String, TextureRegistration)> {
         let mut named: Vec<ResourceIndex> = Vec::new();
+        let mut is_named = vec![false; self.bound.len()];
         for access in self
             .list
             .passes()
@@ -420,7 +480,9 @@ impl PassListBoundForOneSubmission {
             .flat_map(|pass| &pass.accesses)
             .filter(|access| access.usage != AccessUsage::TransferSource)
         {
-            if !named.contains(&access.resource) {
+            let place = access.resource.value() as usize;
+            if (is_named.get_mut(place)).is_some_and(|is_named| !std::mem::replace(is_named, true))
+            {
                 named.push(access.resource);
             }
         }
@@ -461,6 +523,7 @@ impl GpuContext {
                     .and_then(|lowered| {
                         Ok(LoweredPassNamed {
                             name: pass.name.clone(),
+                            draws: pass.kind.what_it_draws().cloned(),
                             pass: lowered,
                             accesses: the_accesses_of(bound, pass)?,
                         })
@@ -489,6 +552,10 @@ impl GpuContext {
             PassKind::Clear(value) => {
                 lower_a_clear(bound, *value, &pass.accesses).map(LoweredPass::Clear)
             }
+            PassKind::MeshesBuiltAgain(meshes) => {
+                lower_meshes_built_again(bound, meshes, &pass.accesses)
+                    .map(|lowered| LoweredPass::MeshesBuiltAgain(Box::new(lowered)))
+            }
         }
     }
 }
@@ -510,7 +577,8 @@ fn lower_a_copy(
         } = bound.bound_of_the_access(access)?.as_ref();
         let backing = resource.as_a_surface_backing().ok_or_else(|| {
             Error::GpuError(format!(
-                "surface {surface_id:?} is a geometry buffer, which no copy reads or writes"
+                "surface {surface_id:?} is no texture, pixel buffer or tensor, so no copy reads \
+                 or writes it"
             ))
         })?;
         Ok((surface_id.clone(), backing))
@@ -562,9 +630,19 @@ fn lower_a_compute_pass(
                 binding,
                 SurfaceBoundKernelBindingResource::StorageImage(registration.clone()),
             ),
-            (AccessUsage::StorageBuffer { binding, .. }, BoundResource::StorageBuffer(buffer)) => (
+            (
+                AccessUsage::StorageBuffer { binding, .. },
+                BoundResource::StorageBuffer(buffer) | BoundResource::GeometryBuffer(buffer),
+            ) => (
                 binding,
                 SurfaceBoundKernelBindingResource::StorageBuffer(buffer.clone()),
+            ),
+            (
+                AccessUsage::AccelerationStructureTraced { binding },
+                BoundResource::AccelerationStructure(top_level),
+            ) => (
+                binding,
+                SurfaceBoundKernelBindingResource::AccelerationStructure(top_level.clone()),
             ),
             (usage, _) => {
                 return Err(Error::GpuError(format!(
@@ -611,7 +689,10 @@ fn refuse_one_image_written_under_two_resources(
     bound: &PassListBoundForOneSubmission,
     accesses: &[ResourceAccess],
 ) -> Result<()> {
+    // A draw samples hundreds of textures and writes a few targets, and two
+    // reads never clash, so a read is compared with the writes before it alone.
     let mut images_named: Vec<(&ResourceAccess, vulkanalia::vk::Image)> = Vec::new();
+    let mut images_written: Vec<(&ResourceAccess, vulkanalia::vk::Image)> = Vec::new();
     for access in accesses {
         let BoundResource::Texture(registration) = &bound.bound_of_the_access(access)?.resource
         else {
@@ -620,12 +701,15 @@ fn refuse_one_image_written_under_two_resources(
         let Some(image) = registration.texture().vulkan_inner().image() else {
             continue;
         };
-        if let Some((earlier, _)) = images_named.iter().find(|(earlier, earlier_image)| {
+        let writes = access.usage.writes_or_is_attachment();
+        let may_clash = if writes {
+            &images_named
+        } else {
+            &images_written
+        };
+        if let Some((earlier, _)) = may_clash.iter().find(|(earlier, earlier_image)| {
             *earlier_image == image
                 && (earlier.resource, earlier.history) != (access.resource, access.history)
-                && [earlier.usage, access.usage]
-                    .into_iter()
-                    .any(AccessUsage::writes_or_is_attachment)
                 && !(matches!(earlier.usage, AccessUsage::StorageImage { .. })
                     && matches!(access.usage, AccessUsage::StorageImage { .. }))
                 && earlier.subresources.overlaps(&access.subresources)
@@ -645,6 +729,9 @@ fn refuse_one_image_written_under_two_resources(
             )));
         }
         images_named.push((access, image));
+        if writes {
+            images_written.push((access, image));
+        }
     }
     Ok(())
 }

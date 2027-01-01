@@ -10,7 +10,7 @@ use super::super::gpu_sandbox_test_fixture::a_gpu_sandbox;
 use super::super::handle_lifecycle::EscalateHandleRegistry;
 use super::super::kernel_shader_stage_source::registered_shader_stage_source;
 use super::super::run_frames_with_the_escalate_gate_held;
-use super::linux_and_macos::{handle_register_compute_kernel, plan_supplied_compute_bindings};
+use super::compute_kernel_ops::{handle_register_compute_kernel, plan_supplied_compute_bindings};
 use dispatch_under_test::{
     BatchedDispatchUnderTest, DispatchBatchUnderTest, DispatchBindingUnderTest,
     OneDispatchUnderTest, run_a_dispatch_batch, run_one_dispatch, supplied_of,
@@ -45,6 +45,8 @@ mod concurrent_project_dispatch_tests;
 mod dispatch_under_test;
 #[cfg(target_os = "linux")]
 mod helpers_sharing_a_kernel_in_one_batch_tests;
+mod rays_traced_from_a_dispatch_tests;
+mod rays_traced_through_meshes_built_again_tests;
 mod single_compute_dispatch_tests;
 mod tensor_storage_buffer_dispatch_tests;
 

@@ -16,7 +16,9 @@ pub mod graph_snapshot;
 pub mod graph_variable_resolution;
 pub mod input_values;
 mod links_an_end_refused;
+mod messages_of_each_link;
 mod node_health_with_its_links;
+mod node_reports_and_link_states;
 mod node_state_ecs_component;
 mod nodes;
 mod pin_type_link_checks;
@@ -49,6 +51,8 @@ pub(crate) use data_structure::{
 };
 pub use graph_readiness::ObservableGraphReadiness;
 pub(crate) use links_an_end_refused::an_end_refused_the_link;
+pub(crate) use messages_of_each_link::{LinkAsGiven, MessagesOfEachLinkOfAGraph};
+pub(crate) use node_reports_and_link_states::NodeReportsAndLinkStates;
 pub use node_state_ecs_component::{NodeState, NodeStateComponent};
 pub(crate) use pin_type_link_checks::{
     ALinkConnected, LinksATypeChoiceJudgedAgain, TheEndsALinkIsJudgedBy,
@@ -78,22 +82,21 @@ pub use components::{
     ComponentMap, ComponentRenderer, DeviceMatchedAudioWindowContractsComponent,
     FunctionNodeHostComponent, FunctionNodePromotedToItsOwnProcessComponent,
     FunctionNodePromotionOutOfItsReadersIslands, FunctionNodeRanCompiledComponent, GraphRenders,
-    HelperProcessRestartRecord, HelperProcessRestartsComponent, HowItRunsOnTheBeat,
-    HowItsHelpersRanAFunctionNode, Iceoryx2ServicesHeldOpenForLinkComponent,
-    LinkCarriedThroughTheFunctionNodePoolComponent, LinkComponent,
-    LinkReadThroughTheReaderOfItsFunctionNodeIslandComponent, LinkStateComponent,
-    LossCountsOfPortsInThisProcess, NODE_TIMINGS_AVERAGED_OVER_NS, NODE_TIMINGS_SHOWN_FOR_NS,
-    NodeComponent, NodeContents, NodeContentsComponent, NodeFailure, NodeFailureCause,
-    NodeFailureReasonComponent, NodeInstanceComponent, NodeLossCounts, NodeMetrics,
-    NodeNotReadyBecauseComponent, NodeReadyBarrierComponent, NodeReadyBarrierHandle,
-    NodeTimingsAveragedOverASecond, NodeTimingsReportedInThisProcess, ObservableNodeState,
+    GraphicsTimeMeasuredOfANode, GraphicsTimeOfANode, HelperProcessRestartRecord,
+    HelperProcessRestartsComponent, HowItRunsOnTheBeat, HowItsHelpersRanAFunctionNode,
+    Iceoryx2ServicesHeldOpenForLinkComponent, LinkCarriedThroughTheFunctionNodePoolComponent,
+    LinkComponent, LinkReadThroughTheReaderOfItsFunctionNodeIslandComponent, LinkStateComponent,
+    LossCountsOfPortsInThisProcess, NodeComponent, NodeContents, NodeContentsComponent,
+    NodeFailure, NodeFailureCause, NodeFailureReasonComponent, NodeInstanceComponent,
+    NodeLossCounts, NodeMetrics, NodeNotReadyBecauseComponent, NodeReadyBarrierComponent,
+    NodeReadyBarrierHandle, NodeTimingsReportedInThisProcess, ObservableNodeState,
     OutOfProcessLinkWireProgress, OutOfProcessLinkWireRepliesComponent,
     OutOfProcessLinkWiringComponent, PendingDeletionComponent, ProcessRaisingBecauseComponent,
     ReadOfALinkByTheReaderOfAFunctionNodeIsland, ShaderNodeFusedGroupComponent,
     ShaderNodeFusedGroupOfAnIsland, ShutdownChannelComponent, StateComponent,
     StepProgressCallbackInFlight, StepProgressOfOneNode, StepProgressOfOneNodeComponent,
     StepProgressReadingOfOneNode, StorableComponent, ThreadHandleComponent,
-    default_component_renderers, default_components, node_timings_taken_at_are_still_shown,
+    TimesOverTheLastSeconds, default_component_renderers, default_components,
 };
 pub(crate) use components::{HowOneReadersHelperRanEachFunctionNode, LinkPinTypesDifferComponent};
 pub(crate) use components::{

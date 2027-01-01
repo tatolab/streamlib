@@ -31,10 +31,14 @@ pub mod error;
 pub mod execution;
 pub mod graph;
 pub mod json_schema;
+pub(crate) mod live_performance;
 pub mod machine_global_unique_name;
 pub mod media_clock;
+pub(crate) mod memory_and_disk_use_of_a_process;
 pub mod nodes;
+pub(crate) mod nvidia_management_library;
 pub(crate) mod output_port_stream_facts;
+pub(crate) mod performance_recording;
 pub mod pin_value_packing;
 pub mod prelude;
 pub mod pubsub;
@@ -44,6 +48,7 @@ pub mod shared_native_services;
 pub mod stable_short_id;
 pub mod supervised_child_process;
 pub mod texture;
+#[cfg(unix)]
 pub mod unix_socket_path_cleared_for_bind;
 pub mod utils;
 
@@ -73,7 +78,7 @@ pub use context::{
     SurfaceCheckOutLeaseRegistry, SurfaceClaimedAgainstProducerReuse, SurfaceStore,
     TEXTURE_RING_SLOT_SURFACE_ID_MAX_BYTES, TextureCrossProcessImportability, TexturePool,
     TexturePoolDescriptor, TexturePoolKey, TexturePoolStats, TextureRegistration, TextureRing,
-    TextureRingInner, TextureRingSlot, VideoCaptureDevice, VideoCaptureStream,
+    TextureRingInner, TextureRingSlot, TimedBlock, VideoCaptureDevice, VideoCaptureStream,
     VideoCaptureStreamFormat, VideoDeviceBackend, VideoDeviceStreamRequest,
     WhyTheDeviceStreamEnded, list_audio_capture_devices, machine_time_ns_a_published_clock_reaches,
     open_capture_stream_in_requested_format, open_playback_stream_in_requested_format,
@@ -83,7 +88,6 @@ pub use context::{
     project_time_ns_at_a_pace_time_on_a_published_clock, project_time_ns_on_a_published_clock,
     step_open_to_depth_on_a_published_clock, texture_pool,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use context::{
     BatchedComputeKernelDispatch, BatchedComputeKernelDispatchBinding, GpuCapabilitiesSnapshot,
     GpuPoolClaimTableSharedRows, RayTracingKernelHeldForOneTrace,
@@ -218,6 +222,7 @@ pub mod node_interpreter {
         NODE_INTERPRETER_BOOTSTRAP_PATH_IN_THE_LEND_DIRECTORY,
         NODE_INTERPRETER_NODE_NAME_ENVIRONMENT_VARIABLE,
         NODE_INTERPRETER_NODE_RUN_ID_ENVIRONMENT_VARIABLE,
+        NODE_INTERPRETER_NODE_UUID_ENVIRONMENT_VARIABLE,
         NODE_INTERPRETER_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE,
         NODE_INTERPRETER_PROJECT_ID_ENVIRONMENT_VARIABLE,
         SURFACE_SHARE_CHANNEL_ENVIRONMENT_VARIABLE, node_interpreter_bootstrap_path,
@@ -233,6 +238,7 @@ pub mod node_interpreter {
         BUNDLED_ICD_MANIFEST_FILE_NAME, FIRST_PARTY_MODULES_DIRECTORY_NAME,
         LEND_DIRECTORY_RELATIVE_TO_THE_APP_BUNDLE_CONTENTS,
         LEND_DIRECTORY_RELATIVE_TO_THE_RUNTIME_UNIT_ROOT, RUNTIME_UNIT_LINTER_EXECUTABLE_FILE_NAME,
+        RUNTIME_UNIT_TRACE_PROCESSOR_EXECUTABLE_FILE_NAME,
         RUNTIME_UNIT_TYPESCRIPT_COMPILER_RELATIVE_TO_THE_BINARY_DIRECTORY,
         RUNTIME_UNIT_UV_EXECUTABLE_FILE_NAME, VIDEO_CODEC_HOST_EXECUTABLE_FILE_NAME,
         VIDEO_CODEC_HOST_SHARED_NATIVE_SERVICE_NAME,

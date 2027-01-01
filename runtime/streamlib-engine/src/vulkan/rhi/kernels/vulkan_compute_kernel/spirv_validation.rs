@@ -9,16 +9,17 @@ use crate::core::rhi::{
     ComputeBindingKind, ComputeBindingSpec, ComputeKernelDescriptor,
     reflect_spirv_without_what_rspirv_refuses, refuse_a_descriptor_set_other_than_set_0,
     refuse_an_array_sized_by_a_specialization_constant,
-    refuse_specialization_constants_the_shader_does_not_take,
+    refuse_specialization_constants_the_shader_does_not_take, resource_count_of_binding,
+    storage_buffers_declared_never_written_in_set_0,
 };
 use crate::core::{Error, Result};
-use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanSubgroupOperationSupport;
+use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanShaderCapabilitySupport;
 
 /// Validate the declaration against the shader and return the specs with the
 /// shader's own binding names adopted onto them.
 pub(super) fn validate_against_spirv(
     descriptor: &ComputeKernelDescriptor<'_>,
-    subgroup_operation_support: &VulkanSubgroupOperationSupport,
+    shader_capability_support: &VulkanShaderCapabilitySupport,
 ) -> Result<Vec<ComputeBindingSpec>> {
     let reflection = reflect_spirv_without_what_rspirv_refuses(descriptor.spv).map_err(|e| {
         Error::GpuError(format!(
@@ -26,7 +27,7 @@ pub(super) fn validate_against_spirv(
             descriptor.label
         ))
     })?;
-    subgroup_operation_support.refuse_a_shader_the_driver_cannot_serve(
+    shader_capability_support.refuse_a_shader_the_driver_cannot_serve(
         &format!("Compute kernel '{}'", descriptor.label),
         vk::ShaderStageFlags::COMPUTE,
         &reflection.0,
@@ -56,6 +57,7 @@ pub(super) fn validate_against_spirv(
     )?;
 
     let set0 = sets.get(&0);
+    let never_written = storage_buffers_declared_never_written_in_set_0(&reflection.0);
 
     // For each declared binding, the SPIR-V must agree on (a) presence and (b) descriptor type.
     // The shader's own name for the binding is adopted onto the returned spec — that is what a
@@ -83,10 +85,20 @@ pub(super) fn validate_against_spirv(
                 descriptor.label, spec.binding, declared_name, info.name
             )));
         }
+        let kernel = format!("Compute kernel '{}'", descriptor.label);
+        let count = resource_count_of_binding(&kernel, "compute", spec.binding, info)?;
+        if count != 1 {
+            return Err(Error::GpuError(format!(
+                "{kernel}: binding {} (`{}`) is an array of {count}, and a compute kernel binds \
+                 one resource at each binding",
+                spec.binding, info.name
+            )));
+        }
         let mut adopted = spec.clone();
         if !info.name.is_empty() {
             adopted.name = Some(std::borrow::Cow::Owned(info.name.clone()));
         }
+        adopted.written_by_the_shader = !never_written.contains(&spec.binding);
         reconciled.push(adopted);
     }
 
@@ -136,5 +148,6 @@ fn expected_spirv_type(kind: ComputeBindingKind) -> RDescriptorType {
         ComputeBindingKind::SampledTexture => RDescriptorType::COMBINED_IMAGE_SAMPLER,
         ComputeBindingKind::SampledImage => RDescriptorType::SAMPLED_IMAGE,
         ComputeBindingKind::StorageImage => RDescriptorType::STORAGE_IMAGE,
+        ComputeBindingKind::AccelerationStructure => RDescriptorType::ACCELERATION_STRUCTURE_KHR,
     }
 }

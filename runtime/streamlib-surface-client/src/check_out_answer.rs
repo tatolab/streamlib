@@ -14,7 +14,8 @@ pub const SURFACE_SHARE_TEXTURE_IMAGE_USAGE_DEFAULT: u32 = 0x0F;
 
 /// The `check_out` answer field stating whether the process asking acquired the
 /// surface to write it, and so may signal its `produce_done` timeline itself;
-/// no other process may. Left out where the surface has no such timeline in
+/// no other process may. On Windows none can: the handle every checkout
+/// carries only waits. Left out where the surface has no such timeline in
 /// the engine, and by a service that does not state it.
 pub const SURFACE_SHARE_THE_PROCESS_ASKING_ACQUIRED_IT_TO_WRITE_FIELD: &str =
     "the_process_asking_acquired_it_to_write";

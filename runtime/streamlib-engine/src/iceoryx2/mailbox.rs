@@ -13,6 +13,7 @@ use super::input_port_message_payload::InputPortMessagePayload;
 use super::loss_counters::InboundLinkDroppedBagCounter;
 use super::read_mode::ReadMode;
 use super::{DataChannelPayloadDescriptor, DataChannelSampleUserHeader};
+use crate::core::performance_recording::RecordedMessageAtAnInput;
 
 /// A per-frame measure a port may install so it can ask what its mailbox holds
 /// without consuming any of it.
@@ -51,6 +52,9 @@ struct PortMailboxQueuedFrame {
     /// This frame's share of [`PortMailbox::queued_frame_measure_total`], taken
     /// when it was pushed. Zero on a mailbox with no measure installed.
     measure: u64,
+    /// The messages it carries the values of, as a recording follows them: one, or one for each
+    /// member of a bundle; none sent while no recording was under way.
+    recorded: Vec<Arc<RecordedMessageAtAnInput>>,
 }
 
 impl PortMailboxQueuedFrame {
@@ -69,8 +73,23 @@ impl PortMailboxQueuedFrame {
     }
 
     /// Hand this frame to a reader, noting on its link's count what was lost
-    /// ahead of it.
+    /// ahead of it, and count it read.
     fn taken_by_a_reader(self) -> PortMailboxDeliveredBag {
+        if let Some(counter) = &self.dropped_bag_counter {
+            counter.count_one_read(self.channel_user_header.timestamp_ns);
+        }
+        self.taken_off_the_mailbox()
+    }
+
+    /// Count this frame as passed over by a read that took a newer one.
+    fn passed_over_for_a_newer_one(self) {
+        if let Some(counter) = &self.dropped_bag_counter {
+            counter.count_one_passed_over();
+        }
+        self.taken_off_the_mailbox();
+    }
+
+    fn taken_off_the_mailbox(self) -> PortMailboxDeliveredBag {
         if let Some(counter) = &self.dropped_bag_counter {
             counter.note_a_bag_taken_off_the_mailbox(
                 self.lost_before_reaching_the_mailbox_when_queued,
@@ -81,6 +100,7 @@ impl PortMailboxQueuedFrame {
             channel_user_header: self.channel_user_header,
             inbound_link_name: self.inbound_link_name,
             dropped_bag_counter: self.dropped_bag_counter,
+            recorded: self.recorded,
         }
     }
 }
@@ -96,6 +116,9 @@ pub struct PortMailboxDeliveredBag {
     /// The dropped-bag count of the link it arrived on, which has noted this
     /// bag as taken.
     pub dropped_bag_counter: Option<InboundLinkDroppedBagCounter>,
+    /// The messages it carries the values of, as a recording follows them, still to be recorded as
+    /// read.
+    pub(crate) recorded: Vec<Arc<RecordedMessageAtAnInput>>,
 }
 
 /// Per-port mailbox with configurable history depth.
@@ -182,12 +205,13 @@ impl PortMailbox {
     /// If the mailbox is full, the oldest entry is evicted to make room and, on
     /// an `ordered` port, counted against the link *it* arrived on.
     /// Thread-safe: can be called from any thread.
-    pub fn push_frame_from_inbound_link(
+    pub(crate) fn push_frame_from_inbound_link(
         &self,
         payload: InputPortMessagePayload,
         channel_user_header: DataChannelSampleUserHeader,
         dropped_bag_counter: &InboundLinkDroppedBagCounter,
         inbound_link_name: &InboundLinkName,
+        recorded: Vec<Arc<RecordedMessageAtAnInput>>,
     ) {
         let measure = self.measure_of(&channel_user_header.payload_descriptor);
         self.push_frame(PortMailboxQueuedFrame {
@@ -198,6 +222,7 @@ impl PortMailbox {
             dropped_bag_counter: Some(dropped_bag_counter.clone()),
             inbound_link_name: Some(inbound_link_name.clone()),
             measure,
+            recorded,
         });
     }
 
@@ -271,15 +296,17 @@ impl PortMailbox {
     /// Drain buffer and return only the newest entry.
     ///
     /// The bags passed over are the `newest` read policy working, not loss at
-    /// the port, and are not counted.
+    /// the port, and are counted as passed over.
     ///
     /// Thread-safe: can be called from any thread.
     pub fn pop_latest(&self) -> Option<PortMailboxDeliveredBag> {
-        let mut latest = None;
+        let mut latest: Option<PortMailboxQueuedFrame> = None;
         while let Some(frame) = self.pop_frame() {
-            latest = Some(frame.taken_by_a_reader());
+            if let Some(passed_over) = latest.replace(frame) {
+                passed_over.passed_over_for_a_newer_one();
+            }
         }
-        latest
+        latest.map(PortMailboxQueuedFrame::taken_by_a_reader)
     }
 
     /// Drain the buffer and return the newest entry written on tick
@@ -287,14 +314,14 @@ impl PortMailbox {
     /// entries written on a later tick stay queued, in their order, for a later
     /// read.
     ///
-    /// As with [`Self::pop_latest`], the entries passed over are not counted.
+    /// As with [`Self::pop_latest`], the entries passed over are counted as that.
     /// It takes the mailbox exclusively, so no push lands between its pops and
     /// its pushes back and reorders what stays.
     pub(crate) fn pop_latest_written_on_a_beat_tick_at_most(
         &mut self,
         newest_beat_tick: i64,
     ) -> Option<PortMailboxDeliveredBag> {
-        let mut latest = None;
+        let mut latest: Option<PortMailboxQueuedFrame> = None;
         let mut written_on_a_later_tick = Vec::new();
         while let Some(frame) = self.pop_frame() {
             if frame
@@ -303,14 +330,14 @@ impl PortMailbox {
                 .is_some_and(|beat_tick| beat_tick > newest_beat_tick)
             {
                 written_on_a_later_tick.push(frame);
-            } else {
-                latest = Some(frame.taken_by_a_reader());
+            } else if let Some(passed_over) = latest.replace(frame) {
+                passed_over.passed_over_for_a_newer_one();
             }
         }
         for frame in written_on_a_later_tick {
             self.push_frame(frame);
         }
-        latest
+        latest.map(PortMailboxQueuedFrame::taken_by_a_reader)
     }
 
     /// Whether [`Self::pop_latest_written_on_a_beat_tick_at_most`] would take a frame off it: one
@@ -420,6 +447,7 @@ mod tests {
             channel_user_header,
             dropped_bag_counter,
             inbound_link_name,
+            Vec::new(),
         );
     }
 
@@ -629,6 +657,7 @@ mod tests {
                 })),
                 &counter,
                 &any_inbound_link_name(),
+                Vec::new(),
             );
         }
 

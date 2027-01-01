@@ -23,7 +23,8 @@ class Message(Generic[_MessagePayload_co]):
     `lost_since_last_read` counts the messages `inbound_link` lost between the
     previous message read from it and this one; each loss is counted once, and
     the cumulative count `graph` renders is never zeroed. `inbound_link` names
-    the link the message arrived on, `{source node id}/{source output port}`.
+    the link the message arrived on, `{source node id}/{source output port}`, and is empty for
+    a value no link brought: one the node's own process works out or its input is set to.
     """
 
     payload: _MessagePayload_co

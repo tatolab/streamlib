@@ -264,6 +264,7 @@ mod tests {
     /// A hung teardown ends with 124, names what it waited on, and takes every
     /// helper's process group with it — a helper's descendants included, which
     /// the kernel's parent-death signal never reaches.
+    #[cfg(unix)]
     #[test]
     fn a_teardown_that_outlives_the_watchdog_ends_the_process_naming_what_it_waited_on() {
         if let Some(record_path) = std::env::var_os(WATCHDOG_CHILD_RECORD_PATH_ENVIRONMENT_VARIABLE)
@@ -395,6 +396,7 @@ mod tests {
     /// Crossing the process-wide bound of abandoned threads ends the runtime
     /// with 124, takes every helper's process group with it, and pins the
     /// crash on every project a thread was abandoned for.
+    #[cfg(unix)]
     #[test]
     fn abandoning_threads_past_the_engines_bound_ends_the_process() {
         if let Some(record_path) = std::env::var_os(WATCHDOG_CHILD_RECORD_PATH_ENVIRONMENT_VARIABLE)

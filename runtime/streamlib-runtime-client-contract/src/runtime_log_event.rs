@@ -39,12 +39,18 @@ impl Source {
 
 /// Severity level of a log record, ordered from trace, the least severe, to error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum LogLevel {
+    /// Each step of the work.
     Trace,
+    /// What helps find a fault.
     Debug,
+    /// What happened, as it should.
     Info,
+    /// Something is not as it should be, and the work goes on.
     Warn,
+    /// Something failed.
     Error,
 }
 

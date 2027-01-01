@@ -34,9 +34,9 @@ const NOTHING_HERE_TAKES_AS_LONG_AS: Duration = Duration::from_secs(5);
 
 /// Long enough for a tick free of the step barrier to pass its cutoff, were one
 /// taken here.
-const LONGER_THAN_A_CUTOFF: Duration = Duration::from_millis(100);
+pub(super) const LONGER_THAN_A_CUTOFF: Duration = Duration::from_millis(100);
 
-fn a_root_and_a_deeper_member() -> ProjectWithNodesOnTheBeat {
+pub(super) fn a_root_and_a_deeper_member() -> ProjectWithNodesOnTheBeat {
     ProjectWithNodesOnTheBeat::stepping_with_links(
         &[("a_root", 0), ("b_deeper", 1)],
         &[("a_root", "b_deeper")],
@@ -46,7 +46,10 @@ fn a_root_and_a_deeper_member() -> ProjectWithNodesOnTheBeat {
 /// Run `what_waits`, submitting every tick of `project` should it last past
 /// [`NOTHING_HERE_TAKES_AS_LONG_AS`], so a test it hangs in ends: whether it
 /// returned without that.
-fn returns_by_itself(project: &ProjectWithNodesOnTheBeat, what_waits: impl FnOnce()) -> bool {
+pub(super) fn returns_by_itself(
+    project: &ProjectWithNodesOnTheBeat,
+    what_waits: impl FnOnce(),
+) -> bool {
     let returned = Arc::new(AtomicBool::new(false));
     let submits_it_late = {
         let returned = Arc::clone(&returned);

@@ -26,11 +26,11 @@ pub(super) struct FaceProjection {
 }
 
 /// The camera the face points of `drawing` are seen through, which its face grids are laid out
-/// for: the stage's camera, when it is a perspective one.
+/// for: the stage's first camera, when it is a perspective one.
 fn seen_through(drawing: &SceneDrawing) -> Option<&DrawnCamera> {
     drawing
-        .camera
-        .as_ref()
+        .cameras
+        .first()
         .filter(|camera| !camera.orthographic)
 }
 
@@ -82,9 +82,11 @@ fn face_grid(face: &DrawnFace) -> DrawnMesh {
         tangents: super::flat_grid_tangents(positions.len()),
         positions: positions.into(),
         texture_coordinates: texture_coordinates.into(),
+        second_texture_coordinates: None,
         material: None,
         display_color: [1.0; 3],
         double_sided: true,
+        part: 0,
         corner_points: Vec::new().into(),
         blend_shapes: None,
         skin: None,

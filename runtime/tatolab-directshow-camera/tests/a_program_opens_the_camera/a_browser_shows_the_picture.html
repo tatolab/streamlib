@@ -1,0 +1,30 @@
+<!doctype html>
+<title>Shows the camera named after the # and reports the middle of its picture</title>
+<video muted autoplay playsinline></video>
+<script>
+  const report = (line) => fetch("/report", { method: "POST", body: line });
+
+  async function showTheCamera(name) {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const cameras = devices.filter((device) => device.kind === "videoinput");
+    const camera = cameras.find((listed) => listed.label.startsWith(name));
+    if (!camera) {
+      throw new Error(`the browser lists ${JSON.stringify(cameras.map((listed) => listed.label))}`);
+    }
+    const video = document.querySelector("video");
+    video.srcObject = await navigator.mediaDevices.getUserMedia({
+      video: { deviceId: { exact: camera.deviceId } },
+    });
+    await video.play();
+    await report(`playing ${video.videoWidth}x${video.videoHeight}`);
+
+    const onePixel = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
+    setInterval(() => {
+      const [middleX, middleY] = [video.videoWidth / 2, video.videoHeight / 2];
+      onePixel.drawImage(video, middleX, middleY, 1, 1, 0, 0, 1, 1);
+      report(`pixel ${onePixel.getImageData(0, 0, 1, 1).data.slice(0, 3).join(" ")}`);
+    }, 200);
+  }
+
+  showTheCamera(decodeURIComponent(location.hash.slice(1))).catch((error) => report(`failed ${error}`));
+</script>

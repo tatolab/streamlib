@@ -5,6 +5,7 @@ use super::*;
 
 use std::ffi::OsStr;
 use std::ffi::OsString;
+#[cfg(unix)]
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -38,7 +39,9 @@ use crate::core::runtime::{ProjectEnvironment, ShutdownEscalationOfOneProject};
 #[cfg(target_os = "linux")]
 mod a_texture_a_helper_acquires_is_recorded_under_its_process_tests;
 mod helper_process_command_and_wiring_tests;
+#[cfg(unix)]
 mod helper_process_lifetime_tests;
+#[cfg(unix)]
 mod threads_of_its_torn_down_bridges_tests;
 
 /// Read a built command's environment back as pairs, so a test can assert
@@ -78,6 +81,7 @@ fn the_project_a_test_helper_belongs_to() -> LoadedProjectAHelperProcessBelongsT
         project_tag: crate::core::runtime::LoadedProjectTag::next_in_this_process()
             .expect("a fresh project tag"),
         shutdown_escalation: ShutdownEscalationOfOneProject::default(),
+        kernel_builds_left_running: Default::default(),
     }
 }
 

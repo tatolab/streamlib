@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 
 from . import clock as clock
 from . import log as log
+from . import performance as performance
 from . import stream_facts as stream_facts
 from ._exposed_name_cast import (
     ExposedNameCastsToNothingError as ExposedNameCastsToNothingError,
@@ -94,9 +95,9 @@ from ._built_in_nodes import TensorToTexture as TensorToTexture
 from ._built_in_nodes import TextureFormatConvert as TextureFormatConvert
 from ._built_in_nodes import TextureToTensor as TextureToTensor
 from ._gpu_kernel_request_protocol import GraphicsKernelRequest as GraphicsKernelRequest
-from ._gpu_protocols import AccelerationStructureHandle as AccelerationStructureHandle
+from ._gpu_geometry_protocols import AccelerationStructureHandle as AccelerationStructureHandle
 from ._gpu_protocols import ComputeKernel as ComputeKernel
-from ._gpu_protocols import GeometryBuffer as GeometryBuffer
+from ._gpu_geometry_protocols import GeometryBuffer as GeometryBuffer
 from ._gpu_protocols import GpuContextFullAccess as GpuContextFullAccess
 from ._gpu_protocols import GpuContextLimitedAccess as GpuContextLimitedAccess
 from ._gpu_surface_protocols import GpuSurfaceCheckOutLease as GpuSurfaceCheckOutLease
@@ -127,6 +128,7 @@ from ._gpu_protocols import RayTracingKernel as RayTracingKernel
 from ._node_context_protocols import LinkInputDataReader as LinkInputDataReader
 from ._node_context_protocols import LinkOutputDataWriter as LinkOutputDataWriter
 from ._node_context_protocols import NodeContentsRow as NodeContentsRow
+from ._node_context_protocols import PropertyDescription as PropertyDescription
 from ._node_context_protocols import WiredProperty as WiredProperty
 from ._node_context_protocols import NodeLinkDataAccess as NodeLinkDataAccess
 from ._node_context_protocols import EncodedMedia as EncodedMedia
@@ -179,6 +181,8 @@ from .claimed_surface_pixel_access import (
 from .claimed_surface_pixel_access import (
     PixelAccessToOneClaimedSurface as PixelAccessToOneClaimedSurface,
 )
+from ._compiled_model import CompiledModel as CompiledModel
+from ._compiled_model import compiled_model as compiled_model
 from .clock import MonotonicTimer as MonotonicTimer
 from .clock import ProjectClockReading as ProjectClockReading
 from .clock import RenderSubmissionsReading as RenderSubmissionsReading
@@ -213,6 +217,7 @@ __all__ = [
     "EncodedMedia",
     "ClaimedSurfacePixelAccess",
     "ColorInfo",
+    "CompiledModel",
     "ComputeKernel",
     "Computed",
     "Connection",
@@ -248,6 +253,7 @@ __all__ = [
     "MonotonicTimer",
     "NodeInputPortReference",
     "NodeContentsRow",
+    "PropertyDescription",
     "WiredProperty",
     "NodeLinkDataAccess",
     "NodeOutputPortReference",
@@ -307,6 +313,7 @@ __all__ = [
     "RustFunctionNode",
     "ShaderNode",
     "cast_exposed_name_to_url_safe",
+    "compiled_model",
     "SoleReferrer",
     "State",
     "Stateful",
@@ -353,6 +360,7 @@ __all__ = [
     "monotonic_now_ns",
     "named_pin_type",
     "node",
+    "performance",
     "run_graph_generator",
     "start_monotonic_timer",
     "stream_facts",

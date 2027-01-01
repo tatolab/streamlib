@@ -1,7 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use super::tests::{a_drawing_with_blend_shapes, texel};
+use super::blend_shape_tests::a_drawing_with_blend_shapes;
+use super::tests::texel;
 use super::*;
 use crate::scene_drawing::{DrawnSkin, INFLUENCES_PER_POINT};
 

@@ -11,6 +11,7 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -21,6 +22,7 @@ use streamlib_ipc_types::{
 
 use super::MemberTakenAtTheRead;
 use crate::core::descriptors::{BundleMember, PinType};
+use crate::core::performance_recording::RecordedMessageAtAnInput;
 use crate::core::pin_value_packing::{
     HeavyMemberOfABundleFrame, PackedPinValue, PackedPinValueRef, pack_pin_value,
     refuse_a_heavy_member_message_of_another_kind, the_bundle_frame_of_a_bundle,
@@ -47,7 +49,7 @@ pub type ClaimOfThePooledGpuFrameAMessageNames = Box<
 /// forgotten. A Texture held here keeps a claim on its frame, so every bundle re-sent with it
 /// names a frame its producer has not handed out again, however long its link is quiet; its
 /// reader's own claim, when it reads the bundle, lands on that one.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(crate) struct NewestOfEachMemberPutAtTheRead {
     /// Each small member's newest value, by name.
     pub(crate) small_members: Map<String, Value>,
@@ -56,6 +58,9 @@ pub(crate) struct NewestOfEachMemberPutAtTheRead {
     /// The tick of the project's beat each member's newest message was written on, by name, for
     /// each written on one.
     beat_tick_of_each_member: BTreeMap<String, BeatTickAMessageWasWrittenOn>,
+    /// Each member's newest message as a recording follows it, by name, for each sent while one was
+    /// under way.
+    recorded_message_of_each_member: BTreeMap<String, Arc<RecordedMessageAtAnInput>>,
 }
 
 /// A Texture, Audio or encoded member's newest message, and the claim on the frame it names.
@@ -80,6 +85,29 @@ impl NewestOfEachMemberPutAtTheRead {
         self.small_members.remove(member);
         self.heavy_members.remove(member);
         self.beat_tick_of_each_member.remove(member);
+        self.recorded_message_of_each_member.remove(member);
+    }
+
+    /// Hold `recorded`, the newest message of `member` as a recording follows it, `None` for one
+    /// sent while none was under way, and answer the messages a bundle built now carries.
+    pub(super) fn the_recorded_messages_with_the_members(
+        &mut self,
+        member: &str,
+        recorded: Option<Arc<RecordedMessageAtAnInput>>,
+    ) -> Vec<Arc<RecordedMessageAtAnInput>> {
+        match recorded {
+            Some(recorded) => {
+                self.recorded_message_of_each_member
+                    .insert(member.to_owned(), recorded);
+            }
+            None => {
+                self.recorded_message_of_each_member.remove(member);
+            }
+        }
+        self.recorded_message_of_each_member
+            .values()
+            .cloned()
+            .collect()
     }
 
     /// Note `beat_tick` as the tick of the project's beat the newest message of `member` was

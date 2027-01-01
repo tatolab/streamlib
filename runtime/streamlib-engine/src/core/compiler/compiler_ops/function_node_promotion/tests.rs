@@ -246,9 +246,7 @@ fn a_promotion_out_of_a_reader_with_no_frame_interval_runs_at_the_default_interv
 
     assert_eq!(
         the_process_execution_promoted_to(&graph, &remap),
-        Some(ProcessExecution::Continuous {
-            interval_ms: PROMOTED_FUNCTION_NODE_INTERVAL_MS_FOR_A_READER_WITH_NONE
-        })
+        Some(ProcessExecution::Continuous { interval_ms: 0 })
     );
 }
 
@@ -452,11 +450,9 @@ fn every_node_of(graph: &Graph) -> Vec<NodeRunId> {
     graph.traversal().v(()).ids()
 }
 
-fn is_promoted_with_the_stateful_interval(graph: &Graph, node_id: &NodeRunId) -> bool {
+fn is_promoted_to_run_on_each_tick_of_the_beat(graph: &Graph, node_id: &NodeRunId) -> bool {
     the_process_execution_promoted_to(graph, node_id)
-        == Some(ProcessExecution::Continuous {
-            interval_ms: STATEFUL_FUNCTION_NODE_INTERVAL_MS,
-        })
+        == Some(ProcessExecution::Continuous { interval_ms: 0 })
 }
 
 /// A stateful node moves out of the islands by itself; the stateless node it
@@ -479,7 +475,9 @@ fn a_stateful_node_moves_out_of_the_islands_alone_and_what_it_feeds_stays_inline
 
     place_each_stateful_function_node_in_a_process_of_its_own(&mut graph, &added);
 
-    assert!(is_promoted_with_the_stateful_interval(&graph, &counter));
+    assert!(is_promoted_to_run_on_each_tick_of_the_beat(
+        &graph, &counter
+    ));
     assert!(runs_inside_the_read_of_each_node_it_feeds(&graph, &remap));
     assert_eq!(
         how_a_link_is_wired(&graph, &counter_into_the_first_reader).unwrap(),
@@ -513,8 +511,10 @@ fn a_stateful_node_moves_out_with_one_reader_or_none_and_a_stateless_one_stays_i
 
     place_each_stateful_function_node_in_a_process_of_its_own(&mut graph, &added);
 
-    assert!(is_promoted_with_the_stateful_interval(&graph, &counter));
-    assert!(is_promoted_with_the_stateful_interval(
+    assert!(is_promoted_to_run_on_each_tick_of_the_beat(
+        &graph, &counter
+    ));
+    assert!(is_promoted_to_run_on_each_tick_of_the_beat(
         &graph,
         &unread_counter
     ));
@@ -544,7 +544,9 @@ fn a_second_reader_added_while_playing_reads_the_stateful_node_through_a_channel
         std::slice::from_ref(&new_reader),
     );
 
-    assert!(is_promoted_with_the_stateful_interval(&graph, &counter));
+    assert!(is_promoted_to_run_on_each_tick_of_the_beat(
+        &graph, &counter
+    ));
     assert!(std::sync::Arc::ptr_eq(
         &report_placed_with,
         &the_report_its_own_helper_notes_on(&graph, &counter)
@@ -572,7 +574,9 @@ fn each_stateful_node_moves_out_and_the_stateless_node_both_feed_stays_inline() 
     place_each_stateful_function_node_in_a_process_of_its_own(&mut graph, &added);
 
     for stateful in [&counter, &second_counter] {
-        assert!(is_promoted_with_the_stateful_interval(&graph, stateful));
+        assert!(is_promoted_to_run_on_each_tick_of_the_beat(
+            &graph, stateful
+        ));
     }
     assert!(runs_inside_the_read_of_each_node_it_feeds(&graph, &mix));
 }
@@ -814,7 +818,10 @@ fn a_loop_through_a_stateful_node_closes_through_its_own_helper() {
     );
     place_each_stateful_function_node_in_a_process_of_its_own(&mut graph, &added);
 
-    assert!(is_promoted_with_the_stateful_interval(&graph, &accumulate));
+    assert!(is_promoted_to_run_on_each_tick_of_the_beat(
+        &graph,
+        &accumulate
+    ));
     assert_eq!(
         how_a_link_is_wired(&graph, &accumulate_into_mix).unwrap(),
         HowALinkIsWired::ThroughAChannelReadByTheReaderOfItsFunctionNodeIsland

@@ -8,13 +8,16 @@ use std::path::{Path, PathBuf};
 use streamlib_project_repository::{
     FirstPartyModuleDeclaredByAProject, PROJECT_CARRIED_WHEELS_LINK,
     PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY, ProjectRepositoryRefusal, TatolabProjectFile,
-    every_import_a_project_resolves, link_the_core_project_into,
+    every_import_a_project_resolves, link_a_directory, link_the_core_project_into,
     link_the_core_project_into_each_import_of,
     pyproject_with_each_first_party_module_as_a_uv_path_source,
     pyproject_with_each_import_as_a_uv_path_source,
     pyproject_with_the_carried_wheels_as_a_uv_find_links_source,
 };
 
+use super::link_to_a_carried_wheel::{
+    a_link_stands_for_the_wheel, link_a_wheel, the_wheel_each_import_links_to,
+};
 use super::project_venv_sync_stamp::the_distribution_name_of_the_module_wheel;
 use super::{ProjectVenvNotMade, remove_what_stands_at};
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
@@ -62,11 +65,11 @@ pub(super) fn declare_each_first_party_module_in_the_project(
             continue;
         };
         let link = links_directory.join(link_file_name);
-        if std::fs::read_link(&link).is_ok_and(|target| target == *module_wheel) {
+        if a_link_stands_for_the_wheel(&link, module_wheel) {
             continue;
         }
         remove_what_stands_at(&link)?;
-        std::os::unix::fs::symlink(module_wheel, &link).map_err(|not_linked| {
+        link_a_wheel(module_wheel, &link).map_err(|not_linked| {
             not_declared_because(format!(
                 "{} was not linked to {}: {not_linked}",
                 link.display(),
@@ -106,7 +109,11 @@ pub(super) fn declare_each_first_party_module_in_the_project(
         })?;
     }
     for import_folder in each_import_folder_below(project_directory) {
-        link_each_first_party_module_the_import_names(&import_folder, first_party_module_wheels)?;
+        link_each_first_party_module_the_import_names(
+            &import_folder,
+            first_party_module_wheels,
+            &links_directory,
+        )?;
     }
     Ok(())
 }
@@ -200,6 +207,7 @@ fn each_import_folder_below(project_directory: &Path) -> Vec<PathBuf> {
 fn link_each_first_party_module_the_import_names(
     import_folder: &Path,
     first_party_module_wheels: &[PathBuf],
+    links_directory_of_the_project: &Path,
 ) -> Result<(), ProjectVenvNotMade> {
     let Ok(import_pyproject) = std::fs::read_to_string(import_folder.join("pyproject.toml")) else {
         return Ok(());
@@ -233,7 +241,9 @@ fn link_each_first_party_module_the_import_names(
         };
         link_file_names_kept.push(named_link.link_file_name.as_str());
         let link = links_directory.join(&named_link.link_file_name);
-        if std::fs::read_link(&link).is_ok_and(|target| target == *carried_wheel) {
+        let linked_wheel =
+            the_wheel_each_import_links_to(carried_wheel, links_directory_of_the_project);
+        if a_link_stands_for_the_wheel(&link, &linked_wheel) {
             continue;
         }
         create_directory_and_its_missing_parents_at_the_process_umask(&links_directory).map_err(
@@ -245,11 +255,11 @@ fn link_each_first_party_module_the_import_names(
             },
         )?;
         remove_what_stands_at(&link)?;
-        std::os::unix::fs::symlink(carried_wheel, &link).map_err(|not_linked| {
+        link_a_wheel(&linked_wheel, &link).map_err(|not_linked| {
             not_linked_because(format!(
                 "{} was not linked to {}: {not_linked}",
                 link.display(),
-                carried_wheel.display()
+                linked_wheel.display()
             ))
         })?;
     }
@@ -302,15 +312,13 @@ pub(super) fn declare_the_carried_wheels_in_the_project(
                             ))
                         })?;
                 }
-                std::os::unix::fs::symlink(carried_wheels_directory, &link).map_err(
-                    |not_linked| {
-                        not_declared_because(format!(
-                            "{} was not linked to {}: {not_linked}",
-                            link.display(),
-                            carried_wheels_directory.display()
-                        ))
-                    },
-                )?;
+                link_a_directory(carried_wheels_directory, &link).map_err(|not_linked| {
+                    not_declared_because(format!(
+                        "{} was not linked to {}: {not_linked}",
+                        link.display(),
+                        carried_wheels_directory.display()
+                    ))
+                })?;
             }
         }
         None => remove_what_stands_at(&link)?,

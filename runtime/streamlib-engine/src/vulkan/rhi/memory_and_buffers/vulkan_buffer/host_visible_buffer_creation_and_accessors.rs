@@ -172,6 +172,27 @@ impl HostVulkanBuffer {
         )
     }
 
+    /// Allocate a `STORAGE_BUFFER` the CPU reads back after the GPU writes
+    /// it — HOST_VISIBLE, persistently mapped, and on a HOST_CACHED type
+    /// wherever the device has one. Never the sequential-write allocation
+    /// [`Self::new_storage_buffer_host_visible`] hands out: reading
+    /// write-combined memory with `memcpy` runs at a few hundred MB/s.
+    ///
+    /// Not exportable — this is private staging, never a shared surface.
+    pub fn new_storage_buffer_host_cached_for_cpu_reads(
+        vulkan_device: &Arc<HostVulkanDevice>,
+        byte_len: u64,
+    ) -> Result<Self> {
+        Self::new_host_visible_with_usage(
+            vulkan_device,
+            byte_len,
+            TRANSFER_AND_STORAGE_BUFFER_USAGE,
+            HostVisibleAllocationIntent::RandomReadPrivate,
+            DeviceMemoryBudgetAdmission::FrameRefusedPastTheDeviceMemoryBudget,
+            "HostVulkanBuffer::new_storage_buffer_host_cached_for_cpu_reads",
+        )
+    }
+
     /// Create a formatless HOST_VISIBLE buffer for `usages` — uniforms,
     /// vertices, indices, storage, or any mix of them — plus the copies that
     /// fill and read it back. DMA-BUF exportable via the device's
@@ -185,6 +206,11 @@ impl HostVulkanBuffer {
         byte_size: u64,
         usages: BufferUsages,
     ) -> Result<Self> {
+        if usages.contains(BufferUsages::ACCELERATION_STRUCTURE_INPUT) {
+            vulkan_device.refuse_without_the_ray_tracing_tier(
+                "a buffer an acceleration-structure build reads",
+            )?;
+        }
         Self::new_host_visible_with_usage(
             vulkan_device,
             byte_size,
@@ -308,13 +334,17 @@ impl HostVulkanBuffer {
 }
 
 /// Each engine buffer usage and the Vulkan usage flag it is.
-const BUFFER_USAGES_AND_THEIR_VK_FLAGS: [(BufferUsages, vk::BufferUsageFlags); 6] = [
+const BUFFER_USAGES_AND_THEIR_VK_FLAGS: [(BufferUsages, vk::BufferUsageFlags); 7] = [
     (BufferUsages::COPY_SRC, vk::BufferUsageFlags::TRANSFER_SRC),
     (BufferUsages::COPY_DST, vk::BufferUsageFlags::TRANSFER_DST),
     (BufferUsages::STORAGE, vk::BufferUsageFlags::STORAGE_BUFFER),
     (BufferUsages::UNIFORM, vk::BufferUsageFlags::UNIFORM_BUFFER),
     (BufferUsages::VERTEX, vk::BufferUsageFlags::VERTEX_BUFFER),
     (BufferUsages::INDEX, vk::BufferUsageFlags::INDEX_BUFFER),
+    (
+        BufferUsages::ACCELERATION_STRUCTURE_INPUT,
+        vk::BufferUsageFlags::ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_KHR,
+    ),
 ];
 
 /// The Vulkan usage flags for `usages`, always with the copies that fill and
@@ -324,7 +354,14 @@ pub(super) fn vk_buffer_usage_flags_of(usages: BufferUsages) -> vk::BufferUsageF
         .into_iter()
         .filter(|(usage, _)| usages.contains(*usage))
         .fold(
-            vk::BufferUsageFlags::TRANSFER_SRC | vk::BufferUsageFlags::TRANSFER_DST,
+            vk::BufferUsageFlags::TRANSFER_SRC
+                | vk::BufferUsageFlags::TRANSFER_DST
+                | if usages.contains(BufferUsages::ACCELERATION_STRUCTURE_INPUT) {
+                    // A build names what it reads by its device address.
+                    vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS
+                } else {
+                    vk::BufferUsageFlags::empty()
+                },
             |flags, (_, vk_flag)| flags | vk_flag,
         )
 }

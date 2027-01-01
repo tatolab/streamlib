@@ -155,8 +155,17 @@ apache_rust | plant vendor/tatolab-vulkanalia-vmax/src/lib.rs
 expect_fail_naming "a sibling of the -vma tree, no separator, still fails" Rust \
   "vendor/tatolab-vulkanalia-vmax/src/lib.rs"
 
-# Every exemption is Rust-only, and deliberately so: the vendored fork ships
-# not a single `.py`, so the Python check buys its simplicity for free.
+new_repo
+apache_rust | plant vendor/iceoryx2-pal-posix/src/lib.rs
+expect_pass "iceoryx2's vendored platform layer keeps its own headers"
+
+new_repo
+apache_rust | plant vendor/iceoryx2-pal-posix-extras/src/lib.rs
+expect_fail_naming "a sibling of iceoryx2's platform layer still fails" Rust \
+  "vendor/iceoryx2-pal-posix-extras/src/lib.rs"
+
+# Every exemption is Rust-only, and deliberately so: no vendored tree ships
+# a single `.py`, so the Python check buys its simplicity for free.
 new_repo
 apache_rust | plant vendor/tatolab-vulkanalia/src/lib.rs
 printf 'def f(): ...\n' | plant vendor/tatolab-vulkanalia/generator/gen.py

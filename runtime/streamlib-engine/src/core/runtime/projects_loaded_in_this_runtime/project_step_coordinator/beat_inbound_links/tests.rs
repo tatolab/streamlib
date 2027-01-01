@@ -161,6 +161,59 @@ fn a_rewiring_takes_a_link_off_the_beat_and_a_node_off_it() {
     );
 }
 
+/// A mover feeding a Scene Camera feeding a Scene Render, which a grade following another Scene
+/// Render and a poll feed too: each waits on what writes on each tick, and not on the poll.
+///
+/// Fail-without-fix: tell a node on the beat only the function nodes feeding it, and Scene Render
+/// draws some ticks with the camera of the tick before.
+#[test]
+fn a_node_on_the_beat_waits_on_each_node_writing_on_the_beat_that_feeds_it() {
+    let on_the_beat = node_ids(&["mover", "scene_camera", "scene_render", "mirror"]);
+    let links = links(&[
+        ("mover", "scene_camera"),
+        ("scene_camera", "scene_render"),
+        ("mirror", "grade"),
+        ("grade", "scene_render"),
+        ("poll", "scene_render"),
+        ("poll", "detector"),
+        ("detector", "scene_render"),
+    ]);
+    let followed = beat_inbound_links_of_each_reactive_node(
+        &on_the_beat,
+        &node_ids(&["grade", "detector"]),
+        &links,
+    );
+
+    assert_eq!(
+        links_each_node_on_the_beat_waits_on(&on_the_beat, &followed, &links),
+        expected(&[
+            ("mirror", &[]),
+            ("mover", &[]),
+            ("scene_camera", &["mover->scene_camera"]),
+            (
+                "scene_render",
+                &["scene_camera->scene_render", "grade->scene_render"]
+            ),
+        ])
+    );
+}
+
+/// Two nodes feeding each other wait on neither link between them, which would hold both; the one
+/// outside the cycle is waited on.
+#[test]
+fn a_node_on_the_beat_waits_on_no_link_that_closes_a_cycle() {
+    let waited_on = links_each_node_on_the_beat_waits_on(
+        &node_ids(&["timer", "lag", "speed"]),
+        &BTreeMap::new(),
+        &links(&[("timer", "lag"), ("lag", "speed"), ("speed", "lag")]),
+    );
+
+    assert_eq!(
+        waited_on,
+        expected(&[("lag", &["timer->lag"]), ("speed", &[]), ("timer", &[])])
+    );
+}
+
 /// Two cycles joined by a link one way are two components; the link between
 /// them closes neither.
 #[test]

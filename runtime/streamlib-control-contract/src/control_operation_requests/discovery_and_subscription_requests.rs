@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION;
 
 /// What `graph`'s `comp` argument says.
-pub const GRAPH_COMP_ARGUMENT_DESCRIPTION: &str = "The comp whose own level to export, by the asset UUID `list_comps` answers, or an open project's whole graph, by the project id `list_open_projects` reports, each comp it places with its nodes. Omit it for every open project's graph under the machine's name.";
+pub const GRAPH_COMP_ARGUMENT_DESCRIPTION: &str = "The comp whose own level to export, by the asset UUID `list_comps` answers, or as `<project id>/<comp UUID>` when two open copies of a project hold it, or an open project's whole graph, by the project id `list_open_projects` reports, each comp it places with its nodes. Omit it for every open project's graph under the machine's name.";
 
 /// `describe_runtime`'s params: none.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -70,6 +70,67 @@ pub struct SubscribeGraphChangesRequest {
     /// The open projects, by project id, whose graph changes the connection is sent; refused when
     /// empty or when one is not loaded.
     pub projects: Vec<String>,
+}
+
+/// `subscribe_live_performance`' params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SubscribeLivePerformanceRequest {
+    /// The open projects, by project id, whose live performance the connection is sent; refused
+    /// when empty or when one is not loaded.
+    pub projects: Vec<String>,
+}
+
+/// `subscribe_finished_pictures`' params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SubscribeFinishedPicturesRequest {
+    /// The open project, by the project id `list_open_projects` reports; refused when it is not
+    /// loaded.
+    pub project_id: String,
+    /// The node whose pictures the connection is sent, by its graph `id`.
+    pub node: Uuid,
+}
+
+/// `read_past_hour`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadPastHourRequest {
+    /// The open project, by the project id `list_open_projects` reports; refused when it is not
+    /// loaded.
+    pub project_id: String,
+    /// The nodes to read, by their graph `id`.
+    #[serde(default)]
+    pub nodes: Vec<Uuid>,
+    /// The wires to read, by the link ids `graph` gives.
+    #[serde(default)]
+    pub wires: Vec<String>,
+}
+
+/// `read_project_changes`' params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadProjectChangesRequest {
+    /// The project's directory.
+    #[schemars(description = PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION)]
+    pub project_directory: PathBuf,
+    /// The clock time to read every transaction since, however many, in milliseconds since 1970.
+    /// Without it, the newest 64 are read.
+    #[serde(default)]
+    pub since_unix_ms: Option<u64>,
+}
+
+/// `read_project_tick`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadProjectTickRequest {
+    /// The open project, by the project id `list_open_projects` reports; refused when it is not
+    /// loaded.
+    pub project_id: String,
+    /// The tick of the project's clock, as a picture's `tick` gives it.
+    pub tick: i64,
+    /// How many times the project's beat had changed by it, as the picture's `beat_epoch` gives it.
+    pub beat_epoch: u64,
 }
 
 /// `subscribe_input_value_changes`' params.

@@ -18,6 +18,7 @@ use crate::vulkan::rhi::kernels::vulkan_pipeline_cache_on_disk::{
     PipelineCacheKernelKind, create_pipeline_cache_handle, persist_pipeline_cache,
     pipeline_cache_file_path_keyed_by, read_cache_blob,
 };
+use crate::vulkan::rhi::recorded_as_a_shader_compile;
 
 use super::{COMPUTE_DISPATCH_SLOTS, ComputeDispatchSlot, RECORDING_DESCRIPTOR_SETS};
 
@@ -28,6 +29,7 @@ fn descriptor_kind_to_vk(kind: ComputeBindingKind) -> vk::DescriptorType {
         ComputeBindingKind::SampledTexture => vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
         ComputeBindingKind::SampledImage => vk::DescriptorType::SAMPLED_IMAGE,
         ComputeBindingKind::StorageImage => vk::DescriptorType::STORAGE_IMAGE,
+        ComputeBindingKind::AccelerationStructure => vk::DescriptorType::ACCELERATION_STRUCTURE_KHR,
     }
 }
 
@@ -90,10 +92,9 @@ pub(super) fn create_descriptor_set_layout(
 
 pub(super) fn create_pipeline_layout(
     device: &vulkanalia::Device,
-    set_layout: vk::DescriptorSetLayout,
+    set_layouts: &[vk::DescriptorSetLayout],
     push_constant_size: u32,
 ) -> Result<vk::PipelineLayout> {
-    let set_layouts = [set_layout];
     let push_constant_ranges: Vec<vk::PushConstantRange> = if push_constant_size > 0 {
         vec![
             vk::PushConstantRange::builder()
@@ -107,7 +108,7 @@ pub(super) fn create_pipeline_layout(
     };
 
     let info = vk::PipelineLayoutCreateInfo::builder()
-        .set_layouts(&set_layouts)
+        .set_layouts(set_layouts)
         .push_constant_ranges(&push_constant_ranges)
         .build();
 
@@ -195,7 +196,10 @@ pub(super) fn create_compute_pipeline_with_cache(
         .layout(pipeline_layout)
         .build();
 
-    let pipelines_result = unsafe { device.create_compute_pipelines(cache_handle, &[info], None) };
+    let pipelines_result = recorded_as_a_shader_compile(
+        || format!("pipeline of {label}"),
+        || unsafe { device.create_compute_pipelines(cache_handle, &[info], None) },
+    );
 
     // Persist whatever the driver populated, even if one of the pipelines in
     // a hypothetical multi-pipeline batch failed (we only build one here).

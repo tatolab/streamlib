@@ -6,6 +6,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
 use super::format_vocabulary::parse_texture_format_name;
+use super::geometry_buffer::PythonGeometryBuffer;
 use super::kernels::{
     PythonAccelerationStructureHandle, ReflectedKernelBinding, bound_surface_id,
     reflected_binding_names,
@@ -69,6 +70,7 @@ fn parse_wire_vocabulary_word(
 
 /// The binding kinds a compute kernel's wire spells.
 const COMPUTE_BINDING_KIND_WIRE_NAMES: &[&str] = &[
+    ACCELERATION_STRUCTURE_BINDING_KIND_WIRE_NAME,
     "sampled_image",
     "sampled_texture",
     "storage_buffer",
@@ -603,9 +605,10 @@ pub(super) enum WireBindingsOf {
     /// A draw pass: the resource is named by its surface id under `resource`
     /// until its list's resources are numbered, and a binding the shaders
     /// declare as an array of textures, `Sampler2D textures[n]`, takes a list
-    /// or tuple of textures, one per element in order, each sent as its own
-    /// entry naming its `element`; the host refuses a list of any other
-    /// length than the array's.
+    /// or tuple of textures, one per element in order, or a dict of textures
+    /// by the element each fills, each sent as its own entry naming its
+    /// `element`; the host refuses one past the array, and an element none
+    /// fills reads element 0's.
     GraphicsDraw,
     /// A dispatch pass: the resource is named by its surface id under
     /// `resource` until its list's resources are numbered, and each binding
@@ -645,6 +648,41 @@ fn push_wire_binding(
     wire_bindings.append(entry)
 }
 
+/// Each element of an array binding that is filled, and what it is filled with.
+pub(super) type ArrayBindingElements<'py> = Vec<(usize, Bound<'py, PyAny>)>;
+
+/// Each element of the array `bound_to` fills binding `name` with and what it is filled with: a list's
+/// or tuple's in order, a dict's by its keys; `None` where it is one resource.
+pub(super) fn elements_of_an_array_binding<'py>(
+    name: &str,
+    bound_to: &Bound<'py, PyAny>,
+) -> PyResult<Option<ArrayBindingElements<'py>>> {
+    if let Ok(by_element) = bound_to.cast::<PyDict>() {
+        return by_element
+            .iter()
+            .map(|(element, resource)| {
+                let element = element.extract().map_err(|_| {
+                    PyTypeError::new_err(format!(
+                        "binding {name:?} was given a dict with the key {element}; its keys are \
+                         the elements of the array it fills, counted from 0"
+                    ))
+                })?;
+                Ok((element, resource))
+            })
+            .collect::<PyResult<_>>()
+            .map(Some);
+    }
+    if !bound_to.is_instance_of::<PyList>() && !bound_to.is_instance_of::<pyo3::types::PyTuple>() {
+        return Ok(None);
+    }
+    bound_to
+        .try_iter()?
+        .enumerate()
+        .map(|(element, resource)| Ok((element, resource?)))
+        .collect::<PyResult<_>>()
+        .map(Some)
+}
+
 /// One run's bindings as the wire carries them, each resolved by the kind the
 /// shaders declare it, in the shape `of` names. An `acceleration_structure`
 /// binding resolves through its own registry rather than through a surface, so
@@ -665,16 +703,15 @@ pub(super) fn supplied_kernel_bindings_to_wire<'py>(
         if of == WireBindingsOf::GraphicsDraw && kind == UNIFORM_BUFFER_BINDING_KIND_WIRE_NAME {
             continue;
         }
-        if bound_to.is_instance_of::<PyList>() || bound_to.is_instance_of::<pyo3::types::PyTuple>()
-        {
+        if let Some(elements) = elements_of_an_array_binding(&name, &bound_to)? {
             if of != WireBindingsOf::GraphicsDraw {
                 return Err(PyTypeError::new_err(format!(
-                    "binding {name:?} was given a list; this kernel binds one resource per \
-                     binding, so pass the one resource"
+                    "binding {name:?} was given an array of resources; this kernel binds one \
+                     resource per binding, so pass the one resource"
                 )));
             }
-            for (element, texture) in bound_to.try_iter()?.enumerate() {
-                let target_id = bound_surface_id(&format!("{name}[{element}]"), &texture?)?;
+            for (element, texture) in elements {
+                let target_id = bound_surface_id(&format!("{name}[{element}]"), &texture)?;
                 push_wire_binding(
                     &wire_bindings,
                     target_field_name,
@@ -688,6 +725,8 @@ pub(super) fn supplied_kernel_bindings_to_wire<'py>(
         }
         let target_id = if kind == ACCELERATION_STRUCTURE_BINDING_KIND_WIRE_NAME {
             bound_acceleration_structure_id(&name, &bound_to)?
+        } else if let Ok(buffer) = bound_to.cast::<PythonGeometryBuffer>() {
+            buffer.get().surface_id_bound_as(&name, kind)?
         } else {
             bound_surface_id(&name, &bound_to)?
         };
@@ -741,8 +780,8 @@ fn bound_acceleration_structure_id(name: &str, bound_to: &Bound<'_, PyAny>) -> P
         })?;
     if !structure.is_top_level {
         return Err(PyValueError::new_err(format!(
-            "binding {name:?} was given a bottom-level structure; a trace binds the top-level one \
-             `build_tlas` returned, which is what holds the instances"
+            "binding {name:?} was given a bottom-level structure; rays are traced through the top-level \
+             one `build_tlas` returned, which is what holds the instances"
         )));
     }
     Ok(structure.acceleration_structure_id.clone())
@@ -871,7 +910,8 @@ fn vertex_input_to_wire<'py>(
     Ok((wire_bindings, wire_attributes))
 }
 
-const GEOMETRY_BUFFER_USAGE_WIRE_NAMES: &[&str] = &["index", "vertex"];
+const GEOMETRY_BUFFER_USAGE_WIRE_NAMES: &[&str] =
+    &["acceleration_structure_input", "index", "storage", "vertex"];
 
 /// The wire spelling of each usage `create_geometry_buffer` was given, each once.
 pub(super) fn geometry_buffer_usage_to_wire(usage: &[String]) -> PyResult<Vec<&'static str>> {
@@ -888,7 +928,8 @@ pub(super) fn geometry_buffer_usage_to_wire(usage: &[String]) -> PyResult<Vec<&'
     }
     if wire.is_empty() {
         return Err(PyValueError::new_err(
-            "usage is empty; a geometry buffer is bound as \"vertex\", \"index\" or both",
+            "usage is empty; a geometry buffer is some of \"vertex\", \"index\", \"storage\" \
+             and \"acceleration_structure_input\"",
         ));
     }
     Ok(wire)

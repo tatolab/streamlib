@@ -9,7 +9,7 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 use vulkanalia_vma as vma;
 
-use crate::core::rhi::TextureDescriptor;
+use crate::core::rhi::{TextureDescriptor, TextureUsages};
 use crate::core::{Error, Result};
 
 use crate::vulkan::rhi::HostVulkanDevice;
@@ -111,18 +111,19 @@ impl HostVulkanTexture {
             vulkan_device: Some(Arc::clone(vulkan_device)),
             image: Some(image),
             allocation: Some(allocation),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory: None,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory_size: 0,
             cached_image_view: OnceLock::new(),
             cached_level_views: Box::new([]),
+            cached_shading_rate_view: OnceLock::new(),
             mip_level_count: 1,
             shape: crate::core::rhi::TextureShape::Flat,
             #[cfg(target_os = "macos")]
             backing_iosurface: None,
-            #[cfg(target_os = "linux")]
-            is_opaque_fd_export: false,
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            opaque_handle_kept_between_exports: None,
+            #[cfg(target_os = "windows")]
+            d3d11_texture_handle: None,
             #[cfg(target_os = "linux")]
             chosen_drm_format_modifier: 0,
             width: desc.width,
@@ -164,7 +165,12 @@ impl HostVulkanTexture {
             )));
         }
         let vk_format = texture_format_to_vk(desc.format);
-        let usage_flags = texture_usages_to_vk(desc.usage);
+        let holds_shading_rates = desc.usage.contains(TextureUsages::SHADING_RATE)
+            && vulkan_device.shades_tiles_at_rates_of_their_own();
+        let mut usage_flags = texture_usages_to_vk(desc.usage);
+        if holds_shading_rates {
+            usage_flags |= vk::ImageUsageFlags::FRAGMENT_SHADING_RATE_ATTACHMENT_KHR;
+        }
 
         let (flags, image_type, depth) = match desc.shape {
             TextureShape::Flat => (vk::ImageCreateFlags::empty(), vk::ImageType::_2D, 1),
@@ -175,6 +181,13 @@ impl HostVulkanTexture {
                 vk::ImageType::_3D,
                 depth,
             ),
+        };
+        // Shaders store a rate as `r8_unorm`, and a draw reads it through a view
+        // of its bits as an integer, which alone serves as rates.
+        let flags = if holds_shading_rates {
+            flags | vk::ImageCreateFlags::MUTABLE_FORMAT | vk::ImageCreateFlags::EXTENDED_USAGE
+        } else {
+            flags
         };
         let image_info = vk::ImageCreateInfo::builder()
             .flags(flags)
@@ -212,18 +225,19 @@ impl HostVulkanTexture {
             vulkan_device: Some(Arc::clone(vulkan_device)),
             image: Some(image),
             allocation: Some(allocation),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory: None,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory_size: 0,
             cached_image_view: OnceLock::new(),
             cached_level_views: level_view_slots_for(desc.mip_level_count, desc.shape),
+            cached_shading_rate_view: OnceLock::new(),
             mip_level_count: desc.mip_level_count,
             shape: desc.shape,
             #[cfg(target_os = "macos")]
             backing_iosurface: None,
-            #[cfg(target_os = "linux")]
-            is_opaque_fd_export: false,
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            opaque_handle_kept_between_exports: None,
+            #[cfg(target_os = "windows")]
+            d3d11_texture_handle: None,
             #[cfg(target_os = "linux")]
             chosen_drm_format_modifier: 0,
             width: desc.width,

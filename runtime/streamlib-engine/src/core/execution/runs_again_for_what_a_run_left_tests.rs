@@ -4,14 +4,14 @@
 //! A reactive node whose last run left a picture undrawn, its inputs silent
 //! since: it runs again a tick later, and no more once nothing is left.
 
-use std::os::fd::{AsRawFd, RawFd};
-use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::node_scheduling_loop::{
-    NodeSchedulingLoopControl, NodeSchedulingLoopHost, run_reactive_scheduling_loop,
+    NodeSchedulingLoopControl, NodeSchedulingLoopHost, RawWaitedDescriptor,
+    run_reactive_scheduling_loop,
 };
+use super::readable_wake_descriptor::{ReadableWakeDescriptor, raw_waited_descriptor_of};
 use crate::core::context::{ProjectClock, ProjectClockSpec};
 use crate::iceoryx2::{InputMailboxesInner, OutputWriterInner, ReadMode};
 
@@ -26,8 +26,8 @@ struct ANodeWithAPictureLeft {
     runs: usize,
     last_ran: Instant,
     input_mailboxes: Arc<InputMailboxesInner>,
-    /// Never written: the loop waits on its other end as on a control's.
-    control: (UnixStream, UnixStream),
+    /// Never made readable: the loop waits on it as on a control's.
+    control: ReadableWakeDescriptor,
 }
 
 impl ANodeWithAPictureLeft {
@@ -40,7 +40,7 @@ impl ANodeWithAPictureLeft {
             runs: 1,
             last_ran: Instant::now(),
             input_mailboxes,
-            control: UnixStream::pair().expect("a pair of connected sockets"),
+            control: ReadableWakeDescriptor::create().expect("a wake"),
         };
         run_reactive_scheduling_loop(
             "a node with a picture left",
@@ -71,8 +71,8 @@ impl NodeSchedulingLoopHost for ANodeWithAPictureLeft {
         None
     }
 
-    fn control_arrival_fd(&self) -> Option<RawFd> {
-        Some(self.control.0.as_raw_fd())
+    fn control_arrival_fd(&self) -> Option<RawWaitedDescriptor> {
+        Some(raw_waited_descriptor_of(&self.control.readable_end()))
     }
 
     fn take_arrived_control(&mut self) -> NodeSchedulingLoopControl {

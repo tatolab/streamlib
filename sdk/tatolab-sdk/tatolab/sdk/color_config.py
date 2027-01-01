@@ -97,7 +97,7 @@ def the_projects_color_config(project_directory: str) -> ColorConfigOfTheProject
     """The config the project at `project_directory` names, `STUDIO_CONFIG` where it names none
     or its project file does not read, with its file's change time."""
     try:
-        project_file = json.loads((Path(project_directory) / _PROJECT_FILE_NAME).read_text())
+        project_file = json.loads((Path(project_directory) / _PROJECT_FILE_NAME).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         project_file = {}
     name = project_file.get(PROJECT_COLOR_CONFIG_KEY) if isinstance(project_file, dict) else None

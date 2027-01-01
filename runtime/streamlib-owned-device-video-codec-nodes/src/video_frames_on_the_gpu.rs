@@ -10,13 +10,13 @@
 //! answer.
 
 use std::collections::VecDeque;
-use std::os::unix::net::UnixStream;
 
 use serde::{Deserialize, Serialize};
 
 use streamlib_consumer_rhi::VulkanLayout;
 use streamlib_surface_client::{
-    publish_image_layout_on_surface_share, release_check_out_on_surface_share,
+    SurfaceShareConnection, publish_image_layout_on_surface_share,
+    release_check_out_on_surface_share,
 };
 use streamlib_vulkan_video::{EncodeFinished, EncodePacket, EncodeSubmission, VideoError};
 
@@ -34,6 +34,8 @@ pub struct VideoFrameEncoded {
     /// Whether this is the first frame of a newly minted session, so its
     /// first access unit opens a new coded sequence.
     pub minted_a_session: bool,
+    /// Nanoseconds the GPU's own encoder took over it, where its queue writes times.
+    pub nanoseconds_on_the_encoder: Option<u64>,
 }
 
 /// The surface a frame keeps checked out while the GPU reads it in place,
@@ -138,7 +140,7 @@ impl VideoFramesOnTheGpu {
     pub(crate) fn let_go_of_the_check_out_unless_the_gpu_reads_it(
         &mut self,
         node_type_name: &str,
-        surface_share_connection: &UnixStream,
+        surface_share_connection: &SurfaceShareConnection,
         surface_id: &str,
         a_frame_on_the_gpu_reads_it: bool,
     ) -> bool {
@@ -159,7 +161,7 @@ impl VideoFramesOnTheGpu {
     pub(crate) fn let_go_of_the_pixel_buffers_once_their_copies_landed(
         &mut self,
         node_type_name: &str,
-        surface_share_connection: &UnixStream,
+        surface_share_connection: &SurfaceShareConnection,
         the_last_copy_is_still_on_the_gpu: bool,
     ) -> Vec<String> {
         if the_last_copy_is_still_on_the_gpu {
@@ -186,7 +188,7 @@ impl VideoFramesOnTheGpu {
     pub(crate) fn finished(
         &mut self,
         node_type_name: &str,
-        surface_share_connection: &UnixStream,
+        surface_share_connection: &SurfaceShareConnection,
         finished: Vec<EncodeFinished>,
         first_frame_the_gpu_still_holds: Option<EncodeSubmission>,
     ) {
@@ -217,6 +219,9 @@ impl VideoFramesOnTheGpu {
                         &frame,
                     );
                     self.encoded.push(VideoFrameEncoded {
+                        nanoseconds_on_the_encoder: packet
+                            .time_on_the_encoder
+                            .map(|time| time.as_nanos() as u64),
                         timestamp_ns: frame.timestamp_ns,
                         access_units: vec![access_unit_of(packet)],
                         coded_extent: frame.coded_extent,
@@ -242,7 +247,7 @@ impl VideoFramesOnTheGpu {
     pub(crate) fn let_go_of_the_frames_the_gpu_is_done_with(
         &mut self,
         node_type_name: &str,
-        surface_share_connection: &UnixStream,
+        surface_share_connection: &SurfaceShareConnection,
         first_frame_the_gpu_still_holds: Option<EncodeSubmission>,
     ) {
         while let Some(done) = oldest_if(&mut self.reported_and_still_held, |held| {
@@ -258,7 +263,7 @@ impl VideoFramesOnTheGpu {
     pub(crate) fn let_go_of_every_surface_the_gpu_is_done_with(
         &mut self,
         node_type_name: &str,
-        surface_share_connection: &UnixStream,
+        surface_share_connection: &SurfaceShareConnection,
     ) {
         self.let_go_of_the_frames_the_gpu_is_done_with(
             node_type_name,
@@ -284,7 +289,7 @@ impl VideoFramesOnTheGpu {
     fn let_go_of_what_the_frame_holds(
         &mut self,
         node_type_name: &str,
-        surface_share_connection: &UnixStream,
+        surface_share_connection: &SurfaceShareConnection,
         frame: &VideoFrameOnTheGpu,
     ) {
         let Some(SurfaceHeldUntilTheGpuLetsGo {

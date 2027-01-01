@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The blackboard a helper process mirrors its loss counts, its step progress,
-//! its function-node call breadcrumb, its stateful function nodes' state and
-//! its node's named timings onto, and what its parent reads `graph`'s
-//! `metrics`, the step ledger and each function node's state off.
+//! its function-node call breadcrumb, its stateful function nodes' state, its
+//! node's runs, and the blocks it timed and values it reported onto, and what
+//! its parent reads `graph`'s `metrics`, the step ledger, each function
+//! node's state and a recording's runs off.
 //!
 //! One board per helper spawn: the parent creates it before the child starts
 //! and holds it until the next spawn's board replaces it, then adds what it
@@ -16,29 +17,43 @@
 //! link's or port's only while the generation written there is the one the
 //! parent assigned.
 
+mod blocks_and_values_a_helper_writes;
 mod helper_placed_node_loss_counts;
 mod helper_process_loss_count_board_writer;
+mod marks_a_helper_makes_without_waiting;
+mod messages_a_helper_writes;
+mod pages_a_helper_fills_in_turn;
 
+pub(crate) use blocks_and_values_a_helper_writes::{
+    NAMES_ARE_WRITTEN_AFTER_A_SECOND_ENDED, add_the_entries_of_blocks_and_values,
+};
 pub use helper_placed_node_loss_counts::{HelperPlacedNodeLossCounts, NodeLossCountSnapshot};
 pub use helper_process_loss_count_board_writer::{
     FunctionNodeCallUnderWayInThisHelper, HelperProcessLossCountBoardWriter,
     InboundLinkLossCountBoardSlotMirror, OutputPortBagCountBoardMirror,
 };
+pub(crate) use pages_a_helper_fills_in_turn::PageAHelperFillsInTurn;
 
 #[cfg(test)]
 use std::sync::Arc;
+use std::sync::OnceLock;
 
 use iceoryx2::port::reader::{EntryHandle, Reader};
 use iceoryx2::prelude::*;
 use iceoryx2::service::port_factory::blackboard::PortFactory as BlackboardPortFactory;
 use streamlib_ipc_types::{
+    HelperProcessFinishedNodeRun, HelperProcessFinishedNodeRunsPageBoardEntry,
     HelperProcessFunctionNodeCallBreadcrumbBoardEntry, HelperProcessFunctionNodeOverrunBoardEntry,
     HelperProcessFunctionNodeStateBoardEntry, HelperProcessLossCountBoardKey,
-    HelperProcessNodeTimingsBoardEntry, HelperProcessStepProgressBoardEntry,
+    HelperProcessMessagesPageBoardEntry, HelperProcessStepProgressBoardEntry,
     InboundLinkLossCountBoardSlot, MAX_INBOUND_LINKS_PER_DESTINATION, OutputPortBagCountBoardEntry,
+    ReadersOfAnOutputPortBoardEntry, RunsOfANodeBySecondBoardEntry,
 };
 
+use self::blocks_and_values_a_helper_writes::BlocksAndValuesReadHandles;
+use self::pages_a_helper_fills_in_turn::PagesRead;
 use crate::core::error::{Error, Result};
+use crate::core::media_clock::MediaClock;
 
 /// The inbound-link slots every board declares: one per inbound link a
 /// destination may hold.
@@ -64,6 +79,15 @@ pub(super) fn output_port_keys(
     })
 }
 
+/// The keys of the readers of `output_port_count` declared output ports, in declaration order.
+pub(super) fn readers_of_an_output_port_keys(
+    output_port_count: usize,
+) -> impl Iterator<Item = HelperProcessLossCountBoardKey> {
+    (0..output_port_count).map(|output_port_index| {
+        HelperProcessLossCountBoardKey::readers_of_an_output_port(output_port_index as u32)
+    })
+}
+
 /// Where the parent assigned an inbound link's counts to go: its slot, and the
 /// generation of the wiring it holds that slot for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,6 +106,8 @@ pub struct InboundLinkLossCountBoardSlotAndWiringGeneration {
 pub struct HelperProcessLossCountBoard {
     service_name: String,
     board_read_handles: HelperProcessLossCountBoardReadHandles,
+    /// When the parent saw that the helper ended, on the machine's monotonic clock.
+    its_helper_ended_at_ns: OnceLock<u64>,
 }
 
 /// The reader and its entry handles, dropped together.
@@ -104,6 +130,13 @@ struct HelperProcessLossCountBoardReadHandles {
             OutputPortBagCountBoardEntry,
         >,
     )>,
+    readers_of_output_ports: Vec<
+        EntryHandle<
+            ipc_threadsafe::Service,
+            HelperProcessLossCountBoardKey,
+            ReadersOfAnOutputPortBoardEntry,
+        >,
+    >,
     step_progress: EntryHandle<
         ipc_threadsafe::Service,
         HelperProcessLossCountBoardKey,
@@ -119,11 +152,6 @@ struct HelperProcessLossCountBoardReadHandles {
         HelperProcessLossCountBoardKey,
         HelperProcessFunctionNodeOverrunBoardEntry,
     >,
-    node_timings: EntryHandle<
-        ipc_threadsafe::Service,
-        HelperProcessLossCountBoardKey,
-        HelperProcessNodeTimingsBoardEntry,
-    >,
     function_node_states: Vec<(
         u32,
         EntryHandle<
@@ -132,6 +160,14 @@ struct HelperProcessLossCountBoardReadHandles {
             HelperProcessFunctionNodeStateBoardEntry,
         >,
     )>,
+    runs_of_the_node_by_second: EntryHandle<
+        ipc_threadsafe::Service,
+        HelperProcessLossCountBoardKey,
+        RunsOfANodeBySecondBoardEntry,
+    >,
+    finished_node_runs: PagesRead<HelperProcessFinishedNodeRunsPageBoardEntry>,
+    blocks_and_values: BlocksAndValuesReadHandles,
+    messages: PagesRead<HelperProcessMessagesPageBoardEntry>,
     _reader: Reader<ipc_threadsafe::Service, HelperProcessLossCountBoardKey>,
     _service: HelperProcessLossCountBoardService,
 }
@@ -160,6 +196,10 @@ impl HelperProcessLossCountBoard {
             .map(|key| reader.entry(&key))
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(unreadable_entry)?;
+        let readers_of_output_ports = readers_of_an_output_port_keys(output_port_names.len())
+            .map(|key| reader.entry(&key))
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(unreadable_entry)?;
         let output_ports = output_port_keys(output_port_names.len())
             .zip(output_port_names)
             .map(|(key, output_port)| reader.entry(&key).map(|entry| (output_port, entry)))
@@ -174,9 +214,6 @@ impl HelperProcessLossCountBoard {
         let function_node_overrun = reader
             .entry(&HelperProcessLossCountBoardKey::FUNCTION_NODE_OVERRUN)
             .map_err(unreadable_entry)?;
-        let node_timings = reader
-            .entry(&HelperProcessLossCountBoardKey::NODE_TIMINGS)
-            .map_err(unreadable_entry)?;
         let function_node_states = stateful_function_node_breadcrumb_numbers
             .into_iter()
             .map(|breadcrumb_number| {
@@ -188,20 +225,44 @@ impl HelperProcessLossCountBoard {
             })
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(unreadable_entry)?;
+        let runs_of_the_node_by_second = reader
+            .entry(&HelperProcessLossCountBoardKey::RUNS_OF_THE_NODE_BY_SECOND)
+            .map_err(unreadable_entry)?;
+        let finished_node_runs = PagesRead::of(&reader).map_err(unreadable_entry)?;
+        let blocks_and_values =
+            BlocksAndValuesReadHandles::of(&reader).map_err(unreadable_entry)?;
+        let messages = PagesRead::of(&reader).map_err(unreadable_entry)?;
         Ok(Self {
             service_name,
+            its_helper_ended_at_ns: OnceLock::new(),
             board_read_handles: HelperProcessLossCountBoardReadHandles {
                 inbound_link_slots,
                 output_ports,
+                readers_of_output_ports,
                 step_progress,
                 function_node_call_breadcrumb,
                 function_node_overrun,
-                node_timings,
                 function_node_states,
+                runs_of_the_node_by_second,
+                finished_node_runs,
+                blocks_and_values,
+                messages,
                 _reader: reader,
                 _service: service,
             },
         })
+    }
+
+    /// Note that the helper ended, so what is on the board is the last it wrote; only the first
+    /// time counts.
+    pub(crate) fn note_its_helper_ended(&self) {
+        self.its_helper_ended_at_ns
+            .get_or_init(|| MediaClock::now().as_nanos() as u64);
+    }
+
+    /// When the parent saw that the helper ended; `None` while it runs.
+    pub(crate) fn its_helper_ended_at_ns(&self) -> Option<u64> {
+        self.its_helper_ended_at_ns.get().copied()
     }
 
     /// The name the helper opens this board by.
@@ -234,6 +295,20 @@ impl HelperProcessLossCountBoard {
             .map(|(_, entry)| *entry.get())
     }
 
+    /// The readers of `output_port` as the helper last wrote them.
+    pub fn readers_of_an_output_port(
+        &self,
+        output_port: &str,
+    ) -> Option<ReadersOfAnOutputPortBoardEntry> {
+        let handles = &self.board_read_handles;
+        handles
+            .output_ports
+            .iter()
+            .zip(&handles.readers_of_output_ports)
+            .find(|((declared, _), _)| declared == output_port)
+            .map(|(_, readers)| *readers.get())
+    }
+
     /// What the helper last wrote of its node's step progress.
     pub fn step_progress_entry(&self) -> HelperProcessStepProgressBoardEntry {
         *self.board_read_handles.step_progress.get()
@@ -252,10 +327,9 @@ impl HelperProcessLossCountBoard {
         *self.board_read_handles.function_node_overrun.get()
     }
 
-    /// The named timings the helper's node last reported, each averaged over
-    /// a second, in the order the node first reported each.
-    pub fn node_timings_entry(&self) -> HelperProcessNodeTimingsBoardEntry {
-        *self.board_read_handles.node_timings.get()
+    /// The runs of the helper's node in each of the last seconds.
+    pub fn runs_of_the_node_by_second(&self) -> RunsOfANodeBySecondBoardEntry {
+        *self.board_read_handles.runs_of_the_node_by_second.get()
     }
 
     /// What the helper last wrote of the state of the function node numbered
@@ -270,6 +344,29 @@ impl HelperProcessLossCountBoard {
             .iter()
             .find(|(breadcrumb_number, _)| *breadcrumb_number == function_node_breadcrumb_number)
             .map(|(_, entry)| *entry.get())
+    }
+
+    fn blocks_and_values_read_handles(&self) -> &BlocksAndValuesReadHandles {
+        &self.board_read_handles.blocks_and_values
+    }
+
+    /// How many runs of its node the helper has written so far.
+    pub(crate) fn finished_node_runs_written(&self) -> u64 {
+        self.board_read_handles.finished_node_runs.written()
+    }
+
+    /// Hand `take` every run of its node the helper wrote after the first `runs_taken` and among
+    /// the first `up_to`, oldest first, moving `runs_taken` past each, and answer how many were
+    /// overwritten first.
+    pub(crate) fn take_the_finished_node_runs_after(
+        &self,
+        runs_taken: &mut u64,
+        up_to: u64,
+        take: impl FnMut(HelperProcessFinishedNodeRun),
+    ) -> u64 {
+        self.board_read_handles
+            .finished_node_runs
+            .take_those_between(runs_taken, up_to, take)
     }
 }
 

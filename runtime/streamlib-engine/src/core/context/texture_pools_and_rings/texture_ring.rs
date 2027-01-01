@@ -9,7 +9,6 @@
 //! texture cache); per-frame rotation via [`TextureRing::acquire_next`]
 //! is Limited-safe and never escalates.
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::TextureAccessLeft;
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -18,11 +17,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::core::context::GpuContext;
 use crate::core::rhi::{Texture, TextureFormat};
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::Error;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::Result;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::vulkan::rhi::HostVulkanUploadResources;
 
 /// Maximum inline `surface_id` length in bytes — fits any UUID
@@ -178,7 +174,6 @@ pub struct TextureRingInner {
     slots: Vec<TextureRingSlot>,
     /// Per-slot pre-allocated upload resources (command pool + command
     /// buffer + fence), parallel to `slots`, with `len == slots.len()`.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     upload_resources: Vec<HostVulkanUploadResources>,
     next_index: AtomicUsize,
     width: u32,
@@ -192,7 +187,6 @@ impl TextureRingInner {
     /// Construct a ring from pre-built slots. Crate-internal: public
     /// construction goes through
     /// [`crate::core::context::GpuContextFullAccess::create_texture_ring`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn from_slots(
         slots: Vec<TextureRingSlot>,
         upload_resources: Vec<HostVulkanUploadResources>,
@@ -209,26 +203,6 @@ impl TextureRingInner {
         Arc::new(Self {
             slots,
             upload_resources,
-            next_index: AtomicUsize::new(0),
-            width,
-            height,
-            format,
-            gpu,
-        })
-    }
-
-    /// Construct a ring from pre-built slots, with no per-slot upload
-    /// resources. Crate-internal.
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub(crate) fn from_slots(
-        slots: Vec<TextureRingSlot>,
-        width: u32,
-        height: u32,
-        format: TextureFormat,
-        gpu: GpuContext,
-    ) -> Arc<Self> {
-        Arc::new(Self {
-            slots,
             next_index: AtomicUsize::new(0),
             width,
             height,
@@ -264,7 +238,6 @@ impl TextureRingInner {
     ///
     /// Updates the slot's registration `current_layout` to the terminal
     /// layout the upload reports leaving the slot's image in.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn copy_pixel_buffer_to_slot(
         &self,
         slot: &TextureRingSlot,
@@ -412,7 +385,6 @@ impl TextureRing {
 
     /// Copy a host-visible pixel buffer's contents into a ring slot.
     /// See [`TextureRingInner::copy_pixel_buffer_to_slot`] for details.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn copy_pixel_buffer_to_slot(
         &self,
         slot: &TextureRingSlot,
@@ -515,7 +487,6 @@ mod layout_tests {
 }
 
 #[cfg(test)]
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod tests {
     use super::*;
     use crate::core::context::GpuContextFullAccess;

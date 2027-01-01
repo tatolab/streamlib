@@ -52,12 +52,6 @@ impl ConsumerVulkanDevice {
         device_extension_is_enabled(&self.device, vk::EXT_IMAGE_DRM_FORMAT_MODIFIER_EXTENSION)
     }
 
-    /// Whether `VK_KHR_external_semaphore_fd` was enabled — what importing a
-    /// timeline semaphore's OPAQUE_FD needs.
-    pub fn supports_opaque_fd_timeline_semaphore_import(&self) -> bool {
-        device_extension_is_enabled(&self.device, vk::KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION)
-    }
-
     /// Refuse `refusing_operation` by name, naming this device, unless
     /// `device_extension` was enabled on it.
     pub(crate) fn refuse_unless_device_extension_is_enabled(

@@ -4,7 +4,7 @@
 //! GPU contexts created from many threads of one process at once share the
 //! process's one Vulkan device.
 
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 
 use std::sync::{Arc, Barrier};
 

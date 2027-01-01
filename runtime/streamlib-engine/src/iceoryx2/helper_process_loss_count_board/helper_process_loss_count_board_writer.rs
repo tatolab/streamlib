@@ -11,21 +11,31 @@ use iceoryx2::prelude::*;
 use parking_lot::Mutex;
 use streamlib_ipc_types::{
     FUNCTION_NODE_CALLS_OVERRUNNING_THE_FRAME_INTERVAL_BEFORE_IT_IS_NAMED,
+    HelperProcessFinishedNodeRun, HelperProcessFinishedNodeRunsPageBoardEntry,
     HelperProcessFunctionNodeCallBreadcrumbBoardEntry, HelperProcessFunctionNodeOverrunBoardEntry,
     HelperProcessFunctionNodeStateBoardEntry, HelperProcessLossCountBoardKey,
-    HelperProcessNodeTimingsBoardEntry, HelperProcessStepProgressBoardEntry,
-    InboundLinkLossCountBoardSlot, OutputPortBagCountBoardEntry,
+    HelperProcessMessagesPageBoardEntry, HelperProcessStepProgressBoardEntry,
+    InboundLinkLossCountBoardSlot, MessagesOfOneLinkAtItsReader, OutputPortBagCountBoardEntry,
+    ReaderOfAnOutputPort, ReadersOfAnOutputPortBoardEntry, RunsOfANodeBySecondBoardEntry,
     STATE_VALUES_ONE_FUNCTION_NODE_STATE_BOARD_ENTRY_HOLDS,
 };
 
 use crate::core::error::{Error, Result};
-use crate::core::graph::NodeTimingsAveragedOverASecond;
+use crate::core::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
+use crate::core::live_performance::RunsOfANodeCountedBySecond;
 use crate::core::media_clock::MediaClock;
+use crate::core::performance_recording::{
+    BlocksAndValuesOfANode, MarksMadeWithoutWaiting, MeasuredNodeRun, measure_a_node_run,
+    measure_when_a_node_ran,
+};
 use crate::iceoryx2::ProjectStepProgressNotifier;
 
+use super::blocks_and_values_a_helper_writes::BlocksAndValuesWriteHandles;
+use super::pages_a_helper_fills_in_turn::PagesBeingWritten;
 use super::{
     HelperProcessLossCountBoardService, INBOUND_LINK_SLOTS_PER_LOSS_COUNT_BOARD,
     InboundLinkLossCountBoardSlotAndWiringGeneration, inbound_link_slot_keys, output_port_keys,
+    readers_of_an_output_port_keys,
 };
 
 // =============================================================================
@@ -37,10 +47,13 @@ use super::{
 /// read or wrote.
 pub struct HelperProcessLossCountBoardWriter {
     service_name: String,
-    board_write_handles: HelperProcessLossCountBoardWriteHandles,
+    pub(super) board_write_handles: HelperProcessLossCountBoardWriteHandles,
     /// Wakes the project's step coordinator as step progress is written, once
     /// the helper adopted a clock that may step.
     step_progress_notifier: OnceLock<ProjectStepProgressNotifier>,
+    blocks_and_values_of_its_node: BlocksAndValuesOfANode,
+    /// Unset until the node has native code that may mark; `None` where nothing takes the marks.
+    pub(super) marks_made_without_waiting: OnceLock<Option<Arc<MarksMadeWithoutWaiting>>>,
 }
 
 /// One inbound-link slot, and what was last written on it.
@@ -61,6 +74,11 @@ struct OutputPortBagCountBoardEntryBeingWritten {
         OutputPortBagCountBoardEntry,
     >,
     last_written: OutputPortBagCountBoardEntry,
+    readers: EntryHandleMut<
+        ipc_threadsafe::Service,
+        HelperProcessLossCountBoardKey,
+        ReadersOfAnOutputPortBoardEntry,
+    >,
 }
 
 /// The step-progress entry, and what was last written on it.
@@ -84,29 +102,30 @@ struct HelperProcessFunctionNodeStateBoardEntryBeingWritten {
     state_writes: u64,
 }
 
-/// The node-timings entry, the second its timings are being averaged over, and
-/// how many times the entry was written.
-struct HelperProcessNodeTimingsBoardEntryBeingWritten {
+/// The entry of the node's runs by second, and the runs counted on it.
+struct RunsOfTheNodeBySecondBeingWritten {
     entry: EntryHandleMut<
         ipc_threadsafe::Service,
         HelperProcessLossCountBoardKey,
-        HelperProcessNodeTimingsBoardEntry,
+        RunsOfANodeBySecondBoardEntry,
     >,
-    averaging: NodeTimingsAveragedOverASecond,
-    timings_writes: u64,
+    counted: RunsOfANodeCountedBySecond,
 }
 
 /// The writer and its entry handles, dropped together.
-struct HelperProcessLossCountBoardWriteHandles {
+pub(super) struct HelperProcessLossCountBoardWriteHandles {
     inbound_link_slots: Vec<Mutex<InboundLinkLossCountBoardSlotBeingWritten>>,
     output_ports: Vec<(String, Mutex<OutputPortBagCountBoardEntryBeingWritten>)>,
     step_progress: Mutex<HelperProcessStepProgressBoardEntryBeingWritten>,
     function_node_call_breadcrumb: Mutex<FunctionNodeCallsUnderWayInThisHelper>,
-    node_timings: Mutex<HelperProcessNodeTimingsBoardEntryBeingWritten>,
     function_node_states: Vec<(
         u32,
         Mutex<HelperProcessFunctionNodeStateBoardEntryBeingWritten>,
     )>,
+    runs_of_the_node_by_second: Mutex<RunsOfTheNodeBySecondBeingWritten>,
+    finished_node_runs: Mutex<PagesBeingWritten<HelperProcessFinishedNodeRunsPageBoardEntry>>,
+    blocks_and_values: BlocksAndValuesWriteHandles,
+    pub(super) messages: Mutex<PagesBeingWritten<HelperProcessMessagesPageBoardEntry>>,
     _writer: Writer<ipc_threadsafe::Service, HelperProcessLossCountBoardKey>,
     _service: HelperProcessLossCountBoardService,
 }
@@ -142,17 +161,17 @@ impl HelperProcessLossCountBoardWriter {
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(unwritable_entry)?;
         let output_ports = output_port_keys(output_port_names.len())
+            .zip(readers_of_an_output_port_keys(output_port_names.len()))
             .zip(output_port_names)
-            .map(|(key, output_port)| {
-                writer.entry(&key).map(|entry| {
-                    (
-                        output_port.clone(),
-                        Mutex::new(OutputPortBagCountBoardEntryBeingWritten {
-                            entry,
-                            last_written: OutputPortBagCountBoardEntry::default(),
-                        }),
-                    )
-                })
+            .map(|((key, readers_key), output_port)| {
+                Ok((
+                    output_port.clone(),
+                    Mutex::new(OutputPortBagCountBoardEntryBeingWritten {
+                        entry: writer.entry(&key)?,
+                        last_written: OutputPortBagCountBoardEntry::default(),
+                        readers: writer.entry(&readers_key)?,
+                    }),
+                ))
             })
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(unwritable_entry)?;
@@ -182,16 +201,6 @@ impl HelperProcessLossCountBoardWriter {
                 named_a_function_node: false,
             },
         });
-        let node_timings = writer
-            .entry(&HelperProcessLossCountBoardKey::NODE_TIMINGS)
-            .map(|entry| {
-                Mutex::new(HelperProcessNodeTimingsBoardEntryBeingWritten {
-                    entry,
-                    averaging: NodeTimingsAveragedOverASecond::default(),
-                    timings_writes: 0,
-                })
-            })
-            .map_err(unwritable_entry)?;
         let function_node_states = stateful_function_node_breadcrumb_numbers
             .iter()
             .map(|&breadcrumb_number| {
@@ -211,6 +220,20 @@ impl HelperProcessLossCountBoardWriter {
             })
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(unwritable_entry)?;
+        let runs_of_the_node_by_second = writer
+            .entry(&HelperProcessLossCountBoardKey::RUNS_OF_THE_NODE_BY_SECOND)
+            .map(|entry| {
+                Mutex::new(RunsOfTheNodeBySecondBeingWritten {
+                    entry,
+                    counted: RunsOfANodeCountedBySecond::default(),
+                })
+            })
+            .map_err(unwritable_entry)?;
+        let finished_node_runs =
+            Mutex::new(PagesBeingWritten::of(&writer).map_err(unwritable_entry)?);
+        let blocks_and_values =
+            BlocksAndValuesWriteHandles::of(&writer).map_err(unwritable_entry)?;
+        let messages = Mutex::new(PagesBeingWritten::of(&writer).map_err(unwritable_entry)?);
         Ok(Self {
             service_name,
             board_write_handles: HelperProcessLossCountBoardWriteHandles {
@@ -218,12 +241,17 @@ impl HelperProcessLossCountBoardWriter {
                 output_ports,
                 step_progress,
                 function_node_call_breadcrumb,
-                node_timings,
                 function_node_states,
+                runs_of_the_node_by_second,
+                finished_node_runs,
+                blocks_and_values,
+                messages,
                 _writer: writer,
                 _service: service,
             },
             step_progress_notifier: OnceLock::new(),
+            blocks_and_values_of_its_node: BlocksAndValuesOfANode::default(),
+            marks_made_without_waiting: OnceLock::new(),
         })
     }
 
@@ -284,8 +312,7 @@ impl HelperProcessLossCountBoardWriter {
         let mut entry_being_written = entry_being_written.lock();
         entry_being_written.last_written = OutputPortBagCountBoardEntry {
             wiring_generation,
-            refused_bags: 0,
-            written_bags: 0,
+            ..OutputPortBagCountBoardEntry::default()
         };
         entry_being_written
             .entry
@@ -311,6 +338,58 @@ impl HelperProcessLossCountBoardWriter {
         if let Some(step_progress_notifier) = self.step_progress_notifier.get() {
             step_progress_notifier.note_step_progress();
         }
+    }
+
+    pub(super) fn blocks_and_values_of_its_node(&self) -> &BlocksAndValuesOfANode {
+        &self.blocks_and_values_of_its_node
+    }
+
+    pub(super) fn blocks_and_values_write_handles(&self) -> &BlocksAndValuesWriteHandles {
+        &self.board_write_handles.blocks_and_values
+    }
+
+    /// Run `run`, one run of the helper's node pacing on `project_clock`, count it in its second,
+    /// and write when it ran and for how long, with the messages it sent and read where
+    /// `its_project_is_recorded`.
+    pub fn record_a_run_of_its_node<R>(
+        &self,
+        project_clock: &impl ClockANodeSchedulingLoopPacesOn,
+        its_project_is_recorded: bool,
+        run: impl FnOnce() -> R,
+    ) -> R {
+        if !its_project_is_recorded {
+            let (outcome, measured) = measure_when_a_node_ran(project_clock, |_| run());
+            self.count_a_run_of_its_node(&measured);
+            self.write_a_finished_node_run(measured.as_a_helper_writes_it(false));
+            return outcome;
+        }
+        if let Some(marks) = self.marks_made_without_waiting() {
+            marks.note_this_thread_runs_the_node();
+        }
+        let (outcome, measured, messages) = measure_a_node_run(project_clock, run);
+        self.count_a_run_of_its_node(&measured);
+        messages.write_as_a_helper(measured.began_at_ns(), |message| {
+            self.write_a_message_of_its_node(message);
+        });
+        self.write_a_finished_node_run(measured.as_a_helper_writes_it(true));
+        outcome
+    }
+
+    fn count_a_run_of_its_node(&self, ran: &MeasuredNodeRun) {
+        let mut runs = self.board_write_handles.runs_of_the_node_by_second.lock();
+        runs.counted.count(ran);
+        let by_second = runs.counted.by_second();
+        runs.entry.update_with_copy(by_second);
+    }
+
+    pub(super) fn write_a_finished_node_run(
+        &self,
+        finished_node_run: HelperProcessFinishedNodeRun,
+    ) {
+        self.board_write_handles
+            .finished_node_runs
+            .lock()
+            .write(finished_node_run);
     }
 
     /// Note a callback of the helper's node started; a step cannot close until
@@ -441,51 +520,6 @@ impl HelperProcessLossCountBoardWriter {
             .any(|(breadcrumb_number, _)| *breadcrumb_number == function_node_breadcrumb_number)
     }
 
-    /// Note that the node spent `spent_ms` milliseconds on what `name` names,
-    /// such as one pass of its frame. Each name's reports are averaged over a
-    /// second, and the averages are written on the node-timings entry as each
-    /// second ends. Refused for an empty name, a name past what an entry
-    /// holds, a new name past the names an entry holds, and a time that is
-    /// negative or not a number.
-    pub fn note_a_node_timing(&self, name: &str, spent_ms: f64) -> Result<()> {
-        self.note_a_node_timing_at(name, spent_ms, MediaClock::now().as_nanos() as u64)
-    }
-
-    /// [`Self::note_a_node_timing`] with the machine's monotonic time now
-    /// given as `now_monotonic_ns`.
-    pub fn note_a_node_timing_at(
-        &self,
-        name: &str,
-        spent_ms: f64,
-        now_monotonic_ns: u64,
-    ) -> Result<()> {
-        let mut node_timings = self.board_write_handles.node_timings.lock();
-        node_timings.averaging.add_a_report(name, spent_ms)?;
-        let Some(averages) = node_timings
-            .averaging
-            .the_seconds_averages_if_it_ended(now_monotonic_ns)
-        else {
-            return Ok(());
-        };
-        let timings_writes = node_timings.timings_writes.wrapping_add(1).max(1);
-        let entry = HelperProcessNodeTimingsBoardEntry::holding(
-            averages
-                .iter()
-                .map(|(name, average_ms)| (name.as_str(), *average_ms)),
-            now_monotonic_ns,
-            timings_writes,
-        )
-        .ok_or_else(|| {
-            Error::Runtime(format!(
-                "the loss-count board '{}' cannot hold the timings its node reported",
-                self.service_name
-            ))
-        })?;
-        node_timings.entry.update_with_copy(entry);
-        node_timings.timings_writes = timings_writes;
-        Ok(())
-    }
-
     /// Write the state the last call of the function node numbered
     /// `function_node_breadcrumb_number` returned, refused for a node this
     /// board carries no state entry for and for a state past what an entry
@@ -583,6 +617,16 @@ impl InboundLinkLossCountBoardSlotMirror {
         });
     }
 
+    /// Write `messages` as what became of this link's messages.
+    pub(crate) fn mirror_what_became_of_its_messages(
+        &self,
+        messages: MessagesOfOneLinkAtItsReader,
+    ) {
+        self.write_on_the_slot_while_it_is_this_wirings(|last_written| {
+            last_written.messages = messages;
+        });
+    }
+
     /// Totals are kept at their largest, because two threads that each moved a
     /// count can reach this lock in either order.
     fn write_on_the_slot_while_it_is_this_wirings(
@@ -601,8 +645,8 @@ impl InboundLinkLossCountBoardSlotMirror {
     }
 }
 
-/// Where one channel of an output port writes its refused-bag and written-bag
-/// counts: the port's entry, under the channel's generation.
+/// Where one channel of an output port writes its refused-bag, written-bag and
+/// given-up group counts: the port's entry, under the channel's generation.
 #[derive(Clone)]
 pub struct OutputPortBagCountBoardMirror {
     board: Arc<HelperProcessLossCountBoardWriter>,
@@ -625,6 +669,40 @@ impl OutputPortBagCountBoardMirror {
         self.write_on_the_entry_while_it_is_this_channels(|last_written| {
             last_written.written_bags = last_written.written_bags.max(written_bags);
         });
+    }
+
+    /// Write `given_up_groups` as the port's given-up group total, kept at its
+    /// largest for the same reason.
+    pub(crate) fn mirror_given_up_groups(&self, given_up_groups: u64) {
+        self.write_on_the_entry_while_it_is_this_channels(|last_written| {
+            last_written.given_up_groups = last_written.given_up_groups.max(given_up_groups);
+        });
+    }
+
+    /// Write `next_number` as the number the port's next message is given.
+    pub(crate) fn mirror_next_number(&self, next_number: u64) {
+        self.write_on_the_entry_while_it_is_this_channels(|last_written| {
+            last_written.next_number = next_number;
+        });
+    }
+
+    /// Write `readers` as the ones the port's `publisher` sends to.
+    pub(crate) fn mirror_readers(&self, publisher: u64, readers: &[ReaderOfAnOutputPort]) {
+        let mut entry = ReadersOfAnOutputPortBoardEntry {
+            wiring_generation: self.wiring_generation,
+            publisher,
+            ..ReadersOfAnOutputPortBoardEntry::default()
+        };
+        for (given, reader) in entry.readers.iter_mut().zip(readers) {
+            *given = *reader;
+            entry.reader_count += 1;
+        }
+        let (_, entry_being_written) =
+            &self.board.board_write_handles.output_ports[self.output_port_index];
+        let entry_being_written = entry_being_written.lock();
+        if entry_being_written.last_written.wiring_generation == self.wiring_generation {
+            entry_being_written.readers.update_with_copy(entry);
+        }
     }
 
     fn write_on_the_entry_while_it_is_this_channels(

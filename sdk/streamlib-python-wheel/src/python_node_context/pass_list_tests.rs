@@ -165,6 +165,9 @@ fn run_against_a_stand_in_parent(source: &str) {
                 .unwrap();
                 globals.set_item(name, export_a_raw_handle).unwrap();
             }
+        }
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        {
             // What a write of the pooled frame `surface_id` names carries
             // downstream, as `(image_layout, timeline_value)`; `None` for a
             // frame the helper knows no descriptor of.
@@ -328,25 +331,25 @@ assert len(sent) == 1 and [d["kernel_id"] for d in draws_of(sent[0])] == ["kerne
 }
 
 /// Fail-without-fix: refuse a kernel's second draw and the list never holds
-/// it; take a ninth and the engine refuses the list past the kernel's ring.
+/// it; take one past the most and the engine refuses the list past the kernel's ring.
 #[test]
 fn one_kernel_drawn_again_in_a_list_is_taken_up_to_the_most_one_list_draws() {
     run_against_a_stand_in_parent(
         r#"
 with batch_1 as frame:
-    for target in range(8):
+    for target in range(16):
         draw_into(frame, first, f"target-{target}")
     draw_into(frame, second, "other")
     try:
         draw_into(frame, first, "one-too-many")
     except ValueError as refusal:
-        assert "already drawn 8 times in this pass list" in str(refusal), refusal
+        assert "already drawn 16 times in this pass list" in str(refusal), refusal
     else:
-        raise AssertionError("a ninth draw of one kernel was taken")
+        raise AssertionError("a seventeenth draw of one kernel was taken")
 
 draws = draws_of(sent[0])
 assert all("frame_index" not in d for d in draws), "the engine picks each draw's slot"
-assert [d["kernel_id"] for d in draws] == ["kernel-first"] * 8 + ["kernel-second"]
+assert [d["kernel_id"] for d in draws] == ["kernel-first"] * 16 + ["kernel-second"]
 "#,
     );
 }
@@ -693,7 +696,7 @@ assert "of_a_pixel_buffer" not in sent[1], sent[1]
     );
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[test]
 fn a_list_names_what_the_engine_holds_for_it_by_what_it_is_and_answers_the_frame_it_exported() {
     run_against_a_stand_in_parent(
@@ -759,7 +762,7 @@ except RuntimeError as refused:
 /// Mental-revert: noting the exported frame only once its handle is built,
 /// after the run's layouts were applied, leaves its descriptor at layout 0
 /// and value 0, and a reader waits on nothing.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[test]
 fn a_frame_a_list_exported_carries_the_layout_and_completion_value_its_run_left() {
     run_against_a_stand_in_parent(
@@ -796,7 +799,7 @@ assert descriptor_a_write_carries("slot-of-the-ring#4") == (5, 17), \
 /// Mental-revert: naming a list's textures by their names alone has the
 /// second list bind its own `between`, of another extent, where the first
 /// list's was passed.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[test]
 fn a_texture_one_list_declared_is_refused_in_another_list() {
     run_against_a_stand_in_parent(

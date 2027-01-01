@@ -9,10 +9,12 @@ A bracket built on this cannot pass by agreeing with the clock it checks.
 import sys
 import time
 
-#: `mach_absolute_time` in nanoseconds on macOS; `CLOCK_MONOTONIC` on Linux.
-ENGINE_MEDIA_CLOCK_ID = time.CLOCK_UPTIME_RAW if sys.platform == "darwin" else time.CLOCK_MONOTONIC
-
 
 def engine_media_clock_now_ns() -> int:
-    """The engine's media clock, read straight from the kernel."""
-    return time.clock_gettime_ns(ENGINE_MEDIA_CLOCK_ID)
+    """The engine's media clock, read straight from the kernel: `mach_absolute_time` in
+    nanoseconds on macOS, the performance counter on Windows, `CLOCK_MONOTONIC` on Linux."""
+    if sys.platform == "win32":
+        return time.perf_counter_ns()
+    if sys.platform == "darwin":
+        return time.clock_gettime_ns(time.CLOCK_UPTIME_RAW)
+    return time.clock_gettime_ns(time.CLOCK_MONOTONIC)

@@ -69,11 +69,23 @@ impl VulkanVideoBitstreamBuffer {
             .usage(usage)
             .sharing_mode(vk::SharingMode::EXCLUSIVE)
             .push_next(&mut profile_list);
+        // The CPU reads every byte an encode writes, and uncached memory is
+        // slow to read.
+        let (host_access, preferred_flags) = match descriptor.direction {
+            VideoBitstreamDirection::Encode => (
+                vma::AllocationCreateFlags::HOST_ACCESS_RANDOM,
+                vk::MemoryPropertyFlags::HOST_CACHED,
+            ),
+            VideoBitstreamDirection::Decode => (
+                vma::AllocationCreateFlags::HOST_ACCESS_SEQUENTIAL_WRITE,
+                vk::MemoryPropertyFlags::empty(),
+            ),
+        };
         let alloc_options = vma::AllocationOptions {
-            flags: vma::AllocationCreateFlags::MAPPED
-                | vma::AllocationCreateFlags::HOST_ACCESS_SEQUENTIAL_WRITE,
+            flags: vma::AllocationCreateFlags::MAPPED | host_access,
             required_flags: vk::MemoryPropertyFlags::HOST_VISIBLE
                 | vk::MemoryPropertyFlags::HOST_COHERENT,
+            preferred_flags,
             ..Default::default()
         };
         let allocator = codec_device.allocator();

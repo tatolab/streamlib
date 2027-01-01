@@ -10,7 +10,7 @@ use super::super::surface_bound_kernel_binding::{
     DeclaredKernelBindingUnderPlanning, SuppliedKernelBindingUnderPlanning,
     plan_supplied_surface_bound_kernel_bindings,
 };
-use super::linux_and_macos::{graphics_binding_kind_to_wire, surface_bound_graphics_binding_kind};
+use super::graphics_kernel_ops::{graphics_binding_kind_to_wire, surface_bound_graphics_binding_kind};
 use super::pipeline_state_from_wire::graphics_pipeline_state_from_wire;
 use pass_list_under_test::{
     BatchUnderTest, CopyUnderTest, DrawBindingUnderTest, DrawUnderTest, IndexBufferUnderTest,
@@ -73,6 +73,8 @@ mod a_depth_target_only_tested_tests;
 #[cfg(target_os = "linux")]
 mod a_dispatch_writing_a_tensor_answered_at_its_submit_tests;
 #[cfg(target_os = "linux")]
+mod a_draw_shading_each_tile_at_a_rate_of_its_own_tests;
+#[cfg(target_os = "linux")]
 mod a_first_write_read_in_its_own_compile_tests;
 #[cfg(target_os = "linux")]
 mod a_frame_past_the_budget_tests;
@@ -94,7 +96,7 @@ mod a_never_written_previous_view_reads_its_fallback_tests;
 mod a_picture_handed_off_at_its_submit_tests;
 #[cfg(target_os = "linux")]
 mod a_picture_handed_off_while_other_writers_use_it_tests;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod a_picture_read_before_the_gpu_draws_it_tests;
 #[cfg(target_os = "linux")]
 mod a_pixel_buffer_handed_out_as_a_raw_handle_tests;
@@ -112,7 +114,7 @@ mod a_refused_member_of_one_compile_tests;
 #[cfg(target_os = "linux")]
 mod a_refused_tick_keeps_its_histories_tests;
 #[cfg(target_os = "linux")]
-mod a_reserved_write_is_submitted_ahead_of_what_reads_or_writes_its_surface_tests;
+mod a_reserved_write_is_submitted_ahead_of_its_surfaces_use_tests;
 mod a_resolved_list_runs_ticks_with_new_values_tests;
 mod a_retained_frame_program_tests;
 mod a_retained_program_across_frames_tests;
@@ -133,9 +135,11 @@ mod a_retained_program_s_storage_buffer_selector_tests;
 mod a_retained_program_s_texture_not_held_tests;
 #[cfg(target_os = "linux")]
 mod a_retained_program_s_unnamed_import_tests;
+#[cfg(unix)]
 mod a_retained_program_ticked_over_its_channel_tests;
 #[cfg(target_os = "linux")]
 mod a_retired_frame_read_across_rates_tests;
+#[cfg(unix)]
 mod a_tensor_let_go_of_while_written_tests;
 mod a_tensor_rewritten_while_a_batch_reads_it_tests;
 mod a_texture_that_stays_in_the_node_tests;
@@ -145,12 +149,15 @@ mod a_tick_answered_before_its_submission_tests;
 mod a_tick_answered_while_the_escalate_worker_is_held_tests;
 mod a_tick_refused_for_its_values_tests;
 #[cfg(target_os = "linux")]
+mod a_tick_touching_a_one_off_joins_its_compile_tests;
+#[cfg(target_os = "linux")]
 mod a_write_being_submitted_is_read_with_its_layout_tests;
 #[cfg(target_os = "linux")]
 mod an_answer_before_the_submission_names_the_frames_read_tests;
 mod an_export_left_in_the_layout_its_readers_read_it_in_tests;
 #[cfg(target_os = "linux")]
 mod an_import_of_a_frame_of_either_kind_tests;
+mod an_indexed_draw_reading_index_ranges_tests;
 mod batches_held_back_under_test;
 mod binding_planner_tests;
 #[cfg(target_os = "linux")]
@@ -184,6 +191,7 @@ mod retained_frame_program_under_test;
 mod texture_array_draw_tests;
 mod textures_acquired_under_test;
 mod textures_the_engine_holds_for_a_list_tests;
+#[cfg(target_os = "linux")]
 mod transients_of_one_project_tests;
 #[cfg(target_os = "linux")]
 mod two_ticks_of_a_retained_program_in_flight_tests;
@@ -193,6 +201,8 @@ mod volume_texture_tests;
 mod what_a_batch_reads_is_let_go_once_its_submission_completes_tests;
 #[cfg(target_os = "linux")]
 mod what_a_tick_in_flight_reads_rewritten_tests;
+#[cfg(target_os = "linux")]
+mod what_the_card_did_in_each_recorded_pass_tests;
 mod wire_pipeline_state_to_rhi_tests;
 
 /// A fragment stage drawing `frame_number` over the whole picture, in red, as
@@ -227,6 +237,18 @@ fn make_gpu_sandbox_if_available() -> Option<GpuContextLimitedAccess> {
     GpuContext::init_for_platform_sync()
         .ok()
         .map(GpuContextLimitedAccess::new)
+}
+
+/// Whether the device of `sandbox` tells when a pass ran on the machine's clock.
+fn the_card_tells_when_a_pass_ran(sandbox: &GpuContextLimitedAccess) -> bool {
+    let mut recorder = sandbox
+        .host_inner()
+        .create_command_recorder("clock support")
+        .expect("a recorder");
+    recorder.time_each_recording_on_the_gpu(1).expect("timing");
+    recorder
+        .host_inner()
+        .tells_when_its_submissions_ran_on_the_machines_clock()
 }
 
 fn refusal_message(response: EscalateResponse) -> String {
@@ -439,9 +461,13 @@ fn make_run_req(request_id: &str, kernel_id: &str, surface_uuid: &str) -> DrawRe
                 first_instance: 0,
                 first_index: 0,
                 vertex_offset: 0,
+                first_range: 0,
+                range_count: 0,
             },
             index_buffer: None,
+            index_ranges: None,
             depth_target_uuid: None,
+            shading_rates: None,
             viewport: None,
             scissor: None,
         },

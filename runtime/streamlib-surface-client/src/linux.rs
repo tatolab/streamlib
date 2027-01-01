@@ -5,31 +5,8 @@ use std::io::{Read as _, Write as _};
 use std::os::fd::{BorrowedFd, FromRawFd as _, IntoRawFd, OwnedFd};
 use std::os::unix::io::{AsRawFd, RawFd};
 use std::os::unix::net::UnixStream;
-use std::path::Path;
 
-/// Maximum number of DMA-BUF plane fds carried in a single SCM_RIGHTS message.
-///
-/// Matches the DRM format-modifier plane ceiling for every format streamlib
-/// exchanges today — NV12 splits into Y/UV (2), YUV420 into Y/U/V (3), and a
-/// fourth slot covers RGBA-with-auxiliary / YUVA variants. The Linux kernel's
-/// SCM_MAX_FD is 253 so the wire itself is not the bottleneck; the cap exists
-/// to bound `cmsg` buffer sizing and to refuse obviously-bogus surfaces before
-/// they cost an fd table entry.
-pub const MAX_DMA_BUF_PLANES: usize = 4;
-
-/// Total SCM_RIGHTS fd budget for a single surface-share message:
-/// [`MAX_DMA_BUF_PLANES`] plane fds + 2 trailing slots for the optional
-/// `produce_done` and `consume_done` timeline-semaphore OPAQUE_FDs (the
-/// single-writer-per-edge model in
-/// the single-writer-per-edge timeline rule). Wire helpers
-/// validate against this ceiling; senders that aren't passing both
-/// timelines simply leave the trailing slots unused.
-pub const MAX_SCM_RIGHTS_FDS: usize = MAX_DMA_BUF_PLANES + 2;
-
-/// Connect to the per-runtime surface-share Unix socket.
-pub fn connect_to_surface_share_socket(socket_path: &Path) -> std::io::Result<UnixStream> {
-    UnixStream::connect(socket_path)
-}
+use crate::surface_share_connection::MAX_SURFACE_SHARE_HANDLES;
 
 /// `CMSG_SPACE(n * sizeof(RawFd))` at runtime.
 fn cmsg_space_for(n: usize) -> usize {
@@ -43,20 +20,20 @@ fn cmsg_space_for(n: usize) -> usize {
 /// kernel duplicates them into the receiver's fd table on successful
 /// `recvmsg`; the sender retains ownership of its copies (close after send).
 ///
-/// Returns an error if `fds.len() > MAX_SCM_RIGHTS_FDS` without performing
+/// Returns an error if `fds.len() > MAX_SURFACE_SHARE_HANDLES` without performing
 /// any syscalls — the caller still owns every fd in that case.
 pub fn send_message_with_fds(
     stream: &UnixStream,
     data: &[u8],
     fds: &[RawFd],
 ) -> std::io::Result<()> {
-    if fds.len() > MAX_SCM_RIGHTS_FDS {
+    if fds.len() > MAX_SURFACE_SHARE_HANDLES {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             format!(
-                "SCM_RIGHTS fd count {} exceeds MAX_SCM_RIGHTS_FDS={}",
+                "SCM_RIGHTS fd count {} exceeds MAX_SURFACE_SHARE_HANDLES={}",
                 fds.len(),
-                MAX_SCM_RIGHTS_FDS
+                MAX_SURFACE_SHARE_HANDLES
             ),
         ));
     }
@@ -119,7 +96,7 @@ pub fn read_with_fds_attached(
 /// Callers that expect single-plane traffic can pass `1`; callers that
 /// accept multi-plane should pass `MAX_DMA_BUF_PLANES`; callers that also
 /// receive trailing timeline-semaphore FDs (`produce_done` / `consume_done`)
-/// should pass [`MAX_SCM_RIGHTS_FDS`].
+/// should pass [`MAX_SURFACE_SHARE_HANDLES`].
 ///
 /// On any failure all received fds (if any) are closed before the error is
 /// returned.
@@ -130,7 +107,7 @@ pub fn recv_message_with_fds(
 ) -> std::io::Result<(Vec<u8>, Vec<RawFd>)> {
     let mut buf = vec![0u8; msg_len];
     let (bytes_read, received_fds) =
-        recvmsg_with_fds(stream, &mut buf, max_fds.min(MAX_SCM_RIGHTS_FDS))?;
+        recvmsg_with_fds(stream, &mut buf, max_fds.min(MAX_SURFACE_SHARE_HANDLES))?;
     if bytes_read == 0 {
         return Err(std::io::Error::new(
             std::io::ErrorKind::UnexpectedEof,
@@ -307,6 +284,7 @@ pub fn send_request_with_fds(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{MAX_DMA_BUF_PLANES, connect_to_surface_share};
     use std::io::Read;
     use std::os::unix::io::{FromRawFd, IntoRawFd};
     use std::os::unix::net::{UnixListener, UnixStream};
@@ -490,7 +468,7 @@ mod tests {
         let _ = std::fs::remove_file(&socket_path);
     }
 
-    /// Sending `MAX_SCM_RIGHTS_FDS + 1` fds returns an error and performs no
+    /// Sending `MAX_SURFACE_SHARE_HANDLES + 1` fds returns an error and performs no
     /// syscall — caller-owned fds are not closed under our feet. The wire
     /// budget is `MAX_DMA_BUF_PLANES` plane fds + 1 optional sync-fd slot.
     #[test]
@@ -500,7 +478,7 @@ mod tests {
         let client = UnixStream::connect(&socket_path).expect("connect");
         let _accepted = listener.accept().expect("accept");
 
-        let fds: Vec<RawFd> = (0..=MAX_SCM_RIGHTS_FDS)
+        let fds: Vec<RawFd> = (0..=MAX_SURFACE_SHARE_HANDLES)
             .map(|i| make_memfd_with(format!("plane-{}", i).as_bytes()))
             .collect();
         let err = send_message_with_fds(&client, b"payload", &fds).expect_err("must reject");
@@ -564,7 +542,7 @@ mod tests {
             }
         });
 
-        let client = connect_to_surface_share_socket(&socket_path).expect("connect");
+        let client = connect_to_surface_share(&socket_path).expect("connect");
         let request = serde_json::json!({"op": "echo", "payload": "hi"});
         let (response, response_fds) =
             send_request_with_fds(&client, &request, &[], MAX_DMA_BUF_PLANES)
@@ -579,12 +557,12 @@ mod tests {
         let _ = std::fs::remove_file(&socket_path);
     }
 
-    /// Round-trip exactly [`MAX_SCM_RIGHTS_FDS`] fds in a single SCM_RIGHTS
+    /// Round-trip exactly [`MAX_SURFACE_SHARE_HANDLES`] fds in a single SCM_RIGHTS
     /// record. Exercises the new dual-timeline cap — every plane fd plus
     /// both `produce_done` and `consume_done` OPAQUE_FD slots filled —
     /// against the cmsg-buffer sizing on both send and recv. Mentally
-    /// revert either `cmsg_space = cmsg_space_for(MAX_SCM_RIGHTS_FDS)`
-    /// in `send_message_with_fds` or `cap = max_fds.min(MAX_SCM_RIGHTS_FDS)`
+    /// revert either `cmsg_space = cmsg_space_for(MAX_SURFACE_SHARE_HANDLES)`
+    /// in `send_message_with_fds` or `cap = max_fds.min(MAX_SURFACE_SHARE_HANDLES)`
     /// in `recv_message_with_fds` and this test fails on the last fd
     /// (buffer overrun on send, `MSG_CTRUNC` error on recv).
     #[test]
@@ -608,12 +586,12 @@ mod tests {
                 total += n as usize;
             }
             let payload_len = u32::from_be_bytes(len_buf) as usize;
-            recv_message_with_fds(&stream, payload_len, MAX_SCM_RIGHTS_FDS).expect("recv")
+            recv_message_with_fds(&stream, payload_len, MAX_SURFACE_SHARE_HANDLES).expect("recv")
         });
 
         // Distinct contents per slot so a reordering or truncation regression
         // is visible against an exact byte assert.
-        let patterns: Vec<Vec<u8>> = (0..MAX_SCM_RIGHTS_FDS)
+        let patterns: Vec<Vec<u8>> = (0..MAX_SURFACE_SHARE_HANDLES)
             .map(|i| format!("cap-edge-slot-{}", i).into_bytes())
             .collect();
         let send_fds: Vec<RawFd> = patterns
@@ -632,7 +610,7 @@ mod tests {
         assert_eq!(received_payload, payload);
         assert_eq!(
             received_fds.len(),
-            MAX_SCM_RIGHTS_FDS,
+            MAX_SURFACE_SHARE_HANDLES,
             "every slot delivered (no MSG_CTRUNC, no send-side buffer overrun)",
         );
         for (i, fd) in received_fds.iter().enumerate() {
@@ -681,7 +659,7 @@ mod tests {
         let (hang_up, hung_up) = std::sync::mpsc::channel();
         let server = server_that_stops_answering_after(listener, partial_response, hung_up);
 
-        let client = connect_to_surface_share_socket(&socket_path).expect("connect");
+        let client = connect_to_surface_share(&socket_path).expect("connect");
         client
             .set_read_timeout(Some(std::time::Duration::from_millis(50)))
             .expect("set the read timeout");
@@ -689,7 +667,7 @@ mod tests {
             &client,
             &serde_json::json!({"op": "check_out"}),
             &[],
-            MAX_SCM_RIGHTS_FDS,
+            MAX_SURFACE_SHARE_HANDLES,
         )
         .expect_err("the answer never completes");
 
@@ -738,13 +716,13 @@ mod tests {
         partial_response.extend_from_slice(br#"{"surface_id":"#);
         let server = server_that_stops_answering_after(listener, partial_response, hung_up);
 
-        let client = connect_to_surface_share_socket(&socket_path).expect("connect");
+        let client = connect_to_surface_share(&socket_path).expect("connect");
         let request_thread = std::thread::spawn(move || {
             send_request_with_fds(
                 &client,
                 &serde_json::json!({"op": "check_out"}),
                 &[],
-                MAX_SCM_RIGHTS_FDS,
+                MAX_SURFACE_SHARE_HANDLES,
             )
         });
         drop(hang_up);

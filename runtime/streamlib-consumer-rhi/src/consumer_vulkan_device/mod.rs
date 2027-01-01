@@ -65,6 +65,10 @@ mod stated_memory_type_index_bind_tests;
 mod tests;
 
 pub use consumer_vulkan_instance_and_device_selection::vulkan_device_uuid_of_the_first_device_the_loader_enumerates;
+#[cfg(windows)]
+pub use consumer_vulkan_instance_and_device_selection::{
+    WindowsGraphicsCard, windows_graphics_cards_in_the_order_a_runtime_tries_them,
+};
 use consumer_vulkan_instance_and_device_selection::{
     create_the_consumer_vulkan_instance, physical_devices_the_loader_enumerates_on,
 };
@@ -97,6 +101,12 @@ const REQUIRED_DEVICE_EXTENSIONS: &[&CStr] =
 #[cfg(target_os = "macos")]
 const REQUIRED_DEVICE_EXTENSIONS: &[&CStr] = &[c"VK_EXT_external_memory_host"];
 
+/// Device extensions every import on the platform needs; the device refuses
+/// to construct without any of them.
+#[cfg(windows)]
+const REQUIRED_DEVICE_EXTENSIONS: &[&CStr] =
+    &[c"VK_KHR_external_memory", c"VK_KHR_external_memory_win32"];
+
 /// Device extensions enabled where the driver advertises them, short of
 /// [`PROBED_DEVICE_EXTENSIONS_WITHHELD_FROM_A_SOFTWARE_DEVICE`]. Each arm that
 /// needs one refuses by name on a device without it rather than the whole
@@ -111,6 +121,10 @@ const PROBED_DEVICE_EXTENSIONS: &[&CStr] = &[
 /// Device extensions enabled where the driver advertises them.
 #[cfg(target_os = "macos")]
 const PROBED_DEVICE_EXTENSIONS: &[&CStr] = &[];
+
+/// Device extensions enabled where the driver advertises them.
+#[cfg(windows)]
+const PROBED_DEVICE_EXTENSIONS: &[&CStr] = &[c"VK_KHR_external_semaphore_win32"];
 
 /// Probed extensions a CPU-type device never enables, whatever it advertises:
 /// DMA-BUF is absent on the software device by rule, so whether `/dev/udmabuf`
@@ -159,18 +173,6 @@ pub struct ConsumerVulkanDevice {
     device_name: String,
     /// Whether the physical device is CPU-type — a software rasterizer.
     device_is_software: bool,
-    /// Whether `VK_EXT_external_memory_acquire_unmodified` was enabled
-    /// at device creation. Lets the consumer's acquire barrier chain
-    /// `VkExternalMemoryAcquireUnmodifiedEXT` so the producer's
-    /// post-release contents survive the QFOT acquire (instead of
-    /// being discarded by the spec's UNDEFINED equivalence). When
-    /// false, fall back to UNDEFINED → target on acquire — content
-    /// preservation is then driver-empirical, not spec-guaranteed.
-    /// `VK_QUEUE_FAMILY_EXTERNAL` (the queue family index used for the
-    /// QFOT release/acquire src/dst) is core Vulkan 1.1 and always
-    /// available; only this acquire-side extension is the meaningful
-    /// gate.
-    has_acquire_unmodified: bool,
     /// `VkPhysicalDeviceIDProperties::deviceUUID` — 16-byte unique
     /// identifier the driver assigns to the physical device. Mirrors
     /// the same field on the host-side device. CUDA / OpenCL interop
@@ -226,7 +228,7 @@ pub struct ConsumerVulkanVideoCodecQueue {
     pub supports_h265: bool,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 impl VulkanVideoCodecDirection {
     /// The queue capability a family needs to code this way.
     fn queue_flag(self) -> vk::QueueFlags {
@@ -275,7 +277,7 @@ enum ConsumerVulkanDeviceQueues {
     /// The one GRAPHICS queue imports and layout transitions run on.
     ImportOnly,
     /// That queue plus a Vulkan Video queue coding the given way.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     ImportAndVideoCodec(VulkanVideoCodecDirection),
     /// That queue, with the core rasterization features an embedded renderer
     /// draws with enabled wherever the device supports them.
@@ -305,6 +307,14 @@ pub(crate) struct VulkanDeviceTheLoaderEnumerates {
     pub(crate) device_name: String,
     pub(crate) device_uuid: [u8; 16],
     pub(crate) device_type: vk::PhysicalDeviceType,
+    /// `VkPhysicalDeviceIDProperties::deviceLUID`: the adapter Windows knows the device as, `None`
+    /// for one Windows has no adapter for.
+    #[cfg(windows)]
+    pub(crate) windows_adapter_luid: Option<[u8; 8]>,
+    #[cfg(windows)]
+    pub(crate) pci_vendor_id: u32,
+    #[cfg(windows)]
+    pub(crate) pci_device_id: u32,
 }
 
 /// Every physical device the Vulkan loader enumerates for this process, in
@@ -348,10 +358,6 @@ impl VulkanRhiDevice for ConsumerVulkanDevice {
         fence: vk::Fence,
     ) -> Result<()> {
         unsafe { ConsumerVulkanDevice::submit_to_queue(self, queue, submits, fence) }
-    }
-
-    fn supports_qfot_acquire_unmodified(&self) -> bool {
-        ConsumerVulkanDevice::supports_qfot_acquire_unmodified(self)
     }
 
     fn release_to_foreign(

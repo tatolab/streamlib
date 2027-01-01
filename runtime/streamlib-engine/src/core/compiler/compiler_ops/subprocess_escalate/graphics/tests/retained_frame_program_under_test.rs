@@ -11,7 +11,11 @@ use super::super::super::pass_lists::run_a_frame_program_tick;
 use super::a_resolved_list_runs_ticks_with_new_values_tests::bytes_of_the_color;
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::FrameProgramEpochsOfOneNode;
-use crate::core::context::FrameProgramTickTurnToSubmit;
+use crate::core::context::{FrameProgramTickTurnToSubmit, ProjectClock, ProjectClockSpec};
+use crate::core::performance_recording::PerformanceRecordingsOfThisRuntime;
+use crate::core::performance_recording::tests::recordings_saved_in;
+use crate::core::runtime::LoadedProjectTag;
+use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_sandbox_test_fixture::a_gpu_sandbox;
 use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::bytes_of_a_registered_texture;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestCopyPass, EscalateRequestDeclareFrameProgram, EscalateRequestDrawPass,
@@ -281,6 +285,7 @@ pub(super) fn a_draw(
     render_area: EscalateRequestExtentRule,
 ) -> EscalateRequestDrawPass {
     EscalateRequestDrawPass {
+        draws: Vec::new(),
         name: None,
         kernel_id: kernel_id.to_string(),
         bindings: source
@@ -301,8 +306,10 @@ pub(super) fn a_draw(
             store: EscalateRequestTargetStoreOp::Store,
         }],
         depth_target: None,
+        shading_rates: None,
         vertex_buffers: Vec::new(),
         index_buffer: None,
+        index_ranges: None,
         draw: EscalateRequestDrawPassDraw {
             kind: EscalateRequestDrawPassDrawKind::Draw,
             vertex_count: 3,
@@ -312,6 +319,8 @@ pub(super) fn a_draw(
             first_instance: 0,
             first_index: 0,
             vertex_offset: 0,
+            first_range: 0,
+            range_count: 0,
         },
         render_area,
         push_constants_hex: String::new(),
@@ -441,6 +450,31 @@ pub(super) fn choosing(
         .find(|selector| selector.name == name)
         .unwrap_or_else(|| panic!("the program declares selector `{name}`: {retained:?}"));
     delta.arena[selector.offset as usize] = index;
+}
+
+/// Recordings saved in `directory`, and the helper of the node `node`, shown as "painter", of the
+/// project "show" that they record, whose clock tells a run's tick while it is held.
+pub(super) fn recordings_and_the_helper_of(
+    node: &str,
+    directory: &std::path::Path,
+) -> (
+    PerformanceRecordingsOfThisRuntime,
+    HelperDeclaringPrograms,
+    Arc<ProjectClock>,
+) {
+    let recordings = recordings_saved_in(directory);
+    let recorder = recordings.recorder_of_the_project("show");
+    recorder.row_of_the_node(&node.into(), None, "painter");
+    let project_clock = Arc::new(ProjectClock::starting_now(ProjectClockSpec::real()));
+    recorder.tell_the_helpers_reading(&project_clock);
+    let gpu = a_gpu_sandbox().host_inner().view_for_one_loaded_project(
+        LoadedProjectTag::numbered_for_a_test(1),
+        None,
+        directory,
+        recorder,
+    );
+    let helper = HelperDeclaringPrograms::of_the_node_over(node, GpuContextLimitedAccess::new(gpu));
+    (recordings, helper, project_clock)
 }
 
 /// The side of the frames [`a_camera_frame_painted`] paints.

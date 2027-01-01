@@ -16,6 +16,12 @@ path_in_the_unit = "20261013/cpython-3.12.15+20261013-x86_64-unknown-linux-gnu-i
 url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261013/cpython-3.12.15%2B20261013-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
 sha256 = "178d3d83b6e8e99285a65d3fce9c16b87952cc5efdb4d1a0e3ff3be18ff0fc9c"
 
+[[python.archives]]
+target_triple = "x86_64-pc-windows-msvc"
+path_in_the_unit = "20261013/cpython-3.12.15+20261013-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261013/cpython-3.12.15%2B20261013-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
+sha256 = "7a2aef48e5ee569e310b29b32681debbc5d888e92790d85331a47736c6b06aad"
+
 [[wheels]]
 name = "llvmlite"
 version = "0.50.0"
@@ -95,3 +101,43 @@ target_triple = "x86_64-unknown-linux-gnu"
 path_in_the_unit = "pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
 url = "https://files.pythonhosted.org/packages/e6/99/fdf65cc539e266ab93546c261bdf98411fe165c6e4e13f9dbf597097192b/pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
 sha256 = "42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca"
+
+[[wheels]]
+name = "llvmlite"
+version = "0.50.0"
+target_triple = "x86_64-pc-windows-msvc"
+path_in_the_unit = "llvmlite-0.50.0-cp312-cp312-win_amd64.whl"
+url = "https://files.pythonhosted.org/packages/64/70/f395702c20b514363061055b5bdebe3513e544139e6d412a5c86e8ea0b30/llvmlite-0.50.0-cp312-cp312-win_amd64.whl"
+sha256 = "c20595cc3a76e3c85140fdafbf9246c732ddf8e0e646ba2f4e4881f87567300d"
+
+[[wheels]]
+name = "numba"
+version = "0.68.1"
+target_triple = "x86_64-pc-windows-msvc"
+path_in_the_unit = "numba-0.68.1-cp312-cp312-win_amd64.whl"
+url = "https://files.pythonhosted.org/packages/e9/bb/c9b0129a57e82b97befeca60a53289359653eef33dd3bffd840898fa33aa/numba-0.68.1-cp312-cp312-win_amd64.whl"
+sha256 = "6d115039768cc2eb3cc99b32355ca507e1bbc653eca5492c83ab6399f218df27"
+
+[[wheels]]
+name = "numpy"
+version = "2.5.5"
+target_triple = "x86_64-pc-windows-msvc"
+path_in_the_unit = "numpy-2.5.5-cp312-cp312-win_amd64.whl"
+url = "https://files.pythonhosted.org/packages/d1/71/b1ce51834c21020d189332979d38ba7350eb6cd7ca8c8ec424a663b0ca6f/numpy-2.5.5-cp312-cp312-win_amd64.whl"
+sha256 = "919eb420662b0b4ba34889df503f3d5329775b0c1d5f7e5f5af4fba8315b1e30"
+
+[[wheels]]
+name = "opencolorio"
+version = "2.6.0"
+target_triple = "x86_64-pc-windows-msvc"
+path_in_the_unit = "opencolorio-2.6.0-cp312-cp312-win_amd64.whl"
+url = "https://files.pythonhosted.org/packages/08/95/fe9d212fc50e3a576883924fec9c6202bb615b0116bfc45cb36316ed8e0e/opencolorio-2.6.0-cp312-cp312-win_amd64.whl"
+sha256 = "89fd094448a0cacc8998fcc8e3631f3721548c106c592aad90bd8cbaf1165d5d"
+
+[[wheels]]
+name = "pillow"
+version = "13.0.0"
+target_triple = "x86_64-pc-windows-msvc"
+path_in_the_unit = "pillow-13.0.0-cp312-cp312-win_amd64.whl"
+url = "https://files.pythonhosted.org/packages/ff/cd/73a79ecdc822076002eb24b5e1e4a530b0bb5310fcb6d239abbec877110b/pillow-13.0.0-cp312-cp312-win_amd64.whl"
+sha256 = "ff3fe9eb621fbb9db4c4be33ab946f6bac5f98ab50ca8d3260503653656c961b"

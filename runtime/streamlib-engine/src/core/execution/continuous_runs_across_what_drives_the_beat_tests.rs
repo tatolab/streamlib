@@ -169,8 +169,7 @@ impl NodeSchedulingLoopHost for WorldsHost {
         None
     }
 
-    #[cfg(unix)]
-    fn control_arrival_fd(&self) -> Option<std::os::fd::RawFd> {
+    fn control_arrival_fd(&self) -> Option<RawWaitedDescriptor> {
         None
     }
 

@@ -35,7 +35,7 @@ fn each_instanced_objects_meshes_are_laid_out_together_after_the_meshes_drawn_on
     );
 
     assert_eq!(
-        textures.mesh_paths,
+        *textures.mesh_paths,
         [
             "/World/Floor",
             "/World/Lamp",
@@ -52,6 +52,47 @@ fn each_instanced_objects_meshes_are_laid_out_together_after_the_meshes_drawn_on
             ("/Added/Sparks".to_owned(), 15..18),
         ]
     );
+}
+
+#[test]
+fn each_mesh_is_named_by_its_path_from_its_first_corner() {
+    let drawing = a_scene_with_two_instanced_objects();
+    let textures = |drawing: &SceneDrawing| DrawingTextures::of(drawing, EarlierLayout::default());
+    let first = textures(&drawing);
+    assert_eq!(
+        first.grids_named().collect::<Vec<_>>(),
+        [
+            (0, "/World/Floor"),
+            (3, "/World/Lamp"),
+            (6, "/Added/DotsTwo"),
+            (9, "/Added/Dots/Shard/Mesh"),
+            (12, "/Added/Dots/Shard/Tip"),
+            (15, "/Added/Sparks/Spark"),
+        ]
+    );
+
+    let mut renamed = drawing.clone();
+    renamed.meshes[0].path = "/World/Ground".to_owned();
+    assert!(textures(&drawing).names_its_grids_as(&first));
+    assert!(!textures(&renamed).names_its_grids_as(&first));
+}
+
+#[test]
+fn each_instanced_object_fills_the_box_of_its_own_meshes() {
+    let mut drawing = a_scene_with_two_instanced_objects();
+    drawing.meshes[4].world = Mat4d::translation([0.0, 5.0, 0.0]);
+    drawing.instanced.push("/Added/Empty".to_owned());
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+
+    let [Some(dots), Some(sparks), None] = textures.instanced_boxes()[..] else {
+        panic!("the dots and the sparks fill boxes, and nothing the empty one");
+    };
+    assert_eq!(
+        dots.min(),
+        sparks.min(),
+        "both hold a triangle at the origin"
+    );
+    assert_eq!(dots.max().y, sparks.max().y + 5.0, "the dots' tip is 5 up");
 }
 
 #[test]
@@ -87,9 +128,11 @@ fn an_instanced_mesh_whose_material_is_partly_transparent_is_never_laid_out_as_s
         emissive: MaterialInput::Value([0.0; 3]),
         normal: None,
         occlusion: None,
+        displacement: None,
         texture_coordinates_primvar: "st".to_owned(),
+        second_texture_coordinates_primvar: None,
         specular: SpecularInputs::default(),
-        shading: MaterialShading::ColorPass,
+        shading: MaterialShading::PreviewSurfaceInMaterialX,
     }];
     drawing.meshes[2].material = Some(0);
 

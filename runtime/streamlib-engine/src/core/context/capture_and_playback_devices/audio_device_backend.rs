@@ -406,11 +406,16 @@ fn platform_audio_device_backend_arms() -> Vec<AudioDeviceBackendArm> {
     })]
 }
 
-/// A target with no arm of its own falls through to the null backend, which
-/// needs no audio library and captures silence.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+/// The chain's one arm on Windows: WASAPI, else — once Windows' audio service did not answer —
+/// the null backend the walk falls through to.
+#[cfg(target_os = "windows")]
 fn platform_audio_device_backend_arms() -> Vec<AudioDeviceBackendArm> {
-    Vec::new()
+    use crate::windows::wasapi_audio_device_backend::WasapiAudioDeviceBackend;
+
+    vec![AudioDeviceBackendArm::named("wasapi", || {
+        WasapiAudioDeviceBackend::reach_the_audio_service()
+            .map(|backend| Arc::new(backend) as SharedAudioDeviceBackend)
+    })]
 }
 
 #[cfg(test)]
@@ -477,7 +482,8 @@ mod tests {
     fn the_chain_always_lands_on_an_arm_however_little_audio_the_machine_has() {
         let backend = probe_audio_device_backend();
         assert!(
-            ["pipewire", "alsa", "coreaudio", "silent-null"].contains(&backend.backend_name()),
+            ["pipewire", "alsa", "coreaudio", "wasapi", "silent-null"]
+                .contains(&backend.backend_name()),
             "the chain resolved to an arm nothing declares: {}",
             backend.backend_name()
         );

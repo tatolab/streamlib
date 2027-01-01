@@ -155,6 +155,25 @@ impl GpuContextLimitedAccess {
         self.escalate_then(allocate, |_| Ok(()))
     }
 
+    /// Build a kernel with full access, outside the escalate gate and waiting
+    /// for no work on the device.
+    ///
+    /// A driver may take seconds to build one pipeline, and a tick that
+    /// allocates enters the gate, so a build behind it would stop the picture
+    /// for as long. `build` submits no GPU work, and may run beside another
+    /// build and beside whatever holds the gate: Vulkan lets any thread create
+    /// an object of the device, and the context's kernel caches keep one kernel
+    /// of two built at once.
+    pub(crate) fn build_a_kernel_outside_the_escalate_gate<F, T>(&self, build: F) -> Result<T>
+    where
+        F: FnOnce(&GpuContextFullAccess) -> Result<T>,
+    {
+        build(&GpuContextFullAccess::counting_one_offs_against_the_node(
+            self.host_inner().clone(),
+            self.one_off_acquisitions_of_the_node.clone(),
+        ))
+    }
+
     /// Run `f` with full access behind the escalate gate, then
     /// `wait_for_the_gpu` before the gate opens.
     fn escalate_then<F, T>(
@@ -289,7 +308,6 @@ impl GpuContextLimitedAccess {
     /// See [`GpuContext::acquire_storage_buffer`].
     /// Counted against this node's one-offs of its shape; see
     /// [`OneOffAcquisitionCountedForItsNode`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn acquire_storage_buffer(
         &self,
         layout: &crate::core::rhi::TensorStorageBufferLayout,
@@ -305,7 +323,6 @@ impl GpuContextLimitedAccess {
     /// See [`GpuContext::acquire_buffer`].
     /// Counted against this node's one-offs of its shape; see
     /// [`OneOffAcquisitionCountedForItsNode`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn acquire_buffer(
         &self,
         byte_size: u64,
@@ -342,7 +359,6 @@ impl GpuContextLimitedAccess {
 
     /// Register a texture with the layout and the access it was left in.
     /// See [`GpuContext::register_texture_left_as`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn register_texture_left_as(
         &self,
         id: &str,
@@ -356,7 +372,6 @@ impl GpuContextLimitedAccess {
     /// Note what a submission left a registered texture in: its layout, and
     /// the access its next reader or writer waits on.
     /// See [`GpuContext::note_the_access_left_on_a_registered_texture`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn note_the_access_left_on_a_registered_texture(
         &self,
         id: &str,
@@ -422,7 +437,6 @@ impl GpuContextLimitedAccess {
     /// just a `vkCmdCopyBufferToImage` queue submit on the shared queue.
     /// See [`GpuContext::copy_pixel_buffer_to_texture`] for the full
     /// contract.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn copy_pixel_buffer_to_texture(
         &self,
         pixel_buffer: &PixelBuffer,

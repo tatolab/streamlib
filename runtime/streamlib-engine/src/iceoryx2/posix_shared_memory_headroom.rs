@@ -16,6 +16,9 @@ use std::path::Path;
 
 use streamlib_ipc_types::TRUSTED_CHANNEL_CHUNK_CEILING_BYTES;
 
+#[cfg(target_os = "linux")]
+use crate::core::utils::free_bytes_on_the_filesystem_holding;
+
 /// The tmpfs every POSIX `shm_open` on Linux lands in, which is where iceoryx2
 /// puts every data segment and every dynamic-config storage.
 #[cfg(target_os = "linux")]
@@ -84,37 +87,6 @@ fn emit_the_shared_memory_headroom_reading(mount_point: &Path, free_bytes: u64) 
     );
 }
 
-/// Free bytes on the filesystem holding `path`, or `None` where it cannot be read.
-#[cfg(target_os = "linux")]
-fn free_bytes_on_the_filesystem_holding(path: &Path) -> Option<u64> {
-    use std::os::unix::ffi::OsStrExt;
-
-    let path_with_terminator = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
-    let mut filesystem_statistics = std::mem::MaybeUninit::<libc::statvfs>::uninit();
-    // SAFETY: the path is NUL-terminated and the out-parameter is a live,
-    // correctly-sized allocation `statvfs` fills on success.
-    let read_succeeded = unsafe {
-        libc::statvfs(
-            path_with_terminator.as_ptr(),
-            filesystem_statistics.as_mut_ptr(),
-        )
-    } == 0;
-    if !read_succeeded {
-        return None;
-    }
-    // SAFETY: `statvfs` returned success, so it initialized the struct.
-    let filesystem_statistics = unsafe { filesystem_statistics.assume_init() };
-    // POSIX counts `f_bavail` in `f_frsize` units — the fundamental block size —
-    // never in `f_bsize`, which is only the preferred I/O size. They are equal on
-    // tmpfs, so reading the wrong one is right here by coincidence rather than by
-    // contract. A filesystem reporting no fundamental size falls back to it.
-    let block_bytes = match filesystem_statistics.f_frsize {
-        0 => filesystem_statistics.f_bsize,
-        fundamental_block_bytes => fundamental_block_bytes,
-    };
-    block_bytes.checked_mul(filesystem_statistics.f_bavail)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -172,18 +144,10 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_filesystem_that_is_not_there_reads_as_no_reading_rather_than_a_zero() {
-        assert_eq!(
-            free_bytes_on_the_filesystem_holding(Path::new(
-                "/nonexistent-streamlib-shared-memory-mount"
-            )),
-            None,
-            "an unreadable mount point must not read as a full one"
-        );
+    fn this_machines_shared_memory_reads() {
         assert!(
             free_bytes_on_the_filesystem_holding(Path::new(POSIX_SHARED_MEMORY_MOUNT_POINT))
-                .is_some(),
-            "this machine's POSIX shared memory must read"
+                .is_some()
         );
     }
 }

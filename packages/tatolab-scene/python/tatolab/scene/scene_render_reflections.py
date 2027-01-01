@@ -8,7 +8,10 @@ One pass after the depth and normals pass finds them. Each pixel's ray is drawn 
 surface's GGX lobe, a different way each frame while the picture is anti-aliased, so the scene
 takes the share of the dome's highlight it fills of the lobe and no more; it is marched across
 the picture through this frame's depth until it passes behind
-a surface, as McGuire and Mara march it ("Efficient GPU Screen-Space Ray Tracing", 2014). The
+a surface, as McGuire and Mara march it ("Efficient GPU Screen-Space Ray Tracing", 2014). In a
+picture of more than `MOST_PIXELS_MARCHED_WHOLE`, a march whose steps are `SPARSE_PICTURE_PIXELS` or more apart looks through every so many'th pixel of the
+depth, kept in a small picture of their own that far fewer of the GPU's reads miss its caches in,
+and reads the whole picture's only where that says the ray is behind something. The
 point it meets is found again in the frame before's light, as EEVEE reads its reflections from the
 frame before (Hoarau, "Screen Space Reflections in EEVEE", 2017), and read there blurred by the
 surface's roughness over the length of the ray. Each pixel's march starts at its own offset
@@ -16,30 +19,31 @@ between its first two steps, so the steps' bands break into grain; a second pass
 grain over the pixels around each one that lie on its surface, more widely the rougher it is,
 and the anti-aliasing averages the rest as the offsets move from frame to frame. Its share fades
 out where the ray leaves the picture, runs back towards the camera, reaches past the scene drawn
-or meets a glowing surface, which lights nothing in Scene Render and so is not reflected either;
-the color pass takes the dome's light for the rest. A first frame, with no frame before, takes
-the dome's light alone.
+or meets a surface glowing with one color a rect or disk light stands on, whose reflection is that light's;
+the surfaces take the dome's light for the rest. A first frame, with no frame before, takes
+the dome's light alone. On a GPU that traces rays from a dispatch they find the rest of the scene
+where the march does not (`scene_render_traced_reflections`), between the two passes.
 """
 
 from __future__ import annotations
 
 import struct
-from typing import Any
+from typing import Any, Protocol
 
 import numpy
 
 from tatolab.sdk import log
 
-from .scene_render_finish import PictureFinish
 from .scene_render_frame_passes import (
     DRAWN_AND_READ_USAGE,
     HDR_BRIGHTEST,
     NEARNESS,
     NORMALS,
+    SURFACE_ALPHA_SLANG,
     FramePass,
     ProgramTargets,
 )
-from .scene_render_frame_program import Choice, ExtentOf, FrameCopy, PerFrame
+from .scene_render_frame_program import Choice, ExtentOf, PerFrame
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_occlusion import rays_of
 from .scene_render_targets import DEPTH_TEXTURE_FORMAT
@@ -47,16 +51,33 @@ from .scene_render_targets import DEPTH_TEXTURE_FORMAT
 #: Each pixel's reflected light, linear and unscaled by exposure, in rgb, and the share of the
 #: dome's reflected light it takes the place of in alpha, 0 where the scene reflects nothing.
 REFLECTIONS_FORMAT = "rgba16_float"
+
+REFLECTIONS_DESCRIPTION = (
+    "Let shiny surfaces reflect the rest of the scene the picture shows, sharp when "
+    "smooth and blurred when rough, and the dome where it shows nothing to reflect."
+)
+#: The most pixels of a picture whose marches read its whole depth: 2560x1440's. A smaller
+#: picture's points lie near enough each other for the GPU's caches, and the reads a sparse
+#: picture adds cost more than they save.
+MOST_PIXELS_MARCHED_WHOLE = 2560 * 1440
+#: How many times the picture is halved for the pixels a long march looks through, each standing
+#: for the whole picture's pixel in the middle of those it takes the place of.
+SPARSE_PICTURE_SHIFT = 2
+SPARSE_PICTURE_PIXELS = 1 << SPARSE_PICTURE_SHIFT
+
 #: The names the reflections' `ProgramTargets` holds them under: as the trace finds them, and
 #: smoothed over each pixel's surface.
 REFLECTIONS_TRACED = "reflections traced"
 REFLECTIONS = "reflections"
+#: The depth of every `SPARSE_PICTURE_PIXELS`'th pixel, in a `ProgramTargets` of its own size.
+SPARSE_NEARNESS = "reflections sparse nearness"
+SPARSE_TARGETS = {SPARSE_NEARNESS: (DEPTH_TEXTURE_FORMAT, DRAWN_AND_READ_USAGE)}
 REFLECTIONS_TARGETS = {
     REFLECTIONS_TRACED: (REFLECTIONS_FORMAT, DRAWN_AND_READ_USAGE),
     REFLECTIONS: (REFLECTIONS_FORMAT, DRAWN_AND_READ_USAGE),
 }
 
-#: The bindings the color pass reads the reflections through, and the nearness of the surface
+#: The bindings the surfaces read the reflections through, and the nearness of the surface
 #: each pixel's reflections were traced for.
 SCENE_REFLECTIONS_BINDING = "scene_reflections"
 SCENE_REFLECTIONS_NEARNESS_BINDING = "scene_reflections_nearness"
@@ -66,6 +87,7 @@ REFLECTIONS_NEARNESS_BINDING = "reflections_nearness"
 REFLECTIONS_NORMALS_BINDING = "reflections_normals"
 REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING = "reflections_light_the_frame_before"
 REFLECTIONS_VIEW_BINDING = "reflections_view"
+REFLECTIONS_SPARSE_NEARNESS_BINDING = "reflections_sparse_nearness"
 #: The binding the smoothing reads the traced reflections through.
 REFLECTIONS_TRACED_BINDING = "reflections_traced"
 
@@ -129,8 +151,68 @@ def reflections_view(view: Any, before: Any, extent: "tuple[int, int]", march_of
     return struct.pack(REFLECTIONS_VIEW_FORMAT, *numbers)
 
 
-#: The trace: each pixel's reflected light and its share.
-REFLECTIONS_TRACE_FRAGMENT_SLANG = f"""
+#: The depth and normals pass's nearness at every `SPARSE_PICTURE_PIXELS`'th pixel each way.
+REFLECTIONS_SPARSE_NEARNESS_FRAGMENT_SLANG = f"""
+[[vk::binding(0, 0)]] Sampler2D {REFLECTIONS_NEARNESS_BINDING};
+
+float4 main(float4 position : SV_Position) : SV_Target0 {{
+    uint width, height;
+    {REFLECTIONS_NEARNESS_BINDING}.GetDimensions(width, height);
+    int2 pixel = int2(position.xy) * {SPARSE_PICTURE_PIXELS} + {SPARSE_PICTURE_PIXELS // 2};
+    pixel = min(pixel, int2(int(width), int(height)) - 1);
+    return float4({REFLECTIONS_NEARNESS_BINDING}.Load(int3(pixel, 0)).r, 0.0, 0.0, 0.0);
+}}
+"""
+
+#: `way_reflected(pixel, n, v, roughness)`, for a stage that declares `march_offset_phase`.
+WAY_REFLECTED_SLANG = """
+// Where between its first two steps a pixel's march starts, from 0 to 1: interleaved gradient
+// noise (Jimenez, "Next Generation Post Processing in Call of Duty: Advanced Warfare", 2014), so
+// neighbors' steps fall between each other's and the steps' bands break into noise the
+// anti-aliasing averages away as the phase moves.
+float march_offset(float2 pixel) {
+    float2 moved = pixel + 5.588238 * march_offset_phase;
+    return frac(52.9829189 * frac(dot(moved, float2(0.06711056, 0.00583715))));
+}
+
+// The way a pixel's ray leaves a surface of GGX alpha `alpha` about `n`, seen from `v`: drawn
+// from the normals the eye sees (Heitz, "Sampling the GGX Distribution of Visible Normals",
+// 2018) by the pixel's own two numbers, which move with the march's phase. A ray meets the scene
+// for the share of the lobe the scene fills and the dome for the rest, so a thin piece in a rough
+// surface's reflection takes as little of its highlight as it covers of its lobe. The drawn way
+// may still dip below the surface at a grazing view; the trace takes the dome for that ray.
+float3 drawn_from_the_lobe(float2 pixel, float3 n, float3 v, float alpha) {
+    float3 up = abs(n.z) < 0.999 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0);
+    float3 tangent = normalize(cross(up, n));
+    float3 bitangent = cross(n, tangent);
+    float3 seen = float3(dot(v, tangent), dot(v, bitangent), max(dot(v, n), 1e-4));
+    float3 stretched = normalize(float3(alpha * seen.x, alpha * seen.y, seen.z));
+    float across = stretched.x * stretched.x + stretched.y * stretched.y;
+    float3 first = across > 0.0 ? float3(-stretched.y, stretched.x, 0.0) * rsqrt(across) : float3(1.0, 0.0, 0.0);
+    float3 second = cross(stretched, first);
+    // The march's noise read across a swapped and a turned grid: neither number is a shift of
+    // the march's offsets, nor of the other.
+    // The lobe's outermost ways are left out: so few rays take them that each would show as a speck.
+    float radius = sqrt(0.85 * march_offset(pixel.yx + float2(13.0, 7.0)));
+    float phi = 6.2831853 * march_offset(float2(pixel.x + pixel.y + 29.0, pixel.y - pixel.x + 4137.0));
+    float t1 = radius * cos(phi);
+    float t2 = radius * sin(phi);
+    float lean = 0.5 * (1.0 + stretched.z);
+    t2 = (1.0 - lean) * sqrt(max(1.0 - t1 * t1, 0.0)) + lean * t2;
+    float3 visible = t1 * first + t2 * second + sqrt(max(1.0 - t1 * t1 - t2 * t2, 0.0)) * stretched;
+    float3 h_local = normalize(float3(alpha * visible.x, alpha * visible.y, max(visible.z, 0.0)));
+    float3 h = tangent * h_local.x + bitangent * h_local.y + n * h_local.z;
+    return reflect(-v, h);
+}
+
+// The way the light a surface at `pixel` of `roughness`, facing `n`, reflects towards `v` comes from.
+float3 way_reflected(float2 pixel, float3 n, float3 v, float roughness) {
+    return roughness < THE_MIRROR_ROUGHNESS ? reflect(-v, n) : drawn_from_the_lobe(pixel, n, v, roughness * roughness);
+}
+""".replace("THE_MIRROR_ROUGHNESS", repr(MIRROR_ROUGHNESS))
+
+#: The trace: each pixel's reflected light and its share, its march reading the whole depth.
+_TRACE_SLANG = f"""
 [[vk::binding(0, 0)]] Sampler2D {REFLECTIONS_NEARNESS_BINDING};
 [[vk::binding(1, 0)]] Sampler2D {REFLECTIONS_NORMALS_BINDING};
 [[vk::binding(2, 0)]] Sampler2D {REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING};
@@ -150,17 +232,15 @@ REFLECTIONS_TRACE_FRAGMENT_SLANG = f"""
 
 static const uint MOST_STEPS = {MOST_MARCH_STEPS}u;
 static const uint HALVINGS = {CLOSING_IN_HALVINGS}u;
-static const float FADING_FROM = {ROUGHNESS_FADING_FROM};
 static const float FADED_BY = {ROUGHNESS_FADED_BY};
 static const float WIDEST_BLUR = {WIDEST_BLUR_PIXELS};
 static const uint BLUR_TAPS = {BLUR_TAP_COUNT}u;
 static const float LOBE_TANGENT_PER_ALPHA = {LOBE_TANGENT_PER_ALPHA};
-static const float MIRROR_ROUGHNESS = {MIRROR_ROUGHNESS};
 static const float RAYS_AVERAGED = {RAYS_AVERAGED};
 static const float BRIGHTEST = {HDR_BRIGHTEST!r};
 static const float GOLDEN_ANGLE = 2.39996323;
 static const float PI = 3.14159265;
-
+{SURFACE_ALPHA_SLANG}
 float depth_of(float nearness) {{
     float near = origin_x.w;
     float far = origin_y.w;
@@ -196,44 +276,7 @@ float scene_depth_at(float2 pixel) {{
     return nearness_there > 0.0 ? depth_of(nearness_there) : 0.0;
 }}
 
-// Where between its first two steps a pixel's march starts, from 0 to 1: interleaved gradient
-// noise (Jimenez, "Next Generation Post Processing in Call of Duty: Advanced Warfare", 2014), so
-// neighbors' steps fall between each other's and the steps' bands break into noise the
-// anti-aliasing averages away as the phase moves.
-float march_offset(float2 pixel) {{
-    float2 moved = pixel + 5.588238 * march_offset_phase;
-    return frac(52.9829189 * frac(dot(moved, float2(0.06711056, 0.00583715))));
-}}
-
-// The way a pixel's ray leaves a surface of GGX alpha `alpha` about `n`, seen from `v`: drawn
-// from the normals the eye sees (Heitz, "Sampling the GGX Distribution of Visible Normals",
-// 2018) by the pixel's own two numbers, which move with the march's phase. A ray meets the scene
-// for the share of the lobe the scene fills and the dome for the rest, so a thin piece in a rough
-// surface's reflection takes as little of its highlight as it covers of its lobe. The drawn way
-// may still dip below the surface at a grazing view; the trace takes the dome for that ray.
-float3 drawn_from_the_lobe(float2 pixel, float3 n, float3 v, float alpha) {{
-    float3 up = abs(n.z) < 0.999 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0);
-    float3 tangent = normalize(cross(up, n));
-    float3 bitangent = cross(n, tangent);
-    float3 seen = float3(dot(v, tangent), dot(v, bitangent), max(dot(v, n), 1e-4));
-    float3 stretched = normalize(float3(alpha * seen.x, alpha * seen.y, seen.z));
-    float across = stretched.x * stretched.x + stretched.y * stretched.y;
-    float3 first = across > 0.0 ? float3(-stretched.y, stretched.x, 0.0) * rsqrt(across) : float3(1.0, 0.0, 0.0);
-    float3 second = cross(stretched, first);
-    // The march's noise read across a swapped and a turned grid: neither number is a shift of
-    // the march's offsets, nor of the other.
-    float radius = sqrt(march_offset(pixel.yx + float2(13.0, 7.0)));
-    float phi = 2.0 * PI * march_offset(float2(pixel.x + pixel.y + 29.0, pixel.y - pixel.x + 4137.0));
-    float t1 = radius * cos(phi);
-    float t2 = radius * sin(phi);
-    float lean = 0.5 * (1.0 + stretched.z);
-    t2 = (1.0 - lean) * sqrt(max(1.0 - t1 * t1, 0.0)) + lean * t2;
-    float3 visible = t1 * first + t2 * second + sqrt(max(1.0 - t1 * t1 - t2 * t2, 0.0)) * stretched;
-    float3 h_local = normalize(float3(alpha * visible.x, alpha * visible.y, max(visible.z, 0.0)));
-    float3 h = tangent * h_local.x + bitangent * h_local.y + n * h_local.z;
-    return reflect(-v, h);
-}}
-
+THE_SPARSE_PICTURE{WAY_REFLECTED_SLANG}
 float fade_at_the_edge(float2 uv) {{
     float2 inside = min(uv, 1.0 - uv);
     return saturate(min(inside.x, inside.y) / 0.08);
@@ -243,9 +286,9 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     float2 pixel = position.xy;
     float nearness_here = {REFLECTIONS_NEARNESS_BINDING}.Load(int3(int2(pixel), 0)).r;
     float4 normal_and_roughness = {REFLECTIONS_NORMALS_BINDING}.Load(int3(int2(pixel), 0));
-    float roughness = normal_and_roughness.w;
-    // Nothing drawn, a glowing surface, or one too rough to reflect more than the dome.
-    if (nearness_here <= 0.0 || roughness < 0.0 || roughness >= FADED_BY) {{
+    float roughness = roughness_held(normal_and_roughness.w);
+    // Nothing drawn, or a surface too rough to reflect more than the dome.
+    if (nearness_here <= 0.0 || roughness >= FADED_BY) {{
         return float4(0.0, 0.0, 0.0, 0.0);
     }}
     float depth = depth_of(nearness_here);
@@ -253,7 +296,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     float3 n = normalize(normal_and_roughness.xyz);
     float3 v = perspective() ? normalize(origin.xyz - p) : -normalize(direction.xyz);
     float alpha = roughness * roughness;
-    float3 r = roughness < MIRROR_ROUGHNESS ? reflect(-v, n) : drawn_from_the_lobe(pixel, n, v, alpha);
+    float3 r = way_reflected(pixel, n, v, roughness);
     // A way drawn below the surface leaves nothing the surface can see: the dome stands for it.
     if (dot(r, n) <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
     // A ray running back towards the camera soon leaves what the picture holds.
@@ -294,7 +337,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
         float2 there = start + across * t;
         float key = lerp(start_key, end_key, t);
         float ray_depth = perspective() ? 1.0 / key : key;
-        float scene_depth = scene_depth_at(there);
+THE_LOOK_THROUGH_THE_SPARSE_PICTURE        float scene_depth = scene_depth_at(there);
         float ahead = scene_depth > 0.0 ? ray_depth - scene_depth : -1.0;
         // Behind a surface by no more than the ray moved in depth since the step before, or a
         // little past the surface's own depth: it went behind that surface, not past its edge.
@@ -327,16 +370,17 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
         return float4(0.0, 0.0, 0.0, 0.0);
     }}
     float4 hit_normal_and_roughness = {REFLECTIONS_NORMALS_BINDING}.Load(int3(int2(hit), 0));
-    // A glowing surface lights nothing, and the back of a surface is not what the ray meets.
-    if (hit_normal_and_roughness.w < 0.0) return float4(0.0, 0.0, 0.0, 0.0);
+    // The light standing on a glowing surface is reflected by itself, but where the glow is an image,
+    // which the light gives way to.
+    if (is_lit_for(hit_normal_and_roughness.w) && !shows_its_own_picture(hit_normal_and_roughness.w)) return float4(0.0, 0.0, 0.0, 0.0);
+    // The back of a surface is not what the ray meets.
     if (dot(normalize(hit_normal_and_roughness.xyz), r) > 0.2) return float4(0.0, 0.0, 0.0, 0.0);
     float3 met = point_at(hit, hit_scene_depth);
     float4 met_before = clipped(before_row, met);
     if (met_before.w <= 1e-6) return float4(0.0, 0.0, 0.0, 0.0);
     float2 uv_before = met_before.xy / met_before.w * 0.5 + 0.5;
     float share = fade_at_the_edge(uv_before) * fade_at_the_edge(hit / picture_size) * facing_away
-                * (1.0 - smoothstep(0.75, 1.0, behind_at * length_followed / farthest_reflected))
-                * (1.0 - smoothstep(FADING_FROM, FADED_BY, roughness));
+                * (1.0 - smoothstep(0.75, 1.0, behind_at * length_followed / farthest_reflected));
     if (share <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
     // The ray's share of the lobe's cone, which widens over the ray's length as wide as GGX's
     // alpha makes it, split between the rays the pixel's reflection averages.
@@ -345,7 +389,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     // Taps on a golden-angle spiral filling the blur's disc, turned by the pixel's march offset so
     // neighbors' taps fall between each other's. The light kept is premultiplied by how much of
     // each pixel the scene covers: where a tap falls on the dome behind the scene, which the
-    // light holds none of, the share thins and the color pass takes the dome there instead, as
+    // light holds none of, the share thins and the surfaces take the dome there instead, as
     // it does over clear glass that covers nothing.
     float turn = offset * 2.0 * PI;
     float4 light = float4(0.0, 0.0, 0.0, 0.0);
@@ -365,6 +409,41 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 }}
 """
 
+REFLECTIONS_TRACE_FRAGMENT_SLANG = _TRACE_SLANG.replace(
+    "THE_LOOK_THROUGH_THE_SPARSE_PICTURE", ""
+).replace("THE_SPARSE_PICTURE", "")
+
+#: The same trace, long marches looking through the sparse picture first.
+REFLECTIONS_SPARSE_TRACE_FRAGMENT_SLANG = _TRACE_SLANG.replace(
+    "THE_LOOK_THROUGH_THE_SPARSE_PICTURE",
+    f"""        // In front of all that is drawn there: no surface to go behind.
+        [branch]
+        if (pixels_across >= {float(SPARSE_PICTURE_PIXELS)!r} * float(steps)) {{
+            float ahead_nearby = ahead_of_the_sparse_scene(there, ray_depth);
+            if (ahead_nearby <= 0.0) {{
+                in_front_at = t;
+                ahead_before = ahead_nearby;
+                ray_depth_before = ray_depth;
+                continue;
+            }}
+        }}
+""",
+).replace(
+    "THE_SPARSE_PICTURE",
+    f"""[[vk::binding(4, 0)]] Sampler2D {REFLECTIONS_SPARSE_NEARNESS_BINDING};
+
+// How far a ray at `ray_depth` is behind what is drawn, by the scene's depth near `pixel`, up to
+// half a sparse picture's pixel off; -1 where nothing is drawn.
+float ahead_of_the_sparse_scene(float2 pixel, float ray_depth) {{
+    int2 last = max(int2(picture_size) / {SPARSE_PICTURE_PIXELS}, 1) - 1;
+    int2 at = min(int2(pixel) / {SPARSE_PICTURE_PIXELS}, last);
+    float nearness_there = {REFLECTIONS_SPARSE_NEARNESS_BINDING}.Load(int3(at, 0)).r;
+    return nearness_there > 0.0 ? ray_depth - depth_of(nearness_there) : -1.0;
+}}
+
+""",
+)
+
 #: The smoothing: each pixel's reflections averaged with those of the pixels around it on its
 #: surface, by a Gaussian as wide as its roughness asks, weighed by how near each lies to its
 #: depth and how alike their normals are; light weighed by its share, so where the trace found
@@ -373,14 +452,17 @@ REFLECTIONS_SMOOTHING_FRAGMENT_SLANG = f"""
 [[vk::binding(0, 0)]] Sampler2D {REFLECTIONS_NEARNESS_BINDING};
 [[vk::binding(1, 0)]] Sampler2D {REFLECTIONS_NORMALS_BINDING};
 [[vk::binding(2, 0)]] Sampler2D {REFLECTIONS_TRACED_BINDING};
-
+static const float FADED_BY = {ROUGHNESS_FADED_BY};
+{SURFACE_ALPHA_SLANG}
 float4 main(float4 position : SV_Position) : SV_Target0 {{
     int2 pixel = int2(position.xy);
     float nearness_here = {REFLECTIONS_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
     float4 normal_and_roughness = {REFLECTIONS_NORMALS_BINDING}.Load(int3(pixel, 0));
-    if (nearness_here <= 0.0 || normal_and_roughness.w < 0.0) return float4(0.0, 0.0, 0.0, 0.0);
+    float roughness = roughness_held(normal_and_roughness.w);
+    // Nothing drawn, or a surface too rough to show any of what is traced beside it.
+    if (nearness_here <= 0.0 || roughness >= FADED_BY) return float4(0.0, 0.0, 0.0, 0.0);
     float3 n = normalize(normal_and_roughness.xyz);
-    float spread = 1.0 + 6.0 * normal_and_roughness.w;
+    float spread = 1.0 + 6.0 * roughness;
     uint width, height;
     {REFLECTIONS_TRACED_BINDING}.GetDimensions(width, height);
     int2 size = int2(int(width), int(height));
@@ -408,7 +490,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 }}
 """
 
-#: The color pass's reading of the reflections at its pixel, inserted with its bindings' first
+#: The surfaces' reading of the reflections at its pixel, inserted with its bindings' first
 #: number in place of `THE_SCENE_REFLECTIONS_BINDING_NUMBER`.
 SCENE_REFLECTIONS_READ_SLANG = f"""
 [[vk::binding(THE_SCENE_REFLECTIONS_BINDING_NUMBER, 0)]] Sampler2D {SCENE_REFLECTIONS_BINDING};
@@ -430,7 +512,22 @@ float4 scene_reflection_reaching(float4 position, float depth) {{
     if (abs(traced_depth - depth) > 0.02 * depth + 1e-3) return float4(0.0, 0.0, 0.0, 0.0);
     return {SCENE_REFLECTIONS_BINDING}.Load(at);
 }}
+
+// How much of what was traced one of the surface's reflections shows, by its own `roughness`: a
+// smooth coat shows the scene and the rough surface below it the dome.
+float share_shown_by(float roughness) {{
+    return 1.0 - smoothstep({ROUGHNESS_FADING_FROM}, {ROUGHNESS_FADED_BY}, roughness);
+}}
 """
+
+
+class ReflectionsTheRaysFind(Protocol):
+    """What finds with rays the reflections the march across the picture does not."""
+
+    def fill(self, marched: Any, phase: int) -> "tuple[list[FramePass], Any]":
+        """The passes adding to what the march found, `marched`, the ways drawn in `phase`, and the texture
+        that then holds both."""
+        ...
 
 
 class SceneReflections:
@@ -450,6 +547,18 @@ class SceneReflections:
             fragment_source=REFLECTIONS_TRACE_FRAGMENT_SLANG,
             label="scene-render-reflections",
         )
+        self.sparse_trace_kernel = gpu.create_graphics_kernel(
+            color_attachment_formats=[REFLECTIONS_FORMAT],
+            vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
+            fragment_source=REFLECTIONS_SPARSE_TRACE_FRAGMENT_SLANG,
+            label="scene-render-reflections-sparse",
+        )
+        self.sparse_nearness_kernel = gpu.create_graphics_kernel(
+            color_attachment_formats=[DEPTH_TEXTURE_FORMAT],
+            vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
+            fragment_source=REFLECTIONS_SPARSE_NEARNESS_FRAGMENT_SLANG,
+            label="scene-render-reflections-sparse-nearness",
+        )
         self.smoothing_kernel = gpu.create_graphics_kernel(
             color_attachment_formats=[REFLECTIONS_FORMAT],
             vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
@@ -457,67 +566,94 @@ class SceneReflections:
             label="scene-render-reflections-smoothing",
         )
         self.targets = ProgramTargets(REFLECTIONS_TARGETS)
+        self.sparse_targets = ProgramTargets(SPARSE_TARGETS, shift=SPARSE_PICTURE_SHIFT)
         self._nothing_reflected: "dict[str, Any] | None" = None
         self._refused_at: "tuple[int, int] | None" = None
         self._frames_traced = 0
         # Whether this frame's passes trace, which the next frame counts once this one is drawn.
         self._tracing = False
 
+    def names(self) -> "list[str]":
+        """The name the program holds each of the reflections' textures under."""
+        return [*self.targets.names(), *self.sparse_targets.names()]
+
     def passes(
         self,
-        gpu: Any,
         drawn: ProgramTargets,
         extent: "tuple[int, int]",
         view: Any,
-        finish: PictureFinish,
-        finished_light: Any,
-    ) -> "tuple[list[FramePass], list[FrameCopy], bool]":
+        before: "tuple[Any, Any]",
+        anti_aliased: bool,
+        by_rays: "ReflectionsTheRaysFind | None" = None,
+    ) -> "tuple[list[FramePass], bool]":
         """The trace and its smoothing for a picture `extent` pixels drawn through `view`, from
-        the depth and normals pass's targets in `drawn` and the frame before's light `finish`
-        keeps, with the copy keeping this frame's `finished_light` for the next where `finish`
-        asks for one, and whether they trace this frame: run while the flag `FLAG` is on, which
-        is off on a first frame, with no frame before; none where the finish holds no frame
-        before to read. The march's starting offsets move from
-        frame to frame while the picture is anti-aliased, which averages them, and hold still
-        otherwise."""
-        keeping = finish.keep_this_frames_light(gpu, finished_light, extent, view)
-        light_before, viewed_before = finish.light_the_frame_before(extent)
+        the depth and normals pass's targets in `drawn` and the frame before's light and view
+        `before`, as the picture's finish keeps them, and whether they trace this frame: run
+        while the flag `FLAG` is on, which is off on a first frame, with no frame before; none
+        where no light of a frame before is held to read. The march's starting offsets move from
+        frame to frame while the picture is `anti_aliased`, which averages them, and hold still
+        otherwise. What rays find `by_rays` goes in where the march found nothing."""
+        light_before, viewed_before = before
         self._tracing = light_before is not None and viewed_before is not None
         if light_before is None:
-            return [], keeping, False
-        phase = self._frames_traced + 1 if finish.anti_aliases_this_frame else 0
+            return [], False
+        phase = self._frames_traced + 1 if anti_aliased else 0
         surface = {REFLECTIONS_NEARNESS_BINDING: drawn[NEARNESS], REFLECTIONS_NORMALS_BINDING: drawn[NORMALS]}
+        marched = self.targets[REFLECTIONS_TRACED]
+        filling, filled = by_rays.fill(marched, phase % DITHER_PHASES) if by_rays is not None else ([], marched)
+        # Timed together, under one name.
+        passes: "list[FramePass]" = []
+        trace_kernel, marched_through = self.trace_kernel, {}
+        if extent[0] * extent[1] > MOST_PIXELS_MARCHED_WHOLE:
+            sparse_nearness = self.sparse_targets[SPARSE_NEARNESS]
+            trace_kernel = self.sparse_trace_kernel
+            marched_through = {REFLECTIONS_SPARSE_NEARNESS_BINDING: sparse_nearness}
+            passes.append(
+                FramePass(
+                    "reflections",
+                    self.sparse_nearness_kernel,
+                    {
+                        "bindings": {REFLECTIONS_NEARNESS_BINDING: drawn[NEARNESS]},
+                        "color_targets": [sparse_nearness],
+                        "extent": ExtentOf(SPARSE_PICTURE_SHIFT),
+                        "vertex_count": 3,
+                    },
+                    self.FLAG,
+                )
+            )
         return [
+            *passes,
             FramePass(
                 "reflections",
-                self.trace_kernel,
+                trace_kernel,
                 {
                     "bindings": {
                         **surface,
+                        **marched_through,
                         REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING: light_before,
                         REFLECTIONS_VIEW_BINDING: PerFrame(
                             reflections_view(view, viewed_before if viewed_before is not None else view, extent, phase)
                         ),
                     },
-                    "color_targets": [self.targets[REFLECTIONS_TRACED]],
+                    "color_targets": [marched],
                     "extent": ExtentOf(),
                     "vertex_count": 3,
                 },
                 self.FLAG,
             ),
-            # Timed with the trace, under one name: a node reports at most 24 named timings.
+            *filling,
             FramePass(
                 "reflections",
                 self.smoothing_kernel,
                 {
-                    "bindings": {**surface, REFLECTIONS_TRACED_BINDING: self.targets[REFLECTIONS_TRACED]},
+                    "bindings": {**surface, REFLECTIONS_TRACED_BINDING: filled},
                     "color_targets": [self.targets[REFLECTIONS]],
                     "extent": ExtentOf(),
                     "vertex_count": 3,
                 },
                 self.FLAG,
             ),
-        ], keeping, self._tracing
+        ], self._tracing
 
     def refused(self, extent: "tuple[int, int]", reason: str) -> None:
         """The engine could not hold the reflections' targets at `extent`, for `reason`: warned
@@ -534,13 +670,8 @@ class SceneReflections:
             self._frames_traced += 1
         self._tracing = False
 
-    def turned_off(self, finish: PictureFinish) -> None:
-        """Forget the light `finish` keeps for the reflections, which the program no longer
-        holds."""
-        finish.let_go_of_the_light_kept()
-
     def binding(self, gpu: Any, traced_for: Any = None, traced: bool = False) -> "dict[str, Any]":
-        """What the color pass binds: while the program holds the reflections, traced for the
+        """What the surfaces bind: while the program holds the reflections, traced for the
         nearness `traced_for`, a choice each frame of the reflections and that nearness, where
         they are `traced`,
         or of the stand-ins that leave the dome's reflected light whole; the stand-ins alone

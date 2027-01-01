@@ -16,6 +16,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     MCP_STDIO_UPGRADE_PROTOCOL_TOKEN, MCP_STDIO_UPGRADE_REQUEST_TARGET,
 };
 
+use crate::local_api_connected_stream::{LocalApiConnectedStream, connect_to_the_local_api};
+
 /// The `Host` every request names; the socket path is the address.
 const LOCAL_API_HOST_HEADER_VALUE: &str = "localhost";
 
@@ -92,7 +94,7 @@ async fn send_request_over_the_local_api_socket(
     local_api_socket_path: &Path,
     request: Request<LocalApiHttpRequestBody>,
 ) -> Result<Response<Incoming>, LocalApiHttpRequestFailure> {
-    let local_api_project = tokio::net::UnixStream::connect(local_api_socket_path)
+    let local_api_project = connect_to_the_local_api(local_api_socket_path)
         .await
         .map_err(|connect_failure| {
             local_api_unreachable(
@@ -135,7 +137,7 @@ async fn send_request_over_the_local_api_socket(
 #[derive(Debug)]
 pub(crate) struct UpgradedLocalApiMcpStdioStream {
     /// The socket, carrying MCP's stdio framing both ways.
-    pub(crate) local_api_project: tokio::net::UnixStream,
+    pub(crate) local_api_project: LocalApiConnectedStream,
     /// What hyper read past the `101`'s head before handing the socket back.
     pub(crate) bytes_streamed_behind_the_response_head: Bytes,
 }
@@ -205,7 +207,7 @@ pub(crate) async fn upgrade_local_api_connection_to_mcp_stdio(
                 LocalApiMcpStdioUpgradeFailure::ConnectionNeverHandedOver { upgrade_failure }
             })?;
     let upgraded_connection_parts = upgraded_connection
-        .downcast::<TokioIo<tokio::net::UnixStream>>()
+        .downcast::<TokioIo<LocalApiConnectedStream>>()
         .map_err(|_upgraded_over_another_io| {
             LocalApiMcpStdioUpgradeFailure::UpgradedOverAnotherIo
         })?;

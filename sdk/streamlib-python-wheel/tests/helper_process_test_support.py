@@ -5,7 +5,10 @@
 
 import json
 import os
+import sys
+import tempfile
 import threading
+from pathlib import Path
 
 from tatolab.runtime._node_the_wheel_hosts import link_input_data_reader_of, link_output_data_writer_of
 from tatolab.runtime import _engine
@@ -17,6 +20,10 @@ from tatolab.sdk import EncodedVideo, OutputPin, node
 
 
 PROBE_MODULE = "helper_process_probes"
+
+# Not `tempfile.gettempdir()`: on macOS that is a `/var/folders/...` path long
+# enough to overrun the budget iceoryx2's socket paths leave a domain root.
+SHARED_TEMPORARY_DIRECTORY = Path(tempfile.gettempdir() if sys.platform == "win32" else "/tmp")
 
 
 def frame_index_payload(frame_index: int) -> bytes:

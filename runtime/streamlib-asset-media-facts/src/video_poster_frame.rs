@@ -19,7 +19,11 @@ use crate::{AssetMediaFactsUnreadable, AssetPreviewPictureMadeFromTheFile};
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::with_no_iceoryx2_listener_bind_changing_the_umask;
 
 /// The file name of the helper the runtime unit carries beside `tatolabd`.
-pub const VIDEO_POSTER_FRAME_HELPER_EXECUTABLE_FILE_NAME: &str = "tatolab-video-poster-frame";
+pub const VIDEO_POSTER_FRAME_HELPER_EXECUTABLE_FILE_NAME: &str = if cfg!(windows) {
+    "tatolab-video-poster-frame.exe"
+} else {
+    "tatolab-video-poster-frame"
+};
 
 /// The helper's one argument, followed by the codec's wire name (`h264`, `h265`).
 pub const VIDEO_POSTER_FRAME_HELPER_CODEC_ARGUMENT: &str = "--codec";

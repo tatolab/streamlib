@@ -40,7 +40,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use streamlib_ipc_types::FrameProgramTickAnswered;
 
 use super::collections_of_a_tick_of_the_beat::{
     CollectionsOfATickOfTheBeat, NodesOnTheBeatAndTheirLinks,
@@ -128,10 +127,11 @@ impl FrameProgramCompilesCounted {
     }
 }
 
-/// What became of a tick handed to the compile point.
-pub(crate) enum FrameProgramTickAtTheCompilePoint {
+/// What became of a tick handed to the compile point, `Answer` being what its
+/// own thread answers once it ran it.
+pub(crate) enum FrameProgramTickAtTheCompilePoint<Answer> {
     /// It joined its collection, and its own thread ran it.
-    Answered(Box<FrameProgramTickAnswered>),
+    Answered(Box<Answer>),
     /// Its node is not a member, so it was not taken: the caller runs it.
     NotAMember,
     /// Its worker left before it was handed in, so it never ran.
@@ -704,15 +704,15 @@ impl FrameProgramCompilePoint {
     /// the caller runs the tick itself. A worker that has left hands no tick
     /// in: its tick is withdrawn at once. A tick that panics panics here, on
     /// its own node's thread, and lets go of its turn as it unwinds.
-    pub(crate) fn run_in_its_compile(
+    pub(crate) fn run_in_its_compile<Answer>(
         &self,
         node_run_id: &str,
         worker_number: FrameProgramWorkerNumber,
         (program_id, frame_number, beat_tick): (u64, u64, Option<i64>),
         how_it_compiles_now: impl Fn() -> HowACollectionCompiles,
         its_next_tick_waits: impl Fn() -> bool,
-        the_tick: impl FnOnce(FrameProgramTickTurnToSubmit<'_>) -> FrameProgramTickAnswered,
-    ) -> FrameProgramTickAtTheCompilePoint {
+        the_tick: impl FnOnce(FrameProgramTickTurnToSubmit<'_>) -> Answer,
+    ) -> FrameProgramTickAtTheCompilePoint<Answer> {
         let how_it_compiles = how_it_compiles_now();
         let mut holds = self.holds.lock();
         let Some(&depth_on_the_beat) = holds.nodes.depth_of_each_node.get(node_run_id) else {

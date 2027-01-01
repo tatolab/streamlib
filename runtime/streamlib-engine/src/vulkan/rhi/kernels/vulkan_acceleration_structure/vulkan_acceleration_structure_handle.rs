@@ -11,7 +11,8 @@ use vulkanalia::vk;
 use crate::core::Result;
 
 use super::{
-    AccelerationStructureKind, HostVulkanDevice, TlasInstanceDesc, VulkanAccelerationStructureInner,
+    AccelerationStructureKind, CornersOfAScene, HostVulkanDevice, MeshPlacedInAScene,
+    SceneBuildInFlight, TlasInstanceDesc, TriangleMeshOfAScene, VulkanAccelerationStructureInner,
 };
 
 /// Acceleration-structure (BLAS or TLAS) RHI handle over an opaque pointer to
@@ -88,6 +89,26 @@ impl VulkanAccelerationStructure {
     ) -> Result<Self> {
         VulkanAccelerationStructureInner::build_tlas(vulkan_device, label, instances)
             .map(Self::from_arc_into_raw)
+    }
+
+    /// Build a scene over `meshes` of `corners`, as
+    /// [`crate::core::context::GpuContext::build_scene_of_triangle_meshes`]
+    /// does, and hand back what is kept until its submission completes.
+    pub(crate) fn build_scene_of_triangle_meshes(
+        vulkan_device: &Arc<HostVulkanDevice>,
+        label: &str,
+        corners: &CornersOfAScene<'_>,
+        meshes: &[TriangleMeshOfAScene],
+        placed: &[MeshPlacedInAScene],
+    ) -> Result<(Self, SceneBuildInFlight)> {
+        VulkanAccelerationStructureInner::build_scene_of_triangle_meshes(
+            vulkan_device,
+            label,
+            corners,
+            meshes,
+            placed,
+        )
+        .map(|(scene, in_flight)| (Self::from_arc_into_raw(scene), in_flight))
     }
 
     /// `VkAccelerationStructureKHR` handle. **Engine-internal** — the

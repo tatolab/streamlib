@@ -103,7 +103,6 @@ impl GpuContext {
         surface_id: &str,
     ) -> Result<SurfaceClaimedAgainstProducerReuse> {
         let same_process_backing_share = self.same_process_backing_of_surface(surface_id);
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         let same_process_backing_share = same_process_backing_share.or_else(|| {
             self.buffer_of_the_slot_in_the_parent_wide_map(surface_id)
                 .map(ResolvedSurfaceBacking::StorageBuffer)

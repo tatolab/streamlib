@@ -96,6 +96,11 @@ pub struct GraphOnTheWire {
     /// `carried_through_the_function_node_pool`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub function_node_pool: Option<GraphNodeOnTheWire>,
+    /// The project's second function node pool, which carries each island that hands a picture,
+    /// audio or another heavy message on as it read it, rendered as `function_node_pool` is: a
+    /// live key, absent when the project has no such island.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub function_node_pool_handing_messages_on: Option<GraphNodeOnTheWire>,
     /// Whether the project's graph is loaded and whether it is healthy, apart,
     /// with each diagnostic behind its health: a live key, absent where the graph is no
     /// open project's the runtime holds.
@@ -305,7 +310,8 @@ pub struct GraphNodePortOnTheWire {
     #[serde(flatten)]
     pub pin: Option<ResolvedPin>,
     /// What the port's pin states besides its type, such as its range, its unit and the control
-    /// that sets it, none of which decides a link: as its node type declares it, and on a
+    /// that sets it. Of it, only its meaning decides a link, where a node type states that it
+    /// converts one meaning into another. It is as its node type declares it, and on a
     /// `GraphInput`'s `value` input, as that node's other inputs state it. Absent on a port that
     /// states none.
     #[serde(default, skip_serializing_if = "PinAnnotations::is_empty")]

@@ -2,18 +2,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::sync::Arc;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use serde_json::Value;
+use streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime;
 use streamlib_control_contract::{
     CONTROL_CONTRACT_REVISION, CONTROL_CONTRACT_VERSION, CONTROL_OPERATIONS, ControlOperation,
-    DiscoverResult, ListAudioCaptureDevices, ListVideoCaptureDevices, SubscribeGraphChangesResult,
-    SubscribeInputValueChangesResult, SubscribeProjectActionChangesResult,
-    SubscribeProjectChangesResult, SubscribeProjectLogRecordsResult,
+    DiscoverResult, ListAudioCaptureDevices, ListVideoCaptureDevices, ReadPastHourRequest,
+    ReadProjectTickRequest, SubscribeFinishedPicturesResult, SubscribeGraphChangesResult,
+    SubscribeInputValueChangesResult, SubscribeLivePerformanceResult,
+    SubscribeProjectActionChangesResult, SubscribeProjectChangesResult,
+    SubscribeProjectLogRecordsResult,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     CONTROL_JSON_RPC_WEBSOCKET_REQUEST_TARGET, ListAudioCaptureDevicesToolResult,
     ListOpenProjectsToolResult, ListOpenProjectsToolResultProject,
-    ListVideoCaptureDevicesToolResult,
+    ListVideoCaptureDevicesToolResult, ReadPastHourToolResult, ReadProjectTickToolResult,
 };
 use streamlib_runtime_client_contract::project_log_records::project_log_cursor_at_its_end;
 use uuid::Uuid;
@@ -151,26 +155,16 @@ impl ControlOperationDispatcher {
                     let projects_held = crate::comp_graph_transaction_executor::ProjectsTheRuntimeHolds::listed_in(&listings);
                     let named = streamlib_project_repository::GraphEditComp::parse(loaded_project.clone());
                     let (loaded_project, comp_and_its_level) =
-                        match projects_held.the_comp_or_the_comp_named(&named) {
-                            Ok((_, project_id, Some(comp))) => (project_id, Some((comp, vec![comp]))),
-                            Ok(_) => (loaded_project, None),
-                            Err(_) => match named {
-                                streamlib_project_repository::GraphEditComp::CompAsset(comp) => {
-                                    match projects_held
-                                        .the_open_project_placing_the_comp_inside_another(comp)
-                                    {
-                                        Some((_, project_id, level)) => {
-                                            (project_id, Some((comp, level)))
-                                        }
-                                        None => (loaded_project, None),
-                                    }
-                                }
-                                streamlib_project_repository::GraphEditComp::ProjectId(_) => {
-                                    (loaded_project, None)
-                                }
-                            },
+                        match projects_held.the_comp_or_project_named(&named) {
+                            Ok(found) => {
+                                let comp = found.comp();
+                                (found.project_id, comp.map(|comp| (comp, found.placements)))
+                            }
+                            Err(refusal) if refusal.names_more_than_one_comp() => {
+                                return Err(refusal.of_the_call("graph"));
+                            }
+                            Err(_) => (loaded_project, None),
                         };
-                    drop(projects_held);
                     let loaded_projects = operations_on_the_loaded_projects
                         .the_projects_to_read_or_edit(std::slice::from_ref(&loaded_project))
                         .map_err(|refusal| {
@@ -216,7 +210,7 @@ impl ControlOperationDispatcher {
 
 /// The subscriptions of the connection a subscription by `method_name` arrived on, refused for a
 /// connection that does not stay open.
-fn the_subscriptions_of_the_connection_a_subscription_arrived_on<'origin>(
+pub(crate) fn the_subscriptions_of_the_connection_a_subscription_arrived_on<'origin>(
     method_name: &str,
     request_origin: &'origin ControlRequestOrigin,
 ) -> Result<&'origin Arc<ControlSubscriptionsOfOneConnection>, ControlOperationRefusal> {
@@ -250,7 +244,7 @@ pub(super) fn subscribe_to_project_log_records(
     let project_logs_as_subscribed_with_symlinks_resolved_and_their_end = project_directories
         .into_iter()
         .map(|project_directory| {
-            let project_directory_with_symlinks_resolved = std::fs::canonicalize(
+            let project_directory_with_symlinks_resolved = resolve_every_link_in(
                 &project_directory,
             )
             .map_err(|not_resolved| {
@@ -336,6 +330,96 @@ impl ControlOperationDispatcher {
         .map(|loaded_projects| SubscribeInputValueChangesResult {
             projects: loaded_projects,
         })
+    }
+
+    pub(super) async fn subscribe_to_live_performance(
+        &self,
+        loaded_projects: Vec<String>,
+        request_origin: &ControlRequestOrigin,
+    ) -> Result<SubscribeLivePerformanceResult, ControlOperationRefusal> {
+        let method_name = "subscribe_live_performance";
+        let projects = self
+            .follow_the_projects(
+                method_name,
+                loaded_projects.clone(),
+                WhatAConnectionFollowsOfAProject::LivePerformance,
+                request_origin,
+            )
+            .await?;
+        the_subscriptions_of_the_connection_a_subscription_arrived_on(method_name, request_origin)?
+            .send_the_live_performance_measured_so_far_of(&loaded_projects)
+            .await;
+        Ok(SubscribeLivePerformanceResult { projects })
+    }
+
+    pub(super) async fn subscribe_to_finished_pictures(
+        &self,
+        project_id: String,
+        node: Uuid,
+        request_origin: &ControlRequestOrigin,
+    ) -> Result<SubscribeFinishedPicturesResult, ControlOperationRefusal> {
+        let method_name = "subscribe_finished_pictures";
+        let subscriptions = the_subscriptions_of_the_connection_a_subscription_arrived_on(
+            method_name,
+            request_origin,
+        )?;
+        let asked_for = project_id.clone();
+        self.of_the_loaded_projects(method_name, move |loaded_projects| {
+            loaded_projects.loaded_project_identity_of_the_project_a_call_names(&asked_for)
+        })
+        .await?;
+        subscriptions
+            .send_the_pictures_finished_by(project_id.clone(), node)
+            .await;
+        Ok(SubscribeFinishedPicturesResult { project_id, node })
+    }
+
+    pub(super) async fn read_project_tick(
+        &self,
+        ReadProjectTickRequest {
+            project_id,
+            tick,
+            beat_epoch,
+        }: ReadProjectTickRequest,
+    ) -> Result<ReadProjectTickToolResult, ControlOperationRefusal> {
+        self.of_the_loaded_projects("read_project_tick", move |loaded_projects| {
+            loaded_projects.what_ran_in_the_tick(&project_id, tick, beat_epoch)
+        })
+        .await
+    }
+
+    pub(super) async fn read_past_hour(
+        &self,
+        ReadPastHourRequest {
+            project_id,
+            nodes,
+            wires,
+        }: ReadPastHourRequest,
+    ) -> Result<ReadPastHourToolResult, ControlOperationRefusal> {
+        self.of_the_loaded_projects("read_past_hour", move |loaded_projects| {
+            loaded_projects.past_hour_of_a_project(&project_id, &nodes, &wires)
+        })
+        .await
+    }
+
+    /// What `asks` answers of the loaded projects, off the async threads, for the operation
+    /// `method_name`.
+    async fn of_the_loaded_projects<Answer: Send + 'static>(
+        &self,
+        method_name: &'static str,
+        asks: impl FnOnce(
+            &dyn OperationsOnTheProjectsLoadedInThisRuntime,
+        ) -> streamlib::sdk::error::Result<Answer>
+        + Send
+        + 'static,
+    ) -> Result<Answer, ControlOperationRefusal> {
+        let operations_on_the_loaded_projects = Arc::clone(&self.operations_on_the_loaded_projects);
+        tokio::task::spawn_blocking(move || asks(operations_on_the_loaded_projects.as_ref()))
+            .await
+            .map_err(ControlOperationRefusal::the_task_did_not_finish(format!(
+                "{method_name} failed: the reading"
+            )))?
+            .map_err(|refusal| ControlOperationRefusal::of_an_engine_error(method_name, &refusal))
     }
 
     /// Follow `what` of each of `projects`, by project id, on the connection `request_origin`

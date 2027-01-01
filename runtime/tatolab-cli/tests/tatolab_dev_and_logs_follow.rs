@@ -14,6 +14,7 @@ mod common;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use serde_json::json;
 
@@ -57,7 +58,7 @@ impl ScratchProject {
     }
 
     fn canonical_path(&self) -> PathBuf {
-        self.project_directory.path().canonicalize().unwrap()
+        resolve_every_link_in(self.project_directory.path()).unwrap()
     }
 
     fn save_project_py(&self, new_contents: &str) {

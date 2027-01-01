@@ -5,6 +5,7 @@ use serde_json::json;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ProjectCodeCheckKind, ProjectCodeCheckRun, ProjectFileChecked,
 };
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use super::*;
 use crate::stub_local_api_server::{StubLocalApiServer, StubToolAnswer};
@@ -75,7 +76,7 @@ fn each_finding_is_a_line_at_its_place_then_the_verdict() {
 #[test]
 fn the_exit_code_is_zero_one_or_two_for_passed_failed_or_not_fully_checked() {
     let project_directory = tempfile::tempdir().unwrap();
-    let project_directory = project_directory.path().canonicalize().unwrap();
+    let project_directory = resolve_every_link_in(project_directory.path()).unwrap();
 
     for (check, exit_code) in [
         (a_check_of(Vec::new()), 0),
@@ -100,7 +101,7 @@ fn the_exit_code_is_zero_one_or_two_for_passed_failed_or_not_fully_checked() {
 #[test]
 fn the_paths_given_are_sent_as_paths_in_the_project() {
     let project_directory = tempfile::tempdir().unwrap();
-    let project_directory = project_directory.path().canonicalize().unwrap();
+    let project_directory = resolve_every_link_in(project_directory.path()).unwrap();
     std::fs::create_dir_all(project_directory.join("nodes")).unwrap();
     std::fs::write(project_directory.join("nodes/blur.py"), "").unwrap();
 
@@ -128,7 +129,7 @@ fn the_paths_given_are_sent_as_paths_in_the_project() {
 #[test]
 fn a_path_outside_the_project_is_refused_as_not_checked() {
     let project_directory = tempfile::tempdir().unwrap();
-    let project_directory = project_directory.path().canonicalize().unwrap();
+    let project_directory = resolve_every_link_in(project_directory.path()).unwrap();
 
     let refused = the_path_in_the_project(
         &project_directory,
@@ -143,7 +144,7 @@ fn a_path_outside_the_project_is_refused_as_not_checked() {
 #[test]
 fn a_refused_check_exits_two_with_the_runtimes_words() {
     let project_directory = tempfile::tempdir().unwrap();
-    let project_directory = project_directory.path().canonicalize().unwrap();
+    let project_directory = resolve_every_link_in(project_directory.path()).unwrap();
 
     let (checked, _) = checked_over_a_stub_answering(
         StubToolAnswer::tool_failure(

@@ -40,12 +40,12 @@ fn a_vertex_stage_subgroup_operation_is_built_where_the_driver_serves_it_and_ref
         &device,
         &offscreen_blit_descriptor(&stages, &bindings, &pipeline_state),
     );
-    let support = device.subgroup_operation_support();
+    let support = device.shader_capability_support();
     if support
-        .supported_stages
+        .subgroup_operation_stages
         .contains(vk::ShaderStageFlags::VERTEX)
         && support
-            .supported_operations
+            .subgroup_operations
             .contains(vk::SubgroupFeatureFlags::BASIC)
     {
         built.expect("a driver serving vertex-stage subgroup operations builds the kernel");
@@ -109,7 +109,7 @@ fn rejects_one_slot_the_two_stages_spell_differently() {
     let descriptor = offscreen_blit_descriptor(&stages, &bindings, &pipeline_state);
     let err = validate_against_spirv(
         &descriptor,
-        &VulkanSubgroupOperationSupport::serving_every_operation_in_every_stage(),
+        &VulkanShaderCapabilitySupport::serving_every_capability_in_every_stage(),
     )
     .expect_err("one slot cannot carry two names");
     let msg = format!("{err}");
@@ -136,7 +136,7 @@ fn a_stage_whose_only_set_is_not_set_0_is_refused_at_validation() {
     let descriptor = offscreen_blit_descriptor(&stages, &bindings, &pipeline_state);
     let refusal = validate_against_spirv(
         &descriptor,
-        &VulkanSubgroupOperationSupport::serving_every_operation_in_every_stage(),
+        &VulkanShaderCapabilitySupport::serving_every_capability_in_every_stage(),
     )
     .expect_err("a binding outside set 0 cannot be bound, so it cannot be dropped in silence");
     let message = format!("{refusal}");
@@ -161,7 +161,7 @@ fn rejects_a_name_stripped_stage() {
     let descriptor = offscreen_blit_descriptor(&stages, &bindings, &pipeline_state);
     let err = validate_against_spirv(
         &descriptor,
-        &VulkanSubgroupOperationSupport::serving_every_operation_in_every_stage(),
+        &VulkanShaderCapabilitySupport::serving_every_capability_in_every_stage(),
     )
     .expect_err("a name-stripped blob cannot be bound by name");
     let msg = format!("{err}");
@@ -186,7 +186,7 @@ fn rejects_one_name_the_two_stages_put_on_two_slots() {
     let descriptor = offscreen_blit_descriptor(&stages, &bindings, &pipeline_state);
     let err = validate_against_spirv(
         &descriptor,
-        &VulkanSubgroupOperationSupport::serving_every_operation_in_every_stage(),
+        &VulkanShaderCapabilitySupport::serving_every_capability_in_every_stage(),
     )
     .expect_err("one name cannot identify two slots");
     let msg = format!("{err}");
@@ -211,7 +211,7 @@ fn rejects_a_declared_name_the_shader_spells_differently() {
     let descriptor = offscreen_blit_descriptor(&stages, &bindings, &pipeline_state);
     let err = validate_against_spirv(
         &descriptor,
-        &VulkanSubgroupOperationSupport::serving_every_operation_in_every_stage(),
+        &VulkanShaderCapabilitySupport::serving_every_capability_in_every_stage(),
     )
     .expect_err("a declared name the shader does not use must be refused");
     let msg = format!("{err}");
@@ -237,7 +237,7 @@ fn rejects_descriptor_with_mismatched_binding_kind() {
     let descriptor = offscreen_blit_descriptor(&stages, &bindings, &pipeline_state);
     let err = validate_against_spirv(
         &descriptor,
-        &VulkanSubgroupOperationSupport::serving_every_operation_in_every_stage(),
+        &VulkanShaderCapabilitySupport::serving_every_capability_in_every_stage(),
     )
     .expect_err("expected validation failure");
     let msg = format!("{err}");
@@ -263,7 +263,7 @@ fn rejects_descriptor_with_extra_binding_not_in_shader() {
     let descriptor = offscreen_blit_descriptor(&stages, &bindings, &pipeline_state);
     let err = validate_against_spirv(
         &descriptor,
-        &VulkanSubgroupOperationSupport::serving_every_operation_in_every_stage(),
+        &VulkanShaderCapabilitySupport::serving_every_capability_in_every_stage(),
     )
     .expect_err("expected validation failure");
     let msg = format!("{err}");
@@ -285,7 +285,7 @@ fn rejects_descriptor_missing_a_binding_the_shader_declares() {
     let descriptor = offscreen_blit_descriptor(&stages, &bindings, &pipeline_state);
     let err = validate_against_spirv(
         &descriptor,
-        &VulkanSubgroupOperationSupport::serving_every_operation_in_every_stage(),
+        &VulkanShaderCapabilitySupport::serving_every_capability_in_every_stage(),
     )
     .expect_err("expected validation failure");
     let msg = format!("{err}");
@@ -313,7 +313,7 @@ fn rejects_push_constant_size_mismatch() {
     };
     let err = validate_against_spirv(
         &descriptor,
-        &VulkanSubgroupOperationSupport::serving_every_operation_in_every_stage(),
+        &VulkanShaderCapabilitySupport::serving_every_capability_in_every_stage(),
     )
     .expect_err("expected validation failure");
     let msg = format!("{err}");
@@ -338,7 +338,7 @@ fn rejects_descriptor_with_stage_visibility_too_narrow() {
     let descriptor = offscreen_blit_descriptor(&stages, &bindings, &pipeline_state);
     let err = validate_against_spirv(
         &descriptor,
-        &VulkanSubgroupOperationSupport::serving_every_operation_in_every_stage(),
+        &VulkanShaderCapabilitySupport::serving_every_capability_in_every_stage(),
     )
     .expect_err("expected validation failure");
     let msg = format!("{err}");
@@ -385,7 +385,7 @@ fn a_kernel_takes_a_storage_buffer_its_shaders_declare_never_written_as_not_writ
 
     let reconciled = validate_against_spirv(
         &descriptor,
-        &VulkanSubgroupOperationSupport::serving_every_operation_in_every_stage(),
+        &VulkanShaderCapabilitySupport::serving_every_capability_in_every_stage(),
     )
     .expect("the kernel's bindings agree with its shaders");
 
@@ -458,7 +458,7 @@ fn a_storage_buffer_one_stage_declares_writable_is_written_whatever_the_other_de
 
     let reconciled = validate_against_spirv(
         &descriptor,
-        &VulkanSubgroupOperationSupport::serving_every_operation_in_every_stage(),
+        &VulkanShaderCapabilitySupport::serving_every_capability_in_every_stage(),
     )
     .expect("the kernel's bindings agree with its shaders");
 

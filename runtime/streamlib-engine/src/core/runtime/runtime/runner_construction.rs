@@ -12,6 +12,7 @@ use parking_lot::Mutex;
 use streamlib_runtime_client_contract::streamlib_runtime_directory::StreamlibRuntimeDirectory;
 
 use crate::core::context::GpuContext;
+use crate::core::performance_recording::PerformanceRecordingsOfThisRuntime;
 use crate::core::runtime::MachineName;
 use crate::core::runtime::RuntimeUniqueId;
 use crate::core::runtime::node_interpreters::node_interpreter_launch_record::RuntimeUnitPathTheHostHandsTheEngineOnce;
@@ -19,8 +20,8 @@ use crate::core::runtime::projects_loaded_in_this_runtime::project_actions_of_th
 use crate::core::{Error, Result};
 use crate::iceoryx2::Iceoryx2Node;
 
-#[cfg(target_os = "linux")]
-use super::runner_linux_surface_share::bring_up_surface_service;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use super::runner_linux_and_windows_surface_share::bring_up_surface_service;
 #[cfg(target_os = "macos")]
 use super::runner_macos_surface_share::bring_up_mach_surface_share_service;
 use super::{
@@ -75,7 +76,6 @@ impl Runner {
         let runtime_id = Arc::new(RuntimeUniqueId::from_env_or_generate()?);
 
         // The JSONL schema is `RuntimeLogEvent`.
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         let process_logging_pathway_hold = crate::core::logging::hold_the_process_logging_pathway(
             crate::core::logging::StreamlibLoggingConfig {
                 pretty_log_mirror_stream: Some(pretty_log_mirror_stream),
@@ -109,11 +109,12 @@ impl Runner {
         crate::core::logging::install_iceoryx2_log_bridge_at_the_engines_configured_level();
 
         // Binding the surface-sharing service is also the refusal of a second
-        // live runtime with this id, so it runs before the iceoryx2 node.
-        #[cfg(target_os = "linux")]
+        // live runtime with this id, except on Windows, so it runs before the
+        // iceoryx2 node.
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         let (
             surface_service,
-            surface_socket_path,
+            surface_share_service_path,
             surface_check_out_leases,
             surface_share_registrations_by_owner,
         ) = bring_up_surface_service(&runtime_directory, &runtime_id)?;
@@ -145,6 +146,7 @@ impl Runner {
                 projects_out_of_the_table_until_their_end_is_recorded: Mutex::new(Vec::new()),
                 gpu_context_created_by_the_first_project_start: Mutex::new(None),
                 threads_ended_projects_abandoned: Default::default(),
+                kernel_builds_left_running: Default::default(),
                 setup_hooks: Mutex::new(SetupHooksOfTheEngine::WaitingForTheGpuContext(Vec::new())),
                 node_interpreter_lend_directory:
                     RuntimeUnitPathTheHostHandsTheEngineOnce::naming("the lend directory"),
@@ -163,19 +165,19 @@ impl Runner {
                     ),
                 function_node_states_carried_for_every_project: Default::default(),
                 project_stores_open_in_this_runtime: Default::default(),
+                performance_recordings:
+                    PerformanceRecordingsOfThisRuntime::that_ask_the_system(),
                 shut_down: AtomicBool::new(false),
                 owns_the_machine_shutdown_signals: AtomicBool::new(false),
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
                 surface_service: Mutex::new(Some(surface_service)),
-                #[cfg(target_os = "linux")]
-                surface_socket_path,
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
+                surface_share_service_path,
                 #[cfg(target_os = "macos")]
                 mach_surface_share_service: Mutex::new(Some(mach_surface_share_service)),
                 #[cfg(target_os = "macos")]
                 surface_share_mach_service_rendezvous,
-                #[cfg(any(target_os = "linux", target_os = "macos"))]
                 surface_check_out_leases,
-                #[cfg(any(target_os = "linux", target_os = "macos"))]
                 surface_share_registrations_by_owner,
                 #[cfg(target_os = "macos")]
                 surface_share_cross_process_timeline_pairs,
@@ -183,7 +185,6 @@ impl Runner {
                 iceoryx2_node,
                 tokio_runtime_variant,
                 runtime_own_log,
-                #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
                 process_logging_pathway_hold,
             }),
             project_actions: ProjectActionsOfTheEngine::default(),

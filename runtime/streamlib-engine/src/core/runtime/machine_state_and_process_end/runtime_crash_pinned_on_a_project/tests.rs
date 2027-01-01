@@ -248,7 +248,7 @@ fn a_clean_end_leaves_no_crash_and_a_crash_end_leaves_the_projects_it_was_pinned
                 .permissions()
                 .mode()
                 & 0o777,
-            RUN_IN_PROGRESS_RECORD_FILE_MODE
+            super::unix::RUN_IN_PROGRESS_RECORD_FILE_MODE
         );
         std::process::exit(0);
     }

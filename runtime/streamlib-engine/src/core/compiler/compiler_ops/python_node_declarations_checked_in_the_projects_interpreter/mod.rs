@@ -267,5 +267,5 @@ fn the_check_a_run_wrote(
     check
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

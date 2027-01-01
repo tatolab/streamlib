@@ -33,9 +33,9 @@ use streamlib_surface_adapter::SurfaceRegistration;
 /// [`crate::CudaSurfaceAdapter::register_host_surface`].
 ///
 /// On the host side `pixel_buffer` is a fresh `Arc<HostVulkanBuffer>`
-/// allocated via either `HostVulkanBuffer::new_opaque_fd_export`
+/// allocated via either `HostVulkanBuffer::new_exported_as_an_opaque_handle`
 /// (HOST_VISIBLE — Python writes via CPU mmap; the carve-out test path)
-/// or `HostVulkanBuffer::new_opaque_fd_export_device_local`
+/// or `HostVulkanBuffer::new_exported_as_an_opaque_handle_device_local`
 /// (DEVICE_LOCAL — host pipeline writes via `vkCmdCopyImageToBuffer`;
 /// hot-path camera→inference flows). The adapter holds the `Arc` for the
 /// surface's lifetime so the underlying GPU memory stays alive while
@@ -69,7 +69,7 @@ pub struct HostSurfaceRegistration<P: DevicePrivilege> {
 /// [`crate::CudaSurfaceAdapter::register_host_image_surface`].
 ///
 /// `texture` is a fresh `Arc<HostVulkanTexture>` allocated via
-/// `HostVulkanTexture::new_opaque_fd_export` — DEVICE_LOCAL,
+/// `HostVulkanTexture::new_exported_as_an_opaque_handle` — DEVICE_LOCAL,
 /// `VK_IMAGE_TILING_OPTIMAL`, no DRM modifier, format restricted to the
 /// CUDA-mappable subset (`TextureFormat::is_cuda_mappable`).
 /// The CUDA cdylib imports this image via `cudaImportExternalMemory`

@@ -5,6 +5,7 @@
 
 use streamlib_project_repository::ProjectRepository;
 use streamlib_runtime_client_contract::local_api_wire_contract::ImportProjectToolResult;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use crate::control_operation_dispatcher::{
     ControlOperationDispatcher, ControlOperationRefusal, ControlRequestOrigin,
@@ -33,7 +34,7 @@ impl ControlOperationDispatcher {
                 ControlOperationRefusal::failed("the new project's history holds no first commit")
             })?;
             Ok::<_, ControlOperationRefusal>(ImportProjectToolResult {
-                project_directory: std::fs::canonicalize(&project_directory)
+                project_directory: resolve_every_link_in(&project_directory)
                     .unwrap_or(project_directory),
                 project: imported.project_file().project.to_string(),
                 name: imported.project_file().name.clone(),

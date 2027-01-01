@@ -55,6 +55,40 @@ impl HelperProcessGpuExchangeClient {
             .map_err(String::from)
     }
 
+    /// Claim the frame `surface_id` names in its pool's claim table where this
+    /// helper knows it by that name alone, as one a message of a node's own type
+    /// names; see
+    /// [`GpuPoolClaimTablesOfThisImporter::claim_a_frame_known_by_its_name_alone`](streamlib_gpu_frame_import_client::GpuPoolClaimTablesOfThisImporter::claim_a_frame_known_by_its_name_alone).
+    pub(super) fn claim_a_pooled_gpu_frame_known_by_its_name_alone(
+        &self,
+        surface_id: &str,
+    ) -> PyResult<Option<Arc<GpuPoolSlotFrameClaimOfThisImporter>>> {
+        self.gpu_pool_claim_tables
+            .claim_a_frame_known_by_its_name_alone(surface_id, &self.surface_share_connection)
+            .map_err(|refusal| PyRuntimeError::new_err(refusal.into_words()))
+    }
+
+    /// The pool, slot and generation of the pooled frame `surface_id` names,
+    /// for a frame program to import: one this helper read or acquired, or one
+    /// it knows by that name alone, whose pool's claim table is asked for the
+    /// first time a frame of it is named.
+    pub(crate) fn descriptor_for_an_import_of_the_pooled_gpu_frame_named(
+        &self,
+        python: Python<'_>,
+        surface_id: &str,
+    ) -> Option<GpuPoolSlotFrameDescriptorBody> {
+        self.descriptor_of_the_pooled_gpu_frame_named(surface_id)
+            .or_else(|| {
+                python.detach(|| {
+                    self.gpu_pool_claim_tables
+                        .descriptor_of_a_frame_known_by_its_name_alone(
+                            surface_id,
+                            &self.surface_share_connection,
+                        )
+                })
+            })
+    }
+
     /// Take in the pooled frame a read carried and claim it, so the slot is
     /// never rehanded while the read's payload is held; see
     /// [`GpuPoolClaimTablesOfThisImporter::note_and_claim_a_pooled_frame`](streamlib_gpu_frame_import_client::GpuPoolClaimTablesOfThisImporter::note_and_claim_a_pooled_frame).
@@ -195,7 +229,7 @@ impl HelperProcessGpuExchangeClient {
                 self.note_the_timeline_value_a_run_listed(&surface_id, &tensor_completion);
                 continue;
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             if let Ok(Some(timeline_value)) =
                 optional_decimal_string_field(&tensor_completion, "timeline_value")
             {
@@ -211,7 +245,7 @@ impl HelperProcessGpuExchangeClient {
     /// The latest value this helper's runs signal on the completion timeline
     /// of the tensor `surface_id` names, its frame's descriptor's for a frame
     /// of a pooled tensor; 0 for a tensor no run of this helper bound.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn latest_run_completion_of_the_tensor_named(&self, surface_id: &str) -> u64 {
         if split_pool_slot_and_frame_generation(surface_id).is_some() {
             return self

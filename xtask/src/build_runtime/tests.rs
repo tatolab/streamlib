@@ -225,19 +225,21 @@ fn the_runtime_unit_binaries_are_read_from_cargos_build_messages() {
         built_binaries,
         vec![
             BuiltRuntimeUnitBinary {
-                binary_target_name: "tatolabd".to_owned(),
+                file_name_in_bin: file_name_in_bin_of_the_binary_target("tatolabd"),
                 built_executable: PathBuf::from("/target/debug/tatolabd"),
             },
             BuiltRuntimeUnitBinary {
-                binary_target_name: "tatolab".to_owned(),
+                file_name_in_bin: file_name_in_bin_of_the_binary_target("tatolab"),
                 built_executable: PathBuf::from("/target/debug/tatolab"),
             },
             BuiltRuntimeUnitBinary {
-                binary_target_name: "tatolab-video-poster-frame".to_owned(),
+                file_name_in_bin: file_name_in_bin_of_the_binary_target(
+                    "tatolab-video-poster-frame"
+                ),
                 built_executable: PathBuf::from("/target/debug/tatolab-video-poster-frame"),
             },
             BuiltRuntimeUnitBinary {
-                binary_target_name: "tatolab-video-codec-host".to_owned(),
+                file_name_in_bin: file_name_in_bin_of_the_binary_target("tatolab-video-codec-host"),
                 built_executable: PathBuf::from("/target/debug/tatolab-video-codec-host"),
             },
         ]
@@ -274,7 +276,7 @@ fn the_runtime_unit_binaries_replace_what_bin_holds_and_stay_executable() {
     replace_runtime_unit_binaries_in(
         &bin_directory,
         &[BuiltRuntimeUnitBinary {
-            binary_target_name: "tatolabd".to_owned(),
+            file_name_in_bin: "tatolabd".to_owned(),
             built_executable: built_tatolabd,
         }],
     )
@@ -517,7 +519,6 @@ fn the_checked_in_maturin_project_pins_a_macos_deployment_target() {
     );
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn a_lend_missing_any_bundled_vulkan_driver_file_is_refused_naming_it() {
     for missing_driver_file_name in runtime_unit_layout::BUNDLED_VULKAN_DRIVER_FILE_NAMES {
@@ -542,7 +543,6 @@ fn a_lend_missing_any_bundled_vulkan_driver_file_is_refused_naming_it() {
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn a_lend_missing_either_slang_compiler_library_is_refused_naming_it() {
     for missing_compiler_file_name in runtime_unit_layout::BUNDLED_SLANG_COMPILER_FILE_NAMES {
@@ -584,5 +584,39 @@ fn the_staging_script_pins_the_slang_release_the_layout_names() {
         )),
         "the staging script pins a Slang release other than the one the runtime unit layout \
              names its optimizer library after"
+    );
+}
+
+/// The Windows unit's loader and lavapipe are the versions the other units build, which only the
+/// scripts building those state.
+#[test]
+fn the_windows_units_vulkan_driver_is_of_the_versions_the_other_units_build() {
+    let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts");
+    let stated_by = |script: &str, name: &str| {
+        std::fs::read_to_string(scripts.join(script))
+            .unwrap()
+            .lines()
+            .find_map(|line| {
+                line.strip_prefix(name)?
+                    .strip_prefix("=\"")?
+                    .strip_suffix('"')
+            })
+            .unwrap_or_else(|| panic!("{script} states no {name}"))
+            .to_owned()
+    };
+    let loader_tag = stated_by("stage_macos_bundled_vulkan_driver.sh", "VULKAN_LOADER_TAG");
+    let mesa_version = stated_by("stage_linux_bundled_vulkan_driver.sh", "MESA_VERSION");
+
+    let windows_staging = include_str!("../stage_windows_bundled_vulkan_driver.rs");
+
+    assert!(
+        windows_staging.contains(&format!(
+            "const VULKAN_LOADER_TAG: &str = \"{loader_tag}\";"
+        )),
+        "{loader_tag}"
+    );
+    assert!(
+        windows_staging.contains(&format!("mesa3d-{mesa_version}-release-msvc.7z")),
+        "{mesa_version}"
     );
 }

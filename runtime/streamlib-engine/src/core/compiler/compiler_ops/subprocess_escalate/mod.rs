@@ -8,7 +8,6 @@ mod a_texture_acquired_back_signals_its_completion_tests;
 mod acquisition;
 #[cfg(all(test, target_os = "linux"))]
 mod an_upload_or_an_input_transition_signals_the_completion_of_what_it_writes_tests;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod clear_value_of_the_wire;
 mod compute;
 mod computed_value_builds_reports;
@@ -22,17 +21,16 @@ mod frame_program_epochs_of_one_node;
 mod function_node_raising_reports;
 #[cfg(all(test, target_os = "linux"))]
 mod gpu_held_back_by_a_test_fixture;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 mod gpu_sandbox_test_fixture;
+pub(crate) mod gpu_work_of_one_native_node;
 mod graphics;
 pub(super) mod handle_lifecycle;
 mod helper_log_record;
-#[cfg(any(test, target_os = "linux", target_os = "macos"))]
 mod hex_encoded_wire_bytes;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod kernel_sampler_choice;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod kernel_shader_stage_source;
+pub(crate) mod node_background_work_reports;
 pub(crate) mod node_contents_reports;
 pub(crate) mod node_not_ready_reports;
 mod node_store;
@@ -41,20 +39,19 @@ mod port_stream_facts;
 pub(crate) mod process_raising_the_node_reports;
 mod raw_handle_export;
 mod ray_tracing;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-mod registered_texture_readback_test_fixture;
+#[cfg(test)]
+pub(crate) mod registered_texture_readback_test_fixture;
+mod room_for_another_frame;
 pub(crate) mod shared_native_service_lease;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod surface_bound_kernel_binding;
 mod surface_color_conversion;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use self::frame_program_epochs_of_one_node::FrameProgramEpochsOfOneNode;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 pub(crate) use self::gpu_sandbox_test_fixture::a_gpu_sandbox;
 use self::handle_lifecycle::EscalateHandleRegistry;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use self::pass_lists::{
     nanoseconds_of, refused_naming_no_program, run_a_frame_program_tick,
 };
@@ -102,6 +99,12 @@ pub(crate) const ESCALATE_OPS_BUILDING_A_KERNEL: [&str; 2] = [
     ESCALATE_OP_BUILDING_A_GRAPHICS_KERNEL,
 ];
 
+/// The `op` tag of the wait for room for another frame,
+/// [`EscalateRequest::WaitForRoomForAnotherFrame`], which the bridge answers on
+/// a worker of its own: the helper's other threads load and release meanwhile.
+pub(crate) const ESCALATE_OP_WAITING_FOR_ROOM_FOR_ANOTHER_FRAME: &str =
+    "wait_for_room_for_another_frame";
+
 /// Whether `request`, a kernel build, registers a kernel the helper's handle
 /// registry counts, which an answer made after the helper was given up on
 /// releases: a compute kernel does; a graphics kernel stays in the context's
@@ -127,14 +130,18 @@ fn request_id(op: &EscalateRequest) -> Option<&str> {
         EscalateRequest::OrderARawHandleExport(p) => Some(&p.request_id),
         EscalateRequest::OrderAStorageBufferRewrite(p) => Some(&p.request_id),
         EscalateRequest::WaitForTheGpuReadsOfAPixelBuffer(p) => Some(&p.request_id),
+        EscalateRequest::BuildSceneOfTriangleMeshes(p) => Some(&p.request_id),
+        EscalateRequest::PlaceTheMeshesOfAScene(p) => Some(&p.request_id),
         EscalateRequest::CreateGeometryBuffer(p) => Some(&p.request_id),
         EscalateRequest::ConvertSurfaceInto(p) => Some(&p.request_id),
         EscalateRequest::WaitDeviceIdle(p) => Some(&p.request_id),
+        EscalateRequest::WaitForRoomForAnotherFrame(p) => Some(&p.request_id),
         EscalateRequest::OpenCpuReadbackStaging(p) => Some(&p.request_id),
         EscalateRequest::OpenDeviceExportStaging(p) => Some(&p.request_id),
         EscalateRequest::ReadInboundLinkStreamFacts(p) => Some(&p.request_id),
         EscalateRequest::RefillDeviceExportStaging(p) => Some(&p.request_id),
         EscalateRequest::RefillGeometryBuffer(p) => Some(&p.request_id),
+        EscalateRequest::NameTheMeshesOfAVertexBuffer(p) => Some(&p.request_id),
         EscalateRequest::CopyDeviceExportStagingBackToSurface(p) => Some(&p.request_id),
         EscalateRequest::RegisterComputeKernel(p) => Some(&p.request_id),
         EscalateRequest::RegisterGraphicsKernel(p) => Some(&p.request_id),
@@ -154,6 +161,7 @@ fn request_id(op: &EscalateRequest) -> Option<&str> {
         EscalateRequest::SetFunctionNodeRaisingBecause(p) => Some(&p.request_id),
         EscalateRequest::SetProcessRaisingBecause(p) => Some(&p.request_id),
         EscalateRequest::SetNotReadyBecause(p) => Some(&p.request_id),
+        EscalateRequest::SetNodeBackgroundWork(p) => Some(&p.request_id),
         EscalateRequest::SetNodeContents(p) => Some(&p.request_id),
         EscalateRequest::SetComputedValueBuilds(p) => Some(&p.request_id),
         EscalateRequest::Log(_) => None,
@@ -169,6 +177,8 @@ fn asks_for_the_gpu(op: &EscalateRequest) -> bool {
         | EscalateRequest::AcquireTexture(_)
         | EscalateRequest::ConvertSurfaceInto(_)
         | EscalateRequest::CopyDeviceExportStagingBackToSurface(_)
+        | EscalateRequest::BuildSceneOfTriangleMeshes(_)
+        | EscalateRequest::PlaceTheMeshesOfAScene(_)
         | EscalateRequest::CreateGeometryBuffer(_)
         | EscalateRequest::DeclareFrameProgram(_)
         | EscalateRequest::OpenCpuReadbackStaging(_)
@@ -190,6 +200,7 @@ fn asks_for_the_gpu(op: &EscalateRequest) -> bool {
         | EscalateRequest::DecideTheBeatTickOfADeviceFrame(_)
         | EscalateRequest::FailTheNode(_)
         | EscalateRequest::Log(_)
+        | EscalateRequest::NameTheMeshesOfAVertexBuffer(_)
         | EscalateRequest::ReadInboundLinkStreamFacts(_)
         | EscalateRequest::ReadNodeStoreKey(_)
         | EscalateRequest::ReadSharedNativeServiceLeaseState(_)
@@ -199,12 +210,34 @@ fn asks_for_the_gpu(op: &EscalateRequest) -> bool {
         | EscalateRequest::ReportTheDeviceFrameWritten(_)
         | EscalateRequest::SetComputedValueBuilds(_)
         | EscalateRequest::SetFunctionNodeRaisingBecause(_)
+        | EscalateRequest::SetNodeBackgroundWork(_)
         | EscalateRequest::SetNodeContents(_)
         | EscalateRequest::SetNotReadyBecause(_)
         | EscalateRequest::SetOutputPortStreamFacts(_)
         | EscalateRequest::SetProcessRaisingBecause(_)
+        | EscalateRequest::WaitForRoomForAnotherFrame(_)
         | EscalateRequest::WriteNodeStoreKey(_) => false,
     }
+}
+
+/// Whether `op` may read, write or let go of a one-off surface the helper
+/// holds, or place a scene anew, with no value reserved on it to wait for.
+fn may_touch_a_one_off(op: &EscalateRequest) -> bool {
+    matches!(
+        op,
+        EscalateRequest::ConvertSurfaceInto(_)
+            | EscalateRequest::CopyDeviceExportStagingBackToSurface(_)
+            | EscalateRequest::DeclareFrameProgram(_)
+            | EscalateRequest::OpenCpuReadbackStaging(_)
+            | EscalateRequest::OpenDeviceExportStaging(_)
+            | EscalateRequest::OrderARawHandleExport(_)
+            | EscalateRequest::PlaceTheMeshesOfAScene(_)
+            | EscalateRequest::RefillDeviceExportStaging(_)
+            | EscalateRequest::ReleaseHandle(_)
+            | EscalateRequest::RunCpuReadbackCopy(_)
+            | EscalateRequest::RunRayTracingKernel(_)
+            | EscalateRequest::WaitDeviceIdle(_)
+    )
 }
 
 /// Dispatch an [`EscalateRequest`] against `sandbox`, or — for a stream-facts,
@@ -231,6 +264,11 @@ pub(crate) fn handle_escalate_op(
     let rid = request_id(&op).map(str::to_string).unwrap_or_default();
     if asks_for_the_gpu(&op) {
         what_the_node_reaches.works_on_the_gpu.note_it_does();
+    }
+    if may_touch_a_one_off(&op) {
+        registry
+            .frame_programs_of_the_helper()
+            .have_a_tick_answered_submitted_ahead_of_a_request();
     }
     match op {
         EscalateRequest::AcquirePixelBuffer(req) => Some(acquisition::handle_acquire_pixel_buffer(
@@ -261,6 +299,11 @@ pub(crate) fn handle_escalate_op(
         EscalateRequest::WaitDeviceIdle(req) => {
             Some(device_idle::handle_wait_device_idle(sandbox, rid, req))
         }
+        EscalateRequest::WaitForRoomForAnotherFrame(req) => Some(
+            room_for_another_frame::handle_wait_for_room_for_another_frame(
+                sandbox, registry, rid, req,
+            ),
+        ),
         EscalateRequest::SetOutputPortStreamFacts(req) => Some(
             port_stream_facts::handle_set_output_port_stream_facts(what_the_node_reaches, rid, req),
         ),
@@ -323,6 +366,13 @@ pub(crate) fn handle_escalate_op(
         ),
         EscalateRequest::SetNotReadyBecause(req) => Some(
             node_not_ready_reports::handle_set_not_ready_because(what_the_node_reaches, rid, req),
+        ),
+        EscalateRequest::SetNodeBackgroundWork(req) => Some(
+            node_background_work_reports::handle_set_node_background_work(
+                what_the_node_reaches,
+                rid,
+                req,
+            ),
         ),
         EscalateRequest::SetNodeContents(req) => Some(
             node_contents_reports::handle_set_node_contents(what_the_node_reaches, rid, req),
@@ -388,6 +438,9 @@ pub(crate) fn handle_escalate_op(
         EscalateRequest::RefillGeometryBuffer(req) => Some(
             graphics::handle_refill_geometry_buffer(sandbox, registry, rid, req),
         ),
+        EscalateRequest::NameTheMeshesOfAVertexBuffer(req) => Some(
+            graphics::handle_name_the_meshes_of_a_vertex_buffer(registry, rid, req),
+        ),
         EscalateRequest::OrderAStorageBufferRewrite(req) => Some(
             graphics::handle_order_a_storage_buffer_rewrite(sandbox, registry, rid, req),
         ),
@@ -399,6 +452,12 @@ pub(crate) fn handle_escalate_op(
         ),
         EscalateRequest::RegisterAccelerationStructureTlas(req) => Some(
             ray_tracing::handle_register_acceleration_structure_tlas(sandbox, registry, rid, req),
+        ),
+        EscalateRequest::BuildSceneOfTriangleMeshes(req) => Some(
+            ray_tracing::handle_build_scene_of_triangle_meshes(sandbox, registry, rid, req),
+        ),
+        EscalateRequest::PlaceTheMeshesOfAScene(req) => Some(
+            ray_tracing::handle_place_the_meshes_of_a_scene(sandbox, rid, req),
         ),
         EscalateRequest::RegisterRayTracingKernel(req) => Some(
             ray_tracing::handle_register_ray_tracing_kernel(sandbox, rid, req),
@@ -414,15 +473,6 @@ pub(crate) fn handle_escalate_op(
             None
         }
     }
-}
-
-/// The refusal an op answers with on a platform that has no Vulkan floor.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn escalate_op_unavailable_on_this_platform(request_id: String, op_name: &str) -> EscalateResponse {
-    EscalateResponse::Err(EscalateResponseErr {
-        request_id,
-        message: format!("{op_name} is not available on this platform"),
-    })
 }
 
 /// The response refusing one escalate request by its frame, carrying `message`

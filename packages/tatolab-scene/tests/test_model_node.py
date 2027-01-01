@@ -8,14 +8,15 @@ from __future__ import annotations
 
 import os
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from tatolab.scene.model import Model, ScenePrims, missing_part, scene_with_the_object_added
 from tatolab.scene.scene_render_opened_stage import OpenedStage
-from tatolab.scene.scene_state import AddedObject, SceneState
+from tatolab.scene.scene_state import AddedLight, AddedObject, SceneState
 from tatolab.sdk import Asset, Transform
-from test_scene_node import ProjectContext, RecordingOutputPin, ValueInput
+from test_scene_node import ProjectContext, RecordingOutputPin, ValueInput, the_animation_pins
 
 SHARD = """#usda 1.0
 (
@@ -65,12 +66,13 @@ class ArrivingScenes:
 
 
 class NamedProjectContext(ProjectContext):
-    """A Model's context: its node's name, and a project that, as the runtime does, refuses an
+    """A Model's context: its node's name and UUID, and a project that, as the runtime does, refuses an
     asset whose file is missing."""
 
     def __init__(self, files: "dict[str, Path]", node_name: str) -> None:
         super().__init__(files)
         self.node_name = node_name
+        self.node_uuid = f"the-uuid-of-{node_name}"
 
     def asset_content_path(self, asset: str, from_project: "str | None" = None) -> str:
         path = super().asset_content_path(asset, from_project)
@@ -90,8 +92,8 @@ def test_a_model_sends_on_the_newest_scene_with_its_object_placed_where_place_at
         shape=shape,
         part=ValueInput(""),
         place_at=ValueInput(MOVED),
-        visible=visible,
-        stage=stage,
+        material=ValueInput(None), visible=visible, joints=ValueInput(()), blend_shapes=ValueInput(()),
+        stage=stage, **the_animation_pins(),
     )
 
     each_look(ctx)
@@ -99,8 +101,8 @@ def test_a_model_sends_on_the_newest_scene_with_its_object_placed_where_place_at
     shape.value = None
     each_look(ctx)
 
-    placed = AddedObject("Shard", str(shard), tuple(MOVED.numbers))
-    assert stage.writes[0] == SceneState("/scenes/set.usda", "", (), (placed,))
+    placed = AddedObject("Shard", str(shard), tuple(MOVED.numbers), node="the-uuid-of-Shard")
+    assert stage.writes[0] == SceneState("/scenes/set.usda", "", (placed,))
     assert stage.writes[1] == stage.writes[0], "between arrivals the newest scene is sent on again"
     assert stage.writes[2] == the_set, "with no shape picked the scene passes on as it arrived"
 
@@ -110,7 +112,7 @@ def test_each_model_adds_its_object_after_the_chain_before_it_and_a_scene_starts
     second = AddedObject("second", "/shapes/b.usda", tuple(MOVED.numbers), visible=False)
 
     started = scene_with_the_object_added(None, first)
-    assert started == SceneState("", "", (), (first,)), "with nothing linked the scene starts at the Model"
+    assert started == SceneState("", "", (first,)), "with nothing linked the scene starts at the Model"
     chained = scene_with_the_object_added(SceneState("/scenes/set.usda", "#usda 1.0\n"), first)
     chained = scene_with_the_object_added(chained, second)
     assert [object_.name for object_ in chained.added] == ["first", "second"]
@@ -121,9 +123,10 @@ def test_each_model_adds_its_object_after_the_chain_before_it_and_a_scene_starts
 
 
 def test_the_added_objects_travel_on_the_wire_and_a_scene_without_them_reads_as_before():
-    added = AddedObject("logo", "/shapes/logo.glb", tuple(MOVED.numbers), visible=False)
-    part = AddedObject("lamp", "", None, part="/World/Lamp")
-    state = SceneState("/scenes/set.usda", "", (("/World/Light", "inputs:intensity", 2.0),), (added, part))
+    added = AddedObject("logo", "/shapes/logo.glb", tuple(MOVED.numbers), visible=False, node="7c7c")
+    drives = (("/Skeleton", "joint:Hip", tuple(MOVED.numbers)), ("", "blendShape:jawOpen", 0.5))
+    part = AddedObject("lamp", "", None, part="/World/Lamp", drives=drives)
+    state = SceneState("/scenes/set.usda", "", (added, part))
 
     assert SceneState.from_bytes(state.to_bytes()) == state
     assert b"added" not in SceneState("/scenes/set.usda").to_bytes()
@@ -185,14 +188,14 @@ def test_a_model_with_a_part_drives_that_object_and_keeps_its_place_with_nothing
         shape=ValueInput(SHARD_ASSET),
         part=ValueInput("/World/Floor"),
         place_at=place_at,
-        visible=visible,
-        stage=stage,
+        material=ValueInput(None), visible=visible, joints=ValueInput(()), blend_shapes=ValueInput(()),
+        stage=stage, **the_animation_pins(),
     )
     each_look(ctx)
     place_at.value = MOVED
     each_look(ctx)
 
-    assert stage.writes[0].added == (AddedObject("Floor mover", "", None, True, "/World/Floor"),)
+    assert stage.writes[0].added == (AddedObject("Floor mover", "", None, True, "/World/Floor", node="the-uuid-of-Floor mover"),)
     opened = OpenedStage(stage.writes[0])
     opened.follow(stage.writes[0])
     assert tuple(opened.stage.world_transform_at("/World/Floor", 0.0)) == ONE_ALONG_X, "a part keeps its own place"
@@ -216,8 +219,8 @@ def test_a_model_whose_part_is_gone_passes_the_scene_on_names_what_is_there_and_
         shape=ValueInput(None),
         part=part,
         place_at=ValueInput(MOVED),
-        visible=ValueInput(True),
-        stage=stage,
+        material=ValueInput(None), visible=ValueInput(True), joints=ValueInput(()), blend_shapes=ValueInput(()),
+        stage=stage, **the_animation_pins(),
     )
 
     each_look(ctx)
@@ -229,7 +232,9 @@ def test_a_model_whose_part_is_gone_passes_the_scene_on_names_what_is_there_and_
 
     part.value = "/World/Lamp"
     each_look(ctx)
-    assert stage.writes[-1].added == (AddedObject("Lamp mover", "", tuple(MOVED.numbers), True, "/World/Lamp"),)
+    assert stage.writes[-1].added == (
+        AddedObject("Lamp mover", "", tuple(MOVED.numbers), True, "/World/Lamp", node="the-uuid-of-Lamp mover"),
+    )
     assert ctx.ready_reports == 1
 
     room.write_text(LAMP_ONE_ALONG_X)
@@ -254,8 +259,8 @@ def test_a_model_whose_shape_is_missing_or_names_no_default_prim_passes_the_scen
         shape=ValueInput(SHARD_ASSET),
         part=ValueInput(""),
         place_at=ValueInput(None),
-        visible=ValueInput(True),
-        stage=stage,
+        material=ValueInput(None), visible=ValueInput(True), joints=ValueInput(()), blend_shapes=ValueInput(()),
+        stage=stage, **the_animation_pins(),
     )
 
     each_look(ctx)
@@ -286,3 +291,35 @@ def test_a_part_the_override_layer_defines_or_lets_go_of_is_looked_for_again(tmp
     assert "/World/Extra" not in prims.of(SceneState(str(room)))
     assert "/World/Extra" in prims.of(SceneState(str(room), "#usda 1.0\n" + defines_it))
     assert "/World/Extra" not in prims.of(SceneState(str(room), "#usda 1.0\n"))
+
+
+def test_the_open_stage_names_the_node_each_prim_is_of(tmp_path: Path):
+    """Names a prim cannot take, or that another node's took, are told apart by the stage alone."""
+    shard, floor = tmp_path / "shard.usda", tmp_path / "floor.usda"
+    shard.write_text(SHARD)
+    floor.write_text(FLOOR)
+    scene = SceneState(
+        str(floor),
+        added=(
+            AddedObject("Key 1", str(shard), None, node="5e5e"),
+            AddedObject("Mover", "", IDENTITY, True, "/World/Floor"),
+            AddedObject("Key-1", str(shard), None, instanced=True),
+        ),
+        lights=(AddedLight("Key 1.", "sphere", node="6d6d"), AddedLight("7", "dome")),
+    )
+    opened = OpenedStage(scene)
+    assert opened.prims_of_the_nodes == []
+
+    opened.follow(scene)
+    assert opened.prims_of_the_nodes == [
+        {"path": "/Added/Key_1", "node": "Key 1", "node_id": "5e5e", "is_its": "object"},
+        {"path": "/World/Floor", "node": "Mover", "node_id": "", "is_its": "part"},
+        {"path": "/Added/Key_1_1", "node": "Key-1", "node_id": "", "is_its": "copies"},
+        {"path": "/AddedLights/Key_1_", "node": "Key 1.", "node_id": "6d6d", "is_its": "light"},
+        {"path": "/AddedLights/_7", "node": "7", "node_id": "", "is_its": "light"},
+    ]
+    under_its_name = replace(scene, added=(replace(scene.added[0], node="8c8c"), *scene.added[1:]))
+    opened.follow(under_its_name)
+    assert opened.prims_of_the_nodes[0]["node_id"] == "8c8c", "another node took the name"
+    opened.follow(SceneState(str(floor)))
+    assert opened.prims_of_the_nodes == []

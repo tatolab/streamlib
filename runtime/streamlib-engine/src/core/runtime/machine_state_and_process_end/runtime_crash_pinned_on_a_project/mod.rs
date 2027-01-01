@@ -5,7 +5,7 @@
 //!
 //! Failure isolation: a
 //! thread working for a project carries the project's id; handlers for the
-//! fatal signals on the alternate stack, a hook on a panic that ends the
+//! system's fatal faults, a hook on a panic that ends the
 //! process, and the ends past a watchdog each append the crashing thread's
 //! project to the run-in-progress record — a file opened at the runtime's start
 //! and removed at its clean end. A start that finds the record reads it as the
@@ -13,17 +13,26 @@
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, VecDeque};
-use std::ffi::{CString, c_char};
-use std::os::fd::IntoRawFd;
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI32, AtomicPtr, Ordering};
-use std::sync::{Once, OnceLock};
+use std::sync::Once;
+use std::sync::atomic::{AtomicIsize, AtomicPtr, Ordering};
 
 use crate::core::runtime::projects_loaded_in_this_runtime::loaded_project::what_a_panic_said;
 use crate::core::runtime::projects_loaded_in_this_runtime::project_location_and_id::PROJECT_ID_MAXIMUM_LENGTH;
 use crate::core::{Error, Result};
+
+#[cfg(unix)]
+mod unix;
+#[cfg(windows)]
+mod windows;
+
+#[cfg(unix)]
+use unix as this_system;
+#[cfg(windows)]
+use windows as this_system;
+
+pub(crate) use this_system::mark_this_thread_as_working_for;
+use this_system::{PathASystemCallTakes, the_project_this_thread_works_for};
 
 /// The longest project id a thread carries for its crash: every id whole, its
 /// hash included, so a crash count finds the project by its exact id.
@@ -32,29 +41,15 @@ const LONGEST_PROJECT_ID_A_THREAD_CARRIES_FOR_ITS_CRASH: usize = PROJECT_ID_MAXI
 /// The longest line one crash appends to the run-in-progress record.
 const LONGEST_RUN_IN_PROGRESS_RECORD_LINE: usize = 512;
 
-/// The mode the run-in-progress record is written at: its owner's alone.
-const RUN_IN_PROGRESS_RECORD_FILE_MODE: u32 = 0o600;
-
-/// The fatal signals a crash is pinned on, each with the cause a record line
-/// names it by.
-const FATAL_SIGNALS_PINNED_ON_A_PROJECT: [(libc::c_int, &str); 5] = [
-    (libc::SIGSEGV, "SIGSEGV"),
-    (libc::SIGBUS, "SIGBUS"),
-    (libc::SIGILL, "SIGILL"),
-    (libc::SIGABRT, "SIGABRT"),
-    (libc::SIGFPE, "SIGFPE"),
-];
-
-/// The lowest `si_code` a sender outside the kernel's fault path uses on
-/// Apple's floors (`SI_USER` is `0x10001`); Linux's are zero or negative.
-const LOWEST_SI_CODE_OF_A_SIGNAL_SENT_RATHER_THAN_RAISED_BY_A_FAULT: libc::c_int = 0x10000;
-
 /// How many of the latest panics the hook keeps for a panic that escapes the
 /// main thread to be matched against.
 const LATEST_PANICS_KEPT_FOR_AN_ESCAPE_TO_MATCH: usize = 16;
 
-/// The file descriptor slot's value while a run's record is being begun.
-const RUN_IN_PROGRESS_RECORD_BEING_BEGUN: libc::c_int = -2;
+/// The open file slot's value while no run records.
+const NO_RUN_IN_PROGRESS_RECORD: isize = -1;
+
+/// The open file slot's value while a run's record is being begun.
+const RUN_IN_PROGRESS_RECORD_BEING_BEGUN: isize = -2;
 
 /// The project a thread works for, by its id, held where a fatal-signal
 /// handler can read it without allocating or locking.
@@ -92,80 +87,6 @@ impl ProjectThisThreadWorksFor {
     }
 }
 
-/// The key whose per-thread value is the thread's own slot holding the project
-/// it works for, allocated at the thread's first mark and freed at its exit.
-/// A key, not a thread-local: a handler reading a thread-local on a thread
-/// that never touched it allocates on Apple's floors, and a key's read never
-/// does.
-static PROJECT_THIS_THREAD_WORKS_FOR_KEY: OnceLock<Option<libc::pthread_key_t>> = OnceLock::new();
-
-/// One thread's slot, as its key's value points at it.
-type ProjectSlotOfOneThread = Cell<ProjectThisThreadWorksFor>;
-
-extern "C" fn free_the_project_slot_of_an_exiting_thread(project_slot: *mut libc::c_void) {
-    // SAFETY: the key's only values are boxes
-    // `mark_this_thread_as_working_for` leaked, and the key's value is cleared before this runs.
-    drop(unsafe { Box::from_raw(project_slot.cast::<ProjectSlotOfOneThread>()) });
-}
-
-fn the_project_this_thread_works_for_key() -> Option<libc::pthread_key_t> {
-    *PROJECT_THIS_THREAD_WORKS_FOR_KEY.get_or_init(|| {
-        let mut key: libc::pthread_key_t = 0;
-        // SAFETY: `key` is a valid out-parameter, and the destructor frees
-        // the boxes the key's values are.
-        match unsafe {
-            libc::pthread_key_create(&mut key, Some(free_the_project_slot_of_an_exiting_thread))
-        } {
-            0 => Some(key),
-            error_code => {
-                tracing::warn!(
-                    "no thread key for the project a thread works for could be made, so a crash \
-                     is pinned on no project: {}",
-                    std::io::Error::from_raw_os_error(error_code)
-                );
-                None
-            }
-        }
-    })
-}
-
-/// Mark the calling thread as working for `project` until it is marked again,
-/// returning what it worked for before.
-pub(crate) fn mark_this_thread_as_working_for(
-    project: ProjectThisThreadWorksFor,
-) -> ProjectThisThreadWorksFor {
-    let Some(key) = the_project_this_thread_works_for_key() else {
-        return ProjectThisThreadWorksFor::NONE;
-    };
-    // SAFETY: the key's values are boxes this thread leaked into it, freed
-    // only by the key's destructor at the thread's exit.
-    unsafe {
-        let mut project_slot = libc::pthread_getspecific(key).cast::<ProjectSlotOfOneThread>();
-        if project_slot.is_null() {
-            project_slot = Box::into_raw(Box::new(Cell::new(ProjectThisThreadWorksFor::NONE)));
-            if libc::pthread_setspecific(key, project_slot.cast()) != 0 {
-                drop(Box::from_raw(project_slot));
-                return ProjectThisThreadWorksFor::NONE;
-            }
-        }
-        (*project_slot).replace(project)
-    }
-}
-
-/// The project the calling thread works for. Async-signal-safe.
-fn the_project_this_thread_works_for() -> ProjectThisThreadWorksFor {
-    let Some(Some(key)) = PROJECT_THIS_THREAD_WORKS_FOR_KEY.get() else {
-        return ProjectThisThreadWorksFor::NONE;
-    };
-    // SAFETY: a non-null value is this thread's own slot, live until its exit.
-    unsafe {
-        libc::pthread_getspecific(*key)
-            .cast::<ProjectSlotOfOneThread>()
-            .as_ref()
-            .map_or(ProjectThisThreadWorksFor::NONE, Cell::get)
-    }
-}
-
 thread_local! {
     // Read by a handler only while this thread unwinds, after the hook has
     // touched it on this thread.
@@ -173,12 +94,14 @@ thread_local! {
         const { Cell::new(ProjectThisThreadWorksFor::NONE) };
 }
 
-/// The run-in-progress record's open file, `-1` while no run records.
-static RUN_IN_PROGRESS_RECORD_FILE_DESCRIPTOR: AtomicI32 = AtomicI32::new(-1);
+/// The run-in-progress record's open file as the system names it, or a negative
+/// value while no run records.
+static RUN_IN_PROGRESS_RECORD_OPEN_FILE: AtomicIsize = AtomicIsize::new(NO_RUN_IN_PROGRESS_RECORD);
 
 /// The run-in-progress record's path while a run records, for an end that
 /// cannot return to remove it; owned by the run that set it.
-static RUN_IN_PROGRESS_RECORD_PATH: AtomicPtr<c_char> = AtomicPtr::new(std::ptr::null_mut());
+static RUN_IN_PROGRESS_RECORD_PATH: AtomicPtr<PathASystemCallTakes> =
+    AtomicPtr::new(std::ptr::null_mut());
 
 /// The latest panics, newest last, for a panic that escapes the main thread.
 static LATEST_PANICS: parking_lot::Mutex<VecDeque<PanicOfAThread>> =
@@ -247,9 +170,9 @@ impl RuntimeRunInProgressRecord {
     pub fn begin_this_run_reading_the_previous(
         record_path: &Path,
     ) -> Result<(Self, HowThePreviousRuntimeRunEnded)> {
-        if RUN_IN_PROGRESS_RECORD_FILE_DESCRIPTOR
+        if RUN_IN_PROGRESS_RECORD_OPEN_FILE
             .compare_exchange(
-                -1,
+                NO_RUN_IN_PROGRESS_RECORD,
                 RUN_IN_PROGRESS_RECORD_BEING_BEGUN,
                 Ordering::SeqCst,
                 Ordering::SeqCst,
@@ -264,7 +187,7 @@ impl RuntimeRunInProgressRecord {
         match Self::begin_with_the_slot_claimed(record_path) {
             Ok(begun) => Ok(begun),
             Err(refusal) => {
-                RUN_IN_PROGRESS_RECORD_FILE_DESCRIPTOR.store(-1, Ordering::SeqCst);
+                RUN_IN_PROGRESS_RECORD_OPEN_FILE.store(NO_RUN_IN_PROGRESS_RECORD, Ordering::SeqCst);
                 Err(refusal)
             }
         }
@@ -280,8 +203,8 @@ impl RuntimeRunInProgressRecord {
             ))
         };
         let record_path_for_an_end_that_cannot_return =
-            CString::new(record_path.as_os_str().as_bytes())
-                .map_err(|holds_a_nul| refuse(format!("cannot be named: {holds_a_nul}")))?;
+            this_system::the_path_as_a_system_call_takes_it(record_path)
+                .map_err(|not_named| refuse(format!("cannot be named: {not_named}")))?;
         let previous_runs_record = match std::fs::read(record_path) {
             Ok(record_bytes) => Some(record_bytes),
             Err(not_read) if not_read.kind() == std::io::ErrorKind::NotFound => None,
@@ -291,23 +214,22 @@ impl RuntimeRunInProgressRecord {
             std::fs::remove_file(record_path)
                 .map_err(|not_removed| refuse(format!("cannot be replaced: {not_removed}")))?;
         }
-        let record_file = std::fs::OpenOptions::new()
-            .append(true)
-            .create_new(true)
-            .mode(RUN_IN_PROGRESS_RECORD_FILE_MODE)
-            .open(record_path)
-            .map_err(|not_created| {
+        let record_file =
+            this_system::create_the_record_file(record_path).map_err(|not_created| {
                 if let Some(previous_runs_record) = &previous_runs_record {
                     let _ = std::fs::write(record_path, previous_runs_record);
                 }
                 refuse(format!("cannot be created: {not_created}"))
             })?;
-        sync_the_directory_of(record_path);
+        this_system::sync_the_directory_of(record_path);
         RUN_IN_PROGRESS_RECORD_PATH.store(
-            record_path_for_an_end_that_cannot_return.into_raw(),
+            Box::into_raw(Box::new(record_path_for_an_end_that_cannot_return)),
             Ordering::SeqCst,
         );
-        RUN_IN_PROGRESS_RECORD_FILE_DESCRIPTOR.store(record_file.into_raw_fd(), Ordering::SeqCst);
+        RUN_IN_PROGRESS_RECORD_OPEN_FILE.store(
+            this_system::the_open_file_as_the_system_names_it(record_file),
+            Ordering::SeqCst,
+        );
         install_the_crash_handlers_once();
         let how_the_previous_run_ended = match &previous_runs_record {
             Some(record_bytes) => HowThePreviousRuntimeRunEnded::Crashed(
@@ -460,42 +382,32 @@ pub fn pin_the_runtimes_crash_on_the_panic_that_escaped_the_main_thread(
 /// Remove the run-in-progress record as the owner ends the process at once —
 /// the third interrupt — which is a stop, not a crash. Async-signal-safe.
 pub(crate) fn end_the_run_in_progress_record_as_the_owner_ends_the_process() {
-    let record_file_descriptor = RUN_IN_PROGRESS_RECORD_FILE_DESCRIPTOR.swap(-1, Ordering::SeqCst);
-    if record_file_descriptor < 0 {
+    let record_open_file =
+        RUN_IN_PROGRESS_RECORD_OPEN_FILE.swap(NO_RUN_IN_PROGRESS_RECORD, Ordering::SeqCst);
+    if record_open_file < 0 {
         return;
     }
     let record_path = RUN_IN_PROGRESS_RECORD_PATH.swap(std::ptr::null_mut(), Ordering::SeqCst);
-    // SAFETY: `close` and `unlink` are async-signal-safe; the descriptor was
-    // this run's, and the path a NUL-terminated string it set, left to the
+    this_system::close_the_open_file(record_open_file);
+    // SAFETY: a non-null path is the box this run leaked, left to the
     // process's end.
-    unsafe {
-        libc::close(record_file_descriptor);
-        if !record_path.is_null() {
-            libc::unlink(record_path);
-        }
+    if let Some(record_path) = unsafe { record_path.as_ref() } {
+        this_system::remove_the_file(record_path);
     }
 }
 
 /// Close this run's record and let go of its path, so no handler appends to
 /// it again.
 fn stop_recording_this_run() {
-    let record_file_descriptor = RUN_IN_PROGRESS_RECORD_FILE_DESCRIPTOR.swap(-1, Ordering::SeqCst);
-    if record_file_descriptor >= 0 {
-        // SAFETY: the descriptor was this run's alone, and is closed once.
-        unsafe { libc::close(record_file_descriptor) };
+    let record_open_file =
+        RUN_IN_PROGRESS_RECORD_OPEN_FILE.swap(NO_RUN_IN_PROGRESS_RECORD, Ordering::SeqCst);
+    if record_open_file >= 0 {
+        this_system::close_the_open_file(record_open_file);
     }
     let record_path = RUN_IN_PROGRESS_RECORD_PATH.swap(std::ptr::null_mut(), Ordering::SeqCst);
     if !record_path.is_null() {
-        // SAFETY: the pointer came from `CString::into_raw` and is reclaimed once.
-        drop(unsafe { CString::from_raw(record_path) });
-    }
-}
-
-fn sync_the_directory_of(record_path: &Path) {
-    if let Some(record_directory) = record_path.parent()
-        && let Ok(record_directory) = std::fs::File::open(record_directory)
-    {
-        let _ = record_directory.sync_all();
+        // SAFETY: the pointer came from `Box::into_raw` and is reclaimed once.
+        drop(unsafe { Box::from_raw(record_path) });
     }
 }
 
@@ -514,8 +426,8 @@ fn a_cause_fit_for_one_record_line(cause: &str) -> String {
 /// Append `<project>\t<cause parts>\n` to the run-in-progress record, cut to
 /// fit one line. Async-signal-safe: no allocation, no lock, one `write`.
 fn append_a_crash_line(project_id: &[u8], cause_parts: &[&[u8]]) {
-    let record_file_descriptor = RUN_IN_PROGRESS_RECORD_FILE_DESCRIPTOR.load(Ordering::SeqCst);
-    if record_file_descriptor < 0 {
+    let record_open_file = RUN_IN_PROGRESS_RECORD_OPEN_FILE.load(Ordering::SeqCst);
+    if record_open_file < 0 {
         return;
     }
     let mut line = [0u8; LONGEST_RUN_IN_PROGRESS_RECORD_LINE];
@@ -528,65 +440,24 @@ fn append_a_crash_line(project_id: &[u8], cause_parts: &[&[u8]]) {
     }
     line[line_length] = b'\n';
     line_length += 1;
-    // SAFETY: `write` is async-signal-safe and reads `line_length` bytes this
-    // frame owns; a short or failed write leaves a line the reader skips.
-    unsafe { libc::write(record_file_descriptor, line.as_ptr().cast(), line_length) };
+    // A short or failed write leaves a line the reader skips.
+    this_system::write_to_the_open_file(record_open_file, &line[..line_length]);
 }
 
-/// The dispositions the crash handlers displaced, in the order of
-/// [`FATAL_SIGNALS_PINNED_ON_A_PROJECT`].
-static DISPOSITIONS_THE_CRASH_HANDLERS_DISPLACED: OnceLock<
-    [libc::sigaction; FATAL_SIGNALS_PINNED_ON_A_PROJECT.len()],
-> = OnceLock::new();
-
-/// Install the fatal-signal handlers and the panic hook, once per process.
+/// Install the fatal-fault handlers and the panic hook, once per process.
 fn install_the_crash_handlers_once() {
     static CRASH_HANDLERS_INSTALLED_ONCE_PER_PROCESS: Once = Once::new();
     CRASH_HANDLERS_INSTALLED_ONCE_PER_PROCESS.call_once(|| {
-        the_project_this_thread_works_for_key();
+        this_system::make_room_for_the_project_each_thread_works_for();
         install_the_panic_hook();
-        install_the_fatal_signal_handlers();
+        this_system::install_the_fatal_fault_handlers();
     });
 }
 
-fn install_the_fatal_signal_handlers() {
-    // SAFETY: a zeroed `sigaction` is a valid out-parameter.
-    let displaced = unsafe {
-        let mut displaced: [libc::sigaction; FATAL_SIGNALS_PINNED_ON_A_PROJECT.len()] =
-            std::mem::zeroed();
-        for (slot, (signal, _)) in displaced.iter_mut().zip(FATAL_SIGNALS_PINNED_ON_A_PROJECT) {
-            libc::sigaction(signal, std::ptr::null(), slot);
-        }
-        displaced
-    };
-    let _ = DISPOSITIONS_THE_CRASH_HANDLERS_DISPLACED.set(displaced);
-    for (signal, signal_name) in FATAL_SIGNALS_PINNED_ON_A_PROJECT {
-        // SAFETY: a zeroed `sigaction` with its handler, flags and an empty
-        // mask set is a valid disposition; the handler is an `extern "C"`
-        // function of the three-argument shape `SA_SIGINFO` calls.
-        let installed = unsafe {
-            let mut crash_handler: libc::sigaction = std::mem::zeroed();
-            crash_handler.sa_sigaction =
-                pin_the_crash_on_the_threads_project_then_hand_the_signal_on as *const () as usize;
-            crash_handler.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
-            libc::sigemptyset(&mut crash_handler.sa_mask);
-            libc::sigaction(signal, &crash_handler, std::ptr::null_mut())
-        };
-        if installed != 0 {
-            tracing::warn!(
-                "the runtime's crash handler for {signal_name} was not installed, so a crash on \
-                 it is pinned on no project: {}",
-                std::io::Error::last_os_error()
-            );
-        }
-    }
-}
-
-extern "C" fn pin_the_crash_on_the_threads_project_then_hand_the_signal_on(
-    signal: libc::c_int,
-    signal_information: *mut libc::siginfo_t,
-    signal_context: *mut libc::c_void,
-) {
+/// Append a line pinning a fatal fault named `cause` on the project the
+/// crashing thread works for, or worked for at the panic it is unwinding.
+/// Async-signal-safe.
+fn pin_a_fatal_fault_on_the_crashing_threads_project(cause: &str) {
     let a_panic_is_unwinding = std::thread::panicking();
     let mut project = the_project_this_thread_works_for();
     if project.is_none() && a_panic_is_unwinding {
@@ -594,10 +465,6 @@ extern "C" fn pin_the_crash_on_the_threads_project_then_hand_the_signal_on(
             .try_with(Cell::get)
             .unwrap_or(ProjectThisThreadWorksFor::NONE);
     }
-    let signal_name = FATAL_SIGNALS_PINNED_ON_A_PROJECT
-        .iter()
-        .find(|(pinned, _)| *pinned == signal)
-        .map_or("a fatal signal", |(_, signal_name)| signal_name);
     let while_a_panic_unwound: &[u8] = if a_panic_is_unwinding {
         b" while a panic unwound"
     } else {
@@ -605,65 +472,8 @@ extern "C" fn pin_the_crash_on_the_threads_project_then_hand_the_signal_on(
     };
     append_a_crash_line(
         project.project_id_bytes(),
-        &[signal_name.as_bytes(), while_a_panic_unwound],
+        &[cause.as_bytes(), while_a_panic_unwound],
     );
-    hand_the_signal_on(signal, signal_information, signal_context);
-}
-
-/// Hand a fault-class signal to the disposition displaced first — Rust's own
-/// handler reports a stack overflow — then end the process on the signal it
-/// took under the default disposition, whether the displaced handler returned
-/// or the signal was never a fault.
-fn hand_the_signal_on(
-    signal: libc::c_int,
-    signal_information: *mut libc::siginfo_t,
-    signal_context: *mut libc::c_void,
-) {
-    let displaced = DISPOSITIONS_THE_CRASH_HANDLERS_DISPLACED
-        .get()
-        .and_then(|displaced| {
-            FATAL_SIGNALS_PINNED_ON_A_PROJECT
-                .iter()
-                .position(|(pinned, _)| *pinned == signal)
-                .map(|position| displaced[position])
-        });
-    // SAFETY: the kernel hands a valid `siginfo_t` to an `SA_SIGINFO` handler.
-    let si_code =
-        unsafe { signal_information.as_ref() }.map_or(0, |information| information.si_code);
-    // Apple's kernel reports a raised SIGSEGV with a fault's code, so this
-    // only chooses whether the displaced handler sees the signal first.
-    let raised_by_a_fault = signal != libc::SIGABRT
-        && si_code > 0
-        && si_code < LOWEST_SI_CODE_OF_A_SIGNAL_SENT_RATHER_THAN_RAISED_BY_A_FAULT;
-    // SAFETY: `sigaction` and `raise` are async-signal-safe; a displaced
-    // handler is called with the arguments its flags say it takes.
-    unsafe {
-        if let Some(displaced) = displaced
-            && raised_by_a_fault
-            && displaced.sa_sigaction != libc::SIG_DFL
-            && displaced.sa_sigaction != libc::SIG_IGN
-        {
-            libc::sigaction(signal, &displaced, std::ptr::null_mut());
-            if displaced.sa_flags & libc::SA_SIGINFO != 0 {
-                let displaced_handler: extern "C" fn(
-                    libc::c_int,
-                    *mut libc::siginfo_t,
-                    *mut libc::c_void,
-                ) = std::mem::transmute(displaced.sa_sigaction);
-                displaced_handler(signal, signal_information, signal_context);
-            } else {
-                let displaced_handler: extern "C" fn(libc::c_int) =
-                    std::mem::transmute(displaced.sa_sigaction);
-                displaced_handler(signal);
-            }
-        }
-        let mut default_disposition: libc::sigaction = std::mem::zeroed();
-        default_disposition.sa_sigaction = libc::SIG_DFL;
-        libc::sigemptyset(&mut default_disposition.sa_mask);
-        libc::sigaction(signal, &default_disposition, std::ptr::null_mut());
-        // Blocked while this handler runs, so delivered on its return.
-        libc::raise(signal);
-    }
 }
 
 /// A hook noting each panic's thread, project and message, composed with the
@@ -695,5 +505,5 @@ fn install_the_panic_hook() {
     }));
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

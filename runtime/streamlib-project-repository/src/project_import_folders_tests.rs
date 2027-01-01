@@ -35,8 +35,11 @@ fn only_a_folder_the_project_file_does_not_record_is_unrecorded() {
             .expect("an import folder");
     }
     std::fs::write(imports.join("a-file"), b"").expect("a file");
-    std::os::unix::fs::symlink(project.path(), imports.join(CORE_PROJECT_IMPORT_FOLDER))
-        .expect("the core project's link");
+    crate::directory_link::link_a_directory(
+        project.path(),
+        &imports.join(CORE_PROJECT_IMPORT_FOLDER),
+    )
+    .expect("the core project's link");
     let project_file = a_project_recording_the_import_folders(&["recorded"]);
 
     assert_eq!(

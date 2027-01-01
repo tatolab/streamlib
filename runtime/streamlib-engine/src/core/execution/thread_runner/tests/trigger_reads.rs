@@ -74,7 +74,7 @@ fn a_trigger_reader_by_its_declared_delivery(
         .iceoryx2_input_mailboxes_inner()
         .expect("the mock holds input mailboxes");
     mailboxes.add_port("in1", delivery.depth, delivery.drain_order);
-    mailboxes.set_listener(listener);
+    mailboxes.set_listener(listener).unwrap();
     (Arc::new(Mutex::new(instance)), mailboxes)
 }
 

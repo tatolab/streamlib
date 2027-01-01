@@ -3,13 +3,17 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 
 use uuid::Uuid;
 
+use streamlib_project_repository::ProjectTransactionAuthor;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    AudioCaptureDeviceKindOnTheWire, AudioCaptureDeviceOnTheWire, BeatAsAPresenterFindsIt,
-    DescribeRuntimeToolResult, ListAudioCaptureDevicesToolResult, ListSamplesToolResult,
-    ListVideoCaptureDevicesToolResult, VideoCaptureDeviceOnTheWire,
+    AddRecordingMarkerToolResult, AudioCaptureDeviceKindOnTheWire, AudioCaptureDeviceOnTheWire,
+    BeatAsAPresenterFindsIt, DescribeRuntimeToolResult, ListAudioCaptureDevicesToolResult,
+    ListSamplesToolResult, ListVideoCaptureDevicesToolResult, LivePerformanceMeasuredOnTheWire,
+    PicturesFinishedOnTheWire, ReadPastHourToolResult, ReadProjectTickToolResult,
+    StartRecordingToolResult, StopRecordingToolResult, VideoCaptureDeviceOnTheWire,
 };
 
 use crate::core::NodeDescriptor;
@@ -23,12 +27,14 @@ use crate::core::context::{
 };
 use crate::core::descriptors::PinConversion;
 use crate::core::error::Result;
+use crate::core::live_performance::LivePerformanceLastSent;
 use crate::core::nodes::InstalledModuleOfANodeType;
+use crate::core::performance_recording::{GraphicsWorkToCount, SavedPerformanceRecordings};
 use crate::core::pubsub::LoadedProjectIdentity;
 use crate::core::runtime::operations::RuntimeOperations;
 use crate::core::runtime::{
-    CreateProjectRequest, MachineName, OpenProjectListing, ProjectActionQueued,
-    ProjectCreationQueued, ProjectLifecycleAction, ProjectOpenOrReloadRequest,
+    CreateProjectRequest, FinishedPicturesLastSent, MachineName, OpenProjectListing,
+    ProjectActionQueued, ProjectCreationQueued, ProjectLifecycleAction, ProjectOpenOrReloadRequest,
     ProjectsToReadOrEdit, Runner,
 };
 
@@ -71,6 +77,42 @@ pub trait OperationsOnTheProjectsLoadedInThisRuntime: Send + Sync {
         &self,
         project_id: &str,
     ) -> Result<LoadedProjectIdentity>;
+
+    /// Every second of the last minute of the loaded project `project_id` that a viewer last sent
+    /// `last_sent` was not sent, beside what it is then last sent; `None` where there is none.
+    fn live_performance_of_the_project_since(
+        &self,
+        project_id: &str,
+        last_sent: Option<LivePerformanceLastSent>,
+    ) -> Result<Option<(LivePerformanceMeasuredOnTheWire, LivePerformanceLastSent)>>;
+
+    /// The pictures the node of the UUID `node` of the loaded project `project_id` finished in
+    /// the last minute that a viewer last sent `last_sent` was not sent, beside what it is then last
+    /// sent; `None` where nothing is new.
+    fn pictures_finished_since(
+        &self,
+        project_id: &str,
+        node: Uuid,
+        last_sent: Option<FinishedPicturesLastSent>,
+    ) -> Result<Option<(PicturesFinishedOnTheWire, FinishedPicturesLastSent)>>;
+
+    /// What the loaded project `project_id` did over the past hour, a point every ten seconds, with
+    /// that of each of the nodes of the UUIDs `nodes` and of the wires `graph` gives the ids `links`.
+    fn past_hour_of_a_project(
+        &self,
+        project_id: &str,
+        nodes: &[Uuid],
+        links: &[String],
+    ) -> Result<ReadPastHourToolResult>;
+
+    /// What each node of the loaded project `project_id` did in the tick `tick` of its clock, one
+    /// of the last minute, after its beat changed `beat_epoch` times.
+    fn what_ran_in_the_tick(
+        &self,
+        project_id: &str,
+        tick: i64,
+        beat_epoch: u64,
+    ) -> Result<ReadProjectTickToolResult>;
 
     /// The node types the project `project_id` names resolves: a loaded project's
     /// native ones, the views its project brings and the ones described in its
@@ -219,6 +261,37 @@ pub trait OperationsOnTheProjectsLoadedInThisRuntime: Send + Sync {
         presentation: PresentationReported,
     ) -> Result<BeatAsAPresenterFindsIt>;
 
+    /// [`Runner::start_recording`].
+    fn start_recording(
+        &self,
+        project_id: &str,
+        seconds: Option<u32>,
+        graphics_work: GraphicsWorkToCount,
+    ) -> Result<StartRecordingToolResult>;
+
+    /// [`Runner::stop_recording`].
+    fn stop_recording(&self, recording_id: &str) -> Result<StopRecordingToolResult>;
+
+    /// [`Runner::add_a_marker_to_the_recording`].
+    fn add_a_marker_to_the_recording(
+        &self,
+        recording_id: &str,
+        name: &str,
+        author: &ProjectTransactionAuthor,
+    ) -> Result<AddRecordingMarkerToolResult>;
+
+    /// [`Runner::record_an_edit_of_the_project_in`].
+    fn record_an_edit_of_the_project_in(
+        &self,
+        project_directory: &Path,
+        words: &str,
+        author: &ProjectTransactionAuthor,
+        took_effect_at: Instant,
+    );
+
+    /// [`Runner::saved_performance_recordings`].
+    fn saved_performance_recordings(&self) -> Result<Arc<SavedPerformanceRecordings>>;
+
     /// [`Runner::lock_the_python_requirements_of_the_project_in`].
     fn lock_the_python_requirements_of_the_project_in(
         &self,
@@ -283,6 +356,45 @@ impl OperationsOnTheProjectsLoadedInThisRuntime for Runner {
     ) -> Result<LoadedProjectIdentity> {
         self.loaded_project_of_the_id(project_id)
             .map(|loaded_project| loaded_project.loaded_project_identity().clone())
+    }
+
+    fn live_performance_of_the_project_since(
+        &self,
+        project_id: &str,
+        last_sent: Option<LivePerformanceLastSent>,
+    ) -> Result<Option<(LivePerformanceMeasuredOnTheWire, LivePerformanceLastSent)>> {
+        self.loaded_project_of_the_id(project_id)
+            .map(|loaded_project| loaded_project.live_performance_since(last_sent))
+    }
+
+    fn pictures_finished_since(
+        &self,
+        project_id: &str,
+        node: Uuid,
+        last_sent: Option<FinishedPicturesLastSent>,
+    ) -> Result<Option<(PicturesFinishedOnTheWire, FinishedPicturesLastSent)>> {
+        self.loaded_project_of_the_id(project_id)
+            .map(|loaded_project| loaded_project.pictures_finished_since(node, last_sent))
+    }
+
+    fn what_ran_in_the_tick(
+        &self,
+        project_id: &str,
+        tick: i64,
+        beat_epoch: u64,
+    ) -> Result<ReadProjectTickToolResult> {
+        self.loaded_project_of_the_id(project_id)
+            .map(|loaded_project| loaded_project.what_ran_in_the_tick(tick, beat_epoch))
+    }
+
+    fn past_hour_of_a_project(
+        &self,
+        project_id: &str,
+        nodes: &[Uuid],
+        links: &[String],
+    ) -> Result<ReadPastHourToolResult> {
+        self.loaded_project_of_the_id(project_id)
+            .map(|loaded_project| loaded_project.past_hour(nodes, links))
     }
 
     fn node_catalog_of_the_comp_a_call_names(
@@ -473,6 +585,48 @@ impl OperationsOnTheProjectsLoadedInThisRuntime for Runner {
         presentation: PresentationReported,
     ) -> Result<BeatAsAPresenterFindsIt> {
         Runner::report_presentation(self, project_id, presenter, presentation)
+    }
+
+    fn add_a_marker_to_the_recording(
+        &self,
+        recording_id: &str,
+        name: &str,
+        author: &ProjectTransactionAuthor,
+    ) -> Result<AddRecordingMarkerToolResult> {
+        Runner::add_a_marker_to_the_recording(self, recording_id, name, author)
+    }
+
+    fn record_an_edit_of_the_project_in(
+        &self,
+        project_directory: &Path,
+        words: &str,
+        author: &ProjectTransactionAuthor,
+        took_effect_at: Instant,
+    ) {
+        Runner::record_an_edit_of_the_project_in(
+            self,
+            project_directory,
+            words,
+            author,
+            took_effect_at,
+        );
+    }
+
+    fn start_recording(
+        &self,
+        project_id: &str,
+        seconds: Option<u32>,
+        graphics_work: GraphicsWorkToCount,
+    ) -> Result<StartRecordingToolResult> {
+        Runner::start_recording(self, project_id, seconds, graphics_work)
+    }
+
+    fn stop_recording(&self, recording_id: &str) -> Result<StopRecordingToolResult> {
+        Runner::stop_recording(self, recording_id)
+    }
+
+    fn saved_performance_recordings(&self) -> Result<Arc<SavedPerformanceRecordings>> {
+        Runner::saved_performance_recordings(self)
     }
 
     fn lock_the_python_requirements_of_the_project_in(

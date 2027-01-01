@@ -18,7 +18,7 @@ use crate::core::rhi::{
 use crate::host_rhi::HostTextureExt;
 
 use super::spirv_validation::validate_against_spirv;
-use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanSubgroupOperationSupport;
+use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanShaderCapabilitySupport;
 
 fn try_vulkan_device() -> Option<Arc<HostVulkanDevice>> {
     match HostVulkanDevice::new() {
@@ -88,7 +88,7 @@ fn offscreen_blit_descriptor<'a>(
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod a_kernel_released_while_another_streams_work_runs;
 mod attachment_load_and_store_ops;
 mod binding_validation_against_the_shaders;

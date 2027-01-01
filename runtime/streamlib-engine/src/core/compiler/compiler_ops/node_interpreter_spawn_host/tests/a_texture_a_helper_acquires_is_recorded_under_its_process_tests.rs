@@ -66,7 +66,7 @@ fn a_texture_a_spawned_helper_acquires_is_recorded_under_the_helpers_process() {
     let mut escalate_transport =
         EscalateTransport::attach(&mut command).expect("an escalate socketpair");
     let mut child = command.spawn().expect("the stub helper to start");
-    escalate_transport.release_child_end();
+    escalate_transport.release_child_end(&child);
     let helper_process_id = child.id();
     let helper_output = child.stdout.take().expect("its output is piped");
 

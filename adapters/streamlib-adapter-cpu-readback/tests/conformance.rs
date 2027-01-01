@@ -12,7 +12,7 @@
 //! `try_acquire_*` returning `Ok(None)` on contention, and Send+Sync
 //! under multi-thread reads.
 
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 
 #[path = "common.rs"]
 mod common;

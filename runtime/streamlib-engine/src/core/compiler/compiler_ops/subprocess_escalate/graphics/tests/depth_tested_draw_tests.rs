@@ -431,6 +431,7 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
 /// It never crosses, so it is not exported or registered for checkout, yet a
 /// draw resolves it by the id the op answered; releasing that id hands its
 /// pool slot back.
+#[cfg(unix)]
 #[test]
 #[allow(
     clippy::disallowed_macros,

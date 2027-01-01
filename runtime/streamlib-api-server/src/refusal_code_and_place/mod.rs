@@ -104,6 +104,11 @@ impl RefusalCodeAndPlace {
                 refused_node: Some(node.to_string()),
                 ..Self::coded(Refused)
             },
+            ProjectRepositoryRefusal::ChangeSetNoSuchValue { node, input, .. } => Self {
+                refused_node: Some(node.to_string()),
+                refused_input: Some(input.clone()),
+                ..Self::coded(Refused)
+            },
             ProjectRepositoryRefusal::ProjectFileUnreadable { path, .. }
             | ProjectRepositoryRefusal::AssetSidecarUnreadable { path, .. }
             | ProjectRepositoryRefusal::PyprojectUnreadable { path, .. } => {
@@ -118,6 +123,7 @@ impl RefusalCodeAndPlace {
             | ProjectRepositoryRefusal::ProjectArchiveIsAFolder { .. }
             | ProjectRepositoryRefusal::ProjectAlreadyCommitted { .. }
             | ProjectRepositoryRefusal::ProjectDirectoryNotAbsolute(_)
+            | ProjectRepositoryRefusal::ProjectDirectoryTooLongForWindows { .. }
             | ProjectRepositoryRefusal::AssetNamedTwice { .. }
             | ProjectRepositoryRefusal::NoSuchAsset(_)
             | ProjectRepositoryRefusal::CompAssetsAreNotImported
@@ -147,6 +153,9 @@ impl RefusalCodeAndPlace {
             | ProjectRepositoryRefusal::UploadHoldsOtherBytes { .. }
             | ProjectRepositoryRefusal::EmptyTransaction
             | ProjectRepositoryRefusal::AuthorWithoutAName
+            | ProjectRepositoryRefusal::RequestWithoutAnIdOrWords
+            | ProjectRepositoryRefusal::NoSuchPendingChange(_)
+            | ProjectRepositoryRefusal::EachValueAlreadyPutBack(_)
             | ProjectRepositoryRefusal::TrackedFileAndFolderShareAName { .. }
             | ProjectRepositoryRefusal::ProjectImportsItself(_)
             | ProjectRepositoryRefusal::ImportAlreadyHeld(_)
@@ -261,6 +270,10 @@ impl RefusalCodeAndPlace {
                 PinLinkRefusal::PinTypesDoNotConnect {
                     conversions_that_bridge,
                     ..
+                }
+                | PinLinkRefusal::MeaningsNeedAConversion {
+                    conversions_that_bridge,
+                    ..
                 } if !conversions_that_bridge.is_empty()
                     && !conversions_that_bridge
                         .iter()
@@ -275,6 +288,7 @@ impl RefusalCodeAndPlace {
                     }
                 }
                 PinLinkRefusal::PinTypesDoNotConnect { .. }
+                | PinLinkRefusal::MeaningsNeedAConversion { .. }
                 | PinLinkRefusal::BundleFrameIntoAnUntypedInput { .. } => {
                     Self::coded(LinkPinTypesDoNotConnect)
                 }

@@ -146,6 +146,8 @@ mod tests {
         assert_eq!(
             arguments,
             [
+                "-X",
+                "utf8",
                 "-I",
                 "-m",
                 GRAPH_GENERATOR_RUN_ENTRY_MODULE,

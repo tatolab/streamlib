@@ -25,6 +25,7 @@ fn a_person() -> ProjectTransactionAuthor {
     ProjectTransactionAuthor {
         kind: ProjectTransactionAuthorKind::Person,
         name: "jo".to_owned(),
+        request: None,
     }
 }
 
@@ -36,9 +37,12 @@ struct ProjectWithOneComp {
 
 impl ProjectWithOneComp {
     fn created_in(root: &Path, name: &str) -> Self {
-        let project_directory = root.join(name);
+        Self::created_at(&root.join(name), name)
+    }
+
+    fn created_at(project_directory: &Path, name: &str) -> Self {
         ProjectRepository::create(
-            &project_directory,
+            project_directory,
             name,
             &ProjectTransactionAuthor::the_runtime(),
         )
@@ -54,7 +58,7 @@ impl ProjectWithOneComp {
         )
         .unwrap();
         Self {
-            repository: ProjectRepository::open(&project_directory).unwrap(),
+            repository: ProjectRepository::open(project_directory).unwrap(),
             comp_asset,
         }
     }

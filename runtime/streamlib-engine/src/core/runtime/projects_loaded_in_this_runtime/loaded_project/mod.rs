@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
+use tasks_ended_when_let_go::EndedWhenLetGo;
 
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
@@ -22,8 +24,10 @@ use crate::core::graph::input_values::{
     LiveInputValuesKeptInTheProjectStore, LiveInputValuesOfAProject,
 };
 use crate::core::json_schema::ConfigNodeReferenceEdgeOnTheWire;
+use crate::core::live_performance::LivePerformanceOfOneProject;
 use crate::core::logging::{ProjectLogRouteEntry, the_project_log_route_entry_of_this_thread};
 use crate::core::nodes::NodeTypesOneProjectResolves;
+use crate::core::performance_recording::PerformanceRecorderOfOneProject;
 use crate::core::pubsub::{EventListener, LoadedProjectIdentity, PUBSUB, RuntimeEvent, topics};
 use crate::core::runtime::node_interpreters::node_interpreter_launch_record::NodeInterpreterLaunchRecordOfOneProject;
 use crate::core::runtime::projects_loaded_in_this_runtime::graph_change_listener::GraphChangeListener;
@@ -43,9 +47,14 @@ mod input_values_set_live;
 mod live_graph_edits;
 pub(crate) use live_graph_edits::InputValueSetOnANode;
 mod live_input_values_at_load;
+mod live_performance_measured;
+mod node_reports_and_link_states_told;
+mod pictures_finished_lately;
+pub use pictures_finished_lately::FinishedPicturesLastSent;
 mod project_time_hold;
 mod shutdown_and_teardown;
 mod start_and_stop;
+mod tasks_ended_when_let_go;
 
 pub(in crate::core::runtime) use live_graph_edits::{
     SavedValuesOfAKeptNode, set_the_saved_values_of_each_kept_node_and_hand_them_over,
@@ -171,6 +180,12 @@ pub struct LoadedProjectInThisRuntime {
     /// the setting's own value once its wire is taken off, while the project is started.
     pub(in crate::core::runtime) hand_over_of_what_wires_into_settings_carry:
         Mutex<Option<tokio::task::JoinHandle<()>>>,
+    live_performance: LivePerformanceOfOneProject,
+    /// The task that measures `live_performance` as each second ends, while the project is started.
+    measuring_its_live_performance: Mutex<Option<EndedWhenLetGo>>,
+    /// The task that tells clients of what its nodes report and its links' states, while the project
+    /// is started.
+    telling_of_its_node_reports_and_link_states: Mutex<Option<EndedWhenLetGo>>,
 }
 
 /// What a loaded project is keyed by and shown as: its id, its display name,
@@ -266,7 +281,7 @@ impl LoadedProjectInThisRuntime {
         } = naming;
         let project_tag = LoadedProjectTag::next_in_this_process()?;
         let resolved_project_directory =
-            std::fs::canonicalize(&project_directory).unwrap_or_else(|_| project_directory.clone());
+            resolve_every_link_in(&project_directory).unwrap_or_else(|_| project_directory.clone());
         let action_that_loads_it = the_project_log_route_entry_of_this_thread().filter(|entry| {
             entry.route().project_directory() == Some(resolved_project_directory.as_path())
                 && entry.runtime_id()
@@ -283,6 +298,10 @@ impl LoadedProjectInThisRuntime {
                 .as_ref()
                 .and_then(|entry| entry.action_id()),
         );
+        let performance_recorder = engine_resources_shared_by_every_project
+            .performance_recordings
+            .recorder_of_the_project(&project_id);
+        log_route.record_its_lines_with(Arc::clone(&performance_recorder));
         let _entered_this_projects_log_route = log_route.enter_on_this_thread();
         let loaded_project_identity = LoadedProjectIdentity {
             runtime_id: engine_resources_shared_by_every_project
@@ -340,6 +359,7 @@ impl LoadedProjectInThisRuntime {
                 project_stores: Arc::clone(
                     &engine_resources_shared_by_every_project.project_stores_open_in_this_runtime,
                 ),
+                performance_recorder,
             }),
             node_interpreter_launch_record: Arc::new(NodeInterpreterLaunchRecordOfOneProject::new(
                 loaded_project_identity.clone(),
@@ -349,6 +369,9 @@ impl LoadedProjectInThisRuntime {
                 LoadedProjectAHelperProcessBelongsTo {
                     project_tag,
                     shutdown_escalation: shutdown_escalation.clone(),
+                    kernel_builds_left_running: Arc::clone(
+                        &engine_resources_shared_by_every_project.kernel_builds_left_running,
+                    ),
                 },
             )),
             node_types_this_project_resolves,
@@ -358,6 +381,9 @@ impl LoadedProjectInThisRuntime {
             is_held_from_its_document: AtomicBool::new(false),
             start_again_after_its_refusal: Mutex::new(None),
             hand_over_of_what_wires_into_settings_carry: Mutex::new(None),
+            live_performance: LivePerformanceOfOneProject::default(),
+            measuring_its_live_performance: Mutex::new(None),
+            telling_of_its_node_reports_and_link_states: Mutex::new(None),
             engine_resources_shared_by_every_project,
             compiler,
             runtime_context,
@@ -432,6 +458,11 @@ impl LoadedProjectInThisRuntime {
         &self.this_projects_identity_and_handles.project_directory
     }
 
+    /// What records this project while a recording of it is under way.
+    pub(super) fn performance_recorder(&self) -> &PerformanceRecorderOfOneProject {
+        &self.this_projects_identity_and_handles.performance_recorder
+    }
+
     pub fn project_environment(&self) -> Option<&ProjectEnvironment> {
         self.node_interpreter_launch_record.project_environment()
     }
@@ -481,7 +512,6 @@ impl LoadedProjectInThisRuntime {
 
     /// The owner every surface this project registers with the engine's
     /// surface-sharing service is registered and released under.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn surface_owner_key(&self) -> String {
         self.loaded_project_identity().to_string()
     }
@@ -865,14 +895,5 @@ fn render_each_link_of_one_comp_inside_its_placement(
             continue;
         };
         fragment.links.push(link);
-    }
-}
-
-/// A task ended once it is let go.
-pub(super) struct EndedWhenLetGo(pub(super) tokio::task::JoinHandle<()>);
-
-impl Drop for EndedWhenLetGo {
-    fn drop(&mut self) {
-        self.0.abort();
     }
 }

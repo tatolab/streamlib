@@ -5,21 +5,24 @@ use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use streamlib_runtime_client_contract::local_api_wire_contract::NodeContentsRowOnTheWire;
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    BackgroundWorkOfOneNode, BackgroundWorkReportRefused,
+};
 use streamlib_runtime_client_contract::streamlib_runtime_directory::StreamlibRuntimeDirectory;
 
 use super::{
     GpuContext, GpuContextFullAccess, GpuContextLimitedAccess,
     OneOffAcquisitionsCountedForOneNativeNode, ProjectClock, SharedAudioClock,
 };
-use crate::core::graph::{BuildsOfItsComputedValues, NodeRunId};
+use crate::core::graph::{BuildsOfItsComputedValues, GraphicsTimeMeasuredOfANode, NodeRunId};
 use crate::core::logging::ProjectLogRouteEntry;
+use crate::core::performance_recording::{PerformanceRecorderOfOneProject, RowOfANodeInRecordings};
 use crate::core::pubsub::LoadedProjectIdentity;
 use crate::core::runtime::{
     LoadedProjectTag, RuntimeOperations, RuntimeUniqueId, ShutdownEscalationOfOneProject,
     TeardownProgressNoteOfOneProject,
 };
-use crate::iceoryx2::Iceoryx2Node;
+use crate::iceoryx2::{HelperProcessLossCountBoard, Iceoryx2Node};
 
 /// The loaded comp a [`RuntimeContext`] serves: its identity, its project
 /// directory, its own shutdown escalation, its teardown's progress note and
@@ -45,6 +48,8 @@ pub(crate) struct LoadedProjectARuntimeContextBelongsTo {
         Arc<crate::core::runtime::FunctionNodeStatesCarriedForOneProject>,
     /// The project store of every project this runtime opened, the comp's own among them.
     pub(crate) project_stores: Arc<super::ProjectStoresOpenInThisRuntime>,
+    /// What the project's nodes hand their finished runs to while it is recorded.
+    pub(crate) performance_recorder: Arc<PerformanceRecorderOfOneProject>,
 }
 
 /// One node's keys of its comp's project store, opened each time they are used.
@@ -87,9 +92,12 @@ pub struct RuntimeContext {
     /// context).
     node_uuid: Option<uuid::Uuid>,
     node_state: Option<Arc<crate::core::graph::ObservableNodeState>>,
-    /// The timings the node reports onto, which its metrics show; `None` for
+    /// What the node's blocks, timings and values go to, which its metrics show; `None` for
     /// the shared/global context.
-    node_timings: Option<Arc<crate::core::graph::NodeTimingsReportedInThisProcess>>,
+    pub(super) node_timings: Option<Arc<crate::core::graph::NodeTimingsReportedInThisProcess>>,
+    graphics_time_of_the_node: Arc<GraphicsTimeMeasuredOfANode>,
+    /// The row the node's runs are recorded on; `None` for the shared/global context.
+    pub(super) row_of_the_node_in_recordings: Option<RowOfANodeInRecordings>,
     /// Runtime operations interface for graph mutations.
     runtime_ops: Arc<dyn RuntimeOperations>,
     /// Shared tokio runtime handle for async operations.
@@ -100,12 +108,12 @@ pub struct RuntimeContext {
     audio_clock: SharedAudioClock,
     /// The runtime directory this runtime resolved as it started.
     runtime_directory: StreamlibRuntimeDirectory,
-    /// Per-runtime surface-sharing Unix socket path. Polyglot subprocesses
+    /// Path of the per-runtime surface-sharing service. Polyglot subprocesses
     /// receive this via the `STREAMLIB_SURFACE_SOCKET` env var so their
     /// `streamlib-surface-client` connects to the runtime-internal service
     /// rather than an external daemon.
-    #[cfg(target_os = "linux")]
-    surface_socket_path: std::path::PathBuf,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    surface_share_service_path: std::path::PathBuf,
     /// Per-runtime surface-sharing Mach service. Helper-process spawn ops
     /// hand the child its name as `STREAMLIB_SURFACE_MACH_SERVICE` and admit
     /// the child's pid through it.
@@ -116,7 +124,7 @@ pub struct RuntimeContext {
     shared_native_services:
         Arc<crate::core::shared_native_services::SharedNativeServicesOfTheEngine>,
     /// The loaded project this context serves.
-    loaded_project: Arc<LoadedProjectARuntimeContextBelongsTo>,
+    pub(super) loaded_project: Arc<LoadedProjectARuntimeContextBelongsTo>,
 }
 
 impl RuntimeContext {
@@ -129,7 +137,8 @@ impl RuntimeContext {
         iceoryx2_node: Iceoryx2Node,
         audio_clock: SharedAudioClock,
         runtime_directory: StreamlibRuntimeDirectory,
-        #[cfg(target_os = "linux")] surface_socket_path: std::path::PathBuf,
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        surface_share_service_path: std::path::PathBuf,
         #[cfg(target_os = "macos")]
         surface_share_mach_service_rendezvous: crate::apple::surface_share::MachSurfaceShareServiceRendezvous,
         shared_native_services: Arc<
@@ -147,13 +156,15 @@ impl RuntimeContext {
             node_uuid: None,
             node_state: None,
             node_timings: None,
+            graphics_time_of_the_node: Arc::default(),
+            row_of_the_node_in_recordings: None,
             runtime_ops,
             tokio_handle,
             iceoryx2_node,
             audio_clock,
             runtime_directory,
-            #[cfg(target_os = "linux")]
-            surface_socket_path,
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            surface_share_service_path,
             #[cfg(target_os = "macos")]
             surface_share_mach_service_rendezvous,
             shared_native_services,
@@ -280,12 +291,12 @@ impl RuntimeContext {
         &self.loaded_project.function_node_states
     }
 
-    /// Per-runtime surface-sharing Unix socket path. Polyglot subprocess
+    /// Path of the per-runtime surface-sharing service. Polyglot subprocess
     /// spawn ops set `STREAMLIB_SURFACE_SOCKET` to this so the child's
     /// `streamlib-surface-client` connects to the runtime-internal service.
-    #[cfg(target_os = "linux")]
-    pub fn surface_socket_path(&self) -> &std::path::Path {
-        &self.surface_socket_path
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub fn surface_share_service_path(&self) -> &std::path::Path {
+        &self.surface_share_service_path
     }
 
     /// Per-runtime surface-sharing Mach service. Helper-process spawn ops
@@ -341,13 +352,15 @@ impl RuntimeContext {
             node_uuid: self.node_uuid,
             node_state: self.node_state.clone(),
             node_timings: self.node_timings.clone(),
+            graphics_time_of_the_node: Arc::clone(&self.graphics_time_of_the_node),
+            row_of_the_node_in_recordings: self.row_of_the_node_in_recordings,
             runtime_ops: Arc::clone(&self.runtime_ops),
             tokio_handle: self.tokio_handle.clone(),
             iceoryx2_node: self.iceoryx2_node.clone(),
             audio_clock: Arc::clone(&self.audio_clock),
             runtime_directory: self.runtime_directory.clone(),
-            #[cfg(target_os = "linux")]
-            surface_socket_path: self.surface_socket_path.clone(),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            surface_share_service_path: self.surface_share_service_path.clone(),
             #[cfg(target_os = "macos")]
             surface_share_mach_service_rendezvous: self
                 .surface_share_mach_service_rendezvous
@@ -390,6 +403,62 @@ impl RuntimeContext {
         }
     }
 
+    /// This context with its node, named already, given its row in the project's recordings, named
+    /// after `shader_nodes_joined_on_it` where it evaluates others joined into it.
+    pub(crate) fn with_a_row_for_its_node_in_recordings(
+        &self,
+        shader_nodes_joined_on_it: Option<String>,
+    ) -> Self {
+        Self {
+            row_of_the_node_in_recordings: self
+                .node_run_id
+                .as_ref()
+                .zip(self.node_display_name.as_deref())
+                .map(|(node_run_id, node_name)| {
+                    let recorder = &self.loaded_project.performance_recorder;
+                    let row = recorder.row_of_the_node(node_run_id, self.node_uuid, node_name);
+                    recorder.name_the_row_after_the_shader_nodes_joined_on_it(
+                        row,
+                        shader_nodes_joined_on_it,
+                    );
+                    row
+                }),
+            ..self.clone()
+        }
+    }
+
+    /// Run `run`, one run of this context's node, on the node's row.
+    pub(crate) fn record_a_run_of_its_node<R>(&self, run: impl FnOnce() -> R) -> R {
+        let recorder = &self.loaded_project.performance_recorder;
+        let row = self.row_of_the_node_in_recordings;
+        let (outcome, ran) = recorder.record_a_run_of_the_node(row, &self.project_clock, run);
+        if let Some(node_timings) = &self.node_timings {
+            node_timings.count_a_run(&ran);
+        }
+        outcome
+    }
+
+    /// Take what this context's node finishes off `board`, the board of the helper about to run it.
+    pub(crate) fn record_the_work_its_helper_writes_on(
+        &self,
+        board: &Arc<HelperProcessLossCountBoard>,
+    ) {
+        if let Some(row) = self.row_of_the_node_in_recordings {
+            self.loaded_project
+                .performance_recorder
+                .take_the_work_of_the_node_off(row, board);
+        }
+    }
+
+    /// Record what the process `process_id`, which its node runs in, uses.
+    pub(crate) fn record_what_the_process_of_its_node_uses(&self, process_id: u32) {
+        if let Some(row) = self.row_of_the_node_in_recordings {
+            self.loaded_project
+                .performance_recorder
+                .the_node_runs_in_the_process(row, process_id);
+        }
+    }
+
     pub(crate) fn with_node_timings_reported_in_this_process(
         &self,
         node_timings: Option<Arc<crate::core::graph::NodeTimingsReportedInThisProcess>>,
@@ -400,21 +469,36 @@ impl RuntimeContext {
         }
     }
 
-    pub(crate) fn report_a_timing_of_the_node(
+    pub(crate) fn with_the_graphics_time_of_its_node(
         &self,
-        name: &str,
-        milliseconds: f64,
-    ) -> crate::core::error::Result<()> {
-        match &self.node_timings {
-            Some(node_timings) => node_timings.note_a_node_timing(name, milliseconds),
-            None => Ok(()),
+        graphics_time_of_the_node: Arc<GraphicsTimeMeasuredOfANode>,
+    ) -> Self {
+        Self {
+            graphics_time_of_the_node,
+            ..self.clone()
         }
+    }
+
+    /// How long the GPU took over what this context's node submits, noted as it completes.
+    pub(crate) fn graphics_time_of_the_node(&self) -> Arc<GraphicsTimeMeasuredOfANode> {
+        Arc::clone(&self.graphics_time_of_the_node)
     }
 
     pub(crate) fn report_why_the_node_is_not_ready(&self, not_ready_because: Option<String>) {
         if let Some(node_state) = &self.node_state {
             node_state.note_why_the_node_is_not_ready(not_ready_because);
         }
+    }
+
+    pub(crate) fn report_background_work_of_the_node(
+        &self,
+        report: impl FnOnce(&mut BackgroundWorkOfOneNode) -> Result<(), BackgroundWorkReportRefused>,
+    ) -> crate::core::error::Result<()> {
+        let reported = match &self.node_state {
+            Some(node_state) => node_state.note_the_background_work_of_the_node(report),
+            None => report(&mut BackgroundWorkOfOneNode::default()),
+        };
+        reported.map_err(|refusal| crate::core::error::Error::Configuration(refusal.to_string()))
     }
 
     pub(crate) fn report_the_contents_of_the_node(
@@ -460,7 +544,7 @@ impl RuntimeContext {
 }
 
 // Host-internal compiler ops that still need direct access to the
-// underlying `RuntimeContext` (e.g. `surface_socket_path`,
+// underlying `RuntimeContext` (e.g. `surface_share_service_path`,
 // `iceoryx2_node`) reach it via the `host_base()` crate-internal
 // accessor. That accessor is host-only by construction: the shim is
 // only ever constructed from a real `&RuntimeContext` today, and
@@ -564,43 +648,14 @@ impl<'a> RuntimeContextFullAccess<'a> {
         self.host_base().node_display_name().map(str::to_owned)
     }
 
+    /// The placed node's UUID, or `None` for the shared/global context.
+    pub(crate) fn node_uuid(&self) -> Option<uuid::Uuid> {
+        self.host_base().node_uuid
+    }
+
     pub fn capture_device_access_prompting(&self) -> super::CaptureDeviceAccessPrompting {
         self.host_base()
             .this_streams_capture_device_access_prompting()
-    }
-
-    /// Report the node running but not ready, in `reason`'s words — a setting
-    /// left unset, a file that is missing — in place of failing it: the comp
-    /// keeps running and the graph shows `reason` on the node until
-    /// [`Self::report_ready`]. An in-process node keeps its own outputs
-    /// flowing meanwhile; the runtime sends transparent frames only for a node
-    /// its helper process hosts.
-    pub fn report_not_ready(&self, reason: impl Into<String>) {
-        self.host_base()
-            .report_why_the_node_is_not_ready(Some(reason.into()));
-    }
-
-    /// Report the node ready again after [`Self::report_not_ready`].
-    pub fn report_ready(&self) {
-        self.host_base().report_why_the_node_is_not_ready(None);
-    }
-
-    /// Report what the node holds inside it, such as a scene's prims, one row each with
-    /// parents before their children: the graph shows them on the node until the next report,
-    /// and `None` takes them away.
-    pub fn report_contents(&self, contents: Option<Vec<NodeContentsRowOnTheWire>>) {
-        self.host_base()
-            .report_the_contents_of_the_node(contents.map(Into::into));
-    }
-
-    /// Report that the node spent `milliseconds` on what `name` names, such as its frame or
-    /// one pass of it: the graph shows each name's average over the last second in the node's
-    /// metrics, in the order the node first reported each. Refused for an empty name, a name
-    /// over 32 bytes of UTF-8 or holding a zero byte, a 25th name, and a time that is negative
-    /// or not a number.
-    pub fn report_timing(&self, name: &str, milliseconds: f64) -> crate::core::error::Result<()> {
-        self.host_base()
-            .report_a_timing_of_the_node(name, milliseconds)
     }
 
     /// Host-owned audio clock. Borrow-scoped to the ctx; cannot outlive
@@ -636,7 +691,7 @@ impl<'a> RuntimeContextFullAccess<'a> {
 
     /// Direct reference to the underlying [`RuntimeContext`].
     /// Engine compiler ops that need direct access to
-    /// `surface_socket_path` / `iceoryx2_node` / `tokio_handle` reach
+    /// `surface_share_service_path` / `iceoryx2_node` / `tokio_handle` reach
     /// them through here.
     pub(crate) fn host_base(&self) -> &RuntimeContext {
         // SAFETY: shim is constructed from a real `&'a RuntimeContext`;
@@ -648,9 +703,9 @@ impl<'a> RuntimeContextFullAccess<'a> {
     ///
     /// The child's `streamlib-surface-client` dials it to import a surface
     /// this runtime exported.
-    #[cfg(target_os = "linux")]
-    pub fn surface_socket_path(&self) -> &std::path::Path {
-        self.host_base().surface_socket_path()
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub fn surface_share_service_path(&self) -> &std::path::Path {
+        self.host_base().surface_share_service_path()
     }
 
     /// Per-runtime surface-sharing Mach service, for a spawn host to hand its
@@ -724,29 +779,6 @@ impl<'a> RuntimeContextLimitedAccess<'a> {
     /// shared/global context.
     pub fn node_display_name(&self) -> Option<String> {
         self.host_base().node_display_name().map(str::to_owned)
-    }
-
-    /// See [`RuntimeContextFullAccess::report_not_ready`].
-    pub fn report_not_ready(&self, reason: impl Into<String>) {
-        self.host_base()
-            .report_why_the_node_is_not_ready(Some(reason.into()));
-    }
-
-    /// See [`RuntimeContextFullAccess::report_ready`].
-    pub fn report_ready(&self) {
-        self.host_base().report_why_the_node_is_not_ready(None);
-    }
-
-    /// See [`RuntimeContextFullAccess::report_contents`].
-    pub fn report_contents(&self, contents: Option<Vec<NodeContentsRowOnTheWire>>) {
-        self.host_base()
-            .report_the_contents_of_the_node(contents.map(Into::into));
-    }
-
-    /// See [`RuntimeContextFullAccess::report_timing`].
-    pub fn report_timing(&self, name: &str, milliseconds: f64) -> crate::core::error::Result<()> {
-        self.host_base()
-            .report_a_timing_of_the_node(name, milliseconds)
     }
 
     /// Host-owned audio clock. See
@@ -879,7 +911,6 @@ mod one_off_acquisition_counting_tests {
 
     /// A node's one-offs count against one count across every lifecycle
     /// call's capability view, and another node counts its own.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[cfg_attr(
         not(feature = "hardware-tests"),
         ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -935,7 +966,6 @@ mod one_off_acquisition_counting_tests {
 
     /// The project's shared context belongs to no node, so it counts no
     /// one-offs and refuses none by count.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[cfg_attr(
         not(feature = "hardware-tests"),
         ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"

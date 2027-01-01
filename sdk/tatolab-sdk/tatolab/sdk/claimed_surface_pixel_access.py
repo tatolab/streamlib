@@ -286,7 +286,7 @@ class PixelAccessToOneClaimedSurface:
 
         `with frame.writable() as t:` — `torch.from_dlpack(t)` inside the
         block is what a third-party GPU package edits in place, and the edit
-        is ordered ahead of the engine's next read. On Linux the view is a
+        is ordered ahead of the engine's next read. On Linux and Windows the view is a
         blitted staging: leaving normally blits the edit back, and a
         propagating exception discards it. On macOS the view is the frame's
         own IOSurface, publishing per store. `GpuSurfaceDeviceTensorScope`

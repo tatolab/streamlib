@@ -164,10 +164,14 @@ fn the_engine_takes_as_many_deltas_as_its_node_has_frames_in_flight_and_one_more
 }
 
 /// A tick answered before the engine is done with its delta has its helper
-/// send the next while the engine still holds the first.
+/// send the next while the engine still holds the first, here with a wake
+/// that brings no delta between the two.
 #[test]
 fn a_delta_sent_while_the_engine_holds_one_it_answered_is_taken_after_it() {
     let (engine, helper) = a_channel_of_the_engine_and_its_helper();
+    let a_wake_with_no_delta = engine
+        .a_wake_of_its_worker()
+        .expect("the engine makes a wake of its worker");
     let engine_side = std::thread::spawn(move || {
         engine
             .wait_for_a_delta_within(LONGEST_A_SIDE_WAITS)
@@ -176,6 +180,7 @@ fn a_delta_sent_while_the_engine_holds_one_it_answered_is_taken_after_it() {
         engine
             .answer_each_delta_received(|delta, answer_at_once| {
                 if delta.tick == 1 {
+                    a_wake_with_no_delta.wake();
                     answer_at_once(an_answer_to(delta));
                     engine
                         .wait_for_a_delta_within(LONGEST_A_SIDE_WAITS)

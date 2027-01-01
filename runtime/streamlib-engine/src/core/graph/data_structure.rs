@@ -16,17 +16,16 @@ use petgraph::graph::DiGraph;
 use super::traversal::{TraversalSource, TraversalSourceMut};
 use crate::core::PortDirection;
 use crate::core::compiler::compiler_ops::function_node_pool::{
-    is_the_function_node_pool_type, the_links_carried_through_the_function_node_pool_of,
+    FunctionNodePoolKind, is_the_function_node_pool_type,
 };
 use crate::core::compiler::compiler_ops::input_port_pin_values::the_inputs_a_function_node_has_no_value_for;
-use crate::core::graph::display_view_of_a_viewer::{
-    is_a_link_of_a_display_view_of_a_viewer, is_a_node_type_the_runtime_runs_for_itself,
-};
+use crate::core::graph::display_view_of_a_viewer::is_a_node_type_the_runtime_runs_for_itself;
 use crate::core::graph::input_values::{
     LiveInputValuesOfAProject, ValuesWiresCarryIntoSettings, the_value_an_input_reads,
 };
 use crate::core::graph::pin_type_link_checks::the_verdict_on_a_link_between_typed_ends;
 use crate::core::graph::the_pin_a_port_resolves_to;
+use crate::core::graph::{LinkAsGiven, MessagesOfEachLinkOfAGraph};
 use crate::core::json_schema::{
     GraphNodeOutput, GraphResponse, LinkOutput, NodeNamesByNodeRunId, rendered_link,
     rendered_link_carried_through_the_function_node_pool,
@@ -712,7 +711,15 @@ impl Graph {
             }
             rendered
         };
-        let is_the_pool = |node: &&GraphNode| is_the_function_node_pool_type(&node.node_type);
+        let the_pool_of_kind = |kind| {
+            self.digraph
+                .node_weights()
+                .find(|node| {
+                    is_the_function_node_pool_type(&node.node_type)
+                        && FunctionNodePoolKind::of(node) == kind
+                })
+                .map(render_a_node)
+        };
         GraphResponse {
             asset: self.comp_asset.map(|comp_asset| comp_asset.to_string()),
             display_name: self.comp_display_name.clone(),
@@ -734,11 +741,10 @@ impl Graph {
             machine,
             groups: Vec::new(),
             studio: None,
-            function_node_pool: self
-                .digraph
-                .node_weights()
-                .find(is_the_pool)
-                .map(render_a_node),
+            function_node_pool: the_pool_of_kind(FunctionNodePoolKind::ValuesOnEachTick),
+            function_node_pool_handing_messages_on: the_pool_of_kind(
+                FunctionNodePoolKind::MessagesHandedOn,
+            ),
             condition: None,
         }
     }
@@ -749,38 +755,33 @@ impl Graph {
     /// and warns of as the judgment of its two typed ends does. A link of a viewer's display
     /// view is the viewer's, not the project's, and is left out.
     fn links_rendered_as_given(&self, node_names: &NodeNamesByNodeRunId) -> Vec<LinkOutput> {
-        let carried_links = the_links_carried_through_the_function_node_pool_of(self);
-        let carried_link_wired_as = |link: &Link| {
-            carried_links.iter().find(|carried| {
-                carried.into_the_function_node_pool.id == link.id
-                    || carried.out_of_the_function_node_pool.id == link.id
-            })
-        };
         let conversions = self.node_types_this_project_resolves().pin_conversions();
         let verdict_on = |from: &Link, to: &Link| {
             the_verdict_on_a_link_between_typed_ends(self, &from.source, &to.target, &conversions)
         };
-        self.digraph
-            .edge_weights()
-            .filter(|link| !is_a_link_of_a_display_view_of_a_viewer(self, link))
-            .filter_map(|link| match carried_link_wired_as(link) {
-                None => Some(rendered_link(
-                    link,
-                    node_names,
-                    verdict_on(link, link).as_ref(),
-                )),
-                Some(carried) if carried.into_the_function_node_pool.id == link.id => {
-                    Some(rendered_link_carried_through_the_function_node_pool(
-                        carried,
-                        node_names,
-                        verdict_on(
-                            carried.into_the_function_node_pool,
-                            carried.out_of_the_function_node_pool,
+        let messages_of_each_link = MessagesOfEachLinkOfAGraph::read_off(self);
+        LinkAsGiven::every_one_of(self)
+            .into_iter()
+            .map(|link_as_given| {
+                let mut rendered = match &link_as_given {
+                    LinkAsGiven::Itself(link) => {
+                        rendered_link(link, node_names, verdict_on(link, link).as_ref())
+                    }
+                    LinkAsGiven::CarriedThroughTheFunctionNodePool(carried) => {
+                        rendered_link_carried_through_the_function_node_pool(
+                            carried,
+                            node_names,
+                            verdict_on(
+                                carried.into_the_function_node_pool,
+                                carried.out_of_the_function_node_pool,
+                            )
+                            .as_ref(),
                         )
-                        .as_ref(),
-                    ))
-                }
-                Some(_) => None,
+                    }
+                };
+                rendered.components.messages =
+                    messages_of_each_link.of(link_as_given.link_into_its_reader());
+                rendered
             })
             .collect()
     }

@@ -11,9 +11,13 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    GraphNodeComponentsOnTheWire, NodeHealthOnTheWire, NodeStateOnTheWire,
+    GraphNodeComponentsOnTheWire, NodeBackgroundWorkStateOnTheWire, NodeHealthOnTheWire,
+    NodeStateOnTheWire,
 };
 use streamlib_runtime_client_contract::runtime_log_file_paths::LOG_ROTATE_BYTES_ENVIRONMENT_VARIABLE;
+
+use super::recorded_window::PASSES_BLOCK;
+use super::staging::SCENE_RENDER_NODE_TYPE_ENDS;
 
 /// The lines `tatolab projects` heads its listing with.
 pub(super) const PROJECTS_HEADER_LINES: usize = 1;
@@ -27,6 +31,9 @@ pub(super) const PROJECT_STATES: [&str; 5] =
 pub(super) const TEST_MACHINE_ROOT_ENVIRONMENT_VARIABLE: &str = "TATOLAB_TEST_MACHINE_ROOT";
 pub(super) const TEST_LOOPBACK_HTTP_PORT_ENVIRONMENT_VARIABLE: &str =
     "TATOLAB_TEST_LOOPBACK_HTTP_PORT";
+
+/// The records the runtime writes, by level and target.
+pub(super) const TRACING_FILTER_ENVIRONMENT_VARIABLE: &str = "RUST_LOG";
 
 /// Longest the runtime may take to answer once started, and to end once interrupted.
 pub(super) const RUNTIME_ANSWERS_WITHIN: Duration = Duration::from_secs(60);
@@ -60,12 +67,14 @@ pub(super) fn runtime_executable(runtime_unit: &Path, name: &str) -> PathBuf {
 }
 
 /// The environment the runtime runs in: its machine directories under `machine_root`, its local
-/// API on `loopback_port`, and its logs never rolling over, as the project's log is read whole.
+/// API on `loopback_port`, its logs never rolling over, as the project's log is read whole, and
+/// writing the records `tracing_filter` admits, or those it would for the caller.
 pub(super) fn runtime_environment(
     machine_root: &Path,
     loopback_port: u16,
+    tracing_filter: Option<&str>,
 ) -> Vec<(&'static str, String)> {
-    vec![
+    let mut environment = vec![
         (
             TEST_MACHINE_ROOT_ENVIRONMENT_VARIABLE,
             machine_root.display().to_string(),
@@ -75,7 +84,14 @@ pub(super) fn runtime_environment(
             loopback_port.to_string(),
         ),
         (LOG_ROTATE_BYTES_ENVIRONMENT_VARIABLE, "0".to_owned()),
-    ]
+    ];
+    if let Some(tracing_filter) = tracing_filter {
+        environment.push((
+            TRACING_FILTER_ENVIRONMENT_VARIABLE,
+            tracing_filter.to_owned(),
+        ));
+    }
+    environment
 }
 
 /// The runtime this command started, under its own machine root: interrupted and waited for when
@@ -88,14 +104,18 @@ pub(super) struct RuntimeUnderItsOwnRoot {
 }
 
 impl RuntimeUnderItsOwnRoot {
-    pub(super) fn start(runtime_unit: &Path, log: &Path) -> Result<Self> {
-        let machine_root = tempfile::Builder::new()
-            .prefix("stress-benchmark-root-")
-            .tempdir()?;
+    /// Start `runtime_unit`, its output to `log`, writing the records `tracing_filter` admits.
+    pub(super) fn start(
+        runtime_unit: &Path,
+        log: &Path,
+        tracing_filter: Option<&str>,
+    ) -> Result<Self> {
+        // Short, as the path of the runtime's socket inside it has room for about 100 characters.
+        let machine_root = tempfile::Builder::new().prefix("r-").tempdir()?;
         let loopback_port = std::net::TcpListener::bind("127.0.0.1:0")?
             .local_addr()?
             .port();
-        let environment = runtime_environment(machine_root.path(), loopback_port);
+        let environment = runtime_environment(machine_root.path(), loopback_port, tracing_filter);
         let log_file = std::fs::File::create(log)?;
         let tatolabd = Command::new(runtime_executable(runtime_unit, TATOLABD))
             .envs(environment.iter().cloned())
@@ -178,6 +198,23 @@ impl RuntimeUnderItsOwnRoot {
         })
     }
 
+    /// What the runtime answers `operation` with `params`; refused with its refusal.
+    pub(super) fn call<Answer: serde::de::DeserializeOwned>(
+        &self,
+        operation: &str,
+        params: &serde_json::Value,
+    ) -> Result<Answer> {
+        let answered = self.tatolab(&["call", operation, "--params", &params.to_string()])?;
+        anyhow::ensure!(
+            answered.status.success(),
+            "the runtime refused {operation}: {}{}",
+            String::from_utf8_lossy(&answered.stdout),
+            String::from_utf8_lossy(&answered.stderr)
+        );
+        serde_json::from_slice(&answered.stdout)
+            .with_context(|| format!("what the runtime answered {operation}"))
+    }
+
     /// The `tatolab projects` line of the one project this runtime runs.
     pub(super) fn the_project_listing(&self) -> Result<ProjectListing> {
         let listed = String::from_utf8_lossy(&self.tatolab(&["projects"])?.stdout).into_owned();
@@ -190,28 +227,64 @@ impl RuntimeUnderItsOwnRoot {
         ))
     }
 
-    /// The first node of the project, as `listing` lists it, that is not running, ready and
-    /// healthy, as `tatolab graph` shows it, or `None` once every node is.
+    /// The first node of the project, as `listing` lists it, that is not running, ready, healthy
+    /// and done with its background work, or `None` once every node is.
     pub(super) fn a_node_not_ready(
         &self,
         listing: &ProjectListing,
     ) -> Result<Option<NodeNotReady>> {
-        let Some(line) = &listing.line else {
-            return Ok(Some(NodeNotReady::StillStarting(
-                "the project is not listed yet".to_owned(),
-            )));
+        Ok(self.nodes_of_the_project(listing)?.not_ready)
+    }
+
+    /// The nodes of the project `listing` lists, as `tatolab graph` shows them.
+    pub(super) fn nodes_of_the_project(&self, listing: &ProjectListing) -> Result<NodesOfAProject> {
+        let not_answered = |why: String| NodesOfAProject {
+            not_ready: Some(NodeNotReady::StillStarting(why)),
+            scene_renders_drawing: 0,
         };
-        let project_id = line.split_whitespace().next().unwrap_or_default();
+        let Some(project_id) = listing.project_id() else {
+            return Ok(not_answered("the project is not listed yet".to_owned()));
+        };
         let answered = self.tatolab(&["graph", "--project", project_id])?;
         if !answered.status.success() {
-            return Ok(Some(NodeNotReady::StillStarting(format!(
+            return Ok(not_answered(format!(
                 "its graph is not answered yet: {}",
                 String::from_utf8_lossy(&answered.stderr).trim()
-            ))));
+            )));
         }
         let graph: serde_json::Value =
             serde_json::from_slice(&answered.stdout).context("tatolab graph's answer")?;
-        first_node_not_ready(&graph)
+        NodesOfAProject::of(&graph)
+    }
+}
+
+/// What a wait on a project reads of its nodes.
+#[derive(Debug, PartialEq)]
+pub(super) struct NodesOfAProject {
+    /// The first node not running, ready, healthy and done with its background work.
+    pub(super) not_ready: Option<NodeNotReady>,
+    /// How many Scene Renders have drawn a frame.
+    pub(super) scene_renders_drawing: usize,
+}
+
+impl NodesOfAProject {
+    /// What `graph`, as `tatolab graph` answers it, says of its nodes.
+    pub(super) fn of(graph: &serde_json::Value) -> Result<Self> {
+        // Scene Render times its whole frame with no scene to draw too, and its passes only with one.
+        let has_drawn = |node: &&serde_json::Value| {
+            node["type"]
+                .as_str()
+                .is_some_and(|node_type| node_type.ends_with(SCENE_RENDER_NODE_TYPE_ENDS))
+                && node["components"]["metrics"]["timings"]
+                    .as_array()
+                    .is_some_and(|timings| {
+                        timings.iter().any(|timing| timing["name"] == PASSES_BLOCK)
+                    })
+        };
+        Ok(Self {
+            not_ready: first_node_not_ready(graph)?,
+            scene_renders_drawing: every_node_of(graph)?.into_iter().filter(has_drawn).count(),
+        })
     }
 }
 
@@ -249,6 +322,11 @@ impl ProjectListing {
         Self { line, state }
     }
 
+    /// The id the project is open under, when it is listed.
+    pub(super) fn project_id(&self) -> Option<&str> {
+        self.line.as_deref()?.split_whitespace().next()
+    }
+
     /// The line listing the project, or why there is none.
     pub(super) fn line_or_not_listed(&self) -> &str {
         self.line.as_deref().unwrap_or("the project is not listed")
@@ -258,7 +336,8 @@ impl ProjectListing {
 /// Why a node is not running, ready and healthy.
 #[derive(Debug, PartialEq)]
 pub(super) enum NodeNotReady {
-    /// Still coming up: not running yet, or running and not ready.
+    /// Still coming up: not running yet, running and not ready, or doing work in the background
+    /// that a measurement would hold the cost of.
     StillStarting(String),
     /// Failed, raising, or stopping, which a measurement of it would hide.
     Unhealthy(String),
@@ -290,10 +369,13 @@ pub(super) fn every_node_of(graph: &serde_json::Value) -> Result<Vec<&serde_json
     Ok(nodes)
 }
 
-/// The first node of `graph`, as `tatolab graph` answers it, that is not both running and
-/// reported healthy by the runtime; a node that keeps no state has neither and is left out.
+/// The first node of `graph`, as `tatolab graph` answers it, that is not running, reported
+/// healthy by the runtime and done with its background work; an unhealthy node comes before one
+/// still starting or at work. A node that keeps no state has neither state nor health and is left
+/// out.
 pub(super) fn first_node_not_ready(graph: &serde_json::Value) -> Result<Option<NodeNotReady>> {
     use serde::Deserialize as _;
+    let mut still_starting = None;
     for node in every_node_of(graph)? {
         let name = node["name"].as_str().unwrap_or("a node");
         let components = GraphNodeComponentsOnTheWire::deserialize(&node["components"])
@@ -316,7 +398,17 @@ pub(super) fn first_node_not_ready(graph: &serde_json::Value) -> Result<Option<N
         let not_ready = match (components.state, components.health) {
             (None, None)
             | (Some(NodeStateOnTheWire::Running), Some(NodeHealthOnTheWire::Healthy)) => {
-                continue;
+                let under_way = components
+                    .background_work
+                    .iter()
+                    .find(|work| work.state == NodeBackgroundWorkStateOnTheWire::UnderWay);
+                match under_way {
+                    None => continue,
+                    Some(work) => NodeNotReady::StillStarting(format!(
+                        "{name} is still at work in the background: {}",
+                        work.name
+                    )),
+                }
             }
             (_, Some(NodeHealthOnTheWire::Raising | NodeHealthOnTheWire::Failed))
             | (
@@ -326,12 +418,12 @@ pub(super) fn first_node_not_ready(graph: &serde_json::Value) -> Result<Option<N
                     | NodeStateOnTheWire::Error,
                 ),
                 _,
-            ) => NodeNotReady::Unhealthy(why()),
+            ) => return Ok(Some(NodeNotReady::Unhealthy(why()))),
             _ => NodeNotReady::StillStarting(why()),
         };
-        return Ok(Some(not_ready));
+        still_starting.get_or_insert(not_ready);
     }
-    Ok(None)
+    Ok(still_starting)
 }
 
 impl Drop for RuntimeUnderItsOwnRoot {
@@ -358,3 +450,6 @@ impl Drop for RuntimeUnderItsOwnRoot {
         let _ = self.tatolabd.wait();
     }
 }
+
+#[cfg(test)]
+mod tests;

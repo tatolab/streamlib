@@ -1,14 +1,19 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::sync::Arc;
+
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
 use crate::core::rhi::{
-    DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsDynamicState, ScissorRect,
-    VertexInputState, Viewport,
+    DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsDynamicState, IndexRange,
+    MeshesOfADraw, PIXELS_ACROSS_A_TILE_OF_ONE_SHADING_RATE, ScissorRect, VertexInputState,
+    Viewport,
 };
 use crate::core::{Error, Result};
+
+use crate::vulkan::rhi::DrawsOfAPass;
 
 use super::offscreen_attachment_entry::{
     ResolvedColorAttachment, ResolvedDepthAttachment, load_op_and_clear_value_of, store_op_of,
@@ -120,6 +125,16 @@ impl VulkanGraphicsKernelInner {
                     .store_op(store_op_at(pass.color_attachments.len()))
                     .build()
             });
+            let tile = vk::Extent2D {
+                width: PIXELS_ACROSS_A_TILE_OF_ONE_SHADING_RATE,
+                height: PIXELS_ACROSS_A_TILE_OF_ONE_SHADING_RATE,
+            };
+            let mut shading_rates = pass.staged.shading_rates.map(|view| {
+                vk::RenderingFragmentShadingRateAttachmentInfoKHR::builder()
+                    .image_view(view)
+                    .image_layout(vk::ImageLayout::GENERAL)
+                    .shading_rate_attachment_texel_size(tile)
+            });
             let rendering_info = vk::RenderingInfo::builder()
                 .render_area(vk::Rect2D {
                     offset: vk::Offset2D { x: 0, y: 0 },
@@ -130,6 +145,10 @@ impl VulkanGraphicsKernelInner {
             let rendering_info = match &depth_rendering_attachment {
                 Some(depth) => rendering_info.depth_attachment(depth),
                 None => rendering_info,
+            };
+            let rendering_info = match &mut shading_rates {
+                Some(shading_rates) => rendering_info.push_next(shading_rates),
+                None => rendering_info,
             }
             .build();
             self.device
@@ -138,17 +157,20 @@ impl VulkanGraphicsKernelInner {
     }
 
     /// Record the bind and draw of `pass` into the rendering scope open on
-    /// `command_buffer`, whose attachments are its own.
+    /// `command_buffer`, whose attachments are its own; `counted` has each
+    /// mesh of it drawn by itself, in the same order, inside a query of its own.
     pub(crate) fn record_the_draw_of(
         &self,
         command_buffer: vk::CommandBuffer,
         pass: &OffscreenPassChecked,
+        counted: Option<&DrawCountedByItsMeshes>,
     ) {
         self.record_bind_and_draw_into_the_command_buffer(
             command_buffer,
             pass.slot,
             &pass.staged,
             pass.draw,
+            counted,
         );
     }
 
@@ -174,7 +196,7 @@ impl VulkanGraphicsKernelInner {
         // An array's elements past those set read element 0's texture, so only
         // element 0 of each binding is required.
         for spec in &self.bindings {
-            if !pending.bindings.contains_key(&(spec.binding, 0)) {
+            if pending.bindings.first_element_of(spec.binding).is_none() {
                 return Err(Error::GpuError(format!(
                     "Graphics kernel '{}': binding {} ({:?}) not set before draw",
                     self.label, spec.binding, spec.kind
@@ -235,6 +257,7 @@ impl VulkanGraphicsKernelInner {
         slot: u32,
         pending: &PendingState,
         draw: DrawKind,
+        counted: Option<&DrawCountedByItsMeshes>,
     ) {
         let descriptor_set = self.descriptor_sets[slot as usize];
 
@@ -362,14 +385,45 @@ impl VulkanGraphicsKernelInner {
                     );
                 }
                 DrawKind::DrawIndexed(d) => {
-                    self.device.cmd_draw_indexed(
-                        command_buffer,
-                        d.index_count,
-                        d.instance_count,
-                        d.first_index,
-                        d.vertex_offset,
-                        d.first_instance,
-                    );
+                    let the_calls_own = [IndexRange {
+                        first_index: d.first_index,
+                        index_count: d.index_count,
+                    }];
+                    let draw_the_range = |range: &IndexRange| {
+                        self.device.cmd_draw_indexed(
+                            command_buffer,
+                            range.index_count,
+                            d.instance_count,
+                            range.first_index,
+                            d.vertex_offset,
+                            d.first_instance,
+                        );
+                    };
+                    match counted {
+                        Some(counted) => {
+                            for (query, part) in (counted.first_query..).zip(&counted.meshes.parts)
+                            {
+                                self.device.cmd_begin_query(
+                                    command_buffer,
+                                    counted.query_pool,
+                                    query,
+                                    vk::QueryControlFlags::empty(),
+                                );
+                                draw_the_range(&part.reads);
+                                self.device.cmd_end_query(
+                                    command_buffer,
+                                    counted.query_pool,
+                                    query,
+                                );
+                            }
+                        }
+                        None => pending
+                            .index_ranges
+                            .as_deref()
+                            .unwrap_or(&the_calls_own)
+                            .iter()
+                            .for_each(draw_the_range),
+                    }
                 }
             }
         }
@@ -395,7 +449,7 @@ impl VulkanGraphicsKernelInner {
         for spec in &self.bindings {
             let res = pending
                 .bindings
-                .get(&(spec.binding, 0))
+                .first_element_of(spec.binding)
                 .expect("checked above");
             match (spec.kind, res) {
                 (GraphicsBindingKind::StorageBuffer, BindingResource::Buffer { buffer, size }) => {
@@ -432,26 +486,32 @@ impl VulkanGraphicsKernelInner {
                         count: 1,
                     });
                 }
-                (GraphicsBindingKind::SampledTexture, BindingResource::SampledImage { .. }) => {
+                (
+                    GraphicsBindingKind::SampledTexture,
+                    BindingResource::SampledImage { view, sampler },
+                ) => {
                     let idx = image_infos.len();
-                    for element in 0..spec.count {
-                        // An element left unset reads element 0's texture.
-                        let Some(BindingResource::SampledImage { view, sampler }) =
-                            pending.bindings.get(&(spec.binding, element)).or(Some(res))
-                        else {
+                    let sampled = |view: vk::ImageView, sampler: vk::Sampler| {
+                        vk::DescriptorImageInfo::builder()
+                            .sampler(sampler)
+                            .image_view(view)
+                            .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+                            .build()
+                    };
+                    // An element left unset reads element 0's texture.
+                    image_infos.resize(idx + spec.count as usize, sampled(*view, *sampler));
+                    for (element, set) in pending.bindings.elements_of(spec.binding) {
+                        if element >= spec.count {
+                            continue;
+                        }
+                        let BindingResource::SampledImage { view, sampler } = set else {
                             return Err(Error::GpuError(format!(
                                 "Graphics kernel '{}': element {element} of binding {} holds no \
                                  sampled texture",
                                 self.label, spec.binding
                             )));
                         };
-                        image_infos.push(
-                            vk::DescriptorImageInfo::builder()
-                                .sampler(*sampler)
-                                .image_view(*view)
-                                .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
-                                .build(),
-                        );
+                        image_infos[idx + element as usize] = sampled(*view, *sampler);
                     }
                     bindings_to_write.push(BindingToWrite {
                         binding: spec.binding,
@@ -521,10 +581,42 @@ pub(crate) struct OffscreenPassChecked {
     draw: DrawKind,
 }
 
+/// A draw whose meshes are each counted by a query of their own, the first
+/// `first_query` of `query_pool`.
+pub(crate) struct DrawCountedByItsMeshes {
+    pub(crate) query_pool: vk::QueryPool,
+    pub(crate) first_query: u32,
+    pub(crate) meshes: Arc<MeshesOfADraw>,
+}
+
 impl OffscreenPassChecked {
+    /// The meshes it is taken apart by where each is counted.
+    pub(crate) fn meshes(&self) -> Option<&Arc<MeshesOfADraw>> {
+        self.staged.meshes.as_ref()
+    }
+
     /// How many targets it draws into, its depth target among them.
     pub(crate) fn attachment_count(&self) -> usize {
         self.color_attachments.len() + usize::from(self.depth_attachment.is_some())
+    }
+
+    /// What it draws, in how many draws.
+    pub(crate) fn draws(&self) -> DrawsOfAPass {
+        let (draws, instances_of_each) = match self.draw {
+            DrawKind::Draw(draw) => (1, draw.instance_count),
+            DrawKind::DrawIndexed(draw) => (
+                self.staged
+                    .index_ranges
+                    .as_ref()
+                    .map_or(1, |ranges| ranges.len()),
+                draw.instance_count,
+            ),
+        };
+        DrawsOfAPass {
+            draws: draws as u64,
+            instances: draws as u64 * u64::from(instances_of_each),
+            picture_size: self.extent,
+        }
     }
 }
 

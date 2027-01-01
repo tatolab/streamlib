@@ -1,9 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The ray-tracing pipeline extension chain a device enables, all four or none.
-
-#![cfg(target_os = "linux")]
+//! The ray-tracing extensions a device enables: the pipeline chain, all four or
+//! none, and the inline ray queries beside it.
 
 use std::ffi::{CStr, c_char};
 
@@ -45,4 +44,21 @@ pub(super) fn enable_the_ray_tracing_pipeline_extensions_if_all_are_present(
         );
     }
     all_present
+}
+
+/// Push `VK_KHR_ray_query` onto `device_extensions` when
+/// `available_device_ext_names` offers it, and say whether it did. A device
+/// enables it only beside the ray-tracing pipeline chain, which carries the
+/// acceleration structures a query traces through.
+pub(super) fn enable_inline_ray_queries_if_present(
+    available_device_ext_names: &[&CStr],
+    device_extensions: &mut Vec<*const c_char>,
+) -> bool {
+    let ray_query_ext = c"VK_KHR_ray_query";
+    let present = available_device_ext_names.contains(&ray_query_ext);
+    if present {
+        device_extensions.push(ray_query_ext.as_ptr());
+    }
+    tracing::info!(present, "Vulkan inline ray queries (VK_KHR_ray_query)");
+    present
 }

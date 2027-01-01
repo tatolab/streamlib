@@ -9,10 +9,10 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use super::super::super::handle_lifecycle::EscalateHandleRegistry;
+use super::super::frame_program_ops::PassListRun;
 use super::super::imported_versions_leased::{
     ImportedVersionReadByOneSlot, ImportedVersionsLeasedByEachSlot,
 };
-use super::super::linux_and_macos::PassListRun;
 use super::gpu_times_an_answer_carries::carry_the_gpu_times_found_complete;
 use super::{TickAwaitingItsGpuTimes, nanoseconds_of};
 use crate::core::error::Error;

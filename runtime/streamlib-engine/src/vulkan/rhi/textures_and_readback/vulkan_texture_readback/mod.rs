@@ -22,7 +22,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use parking_lot::Mutex;
-use vma::Alloc as _;
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 use vulkanalia_vma as vma;
@@ -646,7 +645,7 @@ impl VulkanTextureReadback {
                 .build();
 
             self.vulkan_device
-                .submit_to_queue(self.queue, &[submit], vk::Fence::null())
+                .submit_to_queue_as("texture readback", self.queue, &[submit], vk::Fence::null())
                 .map_err(|e| TextureReadbackError::Submit {
                     label: self.label.clone(),
                     what: "queue submit",

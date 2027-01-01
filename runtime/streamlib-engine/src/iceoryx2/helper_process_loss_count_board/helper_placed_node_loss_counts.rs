@@ -2,17 +2,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use parking_lot::Mutex;
 use streamlib_ipc_types::{
-    HelperProcessFunctionNodeCallBreadcrumbBoardEntry, HelperProcessFunctionNodeOverrunBoardEntry,
-    HelperProcessFunctionNodeStateBoardEntry, HelperProcessStepProgressBoardEntry,
-    InboundLinkLossCountBoardSlot,
+    BlocksAndValuesOfOneNameBoardEntry, HelperProcessFunctionNodeCallBreadcrumbBoardEntry,
+    HelperProcessFunctionNodeOverrunBoardEntry, HelperProcessFunctionNodeStateBoardEntry,
+    HelperProcessStepProgressBoardEntry, InboundLinkLossCountBoardSlot,
+    RunsOfANodeBySecondBoardEntry,
 };
 
 use crate::core::error::{Error, Result};
-use crate::core::graph::node_timings_taken_at_are_still_shown;
-use crate::core::media_clock::MediaClock;
+use crate::iceoryx2::{MessagesOfALinkAtItsReaders, NumberingOfAnOutputPort};
 
 use super::{
     HelperProcessLossCountBoard, INBOUND_LINK_SLOTS_PER_LOSS_COUNT_BOARD,
@@ -101,7 +102,7 @@ impl HelperPlacedNodeLossCountWiring {
 #[derive(Default)]
 pub struct HelperPlacedNodeLossCounts {
     wiring: Mutex<HelperPlacedNodeLossCountWiring>,
-    board: Mutex<Option<HelperProcessLossCountBoard>>,
+    board: Mutex<Option<Arc<HelperProcessLossCountBoard>>>,
     counts_earlier_spawns_left: Mutex<NodeLossCountSnapshot>,
 }
 
@@ -114,7 +115,7 @@ impl std::fmt::Debug for HelperPlacedNodeLossCounts {
                 &self
                     .board
                     .lock()
-                    .as_ref()
+                    .as_deref()
                     .map(HelperProcessLossCountBoard::service_name),
             )
             .finish_non_exhaustive()
@@ -138,6 +139,10 @@ pub struct NodeLossCountSnapshot {
     /// Groups given up upstream per output port whose writer gave one up, and
     /// no other.
     pub given_up_groups_by_output_port: BTreeMap<String, u64>,
+    /// What became of the messages of each inbound link.
+    pub messages_by_inbound_link: BTreeMap<String, MessagesOfALinkAtItsReaders>,
+    /// How each output port with a channel numbers its messages.
+    pub numbering_by_output_port: BTreeMap<String, NumberingOfAnOutputPort>,
 }
 
 impl NodeLossCountSnapshot {
@@ -175,6 +180,18 @@ impl NodeLossCountSnapshot {
             &mut self.given_up_groups_by_output_port,
             &counts_to_add.given_up_groups_by_output_port,
         );
+        for (link_id, earlier) in &counts_to_add.messages_by_inbound_link {
+            self.messages_by_inbound_link
+                .entry(link_id.clone())
+                .or_default()
+                .add_earlier_readers(earlier);
+        }
+        for (output_port, earlier) in &counts_to_add.numbering_by_output_port {
+            self.numbering_by_output_port
+                .entry(output_port.clone())
+                .or_default()
+                .add_earlier_publishers(earlier);
+        }
     }
 
     /// Drop every count whose link or output port `wiring` no longer holds, so
@@ -203,6 +220,10 @@ impl NodeLossCountSnapshot {
         self.written_bags_by_output_port
             .retain(|output_port, _| output_port_is_linked(output_port));
         self.given_up_groups_by_output_port
+            .retain(|output_port, _| output_port_is_linked(output_port));
+        self.messages_by_inbound_link
+            .retain(|link_id, _| inbound_link_is_wired(link_id));
+        self.numbering_by_output_port
             .retain(|output_port, _| output_port_is_linked(output_port));
     }
 }
@@ -292,7 +313,19 @@ impl HelperPlacedNodeLossCounts {
                 .lock()
                 .add(&counts_the_earlier_board_left);
         }
-        *held_board = Some(board);
+        *held_board = Some(Arc::new(board));
+    }
+
+    /// The board the latest spawn's helper writes on; `None` before any spawn.
+    pub(crate) fn board_of_the_latest_spawn(&self) -> Option<Arc<HelperProcessLossCountBoard>> {
+        self.board.lock().clone()
+    }
+
+    /// Note on the latest spawn's board that its helper ended.
+    pub(crate) fn note_the_helper_of_the_latest_spawn_ended(&self) {
+        if let Some(board) = self.board.lock().as_deref() {
+            board.note_its_helper_ended();
+        }
     }
 
     /// Every count as it stands, each read only for the wiring it belongs to,
@@ -300,7 +333,7 @@ impl HelperPlacedNodeLossCounts {
     pub fn loss_count_snapshot(&self) -> NodeLossCountSnapshot {
         let wiring = self.wiring.lock();
         let held_board = self.board.lock();
-        let mut snapshot = Self::loss_count_snapshot_read_off(&wiring, held_board.as_ref());
+        let mut snapshot = Self::loss_count_snapshot_read_off(&wiring, held_board.as_deref());
         snapshot.add(&self.counts_earlier_spawns_left.lock());
         snapshot
     }
@@ -316,6 +349,20 @@ impl HelperPlacedNodeLossCounts {
             snapshot
                 .dropped_bags_by_inbound_link
                 .insert(assignment.link_id.clone(), this_wirings_counts.dropped_bags);
+            let messages = MessagesOfALinkAtItsReaders::of_its_only_reader(
+                this_wirings_counts.messages,
+                this_wirings_counts.dropped_bags,
+            );
+            let its_helper_ended =
+                board.is_some_and(|board| board.its_helper_ended_at_ns().is_some());
+            snapshot.messages_by_inbound_link.insert(
+                assignment.link_id.clone(),
+                if its_helper_ended {
+                    messages.with_its_reader_ended()
+                } else {
+                    messages
+                },
+            );
             snapshot.taken_bags_by_inbound_link.insert(
                 assignment.link_id.clone(),
                 this_wirings_counts
@@ -342,6 +389,34 @@ impl HelperPlacedNodeLossCounts {
             snapshot
                 .written_bags_by_output_port
                 .insert(output_port.clone(), this_channels_entry.written_bags);
+            if this_channels_entry.given_up_groups > 0 {
+                snapshot
+                    .given_up_groups_by_output_port
+                    .insert(output_port.clone(), this_channels_entry.given_up_groups);
+            }
+            let readers = board
+                .and_then(|board| board.readers_of_an_output_port(output_port))
+                .filter(|written| written.wiring_generation == port.wiring_generation)
+                .unwrap_or_default();
+            snapshot.numbering_by_output_port.insert(
+                output_port.clone(),
+                NumberingOfAnOutputPort {
+                    publisher: readers.publisher,
+                    next_number: this_channels_entry.next_number,
+                    first_number_sent_to_each_reader: readers
+                        .readers_given()
+                        .iter()
+                        .map(|reader| (reader.subscriber, reader.first_number_sent_to_it))
+                        .collect(),
+                    connected_readers: readers
+                        .readers_given()
+                        .iter()
+                        .filter(|reader| reader.is_connected != 0)
+                        .map(|reader| reader.subscriber)
+                        .collect(),
+                    first_numbers_sent_by_earlier_publishers: BTreeMap::new(),
+                },
+            );
         }
         snapshot
     }
@@ -351,32 +426,27 @@ impl HelperPlacedNodeLossCounts {
     pub fn step_progress_its_helper_wrote(&self) -> Option<HelperProcessStepProgressBoardEntry> {
         self.board
             .lock()
-            .as_ref()
+            .as_deref()
             .map(HelperProcessLossCountBoard::step_progress_entry)
     }
 
-    /// The named timings the current spawn's helper last wrote for its node,
-    /// in the order the node first reported each; empty before any spawn's
-    /// board exists, before the node reports one, and once it has stopped
-    /// reporting.
-    pub fn node_timings_its_helper_wrote(&self) -> Vec<(String, f64)> {
-        self.node_timings_its_helper_wrote_at(MediaClock::now().as_nanos() as u64)
+    /// The runs of the node in each of the last seconds, as the current spawn's helper counts them;
+    /// `None` before any spawn's board exists. Those of a spawn before it are gone with its board.
+    pub fn runs_its_helper_counted_by_second(&self) -> Option<RunsOfANodeBySecondBoardEntry> {
+        self.board
+            .lock()
+            .as_deref()
+            .map(HelperProcessLossCountBoard::runs_of_the_node_by_second)
     }
 
-    /// [`Self::node_timings_its_helper_wrote`] at `now_monotonic_ns`.
-    pub fn node_timings_its_helper_wrote_at(&self, now_monotonic_ns: u64) -> Vec<(String, f64)> {
-        let Some(entry) = self
-            .board
+    /// What the node's blocks and values of each name came to, as the current spawn's helper counts
+    /// them, in the order the node first gave each name; empty before any spawn's board exists.
+    pub(crate) fn blocks_and_values_of_each_name(&self) -> Vec<BlocksAndValuesOfOneNameBoardEntry> {
+        self.board
             .lock()
-            .as_ref()
-            .map(HelperProcessLossCountBoard::node_timings_entry)
-        else {
-            return Vec::new();
-        };
-        if !node_timings_taken_at_are_still_shown(entry.taken_at_monotonic_ns, now_monotonic_ns) {
-            return Vec::new();
-        }
-        entry.timings_written()
+            .as_deref()
+            .map(HelperProcessLossCountBoard::blocks_and_values_of_each_name)
+            .unwrap_or_default()
     }
 
     /// What the current spawn's helper last wrote on its function-node overrun
@@ -386,7 +456,7 @@ impl HelperPlacedNodeLossCounts {
     ) -> Option<HelperProcessFunctionNodeOverrunBoardEntry> {
         self.board
             .lock()
-            .as_ref()
+            .as_deref()
             .map(HelperProcessLossCountBoard::function_node_overrun_entry)
     }
 
@@ -398,7 +468,7 @@ impl HelperPlacedNodeLossCounts {
     ) -> Option<HelperProcessFunctionNodeCallBreadcrumbBoardEntry> {
         self.board
             .lock()
-            .as_ref()
+            .as_deref()
             .map(HelperProcessLossCountBoard::function_node_call_breadcrumb_entry)
     }
 

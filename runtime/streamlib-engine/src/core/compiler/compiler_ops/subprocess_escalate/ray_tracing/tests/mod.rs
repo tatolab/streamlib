@@ -6,7 +6,7 @@ use super::super::handle_lifecycle::{
     EscalateHandleRegistry, release_everything_a_torn_down_helper_held,
 };
 use super::super::kernel_shader_stage_source::SPIRV_MAGIC_LE;
-use super::linux_and_macos::prepare_ray_tracing_kernel_registration;
+use super::ray_tracing_kernel_ops::prepare_ray_tracing_kernel_registration;
 use crate::core::compiler::compiler_ops::subprocess_escalate::WhatAHelperPlacedNodeReaches;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRayTracingBindingKind, EscalateRequestRegisterAccelerationStructureBlas,

@@ -28,4 +28,17 @@ impl HostVulkanDevice {
     ) -> Result<HostVulkanTexture> {
         HostVulkanTexture::new_device_local(self, desc)
     }
+
+    /// Create an OPAQUE_FD-exportable texture whose memory a foreign device
+    /// (a helper child's Vulkan import, CUDA) can adopt whole.
+    ///
+    /// Thin wrapper over [`HostVulkanTexture::new_exported_as_an_opaque_handle`]; that
+    /// constructor's usage and format rules apply.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub fn create_texture_exported_as_an_opaque_handle(
+        self: &Arc<Self>,
+        desc: &TextureDescriptor,
+    ) -> Result<HostVulkanTexture> {
+        HostVulkanTexture::new_exported_as_an_opaque_handle(self, desc)
+    }
 }

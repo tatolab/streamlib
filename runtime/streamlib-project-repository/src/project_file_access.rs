@@ -4,14 +4,21 @@
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use crate::PROJECT_RUNTIME_DIRECTORY;
 #[cfg(feature = "history")]
 use crate::core_project_import::{CORE_PROJECT_IMPORT_FOLDER, the_core_project_link_in};
+#[cfg(feature = "history")]
+use crate::name_every_system_holds::refuse_unless_every_system_holds;
+use crate::name_every_system_holds::windows_reads_another_file_at;
 use crate::project_asset::DIRECTORIES_A_PROJECT_SCAN_SKIPS;
 #[cfg(feature = "history")]
 use crate::project_asset::PROJECT_IMPORTS_DIRECTORY;
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
+
+const WINDOWS_READS_ANOTHER_FILE: &str =
+    "Windows reads another file at that name; name the file as the project's listing spells it";
 
 /// A file's path inside its project as the file verbs name it: relative, `/`-separated, never
 /// outside the project and never into `.tatolab/`, what the runtime keeps.
@@ -51,12 +58,37 @@ impl ProjectRelativeFilePath {
                 "it holds `.`, `..` or a root, which could lead outside the project",
             ));
         }
+        if cfg!(windows) && windows_reads_another_file_at(path) {
+            return Err(refuse(WINDOWS_READS_ANOTHER_FILE));
+        }
         if path.split('/').next().is_some_and(|first_segment| {
             first_segment.eq_ignore_ascii_case(PROJECT_RUNTIME_DIRECTORY)
         }) {
             return Err(refuse("it is inside `.tatolab/`, which the runtime keeps"));
         }
         Ok(Self(path.to_owned()))
+    }
+
+    /// [`Self::parse`] for a path a new file is about to be written at, refusing one another
+    /// system could not hold. A file already at such a path keeps it.
+    #[cfg(feature = "history")]
+    pub(crate) fn parse_for_a_new_file(path: &str) -> Result<Self, ProjectRepositoryRefusal> {
+        let parsed = Self::parse(path)?;
+        parsed.refuse_a_name_some_system_cannot_hold()?;
+        Ok(parsed)
+    }
+
+    /// Refuse the path when some system a project opens on could not hold a file there.
+    #[cfg(feature = "history")]
+    pub(crate) fn refuse_a_name_some_system_cannot_hold(
+        &self,
+    ) -> Result<(), ProjectRepositoryRefusal> {
+        refuse_unless_every_system_holds(&self.0, |why| {
+            ProjectRepositoryRefusal::ProjectFilePathRefused {
+                path: self.0.clone(),
+                why,
+            }
+        })
     }
 
     /// The path as the project spells it.
@@ -77,7 +109,7 @@ impl ProjectRelativeFilePath {
     }
 
     /// Refuse the path when a folder on its way, or the file itself, is a symbolic link, which
-    /// could lead outside the project.
+    /// could lead outside the project, or, on Windows, is named by its short name (`TATOLA~1.JSO`).
     pub(crate) fn refuse_a_symbolic_link_on_the_way_under(
         &self,
         project_directory: &Path,
@@ -85,11 +117,19 @@ impl ProjectRelativeFilePath {
         let mut on_the_way = project_directory.to_path_buf();
         for segment in self.0.split('/') {
             on_the_way.push(segment);
-            if std::fs::symlink_metadata(&on_the_way).is_ok_and(|metadata| metadata.is_symlink()) {
-                return Err(ProjectRepositoryRefusal::ProjectFilePathRefused {
+            let refuse = |why: &'static str| {
+                Err(ProjectRepositoryRefusal::ProjectFilePathRefused {
                     path: self.0.clone(),
-                    why: "it passes through a symbolic link, which could lead outside the project",
-                });
+                    why,
+                })
+            };
+            if std::fs::symlink_metadata(&on_the_way).is_ok_and(|metadata| metadata.is_symlink()) {
+                return refuse(
+                    "it passes through a symbolic link, which could lead outside the project",
+                );
+            }
+            if cfg!(windows) && stands_under_another_name(&on_the_way, segment) {
+                return refuse(WINDOWS_READS_ANOTHER_FILE);
             }
         }
         Ok(())
@@ -135,6 +175,15 @@ impl ProjectRelativeFilePath {
             None => self.refuse_a_symbolic_link_on_the_way_under(project_directory),
         }
     }
+}
+
+/// Whether what stands at `path` is named otherwise than `name`, letter case aside.
+fn stands_under_another_name(path: &Path, name: &str) -> bool {
+    resolve_every_link_in(path).is_ok_and(|resolved| {
+        resolved
+            .file_name()
+            .is_some_and(|held| held.to_string_lossy().to_lowercase() != name.to_lowercase())
+    })
 }
 
 impl TryFrom<String> for ProjectRelativeFilePath {

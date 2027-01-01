@@ -15,38 +15,46 @@ use parking_lot::Mutex;
 use std::os::fd::OwnedFd;
 
 use crate::core::rhi::PixelBuffer;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use crate::core::rhi::PixelFormat;
 use crate::core::{Error, Result};
 
 use crate::core::context::surfaces_and_their_stores::surface_check_out_lease_registry::SurfaceCheckOutLeaseRegistry;
 
+#[cfg(target_os = "windows")]
+mod d3d11_textures_on_windows;
+#[cfg(target_os = "linux")]
+mod dma_buf_textures_on_linux;
 #[cfg(target_os = "macos")]
 mod mach_surface_share_client;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod registration_payloads;
 mod surface_cache;
-#[cfg(target_os = "linux")]
-mod unix_socket_surface_share_client;
-#[cfg(target_os = "linux")]
-mod unix_socket_surface_share_replies;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod surface_share_client;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod surface_share_replies;
 
 use surface_cache::SurfaceCache;
 
 /// Wire value for a DMA-BUF-flavored surface handle. The default: every
 /// surface registered before the flavor was expressible carries no
 /// `handle_type` at all.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 const SURFACE_HANDLE_TYPE_DMA_BUF: &str = "dma_buf";
 
 /// Wire value for an OPAQUE_FD-flavored surface handle — what a Vulkan-aware
 /// importer registers, including the device-export staging a helper process
 /// reaches.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 const SURFACE_HANDLE_TYPE_OPAQUE_FD: &str = "opaque_fd";
 
+/// Wire value for the NT handle of a shared Direct3D 11 texture, which a
+/// window opens.
+#[cfg(target_os = "windows")]
+const SURFACE_HANDLE_TYPE_D3D11_TEXTURE: &str = "d3d11_texture";
+
 /// The id a `check_in` answer names for the surface it registered.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn surface_id_of_check_in_answer(answer: &serde_json::Value) -> Result<String> {
     answer
         .get("surface_id")
@@ -60,7 +68,6 @@ fn surface_id_of_check_in_answer(answer: &serde_json::Value) -> Result<String> {
 /// the one that matters, because reading it as success would leave every
 /// consumer checking out the previous allocation while this one is never
 /// refilled.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn refusal_of_a_registration_answer(operation: &str, answer: &serde_json::Value) -> Result<()> {
     if let Some(error) = answer.get("error").and_then(serde_json::Value::as_str) {
         return Err(Error::Configuration(format!("{operation}: {error}")));
@@ -97,7 +104,7 @@ pub(crate) struct IOSurfaceRegistrationWithItsExtent {
 }
 
 /// A looked-up pixel buffer and what its registration says its pixels are.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) struct PixelBufferWithItsPlaneLayout {
     pub(crate) pixel_buffer: PixelBuffer,
     pub(crate) pixel_format: PixelFormat,
@@ -114,19 +121,19 @@ pub(crate) struct PixelBufferWithItsPlaneLayout {
 /// `check_in`, `check_out`, `register_texture`, …) lives here; the
 /// `SurfaceStore` handle forwards each to it.
 pub(crate) struct SurfaceStoreInner {
-    /// Unix socket connection to the surface-share service (Linux only).
-    #[cfg(target_os = "linux")]
-    connection: Mutex<Option<std::os::unix::net::UnixStream>>,
+    /// The connection to the surface-share service.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    connection: Mutex<Option<streamlib_surface_client::SurfaceShareConnection>>,
 
-    /// Mach connection to the surface-share service (macOS only).
+    /// The Mach connection to the surface-share service.
     #[cfg(target_os = "macos")]
     connection: Mutex<Option<streamlib_surface_client::SurfaceShareMachServiceConnection>>,
 
     /// Local cache of checked-out surfaces (surface_id -> pixel_buffer).
     cache: Mutex<SurfaceCache>,
 
-    /// The Unix socket path (Linux) or bootstrap service name (macOS) to
-    /// connect to.
+    /// The socket's path (Linux), the pipe's (Windows) or the bootstrap service name (macOS)
+    /// to connect to.
     service_name: String,
 
     /// Runtime ID for tracking which surfaces belong to this runtime.
@@ -183,7 +190,6 @@ impl SurfaceStoreInner {
         >,
     ) -> Arc<Self> {
         Arc::new(SurfaceStoreInner {
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             connection: Mutex::new(None),
             cache: Mutex::new(SurfaceCache::new()),
             service_name,
@@ -210,20 +216,14 @@ impl SurfaceStoreInner {
         // buffer's strong count returns to 1 — without this eviction a
         // released surface pins its pool slot for the store's lifetime.
         self.cache.lock().remove(surface_id);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
-            self.release_from_surface_share_unix(surface_id)
+            self.release_from_the_surface_share_service(surface_id);
+            Ok(())
         }
         #[cfg(target_os = "macos")]
         {
             self.release_from_surface_share_mach(surface_id)
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            let _ = surface_id;
-            Err(Error::NotSupported(
-                "SurfaceStore::release is not supported on this platform".into(),
-            ))
         }
     }
 
@@ -233,85 +233,11 @@ impl SurfaceStoreInner {
     /// Closing the connection is the release: the service treats a client's
     /// connection closing as a full release of everything it held, which is
     /// why nothing is released one id at a time here.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn disconnect(&self) -> Result<()> {
         self.cache.lock().clear();
         self.connection.lock().take();
         tracing::info!("SurfaceStore: Disconnected from the surface-share service");
         Ok(())
-    }
-
-    // =========================================================================
-    // Unsupported platform stubs
-    // =========================================================================
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub fn connect(&self) -> Result<()> {
-        Err(Error::NotSupported(
-            "SurfaceStore is not supported on this platform".into(),
-        ))
-    }
-
-    /// `Ok` rather than the refusal its siblings return: nothing was ever
-    /// connected, and a shutdown path must not fail for having nothing to do.
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub fn disconnect(&self) -> Result<()> {
-        Ok(())
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub fn check_in(&self, _pixel_buffer: &PixelBuffer) -> Result<String> {
-        Err(Error::NotSupported(
-            "SurfaceStore is not supported on this platform".into(),
-        ))
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub fn check_out(&self, _surface_id: &str) -> Result<PixelBuffer> {
-        Err(Error::NotSupported(
-            "SurfaceStore is not supported on this platform".into(),
-        ))
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub fn register_buffer(&self, _pool_id: &str, _pixel_buffer: &PixelBuffer) -> Result<()> {
-        Err(Error::NotSupported(
-            "SurfaceStore is not supported on this platform".into(),
-        ))
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub fn lookup_buffer(&self, _pool_id: &str) -> Result<PixelBuffer> {
-        Err(Error::NotSupported(
-            "SurfaceStore is not supported on this platform".into(),
-        ))
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub fn register_texture(
-        &self,
-        _surface_id: &str,
-        _texture: &crate::core::rhi::Texture,
-        _timeline: Option<&()>,
-        _current_image_layout: i32,
-    ) -> Result<()> {
-        Err(Error::NotSupported(
-            "Texture registration not supported on this platform".into(),
-        ))
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub fn lookup_texture(&self, _surface_id: &str) -> Result<(crate::core::rhi::Texture, i32)> {
-        Err(Error::NotSupported(
-            "Texture lookup not supported on this platform".into(),
-        ))
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub fn update_image_layout(&self, _surface_id: &str, _layout: i32) -> Result<()> {
-        Err(Error::NotSupported(
-            "update_image_layout not supported on this platform".into(),
-        ))
     }
 }
 
@@ -438,8 +364,7 @@ impl SurfaceStore {
         unsafe { &*(self.handle as *const SurfaceStoreInner) }
     }
 
-    /// Connect to the surface-share service (Unix
-    /// socket on Linux).
+    /// Connect to the surface-share service.
     pub fn connect(&self) -> Result<()> {
         if self.is_none() {
             return Err(Error::Configuration(
@@ -501,7 +426,7 @@ impl SurfaceStore {
 
     /// Look up a pixel buffer with the format, extent and plane layout its
     /// registration states.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn lookup_pixel_buffer_with_its_plane_layout(
         &self,
         surface_id: &str,
@@ -548,7 +473,7 @@ impl SurfaceStore {
     }
 
     /// See [`SurfaceStoreInner::check_in_with_a_pixel_plane_layout`].
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
     pub(crate) fn check_in_with_a_pixel_plane_layout(
         &self,
         pixel_buffer: &PixelBuffer,
@@ -588,6 +513,18 @@ impl SurfaceStore {
             )
     }
 
+    /// See [`SurfaceStoreInner::check_in_a_d3d11_texture_another_program_shares`].
+    #[cfg(all(test, target_os = "windows"))]
+    pub(crate) fn check_in_a_d3d11_texture_another_program_shares(
+        &self,
+        texture_handle: std::os::windows::io::OwnedHandle,
+        extent: (u32, u32),
+        format: crate::core::rhi::TextureFormat,
+    ) -> Result<String> {
+        self.host_inner()
+            .check_in_a_d3d11_texture_another_program_shares(texture_handle, extent, format)
+    }
+
     /// Release a checked-out surface by its surface_id.
     pub fn release(&self, surface_id: &str) -> Result<()> {
         if self.is_none() {
@@ -607,7 +544,7 @@ impl SurfaceStore {
     /// trait makes that constraint explicit at the type-system
     /// layer (mirrors [`crate::host_rhi::HostTextureExt`]
     /// /[`crate::host_rhi::HostPixelBufferRefExt`]).
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn host_register_texture(
         &self,
         surface_id: &str,
@@ -632,7 +569,6 @@ impl SurfaceStore {
 
     /// **Engine-only** — register a tensor storage buffer. See
     /// [`SurfaceStoreInner::register_storage_buffer`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn host_register_storage_buffer(
         &self,
         surface_id: &str,
@@ -698,7 +634,7 @@ impl SurfaceStore {
     /// [`crate::host_rhi::HostSurfaceStoreExt`] extension trait
     /// (`register_pixel_buffer_with_timeline`). Same engine-only
     /// rationale as [`Self::host_register_texture`].
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn host_register_pixel_buffer_with_timeline(
         &self,
         surface_id: &str,
@@ -720,7 +656,6 @@ impl SurfaceStore {
     }
 
     /// Look up a registered texture by surface_id.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn lookup_texture(
         &self,
         surface_id: &str,
@@ -737,7 +672,6 @@ impl SurfaceStore {
     }
 
     /// Update the published `VkImageLayout` for a registered texture.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn update_image_layout(
         &self,
         surface_id: &str,

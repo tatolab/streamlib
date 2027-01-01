@@ -14,26 +14,34 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use openusd::{gf, sdf, tf, usd, vt};
 
-use crate::gltf_scene_layer::{BLEND_SHAPE_WEIGHT_NAMESPACE, usda_of_the_gltf_scene};
+use crate::gltf_scene_layer::usda_of_the_gltf_scene;
 use crate::scene_drawing::prim_pose::{self, COMMON_OPS, OpOrder, TRANSLATE_OP};
 use crate::scene_drawing::{
-    BoundGeometry, DecodedTextures, EDITABLE_INPUTS, EditableInput, HEAD_TRANSFORM,
-    JOINT_POSE_NAMESPACE, PivotAndAxes, RESET_XFORM_STACK, SceneDrawing,
-    TRANSFORM_OPERATION_NAMESPACE, XFORM_OP_ORDER, blend_shape_weights_of, bound_preview_surface,
+    BoundGeometry, DecodedTextures, EDITABLE_INPUTS, EditableInput, PivotAndAxes,
+    RESET_XFORM_STACK, SceneDrawing, XFORM_OP_ORDER, blend_shape_weights_of, bound_preview_surface,
     drawing_of_the_stage, joint_poses_of, texture_feeding, transform_time_span, world_transform,
     world_transform_at,
 };
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{
-    ADDED_LAYER_FILE_NAME, AN_EMPTY_ADDED_LAYER, AN_EMPTY_OVERRIDE_LAYER, AN_EMPTY_SCENE,
-    AddedObject, DRIVEN_LAYER_FILE_NAME, DrivenPart, EMPTY_SCENE_FILE_NAME,
-    GLTF_SCENE_LAYER_FILE_NAME, OVERRIDE_LAYER_FILE_NAME, REPLACING_OVERRIDE_LAYER_FILE_NAME,
-    WIRED_LAYER_FILE_NAME, a_wired_layer_over_the_override_layer, defined_prim, layer_path,
-    refuse_an_unreadable_override_layer, reloaded, transposed, usda_of_the_added_objects,
-    usda_of_the_driven_parts, written_into,
+    ADDED_CAMERAS_LAYER_FILE_NAME, ADDED_LAYER_FILE_NAME, ADDED_LIGHTS_LAYER_FILE_NAME,
+    ADDED_MATERIALS_LAYER_FILE_NAME, AN_EMPTY_ADDED_LAYER, AN_EMPTY_OVERRIDE_LAYER, AN_EMPTY_SCENE,
+    AddedPrim, DRIVEN_LAYER_FILE_NAME, EMPTY_SCENE_FILE_NAME, GLTF_SCENE_LAYER_FILE_NAME,
+    LayersInMemory, OVERRIDE_LAYER_FILE_NAME, REPLACING_OVERRIDE_LAYER_FILE_NAME,
+    ReadsLayersInMemory, ReferencedFile, WIRED_LAYER_FILE_NAME,
+    a_wired_layer_over_the_override_layer, defined_prim, layer_path,
+    refuse_an_unreadable_override_layer, transposed, written_into,
 };
 
+use moved_meshes::MovedPrims;
+use played_animation::PlayedAnimations;
+
+use kept_geometry::{LayerOpinions, leaves_the_geometry_as_it_is};
+
 pub use crate::scene_drawing::prim_pose::PrimPose;
+pub use driven_value::DrivenValue;
+pub use played_animation::AnimationSpan;
+pub use sounds::{PlacedSound, Playback};
 
 /// The file kinds a Scene node opens, by extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,19 +81,24 @@ pub struct ScenePrim {
 
 /// A composed USD stage over one scene file, editable through its override layer.
 pub struct SceneStage {
-    stage: usd::Stage,
+    /// The stage, which lacks what the animations being played have moved since it was last read:
+    /// `stage` writes that into it first.
+    but_for_what_plays: usd::Stage,
     /// The override layer's identifier in the stage's layer stack.
     override_layer: String,
     /// The override layer's file, which a replaced override layer is written over.
     override_layer_file: PathBuf,
-    /// The layer each file added as an object is referenced from, by its file: a USD file
-    /// itself, and the USD layer a glTF or GLB file was read into.
-    added_gltf_layers: RefCell<std::collections::HashMap<PathBuf, PathBuf>>,
+    /// What the layers the nodes add to and drive the scene through hold.
+    layers_in_memory: LayersInMemory,
+    /// What each file added as an object is referenced from, by its file.
+    added_files: RefCell<std::collections::HashMap<PathBuf, ReferencedFile>>,
     /// Each added object's prim, file and whether it is drawn, then each driven part's, as the
     /// added and driven layers last held them.
-    added_prims: RefCell<Vec<(String, PathBuf, bool)>>,
+    added_prims: RefCell<Vec<AddedPrim>>,
     /// The prim of each added object drawn as many copies, as the added layer last held them.
     instanced_prims: RefCell<Vec<String>>,
+    /// Each material a node handed on: its prim's path, the file it is of and its name there.
+    added_materials: RefCell<Vec<(String, PathBuf, String)>>,
     /// The textures the stage's drawings have decoded, kept while it is open.
     decoded_textures: RefCell<DecodedTextures>,
     /// A number no other stage's geometry has, which a new one replaces whenever an edit or a
@@ -94,6 +107,10 @@ pub struct SceneStage {
     /// Each mesh's triangles, blend shapes and skin as its geometry at `geometry_generation`
     /// binds them.
     bound_geometry: RefCell<BoundGeometry>,
+    /// What the animations being played move.
+    played_animations: RefCell<PlayedAnimations>,
+    /// The prims that moved last, kept until an edit may have changed what they hold.
+    moved_prims: RefCell<Option<MovedPrims>>,
 }
 
 /// How many geometry generations every stage has taken, which numbers the next.
@@ -101,24 +118,6 @@ static GEOMETRY_GENERATIONS: AtomicU64 = AtomicU64::new(0);
 
 fn a_new_geometry_generation() -> u64 {
     GEOMETRY_GENERATIONS.fetch_add(1, Ordering::Relaxed)
-}
-
-/// Whether a wire on `attribute` leaves every mesh's points, blend shapes and skin as they are:
-/// a blend shape's weight, a joint's pose, a transform operation, a material input or a face
-/// anchor's head transform, which a wire drives every frame. Any other may change them.
-fn leaves_the_geometry_as_it_is(attribute: &str) -> bool {
-    [
-        BLEND_SHAPE_WEIGHT_NAMESPACE,
-        JOINT_POSE_NAMESPACE,
-        TRANSFORM_OPERATION_NAMESPACE,
-        "inputs",
-    ]
-    .iter()
-    .any(|namespace| {
-        attribute
-            .strip_prefix(namespace)
-            .is_some_and(|rest| rest.starts_with(':'))
-    }) || attribute == HEAD_TRANSFORM
 }
 
 /// What an edit sets of a prim's pose: each part it names, the others kept as they compose.
@@ -143,19 +142,6 @@ pub enum MaterialInputValue {
     Value(MaterialValue),
     /// A texture read feeds the input, from this file as its layer names it.
     Texture(String),
-}
-
-/// A value a wire drives a prim's attribute to, as the attribute composes it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum DrivenValue {
-    /// A scalar attribute: `float`, `double`, `int` or `bool`.
-    Number(f64),
-    /// A three-component attribute, such as a `color3f`, or the first element of an array of
-    /// them, such as `primvars:displayColor`.
-    Triple([f64; 3]),
-    /// A `matrix4d`, as the transform that drives it: 16 numbers row by row, multiplying a
-    /// column, so the fourth of each of the first three rows is the translation.
-    Transform([f64; 16]),
 }
 
 /// What a wire drives an attribute with.
@@ -216,7 +202,13 @@ impl SceneStage {
         )?;
         let override_layer_path = layer_path(&override_layer)?;
         refuse_an_unreadable_override_layer(override_layer_path)?;
-        for file_name in [ADDED_LAYER_FILE_NAME, DRIVEN_LAYER_FILE_NAME] {
+        for file_name in [
+            ADDED_LAYER_FILE_NAME,
+            ADDED_LIGHTS_LAYER_FILE_NAME,
+            ADDED_CAMERAS_LAYER_FILE_NAME,
+            ADDED_MATERIALS_LAYER_FILE_NAME,
+            DRIVEN_LAYER_FILE_NAME,
+        ] {
             written_into(scratch_folder, file_name, AN_EMPTY_ADDED_LAYER)?;
         }
         let wired_layer = written_into(
@@ -224,7 +216,9 @@ impl SceneStage {
             WIRED_LAYER_FILE_NAME,
             &a_wired_layer_over_the_override_layer(),
         )?;
+        let layers_in_memory = LayersInMemory::default();
         let stage = usd::Stage::builder()
+            .resolver(ReadsLayersInMemory::of(&layers_in_memory))
             .session_layer(layer_path(&wired_layer)?)
             .open(layer_path(&root_layer)?)
             .map_err(|failure| SceneRefusal::unreadable(source, failure))?;
@@ -236,15 +230,19 @@ impl SceneStage {
             .identifier()
             .to_string();
         Ok(Self {
-            stage,
+            but_for_what_plays: stage,
             override_layer,
             override_layer_file,
-            added_gltf_layers: RefCell::default(),
+            layers_in_memory,
+            added_files: RefCell::default(),
             added_prims: RefCell::default(),
             instanced_prims: RefCell::default(),
+            added_materials: RefCell::default(),
             decoded_textures: RefCell::default(),
             geometry_generation: Cell::new(a_new_geometry_generation()),
             bound_geometry: RefCell::default(),
+            played_animations: RefCell::default(),
+            moved_prims: RefCell::default(),
         })
     }
 
@@ -265,43 +263,12 @@ impl SceneStage {
         refuse_an_unreadable_override_layer(layer_path(&candidate)?)?;
         std::fs::rename(&candidate, &self.override_layer_file)
             .map_err(|failure| SceneRefusal::scratch_folder(folder, failure))?;
-        self.override_layer_handle()?
-            .reload(true)
-            .map_err(SceneRefusal::stage)?;
-        self.geometry_generation.set(a_new_geometry_generation());
-        Ok(())
-    }
-
-    /// Replace the objects nodes down the scene wire added with `objects`, each a prim under
-    /// `/Added` referencing its file, and the parts of the scene they drive with `parts`,
-    /// without reading the scene file again.
-    pub fn replace_added(
-        &self,
-        objects: &[AddedObject],
-        parts: &[DrivenPart],
-    ) -> Result<(), SceneRefusal> {
-        let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
-        let added = {
-            let mut converted = self.added_gltf_layers.borrow_mut();
-            usda_of_the_added_objects(objects, folder, &mut converted)?
-        };
-        let driven = usda_of_the_driven_parts(parts, &self.stage)?;
-        reloaded(&self.stage, folder, DRIVEN_LAYER_FILE_NAME, &driven)?;
-        reloaded(&self.stage, folder, ADDED_LAYER_FILE_NAME, &added.usda)?;
-        // An object or part moved keeps the meshes drawn and their layout; one added, let go
-        // of, given another file, hidden or shown changes them.
-        let mut drawn = added.prims;
-        drawn.extend(
-            parts
-                .iter()
-                .map(|part| (part.path.clone(), PathBuf::new(), part.visible)),
-        );
-        // Drawing an object as copies, or no longer, moves its meshes in the layout.
-        if *self.added_prims.borrow() != drawn || *self.instanced_prims.borrow() != added.instanced
-        {
+        self.forget_the_moved_prims();
+        let layer = self.override_layer_handle()?;
+        let before = LayerOpinions::of(&layer.borrow())?;
+        layer.reload(true).map_err(SceneRefusal::stage)?;
+        if !LayerOpinions::of(&layer.borrow())?.differs_in_no_geometry_from(&before) {
             self.geometry_generation.set(a_new_geometry_generation());
-            self.added_prims.replace(drawn);
-            self.instanced_prims.replace(added.instanced);
         }
         Ok(())
     }
@@ -310,19 +277,22 @@ impl SceneStage {
     /// camera. Each texture is decoded the first time a drawing reads it, and kept.
     pub fn drawing(&self) -> Result<SceneDrawing, SceneRefusal> {
         let mut drawing = drawing_of_the_stage(
-            &self.stage,
+            self.stage()?,
             &mut self.decoded_textures.borrow_mut(),
             &mut self.bound_geometry.borrow_mut(),
             self.geometry_generation.get(),
+            crate::drawing_textures::MOST_TRIANGLES,
         )?;
         drawing.instanced = self.instanced_prims.borrow().clone();
+        // Those that move are found among the meshes drawn.
+        self.forget_the_moved_prims();
         Ok(drawing)
     }
 
     /// The transform the prim at `prim_path` composes to through its parents.
     pub fn world_transform_of(&self, prim_path: &str) -> Result<gf::Mat4d, SceneRefusal> {
         let prim = self.defined_prim(prim_path)?;
-        world_transform(&self.stage, prim.path())
+        world_transform(self.stage()?, prim.path())
     }
 
     /// [`Self::world_transform_of`] at `time_code`, each transform operation's value there
@@ -334,7 +304,7 @@ impl SceneStage {
     ) -> Result<gf::Mat4d, SceneRefusal> {
         let prim = self.defined_prim(prim_path)?;
         world_transform_at(
-            &self.stage,
+            self.stage()?,
             prim.path(),
             Some(usd::TimeCode::new(time_code)),
         )
@@ -348,7 +318,7 @@ impl SceneStage {
         prim_path: &str,
     ) -> Result<Option<(f64, f64)>, SceneRefusal> {
         let prim = self.defined_prim(prim_path)?;
-        transform_time_span(&self.stage, prim.path())
+        transform_time_span(self.stage()?, prim.path())
     }
 
     /// Every prim the stage defines, parents before their children; a prim that only an `over`
@@ -399,12 +369,12 @@ impl SceneStage {
     /// children.
     fn composed_prims(&self) -> Result<Vec<usd::Prim>, SceneRefusal> {
         let mut paths = Vec::new();
-        self.stage
+        self.stage()?
             .traverse(usd::PrimPredicate::ALL, |path| paths.push(path.clone()))
             .map_err(SceneRefusal::stage)?;
         paths
             .into_iter()
-            .map(|path| self.stage.prim(path).map_err(SceneRefusal::stage))
+            .map(|path| self.stage()?.prim(path).map_err(SceneRefusal::stage))
             .collect()
     }
 
@@ -417,21 +387,6 @@ impl SceneStage {
         prim_pose::pose_of(&prim, &ops).map(Some)
     }
 
-    /// The part of the prim at `prim_path`'s pose, `translate`, `rotate` or `scale`, that its
-    /// `attribute` sets: one of USD's common transform operations its `xformOpOrder` lists.
-    /// `None` for any other attribute, or a prim with no transform of its own.
-    pub fn pose_part_set_by(
-        &self,
-        prim_path: &str,
-        attribute: &str,
-    ) -> Result<Option<&'static str>, SceneRefusal> {
-        let Some((_, ops)) = self.transformable_prim(prim_path)? else {
-            return Ok(None);
-        };
-        let listed = ops.order.iter().any(|op| op.as_str() == attribute);
-        Ok(listed.then(|| prim_pose::part_name(attribute)).flatten())
-    }
-
     /// Where the prim at `prim_path` has its own origin and axes in the stage, as an editor draws
     /// a gizmo on it, or `None` for a prim with no transform of its own or one the stage does not
     /// define, as a selection left over from another scene names.
@@ -441,7 +396,7 @@ impl SceneStage {
             Ok(None) | Err(SceneRefusal::NoSuchPrim { .. }) => return Ok(None),
             Err(refusal) => return Err(refusal),
         };
-        world_transform(&self.stage, prim.path())
+        world_transform(self.stage()?, prim.path())
             .map(PivotAndAxes::of)
             .map(Some)
     }
@@ -543,14 +498,14 @@ impl SceneStage {
         prim_path: &str,
     ) -> Result<Option<Vec<(&'static str, MaterialInputValue)>>, SceneRefusal> {
         let prim = self.defined_prim(prim_path)?;
-        let Some(surface) = bound_preview_surface(&self.stage, prim.path())? else {
+        let Some(surface) = bound_preview_surface(self.stage()?, prim.path())? else {
             return Ok(None);
         };
         Ok(Some(
             EDITABLE_INPUTS
                 .into_iter()
                 .map(|input| {
-                    let value = match (texture_feeding(&self.stage, &surface, input)?, input) {
+                    let value = match (texture_feeding(self.stage()?, &surface, input)?, input) {
                         (Some(texture), _) => MaterialInputValue::Texture(texture),
                         (None, EditableInput::Color(color)) => MaterialInputValue::Value(
                             MaterialValue::Color(color.value_on(&surface).map(f64::from)),
@@ -582,17 +537,19 @@ impl SceneStage {
         &self,
         prim_path: &str,
     ) -> Result<Vec<(String, [f64; 16])>, SceneRefusal> {
-        Ok(joint_poses_of(&self.defined_prim(prim_path)?)?
-            .into_iter()
-            .map(|(attribute, pose)| (attribute, transposed(pose.0)))
-            .collect())
+        Ok(
+            joint_poses_of(self.stage()?, &self.defined_prim(prim_path)?)?
+                .into_iter()
+                .map(|(attribute, pose)| (attribute, transposed(pose.0)))
+                .collect(),
+        )
     }
 
     /// The path of the Preview Surface shader the prim at `prim_path` is bound to, whose
     /// `inputs:` attributes its material inputs are, or `None` for a prim bound to none.
     pub fn bound_surface_of(&self, prim_path: &str) -> Result<Option<String>, SceneRefusal> {
         let prim = self.defined_prim(prim_path)?;
-        Ok(bound_preview_surface(&self.stage, prim.path())?
+        Ok(bound_preview_surface(self.stage()?, prim.path())?
             .map(|surface| surface.path().to_string()))
     }
 
@@ -630,13 +587,13 @@ impl SceneStage {
             (input, _) => return Err(misshapen(input.shape())),
         };
         let prim = self.defined_prim(prim_path)?;
-        let surface = bound_preview_surface(&self.stage, prim.path())?.ok_or_else(|| {
+        let surface = bound_preview_surface(self.stage()?, prim.path())?.ok_or_else(|| {
             SceneRefusal::NoBoundSurface {
                 path: prim_path.to_owned(),
                 input: input_name.to_owned(),
             }
         })?;
-        if let Some(texture) = texture_feeding(&self.stage, &surface, input)? {
+        if let Some(texture) = texture_feeding(self.stage()?, &surface, input)? {
             return Err(SceneRefusal::InputFedByATexture {
                 path: prim_path.to_owned(),
                 input: input_name.to_owned(),
@@ -672,10 +629,12 @@ impl SceneStage {
         attribute: &str,
         value: impl Into<WiredValue>,
     ) -> Result<(), SceneRefusal> {
-        let prim = self.defined_prim(prim_path)?;
+        // What an animation has yet to write is of no attribute a wire drives.
+        let prim = defined_prim(&self.but_for_what_plays, prim_path)?;
         if !leaves_the_geometry_as_it_is(attribute) {
             self.geometry_generation.set(a_new_geometry_generation());
         }
+        self.note_a_value_set(prim_path, attribute);
         let declared = prim
             .attribute(attribute)
             .type_name()
@@ -708,7 +667,10 @@ impl SceneStage {
                 type_name,
             });
         }
-        self.edit_into(self.stage.edit_target_session(), SceneRefusal::NoWiredLayer)?;
+        self.edit_into(
+            self.but_for_what_plays.edit_target_session(),
+            SceneRefusal::NoWiredLayer,
+        )?;
         prim.create_attribute(attribute, MATRIX)
             .map_err(SceneRefusal::authoring)?
             .set(gf::Mat4d(transposed(numbers)))
@@ -746,7 +708,10 @@ impl SceneStage {
                 .map_or(1, |elements| elements.len().max(1)),
             _ => 0,
         };
-        self.edit_into(self.stage.edit_target_session(), SceneRefusal::NoWiredLayer)?;
+        self.edit_into(
+            self.but_for_what_plays.edit_target_session(),
+            SceneRefusal::NoWiredLayer,
+        )?;
         let attribute = prim
             .create_attribute(attribute, type_name)
             .map_err(SceneRefusal::authoring)?;
@@ -756,7 +721,9 @@ impl SceneStage {
             WiredType::Float => attribute.set(as_float),
             WiredType::Double => attribute.set(value),
             WiredType::Int => attribute.set(value.round() as i32),
+            WiredType::Float2 => attribute.set(gf::Vec2f::from([as_float; 2])),
             WiredType::Float3 => attribute.set(gf::Vec3f::from([as_float; 3])),
+            WiredType::Float4 => attribute.set(gf::Vec4f::from([as_float; 4])),
             WiredType::Double3 => attribute.set(gf::Vec3d::from([value; 3])),
             WiredType::Float3Array => {
                 attribute.set(vec![gf::Vec3f::from([as_float; 3]); array_length])
@@ -780,8 +747,13 @@ impl SceneStage {
         if !leaves_the_geometry_as_it_is(attribute) {
             self.geometry_generation.set(a_new_geometry_generation());
         }
-        self.edit_into(self.stage.edit_target_session(), SceneRefusal::NoWiredLayer)?;
-        self.stage
+        // A blend shape it weighed may be weighed by something else now.
+        self.forget_the_moved_prims();
+        self.edit_into(
+            self.stage()?.edit_target_session(),
+            SceneRefusal::NoWiredLayer,
+        )?;
+        self.stage()?
             .remove_property(path)
             .map_err(SceneRefusal::authoring)?;
         Ok(())
@@ -819,6 +791,11 @@ impl SceneStage {
                 value_of::<i32>(&attribute)?.map(|value| DrivenValue::Number(value.into()))
             }
             WiredType::Float3 => value_of::<gf::Vec3f>(&attribute)?.map(triple),
+            WiredType::Float2 => value_of::<gf::Vec2f>(&attribute)?
+                .map(|vector| DrivenValue::Pair([vector.x, vector.y].map(f64::from))),
+            WiredType::Float4 => value_of::<gf::Vec4f>(&attribute)?.map(|vector| {
+                DrivenValue::Quadruple([vector.x, vector.y, vector.z, vector.w].map(f64::from))
+            }),
             WiredType::Double3 => value_of::<gf::Vec3d>(&attribute)?
                 .map(|vector| DrivenValue::Triple([vector.x, vector.y, vector.z])),
             WiredType::Float3Array => value_of::<Vec<gf::Vec3f>>(&attribute)?
@@ -839,12 +816,12 @@ impl SceneStage {
         attributes: impl Iterator<Item = &'a str>,
     ) -> Result<(), SceneRefusal> {
         let wired_layer = self
-            .stage
+            .stage()?
             .session_layer()
             .ok_or(SceneRefusal::NoWiredLayer)?;
         let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
         let driven_layer = self
-            .stage
+            .stage()?
             .layer(layer_path(&folder.join(DRIVEN_LAYER_FILE_NAME))?)
             .map_err(SceneRefusal::stage)?
             .ok_or(SceneRefusal::NoAddedLayer)?;
@@ -872,7 +849,7 @@ impl SceneStage {
 
     /// The override layer, as the stage holds it.
     fn override_layer_handle(&self) -> Result<sdf::LayerHandle, SceneRefusal> {
-        self.stage
+        self.stage()?
             .layer(&self.override_layer)
             .map_err(SceneRefusal::stage)?
             .ok_or(SceneRefusal::NoOverrideLayer)
@@ -880,8 +857,10 @@ impl SceneStage {
 
     /// Point the stage's edits at the override layer.
     fn edit_overrides(&self) -> Result<(), SceneRefusal> {
+        self.forget_the_moved_prims();
         self.edit_into(
-            self.stage.edit_target_for_local_layer(&self.override_layer),
+            self.stage()?
+                .edit_target_for_local_layer(&self.override_layer),
             SceneRefusal::NoOverrideLayer,
         )
     }
@@ -892,7 +871,7 @@ impl SceneStage {
         target: Option<usd::EditTarget>,
         missing: SceneRefusal,
     ) -> Result<(), SceneRefusal> {
-        self.stage
+        self.but_for_what_plays
             .set_edit_target(target.ok_or(missing)?)
             .map_err(SceneRefusal::authoring)
     }
@@ -909,7 +888,7 @@ impl SceneStage {
     }
 
     fn defined_prim(&self, prim_path: &str) -> Result<usd::Prim, SceneRefusal> {
-        defined_prim(&self.stage, prim_path)
+        defined_prim(self.stage()?, prim_path)
     }
 }
 
@@ -962,7 +941,9 @@ enum WiredType {
     Float,
     Double,
     Int,
+    Float2,
     Float3,
+    Float4,
     Double3,
     Float3Array,
     Double3Array,
@@ -975,6 +956,8 @@ impl WiredType {
             "float" => Self::Float,
             "double" => Self::Double,
             "int" => Self::Int,
+            "float2" => Self::Float2,
+            "float4" => Self::Float4,
             "float3" | "color3f" | "vector3f" | "point3f" | "normal3f" => Self::Float3,
             "double3" | "color3d" | "vector3d" | "point3d" | "normal3d" => Self::Double3,
             "float3[]" | "color3f[]" | "vector3f[]" | "point3f[]" | "normal3f[]" => {
@@ -996,4 +979,12 @@ where
 {
     attribute.get::<T>().map_err(SceneRefusal::stage)
 }
+mod added_by_nodes;
+mod driven_value;
+mod kept_geometry;
+mod materialx_inputs;
+mod moved_lenses;
 mod moved_meshes;
+mod moved_poses;
+mod played_animation;
+mod sounds;

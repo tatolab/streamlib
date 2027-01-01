@@ -57,7 +57,7 @@ fn validation_refusal(specialization_constants: &[ShaderSpecializationConstant])
     let bindings = [ComputeBindingSpec::storage_buffer(0)];
     validate_against_spirv(
         &descriptor_specialized(&spv, &bindings, specialization_constants),
-        &VulkanSubgroupOperationSupport::serving_every_operation_in_every_stage(),
+        &VulkanShaderCapabilitySupport::serving_every_capability_in_every_stage(),
     )
     .expect_err("the specialization must be refused")
     .to_string()
@@ -209,7 +209,7 @@ fn validated(spv: &[u8], push_constant_size: u32) -> crate::core::Result<Vec<Com
             push_constant_size,
             specialization_constants: &workgroup_size(ShaderSpecializationValue::U32(8)),
         },
-        &VulkanSubgroupOperationSupport::serving_every_operation_in_every_stage(),
+        &VulkanShaderCapabilitySupport::serving_every_capability_in_every_stage(),
     )
 }
 
@@ -279,8 +279,8 @@ fn sixty_four_bit_constants_reach_the_shader_on_a_device_serving_them() {
     assert_eq!(&written[..2], &[40, 12]);
 }
 
-/// Packs two values as 16-bit floats into one word, as the kernel preparing a
-/// model's 16-bit input tensor does.
+/// Packs two values as 16-bit floats into one word through `f32tof16`, whose
+/// shader declares Float16 and Int16.
 const PACKED_16_BIT_FLOATS_SLANG: &str = r#"
 [vk::constant_id(0)] const float LOW = 0.0;
 [vk::constant_id(1)] const float HIGH = 0.0;
@@ -293,15 +293,34 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 
 /// Fail-without-fix: leave `shaderFloat16` or `shaderInt16` out of the
 /// device's features, and the validation layer reports the shader's capability
-/// as not enabled.
+/// as not enabled. Leave out the refusal, and a device serving no 16-bit
+/// floats is handed the shader.
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
 )]
 #[test]
-fn a_shader_packing_16_bit_floats_runs_on_a_device_with_its_features_on() {
+fn a_shader_using_16_bit_floats_runs_where_the_device_serves_them_and_is_refused_elsewhere() {
     let device = vulkan_device_for_dispatch_tests();
     let spv = compiled(PACKED_16_BIT_FLOATS_SLANG, "packed-16-bit-floats");
+    let numbers = device.shader_capability_support().number_widths;
+    if !(numbers.float16 && numbers.int16) {
+        let refusal = validate_against_spirv(
+            &ComputeKernelDescriptor {
+                label: "packed-16-bit-floats",
+                spv: &spv,
+                entry_point: "main",
+                bindings: &[ComputeBindingSpec::storage_buffer(0)],
+                push_constant_size: 0,
+                specialization_constants: &[],
+            },
+            device.shader_capability_support(),
+        )
+        .expect_err("a device without 16-bit floats refuses the shader")
+        .to_string();
+        assert!(refusal.contains("16-bit"), "{refusal}");
+        return;
+    }
     let value = |constant_id, value| ShaderSpecializationConstant {
         constant_id,
         value: ShaderSpecializationValue::F32(value),

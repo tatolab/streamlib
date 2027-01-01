@@ -83,6 +83,10 @@ fn engine_log_record_as_python_mapping<'py>(
         "emitted_at_wall_clock_nanoseconds",
         record.emitted_at_wall_clock_nanoseconds,
     )?;
+    mapping.set_item(
+        "emitted_at_monotonic_nanoseconds",
+        record.emitted_at_monotonic_nanoseconds,
+    )?;
     Ok(mapping)
 }
 
@@ -115,6 +119,7 @@ mod tests {
 
     /// The kernel clock the plan names for this platform, read without going
     /// through [`MediaClock`] so the domain check cannot agree with itself.
+    #[cfg(unix)]
     fn platform_media_clock_read_directly_ns() -> u64 {
         #[cfg(target_os = "macos")]
         let clock_id = libc::CLOCK_UPTIME_RAW;
@@ -130,8 +135,22 @@ mod tests {
         timespec.tv_sec as u64 * 1_000_000_000 + timespec.tv_nsec as u64
     }
 
-    /// `CLOCK_MONOTONIC` on Linux; on macOS `CLOCK_UPTIME_RAW`, which is
-    /// `mach_absolute_time` in nanoseconds and stops across sleep.
+    #[cfg(windows)]
+    fn platform_media_clock_read_directly_ns() -> u64 {
+        use windows_sys::Win32::System::Performance::{
+            QueryPerformanceCounter, QueryPerformanceFrequency,
+        };
+        let (mut ticks, mut ticks_per_second) = (0, 0);
+        // SAFETY: both are valid stack slots, and neither call fails since Windows XP.
+        unsafe {
+            QueryPerformanceCounter(&mut ticks);
+            QueryPerformanceFrequency(&mut ticks_per_second);
+        }
+        (ticks as u128 * 1_000_000_000 / ticks_per_second as u128) as u64
+    }
+
+    /// `CLOCK_MONOTONIC` on Linux, the performance counter on Windows, and on macOS
+    /// `CLOCK_UPTIME_RAW`, which is `mach_absolute_time` in nanoseconds and stops across sleep.
     #[test]
     fn monotonic_clock_reads_the_kernel_clock_the_plan_names_for_this_platform() {
         let before = platform_media_clock_read_directly_ns();

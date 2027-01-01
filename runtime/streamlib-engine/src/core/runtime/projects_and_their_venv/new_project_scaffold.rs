@@ -12,6 +12,7 @@ use std::path::Path;
 use streamlib_project_repository::{
     PROJECT_FILE_NAME, ProjectRepositoryRefusal, SAMPLE_PROJECT_MAIN_COMP_DOCUMENT_PATH,
     SampleProjectTheRuntimeUnitCarries, THIS_RUNTIME_VERSION, TatolabProjectFile,
+    refuse_a_project_directory_with_no_room_for_its_history,
 };
 use uuid::Uuid;
 
@@ -213,11 +214,13 @@ pub(crate) fn python_distribution_name_for(directory_name: &str) -> String {
 /// Write the files `scaffold` starts from into `project_directory`, created when absent: its
 /// sample's, its comp `main` shown under the project's name, or else the starter's, its
 /// distribution named after the folder. Refused, with nothing written, when any of those files
-/// is already there.
+/// is already there or the folder's path is too long for a project.
 pub(crate) fn write_the_new_project_scaffold_into(
     project_directory: &Path,
     scaffold: &NewProjectScaffold,
 ) -> Result<()> {
+    refuse_a_project_directory_with_no_room_for_its_history(project_directory)
+        .map_err(|refusal| Error::Configuration(refusal.to_string()))?;
     match &scaffold.sample {
         Some(sample) => write_the_sample_project_into(project_directory, scaffold, sample),
         None => write_the_starter_into(project_directory, scaffold),

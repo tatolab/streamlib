@@ -5,7 +5,7 @@
 //! not take a resource.
 
 use super::resources_of_a_list::ResourceKnownAtDeclaration;
-use crate::core::rhi::{TextureFormat, TextureUsages};
+use crate::core::rhi::{SurfaceBoundKernelBindingKind, TextureFormat, TextureUsages};
 
 /// How the binding or target a resource is checked against names it: as a
 /// candidate of the selector choosing for it, or as the resource it binds.
@@ -31,22 +31,45 @@ pub(in super::super) enum WhatASelectorsPlaceTakes {
     SampledTexture,
     StorageImage,
     StorageBuffer,
+    AccelerationStructure,
     ColorTarget(TextureFormat),
     DepthTarget(Option<TextureFormat>),
 }
 
 impl WhatASelectorsPlaceTakes {
+    /// What a binding of `kind` takes.
+    pub(in super::super) fn of_a_binding(kind: SurfaceBoundKernelBindingKind) -> Self {
+        match kind {
+            SurfaceBoundKernelBindingKind::SampledTexture => Self::SampledTexture,
+            SurfaceBoundKernelBindingKind::StorageImage => Self::StorageImage,
+            SurfaceBoundKernelBindingKind::StorageBuffer => Self::StorageBuffer,
+            SurfaceBoundKernelBindingKind::AccelerationStructure => Self::AccelerationStructure,
+        }
+    }
+
     /// Why this place does not take a resource `known` to be what it is,
     /// the place named from the resource as `how_named` names it; `None`
     /// where it takes it. A storage buffer binds only a tensor storage
     /// buffer the graph holds, which neither a texture nor a pixel buffer
-    /// is, and every other place takes a texture.
+    /// is, an acceleration structure binding none of the three, and every
+    /// other place takes a texture.
     pub(super) fn why_it_does_not_take(
         self,
         known: &ResourceKnownAtDeclaration,
         how_named: HowThePlaceNamesIt,
     ) -> Option<String> {
         let relative_clause = how_named.relative_clause();
+        if matches!(self, Self::AccelerationStructure) {
+            let what_it_is = match known {
+                ResourceKnownAtDeclaration::Texture { .. } => "a texture",
+                ResourceKnownAtDeclaration::PixelBuffer { .. } => "a pixel buffer",
+                ResourceKnownAtDeclaration::StorageBuffer(_) => "a storage buffer",
+            };
+            return Some(format!(
+                "is {what_it_is}, and the acceleration structure {relative_clause} takes only a \
+                 top-level acceleration structure"
+            ));
+        }
         let takes_a_storage_buffer = matches!(self, Self::StorageBuffer);
         let (format, usage) = match known {
             ResourceKnownAtDeclaration::Texture { format, usage } => (*format, *usage),
@@ -109,6 +132,7 @@ impl WhatASelectorsPlaceTakes {
             }
             Self::SampledTexture
             | Self::StorageImage
+            | Self::AccelerationStructure
             | Self::ColorTarget(_)
             | Self::DepthTarget(_) => None,
         }
@@ -129,6 +153,7 @@ impl WhatASelectorsPlaceTakes {
             Self::SampledTexture => "sampled binding",
             Self::StorageImage => "storage image",
             Self::StorageBuffer => "storage buffer",
+            Self::AccelerationStructure => "acceleration structure",
             Self::ColorTarget(_) => "color target",
             Self::DepthTarget(_) => "depth target",
         }

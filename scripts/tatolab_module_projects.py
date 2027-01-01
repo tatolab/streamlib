@@ -6,8 +6,9 @@
 A module project is a first-party module in `packages/<directory>/` that holds a
 `tatolab-project.json`. Its archive, `modules/<distribution>-<version>.zip`, is a project an
 import copies whole into `imports/<folder>/`: the project file, the module's README and
-license files, its top-level comps, and every wheel the release built for it under `wheels/`, which its
-`pyproject.toml` declares as uv path sources, one per platform, so a project importing it
+license files, the `.python-version` a new project starts with, so opening the import's folder as
+a project of its own takes the Python the runtime carries wheels for, its top-level comps, and
+every wheel the release built for it under `wheels/`, which its `pyproject.toml` declares as uv path sources, one per platform, so a project importing it
 syncs with no Rust toolchain and no index serving the module. The catalog,
 `catalog/v1.json`, lists each archive with its SHA-256, the `@node`s and `@project`s it
 brings, read by the `tatolab.sdk` listing the runtime runs, never by parsing source here,
@@ -15,6 +16,11 @@ under `platforms` each machine a wheel of it installs on, left out when its one 
 pure, so an app can say a module brings nothing on a machine its wheels leave out, and under
 `lowest_runtime_version` the lowest `tatolab-sdk` its wheels require, which is the lowest
 runtime that can resolve it, so an app can say a module needs a newer runtime before adding it.
+`catalog/v1.json` holds the newest release's modules; each release also keeps a catalog of its
+own, `catalog/releases/<version>.json`, for the apps that run its runtime.
+
+A module names each platform it owes a wheel for in its `pyproject.toml`'s
+`[tool.tatolab.catalog]` `platforms`, of `MACHINES_OF_MODULE_PLATFORMS`.
 
 What a storefront shows before a module is added, each from what the module project declares:
 - `category`, one of `CATALOG_CATEGORIES`, from its `pyproject.toml`'s
@@ -38,8 +44,13 @@ What a storefront shows before a module is added, each from what the module proj
 
 Stdlib only, beside the uv that makes each listing's venv.
 Commands:
+  `extensions-for <workspace root> <platform>`, naming the directory of each module that
+      builds a compiled wheel for the platform
+  `leave-out-incomplete <workspace root> <wheels directory> <platform this run built for>...`,
+      removing every wheel of a module that lacks one for a platform it names
   `assemble <workspace root> <wheels directory> <release version> <output root>`
-  `write-catalog <output root> <uv> <tatolab-sdk wheel> [<catalog it replaces>]`
+  `write-catalog <output root> <uv> <tatolab-sdk wheel> [<catalog it replaces>
+      [<the release's own catalog it replaces>]]`
 """
 
 import email.parser
@@ -59,6 +70,12 @@ PROJECT_FILE_NAME = "tatolab-project.json"
 CORE_PROJECT_DIRECTORY_NAMES = ("tatolab-core-nodes",)
 # What a storefront files a module under, in the order it offers them.
 CATALOG_CATEGORIES = ("Sources", "Audio", "Effects", "Compositing & output", "Control", "I/O & codecs")
+# What a module may name a wheel for, and the machine each installs on, in PEP 508's words.
+MACHINES_OF_MODULE_PLATFORMS = {
+    "linux-x86_64": {"sys_platform": "linux", "platform_machine": "x86_64"},
+    "macos-arm64": {"sys_platform": "darwin", "platform_machine": "arm64"},
+    "windows-x86_64": {"sys_platform": "win32", "platform_machine": "AMD64"},
+}
 VIEWS_DIRECTORY_NAME = "views"
 VIEW_MANIFEST_FILE_NAME = "tatolab_view.json"
 # What a view manifest must name to read against view contract 1.0, and the devices among the
@@ -80,6 +97,8 @@ FILE_NAMES_AN_IMPORT_SKIPS = (".DS_Store",)
 PACKAGES_DIRECTORY_NAME = "packages"
 MODULES_DIRECTORY_NAME = "modules"
 CATALOG_RELATIVE_PATH = Path("catalog") / "v1.json"
+#: Where the release's own catalog is written, which is served at `catalog/releases/<version>.json`.
+CATALOG_OF_THE_RELEASE_RELATIVE_PATH = Path("catalog") / "of_this_release.json"
 CATALOG_VERSION = 1
 ARCHIVE_WHEELS_DIRECTORY_NAME = "wheels"
 COMPS_DIRECTORY_NAME = "comps"
@@ -87,6 +106,8 @@ COMP_DOCUMENT_SUFFIX = ".comp.json"
 ARCHIVE_SHA256_SIDECAR_SUFFIX = ".sha256"
 ARCHIVE_LISTING_SIDECAR_SUFFIX = ".entry.json"
 FILES_A_MODULE_PROJECT_CARRIES_BESIDE_ITS_PROJECT_FILE = ("README.md", "LICENSE", "THIRD-PARTY-NOTICES.md")
+PYTHON_VERSION_FILE_NAME = ".python-version"
+PYTHON_VERSION_A_NEW_PROJECT_STARTS_WITH = Path(__file__).resolve().parent.parent / "sdk/tatolab-sdk/scaffold_template/python-version"
 GET_TATOLAB_COM_URL = "https://get.tatolab.com"
 MODULE_SOURCE_URL_PREFIX = "https://github.com/tatolab/streamlib/tree/main/packages"
 PROJECT_NODE_TYPE_LISTING_ENTRY_MODULE = "tatolab.sdk._project_node_type_listing_entry"
@@ -128,6 +149,8 @@ def machine_of_a_wheel_platform_tag(wheel_file_name):
         return {"sys_platform": "linux", "platform_machine": "aarch64"}
     if re.fullmatch(r"macosx_\d+_\d+_arm64", platform_tag):
         return {"sys_platform": "darwin", "platform_machine": "arm64"}
+    if platform_tag == "win_amd64":
+        return {"sys_platform": "win32", "platform_machine": "AMD64"}
     raise ModuleProjectNotAssembled(f"{wheel_file_name} carries the platform tag {platform_tag}, which no module project names a machine for")
 
 
@@ -236,6 +259,53 @@ def distribution_name_of_the_module_in(module_project_directory):
     return pyproject_of_the_module_in(module_project_directory)["project"]["name"]
 
 
+def platforms_of_the_module_in(module_project_directory):
+    """The platforms the module's `[tool.tatolab.catalog]` `platforms` names, each one of `MACHINES_OF_MODULE_PLATFORMS`; refused when it names none or another."""
+    module_project_directory = Path(module_project_directory)
+    platforms = pyproject_of_the_module_in(module_project_directory).get("tool", {}).get("tatolab", {}).get("catalog", {}).get("platforms")
+    if not isinstance(platforms, list) or not platforms or not all(platform in MACHINES_OF_MODULE_PLATFORMS for platform in platforms):
+        raise ModuleProjectNotAssembled(
+            f"{module_project_directory / 'pyproject.toml'} names {json.dumps(platforms)} as its `[tool.tatolab.catalog]` platforms, "
+            f"not a list of {', '.join(MACHINES_OF_MODULE_PLATFORMS)}"
+        )
+    return platforms
+
+
+def extension_directories_for(workspace_root, platform):
+    """Each module's directory, from `workspace_root`, that builds a compiled wheel for `platform`; a pure module's one wheel installs on every platform."""
+    if platform not in MACHINES_OF_MODULE_PLATFORMS:
+        raise ModuleProjectNotAssembled(f"{platform} is not one of {', '.join(MACHINES_OF_MODULE_PLATFORMS)}")
+    return [
+        directory.relative_to(workspace_root).as_posix()
+        for directory in every_module_project_directory_in(workspace_root)
+        if (directory / "Cargo.toml").is_file() and platform in platforms_of_the_module_in(directory)
+    ]
+
+
+def platforms_the_wheels_lack(platforms, wheel_file_names):
+    """Each of `platforms` none of `wheel_file_names` installs on."""
+    machines = [machine_of_a_wheel_platform_tag(wheel_file_name) for wheel_file_name in wheel_file_names]
+    return [platform for platform in platforms if None not in machines and MACHINES_OF_MODULE_PLATFORMS[platform] not in machines]
+
+
+def leave_out_each_incomplete_module(workspace_root, wheels_directory, platforms_this_run_built_for):
+    """Remove every wheel of each module that lacks one for a platform it names and this run built for; answers the distributions left out."""
+    left_out = []
+    for module_project_directory in every_module_project_directory_in(workspace_root):
+        distribution_name = distribution_name_of_the_module_in(module_project_directory)
+        file_name_start = re.sub(r"[-.]+", "_", distribution_name).lower() + "-"
+        wheel_paths = sorted(Path(wheels_directory).glob(f"{file_name_start}*.whl"))
+        expected = [platform for platform in platforms_of_the_module_in(module_project_directory) if platform in platforms_this_run_built_for]
+        missing = platforms_the_wheels_lack(expected, [wheel_path.name for wheel_path in wheel_paths])
+        if missing:
+            print(f"::warning::{distribution_name} has no {' or '.join(missing)} wheel; it is left out of this publish")
+            left_out.append(distribution_name)
+            for wheel_path in wheel_paths:
+                print(f"leaving out {wheel_path}")
+                wheel_path.unlink()
+    return left_out
+
+
 def catalog_declaration_of_the_module_in(module_project_directory):
     """The module's `[tool.tatolab.catalog]`: its `category` and the gallery pictures it names, by path; refused when either is not one the catalog takes."""
     module_project_directory = Path(module_project_directory)
@@ -340,6 +410,13 @@ def assemble_one_module_project(module_project_directory, wheels_directory, vers
     wheel_paths = sorted(Path(wheels_directory).glob(wheel_file_name_prefix_of(distribution_name, version) + "*.whl"))
     if not wheel_paths:
         raise ModuleProjectNotAssembled(f"{distribution_name} has no wheel at {version} in {wheels_directory}")
+    machines = [machine_of_a_wheel_platform_tag(wheel_path.name) for wheel_path in wheel_paths]
+    platforms = platforms_of_the_module_in(module_project_directory)
+    platforms_named_by_none = [machine for machine in machines if machine and machine not in map(MACHINES_OF_MODULE_PLATFORMS.get, platforms)]
+    if platforms_named_by_none or (None in machines and set(platforms) != set(MACHINES_OF_MODULE_PLATFORMS)):
+        raise ModuleProjectNotAssembled(
+            f"{distribution_name}'s wheels {', '.join(wheel_path.name for wheel_path in wheel_paths)} install beyond the platforms it names, {', '.join(platforms)}"
+        )
     lowest_runtime_version = lowest_runtime_version_the_wheels_require(wheel_paths)
     project_file = json.loads((module_project_directory / PROJECT_FILE_NAME).read_text())
     for required_key in ("project", "name", "description"):
@@ -349,6 +426,7 @@ def assemble_one_module_project(module_project_directory, wheels_directory, vers
     member_bytes_by_name = {
         PROJECT_FILE_NAME: (json.dumps(project_file, indent=2, sort_keys=True) + "\n").encode(),
         "pyproject.toml": module_project_pyproject(distribution_name, version, [wheel_path.name for wheel_path in wheel_paths]).encode(),
+        PYTHON_VERSION_FILE_NAME: PYTHON_VERSION_A_NEW_PROJECT_STARTS_WITH.read_bytes(),
     }
     for carried_file_name in FILES_A_MODULE_PROJECT_CARRIES_BESIDE_ITS_PROJECT_FILE:
         carried_file = module_project_directory / carried_file_name
@@ -391,7 +469,6 @@ def assemble_one_module_project(module_project_directory, wheels_directory, vers
         "homepage_url": f"{MODULE_SOURCE_URL_PREFIX}/{module_project_directory.name}",
         "lowest_runtime_version": lowest_runtime_version,
     }
-    machines = [machine_of_a_wheel_platform_tag(wheel_path.name) for wheel_path in wheel_paths]
     if None not in machines:
         entry_without_its_members["platforms"] = machines
     if gallery_urls:
@@ -577,28 +654,69 @@ def catalog_with_these_entries(entries, catalog_it_replaces):
     }
 
 
-def write_the_catalog(output_root, uv, tatolab_sdk_wheel, catalog_it_replaces_path=None):
-    """Write `catalog/v1.json` from every archive under `output_root/modules/`; raises on one that does not describe."""
+def release_order_of(version):
+    """`version`'s numbers, which compare as its releases were made."""
+    return tuple(int(number) for number in re.findall(r"\d+", version)[:3])
+
+
+def catalog_without_later_releases_than(version, catalog):
+    """`catalog` without each entry and each earlier version of a release after `version`."""
+    def is_of_a_later_release(named):
+        return release_order_of(named.get("version", "")) > release_order_of(version)
+
+    kept = []
+    for entry in catalog.get("entries", []):
+        if is_of_a_later_release(entry):
+            continue
+        earlier_versions = [earlier for earlier in entry.get("earlier_versions", []) if not is_of_a_later_release(earlier)]
+        kept.append({**entry, "earlier_versions": earlier_versions} if earlier_versions else {key: value for key, value in entry.items() if key != "earlier_versions"})
+    return {**catalog, "entries": kept}
+
+
+def catalog_read_from(catalog_path):
+    """The catalog at `catalog_path`, or `None` where no path is given or no file is there."""
+    if catalog_path is None or not Path(catalog_path).is_file():
+        return None
+    return json.loads(Path(catalog_path).read_text())
+
+
+def write_the_catalog(output_root, uv, tatolab_sdk_wheel, catalog_it_replaces_path=None, release_catalog_it_replaces_path=None):
+    """Write `catalog/v1.json` and the release's own catalog from every archive under `output_root/modules/`; raises on one that does not describe.
+
+    A module this run did not assemble keeps its entry of the catalog each replaces. A release run
+    again replaces its own catalog, or the newest where it has none, and takes no later release's module from either.
+    """
     output_root = Path(output_root)
     entries = [
         catalog_entry_of_the_archive(archive_path, uv, tatolab_sdk_wheel)
         for archive_path in sorted((output_root / MODULES_DIRECTORY_NAME).glob("*.zip"))
     ]
-    catalog_it_replaces = None
-    if catalog_it_replaces_path is not None and Path(catalog_it_replaces_path).is_file():
-        catalog_it_replaces = json.loads(Path(catalog_it_replaces_path).read_text())
-    catalog = catalog_with_these_entries(entries, catalog_it_replaces)
+    catalog_it_replaces = catalog_read_from(catalog_it_replaces_path)
+    release_catalog_it_replaces = catalog_read_from(release_catalog_it_replaces_path) or catalog_it_replaces
+    if entries and release_catalog_it_replaces is not None:
+        release_catalog_it_replaces = catalog_without_later_releases_than(entries[0]["version"], release_catalog_it_replaces)
     catalog_path = output_root / CATALOG_RELATIVE_PATH
     catalog_path.parent.mkdir(parents=True, exist_ok=True)
-    catalog_path.write_text(json.dumps(catalog, indent=2) + "\n")
+    for path, replaced in (
+        (catalog_path, catalog_it_replaces),
+        (output_root / CATALOG_OF_THE_RELEASE_RELATIVE_PATH, release_catalog_it_replaces),
+    ):
+        path.write_text(json.dumps(catalog_with_these_entries(entries, replaced), indent=2) + "\n")
     return catalog_path
 
 
 def main(arguments):
+    if len(arguments) == 3 and arguments[0] == "extensions-for":
+        for extension_directory in extension_directories_for(Path(arguments[1]), arguments[2]):
+            print(extension_directory)
+        return 0
+    if len(arguments) >= 4 and arguments[0] == "leave-out-incomplete":
+        leave_out_each_incomplete_module(arguments[1], arguments[2], arguments[3:])
+        return 0
     if len(arguments) == 5 and arguments[0] == "assemble":
         assemble_every_module_project(*arguments[1:])
         return 0
-    if len(arguments) in (4, 5) and arguments[0] == "write-catalog":
+    if len(arguments) in (4, 5, 6) and arguments[0] == "write-catalog":
         try:
             write_the_catalog(*arguments[1:])
         except ModuleProjectNotDescribed as not_described:

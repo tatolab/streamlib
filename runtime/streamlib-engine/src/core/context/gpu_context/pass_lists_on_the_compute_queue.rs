@@ -8,7 +8,8 @@
 use super::pass_lowering::{BoundResource, LoweredPass, LoweredPassNamed};
 use super::*;
 use crate::vulkan::rhi::{
-    HostVulkanQueueSubmissionsSnapshot, RewritesHeldBackWhileSubmitting, RhiCommandRecorder,
+    HostVulkanQueueSubmissionsSnapshot, PassesToCount, RewritesHeldBackWhileSubmitting,
+    RhiCommandRecorder,
 };
 
 /// Recorders built for batches of passes and not in use by one, by the queue
@@ -33,10 +34,12 @@ impl IdlePassListRecorders {
 impl GpuContext {
     /// A pass list recorder whose submission has completed, from the pool, or
     /// a new one, timing its recording and each pass of `passes` timed on its
-    /// own on the GPU. It submits to the graphics queue.
+    /// own on the GPU, and counting the work of each where `counts_their_work`.
+    /// It submits to the graphics queue.
     pub(super) fn an_idle_pass_list_recorder_for(
         &self,
         passes: &[LoweredPassNamed],
+        counts_their_work: bool,
     ) -> Result<RhiCommandRecorder> {
         let idle = self
             .idle_pass_list_recorders
@@ -47,7 +50,11 @@ impl GpuContext {
             Some(recorder) => recorder,
             None => self.create_command_recorder("pass_list")?,
         };
-        Ok(timing_each_pass_timed_on_its_own(recorder, passes))
+        Ok(Self::measuring_each_pass_timed_on_its_own(
+            recorder,
+            passes,
+            counts_their_work,
+        ))
     }
 
     /// [`Self::an_idle_pass_list_recorder_for`] of a list submitted alone: one
@@ -56,12 +63,13 @@ impl GpuContext {
     pub(super) fn an_idle_recorder_for_a_pass_list_submitted_alone(
         &self,
         passes: &[LoweredPassNamed],
+        counts_their_work: bool,
     ) -> Result<RhiCommandRecorder> {
         let vulkan_device = &self.device.inner;
         if !vulkan_device.queues_share_the_resources_both_use()
             || !runs_on_the_compute_queue(passes)
         {
-            return self.an_idle_pass_list_recorder_for(passes);
+            return self.an_idle_pass_list_recorder_for(passes, counts_their_work);
         }
         let idle = self
             .idle_pass_list_recorders
@@ -75,10 +83,48 @@ impl GpuContext {
                 "pass_list_on_the_compute_queue",
             ) {
                 Some(recorder) => recorder?,
-                None => return self.an_idle_pass_list_recorder_for(passes),
+                None => return self.an_idle_pass_list_recorder_for(passes, counts_their_work),
             },
         };
-        Ok(timing_each_pass_timed_on_its_own(recorder, passes))
+        Ok(Self::measuring_each_pass_timed_on_its_own(
+            recorder,
+            passes,
+            counts_their_work,
+        ))
+    }
+
+    /// `recorder`, timing its recording and each pass of `passes` timed on its own
+    /// on the GPU, and counting the work of each where `counts_their_work`.
+    fn measuring_each_pass_timed_on_its_own(
+        mut recorder: RhiCommandRecorder,
+        passes: &[LoweredPassNamed],
+        counts_their_work: bool,
+    ) -> RhiCommandRecorder {
+        let timed_passes = passes
+            .iter()
+            .filter(|named| named.pass.is_timed_on_its_own())
+            .count() as u32;
+        if let Err(no_room) = recorder.time_each_recording_on_the_gpu(timed_passes) {
+            tracing::warn!(%no_room, "a list's passes past the room there is go untimed");
+        }
+        let to_count = counts_their_work.then(|| PassesToCount {
+            passes: timed_passes,
+            parts: passes
+                .iter()
+                .filter(|named| named.pass.is_timed_on_its_own())
+                .map(|named| match &named.pass {
+                    LoweredPass::Raster(raster) => raster.draw_bindings.parts_counted_apart(),
+                    _ => 1,
+                })
+                .sum(),
+        });
+        if let Err(no_room) = recorder
+            .host_inner_mut()
+            .count_the_work_of_each_pass(to_count)
+        {
+            tracing::warn!(%no_room, "a recording lacks what the passes of a list did");
+        }
+        recorder
     }
 
     /// Hand `recorder`, which submitted nothing since its last submission
@@ -105,27 +151,14 @@ impl GpuContext {
     }
 }
 
-/// `recorder`, timing its recording and each pass of `passes` timed on its own
-/// on the GPU.
-fn timing_each_pass_timed_on_its_own(
-    mut recorder: RhiCommandRecorder,
-    passes: &[LoweredPassNamed],
-) -> RhiCommandRecorder {
-    let timed_passes = passes
-        .iter()
-        .filter(|named| named.pass.is_timed_on_its_own())
-        .count();
-    if let Err(no_room) = recorder.time_each_recording_on_the_gpu(timed_passes as u32) {
-        tracing::warn!(%no_room, "a list's passes past the room there is go untimed");
-    }
-    recorder
-}
-
 /// Whether the compute queue can run `passes`: dispatches and copies alone,
-/// over images and tensors both queues share, whose uses are noted on them.
+/// over images and tensors both queues share, whose uses are noted on them. An
+/// acceleration structure belongs to the graphics queue, which built it, so a
+/// dispatch tracing rays through one runs there.
 fn runs_on_the_compute_queue(passes: &[LoweredPassNamed]) -> bool {
     passes.iter().all(|named| {
         matches!(named.pass, LoweredPass::Compute(_) | LoweredPass::Copy(_))
+            && !named.pass.traces_or_builds_a_scene()
             && named.accesses.iter().all(|access| match access.resource() {
                 BoundResource::Texture(registration) => registration
                     .texture()
@@ -136,7 +169,9 @@ fn runs_on_the_compute_queue(passes: &[LoweredPassNamed]) -> bool {
                         && buffer.may_cross_a_process()
                         && buffer.host_inner().is_shared_between_queue_families()
                 }
-                BoundResource::GeometryBuffer(_) | BoundResource::PixelBuffer(_) => false,
+                BoundResource::GeometryBuffer(_)
+                | BoundResource::PixelBuffer(_)
+                | BoundResource::AccelerationStructure(_) => false,
             })
     })
 }
@@ -164,7 +199,8 @@ pub(super) fn submissions_that_used_what_these_use(
             ),
             BoundResource::StorageBuffer(_)
             | BoundResource::GeometryBuffer(_)
-            | BoundResource::PixelBuffer(_) => None,
+            | BoundResource::PixelBuffer(_)
+            | BoundResource::AccelerationStructure(_) => None,
         })
         .fold(used_the_tensors, |all, one| all.covering_both(&one))
 }

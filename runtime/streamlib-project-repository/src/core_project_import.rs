@@ -6,7 +6,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
+use crate::directory_link::{link_a_directory, remove_a_directory_link};
 use crate::project_asset::PROJECT_IMPORTS_DIRECTORY;
 use crate::project_file::{ProjectImport, THIS_RUNTIME_VERSION, TatolabProjectFile};
 use crate::project_import_folders::is_one_folder_name;
@@ -73,7 +75,7 @@ pub fn link_the_core_project_into(
     }
     if project_file.project == core_project.project {
         if a_link_stands_there {
-            std::fs::remove_file(&link)?;
+            remove_a_directory_link(&link)?;
         }
         return Ok(false);
     }
@@ -81,12 +83,12 @@ pub fn link_the_core_project_into(
         return Ok(true);
     }
     if a_link_stands_there {
-        std::fs::remove_file(&link)?;
+        remove_a_directory_link(&link)?;
     }
     if let Some(imports_directory) = link.parent() {
         create_directory_and_its_missing_parents_at_the_process_umask(imports_directory)?;
     }
-    std::os::unix::fs::symlink(core_project_directory, &link)?;
+    link_a_directory(core_project_directory, &link)?;
     Ok(true)
 }
 
@@ -101,7 +103,7 @@ pub fn link_the_core_project_into_each_import_of(
     let mut importing_directories = vec![project_directory.to_path_buf()];
     let mut directories_read = BTreeSet::new();
     while let Some(importing_directory) = importing_directories.pop() {
-        let Ok(directory_on_disk) = importing_directory.canonicalize() else {
+        let Ok(directory_on_disk) = resolve_every_link_in(&importing_directory) else {
             continue;
         };
         if !directories_read.insert(directory_on_disk) {

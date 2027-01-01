@@ -4,30 +4,55 @@
 """The frames a Scene Render frame program's runtime test measures follow its every Preview
 Surface's MaterialX kernel being ready, never only some of them."""
 
+import json
+
+from scene_render_frame_program_probes import STEADY_PICTURE_MARKER
 from scene_render_frame_program_records import (
     FRAMES_HANDED_A_NEW_SLOT,
-    PREVIEW_SURFACES_IN_THEIR_OWN_SHADING,
-    frames_since_every_preview_surface_kernel_is_ready,
+    NEW_POOL_SLOT_REQUEST_BYTES,
+    OUTPUT_POOLS_OF_A_FRAME,
+    RANGES_IN_VIEW_REQUEST_BYTES,
+    lines_since_every_preview_surface_kernel_is_ready,
     requests_past_those_for_new_pool_slots,
+    requests_past_those_of_a_moving_camera,
+    steady_pictures_drawn_through_every_preview_surface_kernel,
     why_the_measured_frames_cannot_come,
 )
+from tatolab.scene.preview_surface_materialx import SurfaceShape
+from tatolab.scene.scene_render_surface_shaders import SurfaceKind
 
-GENERATED = "Scene Render generated the MaterialX shader of a Preview Surface reading its color in 40 ms"
+SURFACES_READING_THEIR_COLOR = SurfaceKind(
+    SurfaceShape((("diffuseColor", "rgb", True),), "UsdPreviewSurface", glass=False), see_through=False
+).named
+GENERATED = f"Scene Render generated the MaterialX shader of {SURFACES_READING_THEIR_COLOR} in 40 ms"
 READY = (
-    "Scene Render draws Preview Surfaces reading its color through their MaterialX shader, its kernel "
+    f"Scene Render draws {SURFACES_READING_THEIR_COLOR} through their MaterialX shader, its kernel "
     "ready 1200 ms after it was asked for"
 )
-A_FRAME = "Scene Render drew a frame whole_frame_ms=16.0 bytes_of_the_requests_the_engine_read_from_this_helper=1024"
+MATTE = f"Scene Render draws {SURFACES_READING_THEIR_COLOR} matte: no MaterialX"
+A_LINE = "a line saying nothing of a kernel"
 
 
-def test_no_frame_counts_until_every_generated_shader_s_kernel_is_ready():
-    assert frames_since_every_preview_surface_kernel_is_ready([A_FRAME, A_FRAME]) == [], "no shader generated yet"
-    one_of_two = [GENERATED, GENERATED, READY, A_FRAME, A_FRAME]
-    assert frames_since_every_preview_surface_kernel_is_ready(one_of_two) == [], "one kernel of two is ready"
-    both = [GENERATED, GENERATED, READY, A_FRAME, READY, A_FRAME, A_FRAME]
-    assert frames_since_every_preview_surface_kernel_is_ready(both) == [A_FRAME, A_FRAME], (
-        "the frames after the last of them"
-    )
+def test_no_kernel_is_taken_for_the_last_until_every_generated_shader_s_is_ready():
+    assert lines_since_every_preview_surface_kernel_is_ready([A_LINE, A_LINE]) is None, "no shader generated yet"
+    one_of_two = [GENERATED, GENERATED, READY, A_LINE, A_LINE]
+    assert lines_since_every_preview_surface_kernel_is_ready(one_of_two) is None, "one kernel of two is ready"
+    both = [GENERATED, GENERATED, READY, A_LINE, READY]
+    assert lines_since_every_preview_surface_kernel_is_ready(both) == []
+    assert lines_since_every_preview_surface_kernel_is_ready([*both, A_LINE]) == [A_LINE], "those after the last of them"
+
+
+def a_steady_picture(sha256: str) -> str:
+    return f"MARKER:{STEADY_PICTURE_MARKER} " + json.dumps({"sha256": sha256}) + " node_run_id=1"
+
+
+def test_a_steady_picture_drawn_matte_is_never_taken_for_one_drawn_through_the_kernels():
+    matte, drawn = a_steady_picture("matte"), a_steady_picture("drawn through its shader")
+    lines = [matte, GENERATED, matte, READY, matte]
+    assert steady_pictures_drawn_through_every_preview_surface_kernel(lines) == []
+    assert steady_pictures_drawn_through_every_preview_surface_kernel([*lines, A_LINE, drawn, drawn]) == [
+        {"sha256": "drawn through its shader"}
+    ]
 
 
 def test_new_pool_slots_are_told_apart_from_what_else_a_frame_asks():
@@ -37,9 +62,29 @@ def test_new_pool_slots_are_told_apart_from_what_else_a_frame_asks():
     assert requests_past_those_for_new_pool_slots([450133, 450133 + 22254, 450133 + 22254 + one_slot]) == [22254]
 
 
+def test_a_frame_handed_a_new_slot_of_every_output_s_pool_asks_nothing_else():
+    a_slot_of_each = OUTPUT_POOLS_OF_A_FRAME * NEW_POOL_SLOT_REQUEST_BYTES
+    assert requests_past_those_for_new_pool_slots([483026, 483026 + a_slot_of_each]) == []
+    one_more = a_slot_of_each + NEW_POOL_SLOT_REQUEST_BYTES
+    assert requests_past_those_for_new_pool_slots([483026, 483026 + one_more]) == [one_more]
+
+
 def test_a_request_every_frame_is_never_taken_for_new_pool_slots():
     every_frame = [78 * frame for frame in range(FRAMES_HANDED_A_NEW_SLOT + 2)]
     assert requests_past_those_for_new_pool_slots(every_frame) == [78] * (FRAMES_HANDED_A_NEW_SLOT + 1)
+
+
+def test_a_moving_camera_s_frame_may_write_the_ranges_of_the_meshes_come_into_view():
+    ranges = RANGES_IN_VIEW_REQUEST_BYTES[2]
+    still, both = [1000] * 20, 1000 + 2 * ranges + NEW_POOL_SLOT_REQUEST_BYTES
+    assert requests_past_those_of_a_moving_camera([*still, 1000 + ranges]) == []
+    assert requests_past_those_of_a_moving_camera([*still, both]) == [], "both buffers' ranges beside a new slot"
+    assert requests_past_those_of_a_moving_camera([*still, both, both + 22254]) == [22254]
+
+
+def test_ranges_written_every_frame_are_never_taken_for_meshes_come_into_view():
+    ranges = RANGES_IN_VIEW_REQUEST_BYTES[2]
+    assert requests_past_those_of_a_moving_camera([ranges * frame for frame in range(21)]) == [ranges] * 20
 
 
 class _ProcessExitedWith:
@@ -54,17 +99,17 @@ class _ProcessExitedWith:
 
 def test_the_wait_for_the_measured_frames_ends_once_the_runtime_has_exited():
     refusal = why_the_measured_frames_cannot_come(
-        _ProcessExitedWith(1), stderr_text=A_FRAME, recent_stderr=lambda: "the runtime's last words"
+        _ProcessExitedWith(1), stderr_text=A_LINE, recent_stderr=lambda: "the runtime's last words"
     )
     assert refusal is not None, "the wait goes on for a runtime that has exited"
     assert "exited with status 1" in refusal, refusal
     assert "the runtime's last words" in refusal, refusal
 
 
-def test_the_wait_for_the_measured_frames_ends_once_preview_surfaces_fall_back_to_scene_render_shading():
+def test_the_wait_for_the_measured_frames_ends_once_surfaces_are_drawn_matte():
     refusal = why_the_measured_frames_cannot_come(
         _ProcessExitedWith(None),
-        stderr_text=f"{PREVIEW_SURFACES_IN_THEIR_OWN_SHADING}: no MaterialX",
+        stderr_text=f"{READY}\n{MATTE}",
         recent_stderr=lambda: "the fallback line",
     )
     assert refusal is not None and "the fallback line" in refusal, refusal
@@ -73,7 +118,7 @@ def test_the_wait_for_the_measured_frames_ends_once_preview_surfaces_fall_back_t
 def test_the_wait_for_the_measured_frames_goes_on_while_the_runtime_runs_and_draws_through_materialx():
     assert (
         why_the_measured_frames_cannot_come(
-            _ProcessExitedWith(None), stderr_text=A_FRAME, recent_stderr=lambda: "unused"
+            _ProcessExitedWith(None), stderr_text=f"{READY}\n{A_LINE}", recent_stderr=lambda: "unused"
         )
         is None
     )

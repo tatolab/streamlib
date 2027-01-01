@@ -7,12 +7,13 @@ and which camera card draws from which slot.
 
 A mask comes from a model that reads the same video frame, so it arrives after that frame. A
 slot keeps its newest video frames and shows the one its newest mask was found in, so the mask
-cuts the person out where the frame shows them."""
+cuts the person out where the frame shows them. Copies placed from what a model found in a frame
+are drawn with that frame the same way, once it is their turn."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Annotated, Any, Callable, Iterable
+from typing import AbstractSet, Annotated, Any, Callable, Iterable, Sequence
 
 from tatolab.sdk import (
     Description,
@@ -23,9 +24,11 @@ from tatolab.sdk import (
     TexturePixelFormats,
 )
 
-from .scene_render_card_slots import CARD_IMAGE_SLOTS, card_binding_names, pack_card_slots
+from .copies_with_their_frames import CopiesWithTheirFrames
+from .scene_render_card_slots import CARD_IMAGE_SLOTS, MOST_CARDS_MAPPED, card_binding_names, pack_card_slots
 from .scene_render_frame_passes import CARD_LANDING_COPY
 from .scene_render_frame_program import Choice, FrameCopy, ProgramImport
+from .scene_state import ObjectCopies
 
 #: A camera card's images, as the nodes that make them write them: its video, its mask and
 #: its depth picture.
@@ -100,16 +103,20 @@ class HeldVideoFrame:
 
 
 def video_frame_its_mask_was_found_in(
-    held: "Iterable[HeldVideoFrame | None]", mask_timestamp_ns: "int | None"
+    held: "Iterable[HeldVideoFrame | None]",
+    mask_timestamp_ns: "int | None",
+    copies_found_in: "AbstractSet[int]" = frozenset(),
 ) -> Any:
     """The texture a slot shows out of the frames in `held`, oldest first, or None where it holds none: the
     frame its newest mask was found in, or where Scene Render did not read that frame, the one
-    nearest it in time, the earlier of two as near. Without a mask, the newest frame."""
+    nearest it in time, the earlier of two as near. Without a mask, the newest of those the copies
+    drawn were found in, by their stamps `copies_found_in`, or the newest frame."""
     frames = [frame for frame in held if frame is not None]
     if not frames:
         return None
     if mask_timestamp_ns is None:
-        return frames[-1].texture
+        with_copies = [frame for frame in frames if frame.timestamp_ns in copies_found_in]
+        return (with_copies or frames)[-1].texture
     return min(frames, key=lambda frame: abs(frame.timestamp_ns - mask_timestamp_ns)).texture
 
 
@@ -127,6 +134,12 @@ class CardLanding:
     copies: "list[FrameCopy]"
     enabled: "dict[str, bool]"
     imported: "dict[ProgramImport, str]"
+
+    def beside(self, other: "CardLanding") -> "CardLanding":
+        """This landing and `other`'s copies after it, in one."""
+        return CardLanding(
+            self.copies + other.copies, {**self.enabled, **other.enabled}, {**self.imported, **other.imported}
+        )
 
 
 @dataclass
@@ -215,6 +228,9 @@ class CardImages:
         self._landings: "list[list[_Landings | None]]" = [[None] * 3 for _ in range(CARD_IMAGE_SLOTS)]
         self._shown: "list[list[Any]]" = [[None] * 3 for _ in range(CARD_IMAGE_SLOTS)]
         self._newest_mask_timestamps_ns: "list[int | None]" = [None] * CARD_IMAGE_SLOTS
+        self.copies_drawn: "tuple[ObjectCopies, ...]" = ()
+        """The scene's instanced copies as this frame draws them."""
+        self._copies_with_their_frames = CopiesWithTheirFrames()
         self._frames_named = [[_FramesNamed() for _ in range(3)] for _ in range(CARD_IMAGE_SLOTS)]
         self._named_this_frame: "list[_LandingNamed]" = []
         # The card prim each slot's frames were landed for, so a slot whose element names
@@ -300,14 +316,33 @@ class CardImages:
         self._landings[slot][kind] = landings
         return landings
 
-    def land(self, gpu: Any, elements: "list[Any]") -> "list[str]":
+    def _stamps_landed(self) -> "set[int]":
+        """The stamps of the video frames landed before this frame. Which frame an import reads is
+        known only once the frame ran, so those this frame names are not among them. Nor are
+        those of a card with a mask, which shows the frame its mask was found in: copies that
+        waited for another would leave it."""
+        named = {(landing.slot, landing.index) for landing in self._named_this_frame if landing.kind == 0}
+        return {
+            frame.timestamp_ns
+            for slot, (video, _, _) in enumerate(self._landings)
+            if video is not None and self._newest_mask_timestamps_ns[slot] is None
+            for index, frame in enumerate(video.held)
+            if frame is not None and (slot, index) not in named
+        }
+
+    def land(
+        self, gpu: Any, elements: "list[Any]", copies: "Sequence[ObjectCopies]" = (), now_ns: int = 0
+    ) -> "list[str]":
         """Name each slot's newest frames as this frame's imports, each landing in the next of its
         landing textures, and forget the frames of a slot no element holds or whose element names
         another card. A frame named before and not read yet is named again where no newer one
         arrived. Returns why each frame the GPU refused a texture for was skipped; the slot
         keeps the frame before it. A frame that fails before the engine takes its
         submission puts the slots back with `undo_this_landing`, all but one now for another card,
-        whose frames before are gone."""
+        whose frames before are gone.
+
+        Of the scene's newest `copies`, those found in a frame a card holds are drawn, as
+        `copies_drawn`, when it is their turn at `now_ns`, with that card showing the frame."""
         refused: "list[str]" = []
         self.imported = {}
         self.copies = []
@@ -352,10 +387,12 @@ class CardImages:
                 landings.next_index = (landings.next_index + 1) % len(landings.textures)
                 self.imported[self.imports[slot][kind]] = frame.surface_id
                 self.copies.append((frame.surface_id, landing))
-            video = self._landings[slot][0]
+        self.copies_drawn = self._copies_with_their_frames.take_up(now_ns, copies, self._stamps_landed())
+        copies_found_in = self._copies_with_their_frames.frames_found_in()
+        for slot, (video, _, _) in enumerate(self._landings):
             if video is not None:
                 self._shown[slot][0] = video_frame_its_mask_was_found_in(
-                    video.held_oldest_first(), self._newest_mask_timestamps_ns[slot]
+                    video.held_oldest_first(), self._newest_mask_timestamps_ns[slot], copies_found_in
                 )
         return refused
 
@@ -463,6 +500,29 @@ class CardImages:
                 )
                 bound[name] = Choice(candidates, chosen)
         return bound
+
+
+def cards_not_drawn(card_paths: "list[str]", elements: "list[Any]") -> "list[str]":
+    """Why each element of `cards` that names a prim, `elements`, is drawn nowhere, where it is:
+    `card_paths` are the camera cards and backgrounds of the scene."""
+    warnings = []
+    for index, element in enumerate(elements):
+        if not element.prim:
+            # Just added, its card not named yet.
+            continue
+        if index >= CARD_IMAGE_SLOTS:
+            warnings.append(f"Scene Render draws the first {CARD_IMAGE_SLOTS} elements of `cards`, not {element.prim!r}")
+        elif element.prim not in card_paths:
+            warnings.append(
+                f"Scene Render's `cards` names {element.prim!r}, which is no camera card or "
+                "camera background of its scene"
+            )
+        elif card_paths.index(element.prim) >= MOST_CARDS_MAPPED:
+            warnings.append(
+                f"Scene Render draws the first {MOST_CARDS_MAPPED} camera cards and "
+                f"backgrounds of its scene, not {element.prim!r}"
+            )
+    return warnings
 
 
 def card_slots_of(card_paths: "list[str]", elements: "list[Any]", has_video: "Callable[[int], bool]") -> "tuple[int, int]":

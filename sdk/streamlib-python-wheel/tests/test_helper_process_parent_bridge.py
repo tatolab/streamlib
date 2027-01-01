@@ -13,6 +13,7 @@ graph.
 import gc
 import os
 import socket
+import sys
 import threading
 import time
 from typing import cast
@@ -31,6 +32,7 @@ from tatolab.runtime._node_interpreter_bootstrap import (
     ParentProcessLogSink,
     load_node_class,
 )
+from tatolab.sdk import monotonic_now_ns
 
 pytestmark = pytest.mark.usefixtures(
     "private_iceoryx2_domain_for_this_test_process",
@@ -62,6 +64,20 @@ def test_an_escalate_response_never_reaches_the_lifecycle_queue(stand_in_parent)
     assert bridge.next_lifecycle_command() == {"cmd": "teardown", "command_id": 1}
 
 
+def test_an_interrupt_from_the_parent_reaches_a_main_thread_asleep_in_a_callback(
+    stand_in_parent,
+):
+    """Windows has no signal the parent can send, so the bridge's reader raises it."""
+    bridge = ParentProcessBridge(stand_in_parent.child_end)
+    bridge.start_reading()
+    stand_in_parent.send({"cmd": "teardown"})
+    with pytest.raises(KeyboardInterrupt):
+        stand_in_parent.send({"cmd": "interrupt"})
+        time.sleep(30)
+    command = bridge.next_lifecycle_command()
+    assert command is not None and command["cmd"] == "teardown"
+
+
 def test_a_closed_channel_surfaces_as_a_command_of_none(stand_in_parent):
     bridge = ParentProcessBridge(stand_in_parent.child_end)
     bridge.start_reading()
@@ -74,7 +90,9 @@ def test_a_log_record_rides_the_escalate_log_op_to_the_parent(stand_in_parent):
     one — it travels to the parent's pipeline as a fire-and-forget escalate op."""
     bridge = ParentProcessBridge(stand_in_parent.child_end)
     sink = ParentProcessLogSink(bridge, "P-helper-test")
+    before = monotonic_now_ns()
     sink("info", "a frame arrived", {"width": 1920})
+    after = monotonic_now_ns()
 
     record = stand_in_parent.receive()
     assert record["rpc"] == "escalate_request"
@@ -85,6 +103,7 @@ def test_a_log_record_rides_the_escalate_log_op_to_the_parent(stand_in_parent):
     assert record["node_run_id"] == "P-helper-test"
     assert record["attrs"] == {"width": 1920}
     assert record["intercepted"] is False
+    assert before <= int(record["emitted_at_monotonic_ns"]) <= after
 
 
 def test_log_sequence_numbers_are_per_process_monotonic(stand_in_parent):
@@ -155,6 +174,7 @@ def test_a_record_goes_out_under_the_lock_that_numbered_it(stand_in_parent):
                     "rhi_op": None,
                     "attrs": {},
                     "emitted_at_wall_clock_nanoseconds": 1_700_000_000_000_000_000,
+                    "emitted_at_monotonic_nanoseconds": 1_000,
                 }
             )
 
@@ -434,7 +454,7 @@ def receive_answering_how_its_builds_stand(stand_in_parent, timeout_seconds: flo
             return frame
 
 
-@pytest.mark.linux_only_capability(reason="MoltenVK has no VK_KHR_ray_tracing_pipeline")
+@pytest.mark.missing_on_macos_capability(reason="MoltenVK has no VK_KHR_ray_tracing_pipeline")
 def test_teardown_is_answered_only_after_the_releases_its_hook_owed(
     stand_in_parent, monkeypatch
 ):
@@ -523,7 +543,7 @@ def test_an_interrupt_during_teardowns_wait_for_releases_still_answers_teardown(
     assert not lifecycle_thread.is_alive()
 
 
-@pytest.mark.linux_only_capability(reason="MoltenVK has no VK_KHR_ray_tracing_pipeline")
+@pytest.mark.missing_on_macos_capability(reason="MoltenVK has no VK_KHR_ray_tracing_pipeline")
 def test_a_release_a_finalizer_owes_on_the_bridge_reader_never_holds_the_reader(
     stand_in_parent, monkeypatch
 ):
@@ -621,6 +641,10 @@ def test_a_release_a_finalizer_owes_on_the_bridge_reader_never_holds_the_reader(
         gc.enable()
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="a Windows helper opens its channel by name, and inherits no descriptor",
+)
 def test_the_escalate_socket_is_not_inherited_by_anything_the_helper_starts(
     monkeypatch,
 ):
@@ -634,9 +658,9 @@ def test_the_escalate_socket_is_not_inherited_by_anything_the_helper_starts(
     os.set_inheritable(inherited_fd, True)
     monkeypatch.setenv("STREAMLIB_ESCALATE_FD", str(inherited_fd))
 
-    bridge = ParentProcessBridge.open_from_inherited_fd()
+    bridge = ParentProcessBridge.open_the_channel_the_parent_named()
     try:
         assert not os.get_inheritable(inherited_fd)
     finally:
-        bridge._socket.close()
+        bridge._parent_channel.close()
         parent_end.close()

@@ -7,7 +7,7 @@
 //! world matrix is its local matrix times its parent's.
 
 use openusd::gf::Mat4d;
-use openusd::{gf, sdf, tf, usd};
+use openusd::{gf, sdf, tf, usd, vt};
 
 use super::face_filter::{face_anchor_world, is_face_anchor};
 use super::{ancestors_and_self, number_at, triple_at, triple_of};
@@ -48,29 +48,95 @@ fn rotation_about(axis: char, degrees: f64) -> Mat4d {
     }
 }
 
-/// The matrix of the transform operation `name` on `prim` at `time`, its default value where
-/// `time` is `None`, or `None` for an operation the prim has no value for, which USD treats as
-/// the identity.
-fn operation_matrix(
-    prim: &usd::Prim,
+/// Where a transform operation's value is read from.
+trait ReadsAnOperation {
+    fn triple(&self) -> Option<[f64; 3]>;
+    fn number(&self) -> Option<f64>;
+    /// The rotation of a quaternion.
+    fn rotation(&self) -> Result<Option<Mat4d>, SceneRefusal>;
+    fn matrix(&self) -> Result<Option<Mat4d>, SceneRefusal>;
+}
+
+/// An attribute's value at a time, its default value where that is `None`.
+impl ReadsAnOperation for (usd::Attribute, Option<usd::TimeCode>) {
+    fn triple(&self) -> Option<[f64; 3]> {
+        triple_at(&self.0, self.1)
+    }
+
+    fn number(&self) -> Option<f64> {
+        number_at(&self.0, self.1)
+    }
+
+    fn rotation(&self) -> Result<Option<Mat4d>, SceneRefusal> {
+        Ok(match self.0.get_at::<gf::Quatd>(self.1) {
+            Ok(Some(double)) => Some(Mat4d::from_quat(double)),
+            _ => self
+                .0
+                .get_at::<gf::Quatf>(self.1)
+                .map_err(SceneRefusal::stage)?
+                .map(Mat4d::from_quat),
+        })
+    }
+
+    fn matrix(&self) -> Result<Option<Mat4d>, SceneRefusal> {
+        self.0.get_at(self.1).map_err(SceneRefusal::stage)
+    }
+}
+
+/// A value no attribute holds yet, of a double or float type.
+impl ReadsAnOperation for vt::Value {
+    fn triple(&self) -> Option<[f64; 3]> {
+        match self {
+            Self::Vec3d(double) => Some([double.x, double.y, double.z]),
+            Self::Vec3f(float) => Some([float.x, float.y, float.z].map(f64::from)),
+            _ => None,
+        }
+    }
+
+    fn number(&self) -> Option<f64> {
+        match self {
+            Self::Double(double) => Some(*double),
+            Self::Float(float) => Some(f64::from(*float)),
+            _ => None,
+        }
+    }
+
+    fn rotation(&self) -> Result<Option<Mat4d>, SceneRefusal> {
+        Ok(match self {
+            Self::Quatd(double) => Some(Mat4d::from_quat(*double)),
+            Self::Quatf(float) => Some(Mat4d::from_quat(*float)),
+            _ => None,
+        })
+    }
+
+    fn matrix(&self) -> Result<Option<Mat4d>, SceneRefusal> {
+        Ok(match self {
+            Self::Matrix4d(matrix) => Some(*matrix),
+            _ => None,
+        })
+    }
+}
+
+/// The matrix of the transform operation `name` whose value `read` reads, or `None` for one with no
+/// value, which USD treats as the identity.
+fn matrix_of_the_operation(
     name: &str,
-    time: Option<usd::TimeCode>,
+    read: &impl ReadsAnOperation,
 ) -> Result<Option<Mat4d>, SceneRefusal> {
-    let attribute = prim.attribute(name);
     // `xformOp:<kind>` or `xformOp:<kind>:<suffix>`.
     let kind = name
         .strip_prefix("xformOp:")
         .and_then(|rest| rest.split(':').next())
         .unwrap_or_default();
     Ok(match kind {
-        "translate" => triple_at(&attribute, time).map(Mat4d::translation),
-        "scale" => triple_at(&attribute, time).map(Mat4d::scale),
+        "translate" => read.triple().map(Mat4d::translation),
+        "scale" => read.triple().map(Mat4d::scale),
         "rotateX" | "rotateY" | "rotateZ" => {
             let axis = kind.chars().last().unwrap_or('Z');
-            number_at(&attribute, time).map(|degrees| rotation_about(axis, degrees))
+            read.number().map(|degrees| rotation_about(axis, degrees))
         }
         "rotateXYZ" | "rotateXZY" | "rotateYXZ" | "rotateYZX" | "rotateZXY" | "rotateZYX" => {
-            triple_at(&attribute, time).map(|[x, y, z]| {
+            read.triple().map(|[x, y, z]| {
                 // The letters name the order the rotations apply in, the first applying first.
                 kind["rotate".len()..]
                     .chars()
@@ -84,16 +150,66 @@ fn operation_matrix(
                     })
             })
         }
-        "orient" => match attribute.get_at::<gf::Quatd>(time) {
-            Ok(Some(double)) => Some(Mat4d::from_quat(double)),
-            _ => attribute
-                .get_at::<gf::Quatf>(time)
-                .map_err(SceneRefusal::stage)?
-                .map(Mat4d::from_quat),
-        },
-        "transform" => attribute.get_at(time).map_err(SceneRefusal::stage)?,
+        "orient" => read.rotation()?,
+        "transform" => read.matrix()?,
         _ => None,
     })
+}
+
+/// The matrix the transform operation `name` has with the value `value`, or `None` where the value is
+/// of another type than its attribute is read as.
+pub(crate) fn matrix_with_the_value(
+    name: &str,
+    value: &vt::Value,
+) -> Result<Option<Mat4d>, SceneRefusal> {
+    matrix_of_the_operation(name, value)
+}
+
+/// One entry of an `xformOpOrder`.
+pub(crate) enum OrderEntry<'a> {
+    /// It drops every parent's transform and what is listed before it.
+    Resets,
+    /// The operation of this name, applied inverted where `inverted` says.
+    Operation { name: &'a str, inverted: bool },
+}
+
+impl<'a> OrderEntry<'a> {
+    pub(crate) fn of(entry: &'a tf::Token) -> Self {
+        let entry = entry.as_str();
+        if entry == RESET_XFORM_STACK {
+            return Self::Resets;
+        }
+        match entry.strip_prefix(INVERTED_OPERATION) {
+            Some(name) => Self::Operation {
+                name,
+                inverted: true,
+            },
+            None => Self::Operation {
+                name: entry,
+                inverted: false,
+            },
+        }
+    }
+}
+
+/// `matrix`, an operation's, as it applies: inverted where `inverted` says.
+pub(crate) fn as_it_applies(matrix: Mat4d, inverted: bool) -> Mat4d {
+    if inverted {
+        matrix.inverse_above(0.0).unwrap_or(Mat4d::IDENTITY)
+    } else {
+        matrix
+    }
+}
+
+/// The matrix of the transform operation `name` on `prim` at `time`, its default value where
+/// `time` is `None`, or `None` for an operation the prim has no value for, which USD treats as
+/// the identity.
+pub(crate) fn operation_matrix(
+    prim: &usd::Prim,
+    name: &str,
+    time: Option<usd::TimeCode>,
+) -> Result<Option<Mat4d>, SceneRefusal> {
+    matrix_of_the_operation(name, &(prim.attribute(name), time))
 }
 
 /// `prim`'s `xformOpOrder`, empty where it lists none.
@@ -116,7 +232,7 @@ fn local_transform(
 
 /// `prim`'s own transform at `time` from the operations `order` lists, and whether it drops its
 /// parents' transforms. `time` is `None` for its default values.
-fn local_transform_in_order(
+pub(crate) fn local_transform_in_order(
     prim: &usd::Prim,
     order: &[tf::Token],
     time: Option<usd::TimeCode>,
@@ -125,25 +241,18 @@ fn local_transform_in_order(
     let mut local = Mat4d::IDENTITY;
     // The last listed applies to a point first, so each operation goes on the left of those
     // listed before it.
-    for entry in order.iter().map(tf::Token::as_str) {
-        if entry == RESET_XFORM_STACK {
-            resets = true;
-            local = Mat4d::IDENTITY;
-            continue;
+    for entry in order.iter().map(OrderEntry::of) {
+        match entry {
+            OrderEntry::Resets => {
+                resets = true;
+                local = Mat4d::IDENTITY;
+            }
+            OrderEntry::Operation { name, inverted } => {
+                if let Some(matrix) = operation_matrix(prim, name, time)? {
+                    local = as_it_applies(matrix, inverted) * local;
+                }
+            }
         }
-        let (name, invert) = match entry.strip_prefix(INVERTED_OPERATION) {
-            Some(name) => (name, true),
-            None => (entry, false),
-        };
-        let Some(matrix) = operation_matrix(prim, name, time)? else {
-            continue;
-        };
-        let matrix = if invert {
-            matrix.inverse().unwrap_or(Mat4d::IDENTITY)
-        } else {
-            matrix
-        };
-        local = matrix * local;
     }
     Ok((local, resets))
 }

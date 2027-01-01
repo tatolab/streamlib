@@ -5,18 +5,19 @@
 one-channel texture.
 
 The frame stays on the GPU throughout: `ModelInputTensorKernel` writes the model's input
-tensor from it, torch runs the model on that tensor, and the depth is written into the output
-texture through its device-tensor view.
+tensor from it, the model runs on that tensor, in PyTorch until its compiled form is ready, and
+the depth is written into the output texture through its device-tensor view.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
-from typing import Annotated, Any, Literal
+from functools import partial
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from tatolab.sdk import (
     ColorInfo,
+    CompiledModel,
     Description,
     Input,
     InputPin,
@@ -31,13 +32,14 @@ from tatolab.sdk import (
     Texture,
     TexturePixelFormats,
     TextureToWrite,
+    compiled_model,
     computed,
     log,
     node,
+    performance,
 )
 
-from .each_inference_recorded import RECORD_EACH_INFERENCE_DESCRIPTION, each_inference_recorded
-from .inference_paced_around_the_render import InferencePacedAroundTheRender
+from .gpu_a_model_runs_on import gpu_a_model_runs_on
 from .depth_estimation_values import (
     DEPTH_ANYTHING_IMAGE_MEAN,
     DEPTH_ANYTHING_IMAGE_STD,
@@ -48,6 +50,9 @@ from .depth_estimation_values import (
     within_the_frame,
 )
 
+if TYPE_CHECKING:
+    from .depth_anything_network import DepthAnythingNetwork
+
 __all__ = ["EstimateDepth"]
 
 #: The frame format the model input kernel reads; the engine converts a frame in any other.
@@ -56,40 +61,30 @@ VIDEO_TEXTURE_FORMAT = "rgba8_unorm"
 DEPTH_TEXTURE_FORMAT = "r32_float"
 
 
-@dataclass(frozen=True)
-class LoadedDepthModel:
-    """One Depth Anything checkpoint loaded onto the accelerator torch drives."""
-
-    model: Any
-    device: Any
-
-
-def loaded_depth_model(size: DepthModelSize) -> LoadedDepthModel:
+def loaded_depth_model(size: DepthModelSize) -> DepthAnythingNetwork:
     """The checkpoint behind `size`, at its pinned revision, on the accelerator a frame's DLPack
     capsule imports onto, in half precision."""
-    import torch
-    from transformers import AutoModelForDepthEstimation
-
-    device = torch.accelerator.current_accelerator(check_available=True)
-    if device is None:
-        raise RuntimeError(
-            "torch sees no usable GPU, and Estimate depth reads the frame where the engine "
-            "left it, on the GPU"
-        )
     depth_checkpoint = DEPTH_MODEL_BY_SIZE[size]
-    model = AutoModelForDepthEstimation.from_pretrained(
-        depth_checkpoint.repository,
-        revision=depth_checkpoint.revision,
-        dtype=torch.float16,
-    )
-    model.to(device).eval()
+    with performance.timed_block(f"load: Depth Anything {size}"):
+        import torch
+        from transformers import AutoModelForDepthEstimation
+
+        from .depth_anything_network import DepthAnythingNetwork
+
+        device = gpu_a_model_runs_on("Estimate depth")
+        model = AutoModelForDepthEstimation.from_pretrained(
+            depth_checkpoint.repository,
+            revision=depth_checkpoint.revision,
+            dtype=torch.float16,
+        )
+        network = DepthAnythingNetwork(model).to(device).eval()
     log.info(
         "depth model ready",
         repository=depth_checkpoint.repository,
         license=depth_checkpoint.license,
         device=str(device),
     )
-    return LoadedDepthModel(model=model, device=device)
+    return network
 
 
 def model_input_kernel_of_side(
@@ -115,6 +110,11 @@ def model_input_kernel_of_side(
     category="Effects/AI",
     description="Estimate how near each pixel of each frame is with Depth Anything, as a "
     "one-channel depth texture.",
+    removed_inputs={
+        "record_each_inference": (
+            "Record the project's performance instead: a recording holds every inference."
+        )
+    },
 )
 @node(execution="reactive")
 def EstimateDepth(
@@ -151,13 +151,6 @@ def EstimateDepth(
             Label("Input size"),
         ]
     ] = Input(518),
-    record_each_inference: Input[
-        Annotated[
-            bool,
-            Description(RECORD_EACH_INFERENCE_DESCRIPTION),
-            Label("Record each inference"),
-        ]
-    ] = Input(False),
     depth: OutputPin[
         Annotated[
             Texture,
@@ -171,10 +164,26 @@ def EstimateDepth(
     ],
     ctx: RuntimeContextFullAccess,
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """Hands on one depth texture for each frame it reads, each inference paced around the
-    project's renders, a frame skipped while they run behind. Changing Size loads the new model
-    off the frame thread, and frames keep the last model until it is ready."""
-    loaded_model = computed(lambda: loaded_depth_model(size.get()))
+    """Hands on one depth texture for each frame it reads. Changing Size loads the new model off
+    the frame thread, and frames keep the last model until it is ready."""
+    loaded_network = computed(lambda: loaded_depth_model(size.get()))
+
+    def depth_network_for_the_input_size() -> CompiledModel:
+        import torch
+
+        side = model_input_side(model_input_size.get())
+        network = loaded_network.get()
+        weight = next(network.parameters())
+        return compiled_model(
+            ctx,
+            network,
+            (torch.zeros((1, 3, side, side), dtype=weight.dtype, device=weight.device),),
+            name=f"Depth Anything {size.get()} at {side} x {side}",
+            name_in_recordings=f"Depth Anything {size.get()}",
+            made_by=partial(loaded_depth_model, size.get()),
+        )
+
+    depth_network = computed(depth_network_for_the_input_size)
     depth_textures = NodeOutputTextureRing(
         DEPTH_TEXTURE_FORMAT, ["storage_binding", "texture_binding"]
     )
@@ -191,36 +200,26 @@ def EstimateDepth(
         return model_input_kernel_by_side[side]
 
     model_input_kernel = computed(model_input_kernel_for_the_input_size)
-    inferences = InferencePacedAroundTheRender("estimate depth")
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
         frame = video.read()
         if frame is None:
             return
-        if not inferences.wait_for_the_turn_of_an_inference(
-            frame_ctx, record_each_inference.get()
-        ):
-            return
-        with each_inference_recorded("estimate depth", record_each_inference.get()):
-            estimate_and_hand_on_depth(frame_ctx, frame)
+        estimate_and_hand_on_depth(frame_ctx, frame)
 
+    @performance.timed_block("estimate depth")
     def estimate_and_hand_on_depth(frame_ctx: RuntimeContextLimitedAccess, frame: Any) -> None:
         import torch
         import torch.nn.functional as functional
 
-        depth_model_now = loaded_model.get()
         gpu = frame_ctx.gpu_limited_access
         with gpu.resolve_surface(frame.surface_id) as frame_surface:
             model_input = model_input_kernel.get().apply_to_surface(gpu, frame_surface)
         with torch.inference_mode():
             with model_input.tensor_surface as model_input_surface:
-                pixel_values = torch.from_dlpack(model_input_surface).to(
-                    depth_model_now.device
-                )
+                pixel_values = torch.from_dlpack(model_input_surface)
                 # Depth Anything answers relative inverse depth: larger is nearer.
-                inverse_depth = depth_model_now.model(
-                    pixel_values=pixel_values
-                ).predicted_depth[0]
+                inverse_depth = depth_network.get()(pixel_values)[0]
             framed_inverse_depth = within_the_frame(inverse_depth, model_input.geometry)
             inverse_depth_at_frame_size = functional.interpolate(
                 framed_inverse_depth[None, None].float(),

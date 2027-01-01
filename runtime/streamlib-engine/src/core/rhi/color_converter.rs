@@ -16,9 +16,7 @@ use crate::core::color::{
 };
 use crate::core::rhi::PixelFormat;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::Result;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::rhi::Texture;
 
 /// Push-constants struct matching the converter shader's
@@ -314,18 +312,13 @@ pub fn pixel_format_color_kind(format: PixelFormat) -> ColorSpaceKind {
 /// Rich data backing a [`RhiColorConverter`], reached through the
 /// converter's opaque handle.
 pub struct RhiColorConverterInner {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) inner: crate::vulkan::rhi::VulkanColorConverter,
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    _marker: std::marker::PhantomData<()>,
 }
 
 impl RhiColorConverterInner {
     /// Convert a buffer source (a [`crate::core::rhi::Buffer`] or a
     /// [`crate::core::rhi::PixelBuffer`]) into
     /// an RGBA storage image.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn convert_buffer_to_image(
         &self,
         src: &(impl crate::vulkan::rhi::VulkanBufferLike + ?Sized),
@@ -340,7 +333,6 @@ impl RhiColorConverterInner {
     /// Bind a sampled RGBA or BGRA source and an RGBA storage-image
     /// destination on the image→image kernel and return it for
     /// recorder-driven dispatch.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn prepare_image_to_image_storage(
         &self,
         src: &Texture,
@@ -351,14 +343,12 @@ impl RhiColorConverterInner {
 
     /// Build the image→image kernel's pipeline now, so no later
     /// [`Self::prepare_image_to_image_storage`] builds one.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn build_the_image_to_image_kernel(&self) -> Result<()> {
         self.inner.build_the_image_to_image_kernel()
     }
 
     /// Bind source / destination / push-constants on the buffer→image
     /// kernel and return it for recorder-driven dispatch.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn prepare_buffer_to_image(
         &self,
         src: &(impl crate::vulkan::rhi::VulkanBufferLike + ?Sized),
@@ -374,7 +364,6 @@ impl RhiColorConverterInner {
     /// Bind an RGBA texture source, a YUYV storage-buffer destination and
     /// the encoding push-constants on the image→buffer kernel, and return
     /// it for recorder-driven dispatch.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn prepare_image_to_yuyv_buffer(
         &self,
         src: &Texture,
@@ -388,7 +377,6 @@ impl RhiColorConverterInner {
 
     /// [`crate::core::rhi::PixelBuffer`]-shape destination variant of
     /// [`Self::prepare_image_to_yuyv_buffer`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn prepare_image_to_yuyv_pixel_buffer(
         &self,
         src: &Texture,
@@ -403,7 +391,6 @@ impl RhiColorConverterInner {
     /// Bind an RGBA texture source, an NV12 storage-buffer destination laid
     /// out as `dst_layout` describes, and the encoding push-constants on the
     /// image→NV12 kernel, and return it for recorder-driven dispatch.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn prepare_image_to_nv12_buffer(
         &self,
         src: &Texture,
@@ -417,26 +404,12 @@ impl RhiColorConverterInner {
 
     /// Source pixel format this converter accepts.
     pub fn src_format(&self) -> PixelFormat {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            self.inner.src_format()
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            PixelFormat::Unknown
-        }
+        self.inner.src_format()
     }
 
     /// Destination pixel format this converter produces.
     pub fn dst_format(&self) -> PixelFormat {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            self.inner.dst_format()
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            PixelFormat::Unknown
-        }
+        self.inner.dst_format()
     }
 }
 
@@ -498,7 +471,6 @@ impl RhiColorConverter {
     /// an RGBA storage image. Mode-routed: host-mode dispatches through
     /// `host_inner`; cdylib-mode dispatches through the per-type methods
     /// vtable (Phase E sub-lift v2).
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn convert_buffer_to_image(
         &self,
         src: &(impl crate::vulkan::rhi::VulkanBufferLike + ?Sized),
@@ -513,7 +485,6 @@ impl RhiColorConverter {
     /// Bind a sampled RGBA or BGRA source and an RGBA storage-image
     /// destination on the image→image kernel and return it for
     /// recorder-driven dispatch.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn prepare_image_to_image_storage(
         &self,
         src: &Texture,
@@ -524,14 +495,12 @@ impl RhiColorConverter {
 
     /// Build the image→image kernel's pipeline now, under full access, so no
     /// later [`Self::prepare_image_to_image_storage`] builds one on a hot path.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn build_the_image_to_image_kernel(&self) -> Result<()> {
         self.host_inner().build_the_image_to_image_kernel()
     }
 
     /// Bind source / destination / push-constants on the buffer→image
     /// kernel and return it for recorder-driven dispatch.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn prepare_buffer_to_image(
         &self,
         src: &(impl crate::vulkan::rhi::VulkanBufferLike + ?Sized),
@@ -551,7 +520,6 @@ impl RhiColorConverter {
     /// and return the kernel for recorder-driven dispatch. Dispatch it
     /// over `⌈width/2 / 16⌉ × ⌈height / 16⌉` groups — one thread per
     /// macropixel.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn prepare_image_to_yuyv_buffer(
         &self,
         src: &Texture,
@@ -566,7 +534,6 @@ impl RhiColorConverter {
     /// [`crate::core::rhi::PixelBuffer`]-shape destination variant of
     /// [`Self::prepare_image_to_yuyv_buffer`]: a `yuyv` pixel buffer the CPU
     /// reads the converted picture from.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn prepare_image_to_yuyv_pixel_buffer(
         &self,
         src: &Texture,
@@ -580,7 +547,6 @@ impl RhiColorConverter {
 
     /// The `(group_x, group_y)` a `width` × `height` dispatch of the kernel
     /// [`Self::prepare_image_to_nv12_buffer`] returns covers the frame with.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn image_to_nv12_buffer_dispatch_group_counts(width: u32, height: u32) -> (u32, u32) {
         crate::vulkan::rhi::image_to_nv12_buffer_dispatch_group_counts(width, height)
     }
@@ -592,7 +558,6 @@ impl RhiColorConverter {
     /// luma row holding the width rounded up to 4 — and the encoding
     /// push-constants. Dispatch it over
     /// [`Self::image_to_nv12_buffer_dispatch_group_counts`] groups.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn prepare_image_to_nv12_buffer(
         &self,
         src: &Texture,

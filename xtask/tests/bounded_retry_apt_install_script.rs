@@ -6,6 +6,8 @@
 //! no root, no apt and no network, and prove the timeout path actually fires
 //! rather than a green run that happened to get a fast mirror.
 
+#![cfg(unix)]
+
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};

@@ -21,7 +21,7 @@ use super::node_interpreter_shutdown_ladder::{
 };
 use super::subprocess_bridge::{
     ENGINE_BUILD_ID, ENGINE_BUILD_ID_ENVIRONMENT_VARIABLE, HelperProcessShutdownCommand,
-    LifecycleReplyNotReceived, ShutdownCommandsSent, SubprocessBridge,
+    KernelBuildsLeftRunning, LifecycleReplyNotReceived, ShutdownCommandsSent, SubprocessBridge,
     ThreadsOfTornDownSubprocessBridges, spawn_fd_line_reader,
 };
 use super::subprocess_escalate::{FrameProgramEpochsOfOneNode, WhatAHelperPlacedNodeReaches};
@@ -45,6 +45,9 @@ pub(crate) const NODE_INTERPRETER_ENTRYPOINT_ENVIRONMENT_VARIABLE: &str = "STREA
 pub const NODE_INTERPRETER_NODE_RUN_ID_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_NODE_RUN_ID";
 
 pub const NODE_INTERPRETER_NODE_NAME_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_NODE_NAME";
+
+/// The environment variable carrying the hosted node's UUID, the one its project's graph keeps.
+pub const NODE_INTERPRETER_NODE_UUID_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_NODE_UUID";
 
 /// The environment variable carrying the id of the open project the
 /// hosted node runs in.
@@ -116,17 +119,28 @@ pub(crate) fn node_interpreter_python_path(
     lend_directory: &Path,
     project_directory: &Path,
 ) -> Result<OsString> {
-    std::env::join_paths([lend_directory, project_directory]).map_err(|_| {
-        let directory_holding_the_separator = [lend_directory, project_directory]
+    let path_list_separator = if cfg!(windows) { ";" } else { ":" };
+    // `join_paths` puts such a directory in quotes on Windows, which Python does not take off.
+    let directory_holding_the_separator =
+        [lend_directory, project_directory]
             .into_iter()
-            .find(|directory| std::env::join_paths([directory]).is_err())
-            .unwrap_or(project_directory);
-        Error::Configuration(format!(
+            .find(|directory| {
+                directory
+                    .as_os_str()
+                    .as_encoded_bytes()
+                    .contains(&path_list_separator.as_bytes()[0])
+            });
+    if let Some(directory) = directory_holding_the_separator {
+        return Err(Error::Configuration(format!(
             "`{}` cannot be on a project interpreter's PYTHONPATH: its path holds the \
              path-list separator, which would split it into other directories",
-            directory_holding_the_separator.display()
-        ))
-    })
+            directory.display()
+        )));
+    }
+    let mut python_path = lend_directory.as_os_str().to_os_string();
+    python_path.push(path_list_separator);
+    python_path.push(project_directory);
+    Ok(python_path)
 }
 
 pub(crate) fn project_interpreter_command_in_its_project_directory(
@@ -141,10 +155,17 @@ pub(crate) fn project_interpreter_command_in_its_project_directory(
         &mut command,
         std::env::vars_os().map(|(variable_name, _)| variable_name),
     );
-    command.env("PYTHONPATH", python_path);
+    command
+        .args(PYTHON_READS_AND_WRITES_UTF_8)
+        .env("PYTHONPATH", python_path);
     start_the_interpreter_at_the_open_descriptor_soft_limit_the_runtime_started_with(&mut command);
     Ok(command)
 }
+
+/// The arguments that have Python read and write every file and stream as UTF-8 unless told
+/// otherwise. Without them Windows reads in the computer's own code page, so a node that reads a
+/// file on Linux would misread it there.
+pub(crate) const PYTHON_READS_AND_WRITES_UTF_8: [&str; 2] = ["-X", "utf8"];
 
 /// Remove from `command` each of `inherited_variable_names` that begins with
 /// `PYTHON`.
@@ -152,9 +173,8 @@ pub(crate) fn remove_every_python_variable_named_in(
     command: &mut Command,
     inherited_variable_names: impl IntoIterator<Item = OsString>,
 ) {
-    use std::os::unix::ffi::OsStrExt;
     for variable_name in inherited_variable_names {
-        if variable_name.as_bytes().starts_with(b"PYTHON") {
+        if variable_name.as_encoded_bytes().starts_with(b"PYTHON") {
             command.env_remove(variable_name);
         }
     }
@@ -186,6 +206,9 @@ pub(crate) struct SurfaceShareChannelNamedToTheHelperProcess<'a> {
 pub(crate) struct LoadedProjectAHelperProcessBelongsTo {
     pub(crate) project_tag: LoadedProjectTag,
     pub(crate) shutdown_escalation: ShutdownEscalationOfOneProject,
+    /// Where a helper leaves the kernel builds its project does not wait for
+    /// as it closes: with the engine, which owns the GPU device.
+    pub(crate) kernel_builds_left_running: Arc<KernelBuildsLeftRunning>,
 }
 
 pub(crate) struct NodeInterpreterSpawnHost {
@@ -760,6 +783,7 @@ pub(crate) fn spawn_host_for_graph_node(
                 .how_its_far_side_ran_each_function_node(),
             node_not_ready_reports: Default::default(),
             node_contents_reports: Default::default(),
+            node_background_work_reports: Default::default(),
             computed_value_builds_its_helper_reports: Default::default(),
             output_frames_kept_by_its_output_links: link_wiring
                 .output_frames_kept_by_its_output_links(),
@@ -770,6 +794,7 @@ pub(crate) fn spawn_host_for_graph_node(
             process_id_of_the_helper: None,
             bytes_read_from_the_helper: Default::default(),
             works_on_the_gpu: Default::default(),
+            graphics_time_of_the_node: Default::default(),
             frame_program_epochs: Arc::new(FrameProgramEpochsOfOneNode::of_the_node(
                 Some(project_tag.get()),
                 node.id.to_string(),

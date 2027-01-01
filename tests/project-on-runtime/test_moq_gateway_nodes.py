@@ -65,8 +65,9 @@ def test_a_records_port_sent_through_a_gateway_reads_back_in_order_at_the_relay(
     tatolabd.await_clean_exit()
 
 
-#: How long records still in flight to the receive may take to drain after its track goes away.
-RECORDS_IN_FLIGHT_DRAIN_SECONDS = 3.0
+#: How long the records still in flight to the receive may take to drain after its track goes away,
+#: and the edit to reach a machine busy with other work.
+RECORDS_IN_FLIGHT_DRAIN_BUDGET_SECONDS = 30.0
 
 #: How long the test watches for a record that should not arrive: the source writes one every
 #: 20 ms, so a track still carried shows dozens in it.
@@ -84,6 +85,20 @@ def the_records_read_back(tatolabd: TatolabdUnderTest) -> int:
     return len(tatolabd.marker_payloads(RECORD_RECEIVED_THROUGH_THE_RELAY_MARKER))
 
 
+def the_records_read_back_once_none_arrive(tatolabd: TatolabdUnderTest) -> int:
+    """How many records the sink has reported once none arrives for `QUIET_WATCH_SECONDS`, which
+    never comes while the track read is still written."""
+    deadline = time.monotonic() + RECORDS_IN_FLIGHT_DRAIN_BUDGET_SECONDS
+    read_before = the_records_read_back(tatolabd)
+    while True:
+        time.sleep(QUIET_WATCH_SECONDS)
+        read_now = the_records_read_back(tatolabd)
+        if read_now == read_before:
+            return read_now
+        assert time.monotonic() < deadline, f"the renamed track no longer carries records on `{COUNT_TRACK}`"
+        read_before = read_now
+
+
 def await_more_records(tatolabd: TatolabdUnderTest, read_before: int) -> "list[int]":
     """Wait for `RECORDS_READ_AFTER_AN_EDIT` more records past the `read_before` the sink had
     reported, and answer their counts."""
@@ -98,9 +113,15 @@ def await_more_records(tatolabd: TatolabdUnderTest, read_before: int) -> "list[i
 
 
 def set_input_values_while_playing(
-    local_api: LocalApiClient, project_id: str, sets: "list[tuple[str, str, Any]]"
+    local_api: LocalApiClient,
+    project_id: str,
+    sets: "list[tuple[str, str, Any]]",
+    *,
+    each_node_takes_its_own_at_once: bool = False,
 ) -> None:
-    """Set each `(node name, input, value)` of `sets` in one `transact` on the playing project."""
+    """Set each `(node name, input, value)` of `sets` in one `transact` on the playing project: saved,
+    a node taking its values one by one, which a run of it may fall between, or set live, unsaved,
+    where `each_node_takes_its_own_at_once`."""
     node_ids = {node["name"]: node["id"] for node in local_api.graph(project=project_id)["nodes"]}
     local_api.call_tool(
         "transact",
@@ -114,7 +135,8 @@ def set_input_values_while_playing(
                     "value": value,
                 }
                 for node_name, input_name, value in sets
-            ]
+            ],
+            "mode": "live" if each_node_takes_its_own_at_once else "commit",
         },
     )
 
@@ -160,12 +182,7 @@ def test_a_track_renamed_while_playing_carries_the_records_on_the_new_track_rest
     helpers = helper_process_ids_started_in(tatolabd.stderr_text)
 
     set_input_values_while_playing(local_api, project_id, [("count_track", "track", RENAMED_COUNT_TRACK)])
-    time.sleep(RECORDS_IN_FLIGHT_DRAIN_SECONDS)
-    read_once_drained = the_records_read_back(tatolabd)
-    time.sleep(QUIET_WATCH_SECONDS)
-    assert the_records_read_back(tatolabd) == read_once_drained, (
-        f"the renamed track no longer carries records on `{COUNT_TRACK}`"
-    )
+    read_once_drained = the_records_read_back_once_none_arrive(tatolabd)
 
     set_input_values_while_playing(local_api, project_id, [("receive", "track", RENAMED_COUNT_TRACK)])
     counts_on_the_renamed_track = await_more_records(tatolabd, read_once_drained)
@@ -234,6 +251,7 @@ def test_a_receive_whose_content_type_is_chosen_while_playing_retypes_its_output
     tatolabd = start_tatolabd_running_project(a_receive_reading_the_count_track_alone)
     project_id = tatolabd.await_the_latest_project_loaded()
     local_api = tatolabd.local_api_client()
+    local_api.await_every_node_running(project=project_id, timeout=FIRST_RECORD_BUDGET_SECONDS)
     helpers = helper_process_ids_started_in(tatolabd.stderr_text)
 
     set_input_values_while_playing(local_api, project_id, [(UNLINKED_RECEIVE, "content_type", H264_VIDEO)])

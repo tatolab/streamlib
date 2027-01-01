@@ -54,6 +54,7 @@ pub(crate) fn measured(
         } else {
             Vec::new()
         },
+        ticks_of_the_beat: None,
     }
 }
 

@@ -67,7 +67,7 @@ fn the_order_leaving(
     left: &[usize],
 ) -> (Vec<usize>, Vec<usize>) {
     told_what_each_touches(lists, |touched| {
-        order_of_the_lists_with_those_run_after(touched, left)
+        order_of_the_lists_with_those_run_after(touched, left, &[])
     })
 }
 
@@ -385,4 +385,35 @@ fn the_rest_of_a_ring_whose_first_list_is_left_runs_after_it() {
         a_list(&[1], 2, TargetLoad::Clear),
     ];
     assert_eq!(the_order_leaving(&lists, &[0]), (vec![0, 1], vec![1]));
+}
+
+/// Two lists read one image, and the one given first signals past the value
+/// the other, left until the rest are submitted, reserved on it.
+///
+/// Fail-without-fix: order lists by their reads and writes alone, and the
+/// first is submitted ahead of the value it signals past.
+#[test]
+fn a_list_signaling_past_a_value_a_list_left_reserved_runs_after_it() {
+    let lists = [
+        a_list(&[9], X, TargetLoad::Clear),
+        a_list(&[9], Y, TargetLoad::Clear),
+    ];
+    let the_order = told_what_each_touches(&lists, |touched| {
+        order_of_the_lists_with_those_run_after(touched, &[1], &[(0, 1)])
+    });
+    assert_eq!(the_order, (vec![1, 0], vec![0]));
+}
+
+/// Fail-without-fix: run the writer after the value its reader reserved, and
+/// the reader reads what was there before it.
+#[test]
+fn a_list_left_still_runs_after_the_writer_of_what_it_reads() {
+    let lists = [
+        a_list(&[X], Y, TargetLoad::Clear),
+        a_list(&[], X, TargetLoad::Clear),
+    ];
+    let the_order = told_what_each_touches(&lists, |touched| {
+        order_of_the_lists_with_those_run_after(touched, &[0], &[(1, 0)])
+    });
+    assert_eq!(the_order, (vec![1, 0], Vec::new()));
 }

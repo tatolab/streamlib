@@ -16,11 +16,17 @@ use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener
 /// Spawn `command` while no iceoryx2 listener is being bound in this process,
 /// so the child inherits this process's own umask. The lock covers the spawn
 /// alone: the umask is inherited at the fork, and `spawn` returns once the exec
-/// has happened.
+/// has happened. On Windows the child and every process it starts are held in one
+/// job, so they are ended together.
 pub fn spawn_outside_every_iceoryx2_listener_bind(
     command: &mut std::process::Command,
 ) -> std::io::Result<std::process::Child> {
-    with_no_iceoryx2_listener_bind_changing_the_umask(|| command.spawn())
+    let child = with_no_iceoryx2_listener_bind_changing_the_umask(|| command.spawn())?;
+    #[cfg(windows)]
+    crate::core::child_process_lifetime::hold_the_child_and_what_it_starts_in_a_job_of_its_own(
+        &child,
+    );
+    Ok(child)
 }
 
 #[cfg(test)]
@@ -33,6 +39,7 @@ mod tests {
 
     /// This process's own umask, read while no listener can be binding, as
     /// `sh -c umask` prints one.
+    #[cfg(unix)]
     fn this_processs_own_umask() -> String {
         // SAFETY: `umask` only swaps the process's file-creation mask, and it
         // is put straight back; the lock keeps every listener bind and child
@@ -53,6 +60,7 @@ mod tests {
     /// `0177` — between 1 and 8 of the 200 per run on the rig. How many depends
     /// on how the binds and the starts interleave, so a revert can pass a single
     /// run; the fixed form cannot produce one at all.
+    #[cfg(unix)]
     #[test]
     fn a_child_started_beside_listener_binds_inherits_this_processs_own_umask() {
         let node = crate::iceoryx2::create_iceoryx2_node_for_this_test_process();

@@ -700,13 +700,31 @@ fn a_viewer_reads_a_channels_block_and_a_records_message_with_their_descriptors(
     );
 }
 
+/// The engine's answer for a slot already in memory the viewer reads.
+pub(super) struct TheFramesOwnPoolSlot;
+impl crate::linux_and_windows_surface_share::EngineGpuOfTheSurfaces for TheFramesOwnPoolSlot {
+    fn wait_for_every_write_submitted_to_the_surface(
+        &self,
+        _surface_id: &str,
+    ) -> crate::core::error::Result<Option<streamlib_consumer_rhi::VulkanLayout>> {
+        Ok(None)
+    }
+    fn surface_share_id_a_viewer_reads_the_frame_through(
+        &self,
+        frame_id: &str,
+        _read_by: streamlib_surface_client::ViewedFrameReadBy,
+        _layout_the_producer_left_the_frame_in: Option<streamlib_consumer_rhi::VulkanLayout>,
+    ) -> crate::core::error::Result<String> {
+        Ok(crate::core::rhi::pool_slot_key_of_surface_id(frame_id).to_string())
+    }
+}
+
 /// A viewer holds the frame an Image message names through the
 /// surface-sharing socket its hand-off names, claimed in its pool's claim
 /// table until it drops, and imports the registration the engine names
 /// for its display — here the slot itself, so it reads the very memory
 /// the engine wrote. Needs a Vulkan device that exports OPAQUE_FD memory;
 /// skips where none comes up.
-#[cfg(target_os = "linux")]
 #[test]
 #[serial]
 fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
@@ -734,13 +752,11 @@ fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
             return;
         }
     };
-    let exported = match HostVulkanBuffer::new_opaque_fd_export(&host_device, BYTE_SIZE) {
-        Ok(exported) => exported,
-        Err(unavailable) => {
-            println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
-            return;
-        }
-    };
+    if crate::core::test_support::skipped_for_want_of_memory_export_by(&host_device) {
+        return;
+    }
+    let exported = HostVulkanBuffer::new_exported_as_an_opaque_handle(&host_device, BYTE_SIZE)
+        .expect("a device exporting memory exports a buffer");
     // SAFETY: the export is a live mapping of BYTE_SIZE bytes.
     unsafe { std::ptr::write_bytes(exported.mapped_ptr(), STAMP, BYTE_SIZE as usize) };
     let pool_slot = PixelBuffer::from_host_vulkan_buffer(
@@ -750,25 +766,6 @@ fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
         4,
         PixelFormat::Bgra32,
     );
-
-    /// The engine's answer for a slot already in memory the viewer reads.
-    struct TheFramesOwnPoolSlot;
-    impl crate::linux::surface_share::EngineGpuOfTheSurfaces for TheFramesOwnPoolSlot {
-        fn wait_for_every_write_submitted_to_the_surface(
-            &self,
-            _surface_id: &str,
-        ) -> crate::core::error::Result<Option<streamlib_consumer_rhi::VulkanLayout>> {
-            Ok(None)
-        }
-        fn surface_share_id_a_viewer_reads_the_frame_through(
-            &self,
-            frame_id: &str,
-            _read_by: streamlib_surface_client::ViewedFrameReadBy,
-            _layout_the_producer_left_the_frame_in: Option<streamlib_consumer_rhi::VulkanLayout>,
-        ) -> crate::core::error::Result<String> {
-            Ok(crate::core::rhi::pool_slot_key_of_surface_id(frame_id).to_string())
-        }
-    }
 
     let camera = ARunningCameraWithNoLinks::load();
     let engine_resources = Arc::clone(camera.project.engine_resources_shared_by_every_project());
@@ -799,10 +796,10 @@ fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
     let surface_share_address = hand_off
         .surface_share_address
         .clone()
-        .expect("Linux hands every viewer the surface-sharing socket");
+        .expect("every viewer is handed the surface-sharing service's address");
     assert_eq!(
         std::path::Path::new(&surface_share_address),
-        camera._runner.surface_socket_path()
+        camera._runner.surface_share_service_path()
     );
     let mut reader = OutputPortViewerReader::subscribe(
         &hand_off.iceoryx2_domain_root,
@@ -854,6 +851,7 @@ fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
     assert!(row_lease.row().is_claimed());
     let pool_slot = held.pool_slot();
     assert_eq!((pool_slot.width(), pool_slot.height()), (WIDTH, HEIGHT));
+    #[cfg(target_os = "linux")]
     assert!(
         pool_slot.dma_buf_planes().is_none(),
         "an OPAQUE_FD export crosses as OPAQUE_FD memory"
@@ -861,7 +859,7 @@ fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
     let viewer_device = Arc::new(
         ConsumerVulkanDevice::new_on_the_device_the_runtime_named(
             pool_slot
-                .opaque_fd_exporting_device_uuid()
+                .opaque_handle_exporting_device_uuid()
                 .expect("OPAQUE_FD memory names its exporting device"),
         )
         .expect("the viewer opens the exporting device"),

@@ -31,6 +31,7 @@ pub(crate) enum KernelBindingKind {
     StorageBuffer,
     /// Filled from a pass's own bytes, so no access names it.
     UniformBuffer,
+    AccelerationStructure,
 }
 
 impl KernelBindingKind {
@@ -41,6 +42,7 @@ impl KernelBindingKind {
             Self::StorageImage => "a storage image",
             Self::StorageBuffer => "a storage buffer",
             Self::UniformBuffer => "a uniform buffer",
+            Self::AccelerationStructure => "an acceleration structure",
         }
     }
 }
@@ -118,6 +120,9 @@ impl KernelInterface {
                         ComputeBindingKind::StorageImage => KernelBindingKind::StorageImage,
                         ComputeBindingKind::StorageBuffer => KernelBindingKind::StorageBuffer,
                         ComputeBindingKind::UniformBuffer => KernelBindingKind::UniformBuffer,
+                        ComputeBindingKind::AccelerationStructure => {
+                            KernelBindingKind::AccelerationStructure
+                        }
                     },
                     stages: PassStages::COMPUTE_SHADER,
                     count: 1,

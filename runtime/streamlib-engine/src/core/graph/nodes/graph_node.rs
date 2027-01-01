@@ -242,19 +242,39 @@ impl GraphNode {
             })
     }
 
-    /// Each output of this node taking the type of its input `input`, as `SameAsInput` declares
-    /// it.
+    /// The input whose linked type decides what `output`, an output of this node, carries: the
+    /// one it takes the type of, as `SameAsInput` declares it, or the first picture a shader
+    /// node reads, whose format its own picture follows; `None` for any other output.
+    pub(crate) fn the_input_an_output_follows<'node>(
+        &'node self,
+        output: &'node PortInfo,
+    ) -> Option<&'node str> {
+        crate::core::graph::the_input_an_output_takes_the_type_of(output).or_else(|| {
+            (self.node_kind == Some(NodeKind::Shader))
+                .then(|| {
+                    self.ports.inputs.iter().find(|input| {
+                        input.pin.as_ref().is_some_and(|pin| {
+                            matches!(
+                                pin.pin_type,
+                                crate::core::descriptors::PinType::Texture { .. }
+                            )
+                        })
+                    })
+                })
+                .flatten()
+                .map(|first_picture| first_picture.name.as_str())
+        })
+    }
+
+    /// Each output of this node whose type the type linked into its input `input` decides.
     pub(crate) fn the_outputs_following_the_input<'node>(
         &'node self,
         input: &'node str,
     ) -> impl Iterator<Item = &'node PortInfo> + 'node {
-        self.ports.outputs.iter().filter(move |output| {
-            matches!(
-                output.declared_pin_type.as_ref().map(|declared| &declared.pin_type),
-                Some(crate::core::descriptors::DeclaredPinType::SameAsInput { input_port_name })
-                    if input_port_name == input
-            )
-        })
+        self.ports
+            .outputs
+            .iter()
+            .filter(move |output| self.the_input_an_output_follows(output) == Some(input))
     }
 
     /// Refuse a link into input `input` when it is a setting that takes no wire: one of a type

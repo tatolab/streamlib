@@ -1,7 +1,7 @@
 id: no-directory-made-beside-a-listener-bind
 valid:
   - "fn f(p: &Path) -> io::Result<()> { create_directory_and_its_missing_parents_at_the_process_umask(p) }"
-  - "fn f(p: &Path) -> io::Result<()> { create_directory_and_its_missing_parents_at_mode(p, 0o700) }"
+  - "fn f(p: &Path) -> io::Result<()> { create_an_owner_only_directory_and_its_missing_parents(p) }"
   - "/// Not `std::fs::create_dir_all`.\nfn ok() {}"
 invalid:
   - "fn f(p: &Path) -> io::Result<()> { std::fs::create_dir_all(p) }"

@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use streamlib_runtime_client_contract::once_no_program_holds_it::{
+    read_a_file_if_there_once_no_program_holds_it, read_a_file_once_no_program_holds_it,
+    remove_a_file_once_no_program_holds_it,
+};
 
-/// A file a transaction writes whole: its bytes, and what it holds on disk now.
+/// A file a transaction writes whole.
 pub(super) struct FileToWrite<'content> {
     pub(super) path: ProjectRelativeFilePath,
     pub(super) content: &'content [u8],
-    /// Its bytes on disk now; `None` for a new file.
-    pub(super) bytes_on_disk_now: Option<Vec<u8>>,
     pub(super) replaced_a_file: bool,
 }
 
@@ -37,7 +39,7 @@ impl ProjectRepository {
                 path.to_string(),
             ));
         }
-        Ok(std::fs::read(on_disk)?)
+        Ok(read_a_file_once_no_program_holds_it(on_disk)?)
     }
 
     /// Refuse a read or a listing of `path` through a symbolic link, save the link to the core
@@ -80,8 +82,11 @@ impl ProjectRepository {
         self.refuse_a_file_another_action_writes(&self.every_asset()?, &path)?;
         let on_disk = path.on_disk_under(&self.project_directory);
         let replaced_a_file = on_disk.is_file();
+        if !replaced_a_file {
+            path.refuse_a_name_some_system_cannot_hold()?;
+        }
         let bytes_on_disk_now = if replaced_a_file {
-            Some(std::fs::read(&on_disk)?)
+            Some(read_a_file_once_no_program_holds_it(&on_disk)?)
         } else {
             None
         };
@@ -103,7 +108,6 @@ impl ProjectRepository {
             vec![FileToWrite {
                 path,
                 content,
-                bytes_on_disk_now,
                 replaced_a_file,
             }],
         )
@@ -120,10 +124,6 @@ impl ProjectRepository {
         let mut staged_copies = Vec::new();
         let mut operations = Vec::new();
         let staged = files.into_iter().try_for_each(|file| {
-            self.record_the_file_when_history_holds_other_bytes(
-                &file.path,
-                file.bytes_on_disk_now.as_deref(),
-            )?;
             let staged_at = format!("{PROJECT_FILE_WRITE_STAGING_DIRECTORY}/{}", Uuid::new_v4());
             let staged_copy = self.project_directory.join(&staged_at);
             write_file_whole(&staged_copy, file.content)?;
@@ -148,7 +148,7 @@ impl ProjectRepository {
         });
         for staged_copy in staged_copies {
             if staged_copy.exists() {
-                let _ = std::fs::remove_file(&staged_copy);
+                let _ = remove_a_file_once_no_program_holds_it(&staged_copy);
             }
         }
         applied.map(ProjectActionApplyOutcome::AppliedNow)
@@ -182,19 +182,24 @@ impl ProjectRepository {
     }
 
     /// Commit the project's files as they are now when history holds other bytes at `path`
-    /// than `bytes_on_disk_now`, so a write's inverse puts back what the write replaced.
+    /// than the disk does, so a write's inverse puts back what the write replaced.
     pub(super) fn record_the_file_when_history_holds_other_bytes(
         &self,
         path: &ProjectRelativeFilePath,
-        bytes_on_disk_now: Option<&[u8]>,
     ) -> Result<(), ProjectRepositoryRefusal> {
+        let bytes_on_disk_now = read_a_file_if_there_once_no_program_holds_it(
+            path.on_disk_under(&self.project_directory),
+        )?;
         let head = self.commit_the_files_when_history_holds_none()?;
-        let bytes_history_holds = self.history.files_at_commit(&head)?.remove(path.as_str());
-        if bytes_history_holds.as_deref() == bytes_on_disk_now {
+        let bytes_history_holds = self.history.file_at_commit(&head, path.as_str())?;
+        if bytes_history_holds == bytes_on_disk_now {
             return Ok(());
         }
-        self.history.commit_tracked_files(
-            &self.tracked_files(&self.assets_by_uuid)?,
+        self.history.commit_project_files(
+            &self.tracked_files_with_those_an_undo_puts_back(
+                &self.assets_by_uuid,
+                &BTreeSet::from([path.as_str()]),
+            )?,
             &ProjectTransactionAuthor::the_runtime(),
             &format!("record {path} as it was before write_project_file"),
         )?;
@@ -205,13 +210,20 @@ impl ProjectRepository {
     /// transaction left, or what stood before the redone one; `None` for a new edit.
     pub(super) fn files_a_reversal_finds_on_disk(
         &self,
-        lineage: ProjectTransactionLineage,
+        lineage: &ProjectTransactionLineage,
         operations: &[ProjectOperation],
     ) -> Result<Option<BTreeMap<String, Vec<u8>>>, ProjectRepositoryRefusal> {
         let reversed = match lineage {
-            ProjectTransactionLineage::NewEdit => return Ok(None),
+            ProjectTransactionLineage::NewEdit | ProjectTransactionLineage::AcceptanceOf(_) => {
+                return Ok(None);
+            }
+            ProjectTransactionLineage::TakingBack(taken_back) => {
+                return self
+                    .each_file_as_the_transactions_left_it(taken_back)
+                    .map(Some);
+            }
             ProjectTransactionLineage::UndoOf(reversed)
-            | ProjectTransactionLineage::RedoOf(reversed) => reversed,
+            | ProjectTransactionLineage::RedoOf(reversed) => *reversed,
         };
         if !operations
             .iter()
@@ -237,6 +249,37 @@ impl ProjectRepository {
         commit
             .map(|commit| self.history.files_at_commit(&commit))
             .transpose()
+    }
+
+    /// Each file `transactions` wrote, as the latest of them to change it left it; one that
+    /// transaction took out is left out.
+    fn each_file_as_the_transactions_left_it(
+        &self,
+        transactions: &[Uuid],
+    ) -> Result<BTreeMap<String, Vec<u8>>, ProjectRepositoryRefusal> {
+        let mut left_on_disk: BTreeMap<String, Option<Vec<u8>>> = BTreeMap::new();
+        for applied in self.each_applied_transaction_newest_first()? {
+            let applied = applied?;
+            if !transactions.contains(&applied.transaction.transaction) {
+                continue;
+            }
+            for operation in &applied.transaction.operations {
+                let ProjectOperation::File(file_operation) = operation else {
+                    continue;
+                };
+                let path = file_operation.path().as_str();
+                if !left_on_disk.contains_key(path) {
+                    left_on_disk.insert(
+                        path.to_owned(),
+                        self.history.file_at_commit(&applied.commit, path)?,
+                    );
+                }
+            }
+        }
+        Ok(left_on_disk
+            .into_iter()
+            .filter_map(|(path, bytes)| Some((path, bytes?)))
+            .collect())
     }
 
     /// Refuse a path the file verbs never write: what another action changes, or a file the
@@ -308,7 +351,7 @@ impl ProjectRepository {
         let is_there = on_disk.is_file();
         if let Some(files_a_reversal_finds_on_disk) = files_a_reversal_finds_on_disk {
             let bytes_on_disk_now = if is_there {
-                Some(std::fs::read(&on_disk)?)
+                Some(read_a_file_once_no_program_holds_it(&on_disk)?)
             } else {
                 None
             };
@@ -348,27 +391,37 @@ impl ProjectRepository {
                 continue;
             };
             let on_disk = file_operation.path().on_disk_under(&self.project_directory);
-            let bytes_before = std::fs::read(&on_disk).ok();
+            let bytes_before = match read_a_file_if_there_once_no_program_holds_it(&on_disk) {
+                Ok(bytes_before) => bytes_before,
+                Err(not_read) => {
+                    self.restore_written_documents(written_files);
+                    return Err(not_read.into());
+                }
+            };
             let performed = match file_operation {
                 ProjectFileOperation::WriteProjectFile {
                     path,
                     content: ProjectFileContent::StagedCopy { staged_at },
                     ..
-                } => std::fs::read(self.project_directory.join(staged_at))
+                } => read_a_file_once_no_program_holds_it(self.project_directory.join(staged_at))
                     .map_err(|_| ProjectRepositoryRefusal::NoSuchProjectFile(path.to_string()))
                     .and_then(|bytes| write_file_whole(&on_disk, &bytes)),
                 ProjectFileOperation::WriteProjectFile {
                     path,
                     content: ProjectFileContent::RecordedAtCommit { commit },
                     ..
-                } => self.history.files_at_commit(commit).and_then(|mut files| {
-                    let bytes = files.remove(path.as_str()).ok_or_else(|| {
-                        ProjectRepositoryRefusal::NoSuchProjectFile(path.to_string())
-                    })?;
-                    write_file_whole(&on_disk, &bytes)
-                }),
+                } => self
+                    .history
+                    .file_at_commit(commit, path.as_str())
+                    .and_then(|bytes| {
+                        let bytes = bytes.ok_or_else(|| {
+                            ProjectRepositoryRefusal::NoSuchProjectFile(path.to_string())
+                        })?;
+                        write_file_whole(&on_disk, &bytes)
+                    }),
                 ProjectFileOperation::RemoveProjectFile { .. } => {
-                    std::fs::remove_file(&on_disk).map_err(ProjectRepositoryRefusal::from)
+                    remove_a_file_once_no_program_holds_it(&on_disk)
+                        .map_err(ProjectRepositoryRefusal::from)
                 }
             };
             if let Err(refusal) = performed {

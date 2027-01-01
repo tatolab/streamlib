@@ -12,7 +12,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
+use streamlib::sdk::execution::keep_this_process_at_its_full_rate_in_the_background;
 use streamlib::sdk::logging::PrettyLogMirrorStandardStream;
 use streamlib::sdk::runtime::{
     ArmedEngineTeardownWatchdog, DescriptionOfTheAbandonedNodeThreads,
@@ -35,6 +37,10 @@ use crate::refusal_on_standard_error::{EXIT_STATUS_OF_A_REFUSAL, write_refusal_t
 /// what it started.
 const PROJECT_ACTIONS_IN_FLIGHT_RETURN_BUDGET: Duration = Duration::from_secs(10);
 
+/// How long the engine teardown waits on the kernels still being built for
+/// projects that closed: long enough for one about to finish.
+const KERNEL_BUILDS_LEFT_RUNNING_RETURN_BUDGET: Duration = Duration::from_millis(250);
+
 /// The most pages one browser host process renders before the next page goes
 /// to a further one: every page's raster and compositing runs on its CEF GPU
 /// process's one scheduler thread, which held 8 pages at 1080p60 to about
@@ -53,7 +59,7 @@ fn offer_the_browser_host_when_the_runtime_unit_carries_it(
         BROWSER_HOST_SHARED_NATIVE_SERVICE_NAME, browser_host_executable_for_the_lend,
     };
     let Some(browser_host_executable) = browser_host_executable_for_the_lend(lend_directory)
-        .and_then(|executable| executable.canonicalize().ok())
+        .and_then(|executable| resolve_every_link_in(executable).ok())
     else {
         tracing::info!(
             "the runtime unit carries no browser host, so no BrowserSource can open a page"
@@ -73,7 +79,7 @@ fn offer_the_browser_host_when_the_runtime_unit_carries_it(
 /// carries beside this executable, which codes every node's frames on one
 /// device per GPU and direction; a unit built without it offers none, so a
 /// codec node's lease of it is refused.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn offer_the_video_codec_host_when_the_runtime_unit_carries_it(
     engine: &Runner,
     tatolab_state_directory: &TatolabStateDirectory,
@@ -87,7 +93,7 @@ fn offer_the_video_codec_host_when_the_runtime_unit_carries_it(
         ) {
             Ok(executable) => executable,
             Err(missing) => {
-                tracing::info!("{missing}, so no video codec node can code on Linux");
+                tracing::info!("{missing}, so no video codec node can code");
                 return;
             }
         };
@@ -149,6 +155,9 @@ pub(crate) fn host_the_machines_projects_until_a_machine_shutdown(
         }
     };
     log_the_open_descriptor_soft_limit_raise(&raise_the_open_descriptor_soft_limit_to_its_ceiling());
+    if let Err(refusal) = keep_this_process_at_its_full_rate_in_the_background() {
+        tracing::warn!(%refusal, "nodes may miss their rate while no window is in front");
+    }
     // Once logging is up, so macOS's answer is logged; a runtime outside the app's
     // helper bundle carries no extension and asks nothing.
     #[cfg(target_os = "macos")]
@@ -181,6 +190,22 @@ pub(crate) fn host_the_machines_projects_until_a_machine_shutdown(
         return write_refusal_to_standard_error(&format!(
             "the engine could not be handed where the core project's history is kept: \
              {history_refusal}"
+        ));
+    }
+    let trace_processor =
+        crate::runtime_unit_executable_beside_tatolabd::runtime_unit_executable_beside_this_one(
+            streamlib::sdk::node_interpreter::RUNTIME_UNIT_TRACE_PROCESSOR_EXECUTABLE_FILE_NAME,
+        );
+    if let Err(no_trace_processor) = &trace_processor {
+        tracing::warn!("{no_trace_processor}; no question of a performance recording is answered");
+    }
+    if let Err(recordings_refusal) = engine.set_performance_recordings_directory(
+        tatolab_state_directory.recordings_directory(),
+        trace_processor,
+    ) {
+        return write_refusal_to_standard_error(&format!(
+            "the engine could not be handed where performance recordings are saved: \
+             {recordings_refusal}"
         ));
     }
     let extension_code_checkers =
@@ -216,7 +241,7 @@ pub(crate) fn host_the_machines_projects_until_a_machine_shutdown(
         &lend_directory,
         tatolab_state_directory,
     );
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     offer_the_video_codec_host_when_the_runtime_unit_carries_it(&engine, tatolab_state_directory);
     streamlib_media_builtins::register_media_builtin_node_types();
     #[cfg(feature = "machine-directories-under-a-test-root")]
@@ -328,7 +353,8 @@ fn log_the_open_descriptor_soft_limit_raise(raise: &OpenDescriptorSoftLimitRaise
     match raise {
         OpenDescriptorSoftLimitRaise::Refused { .. } => tracing::warn!("{raise}"),
         OpenDescriptorSoftLimitRaise::Raised { .. }
-        | OpenDescriptorSoftLimitRaise::AlreadyAtItsCeiling { .. } => tracing::info!("{raise}"),
+        | OpenDescriptorSoftLimitRaise::AlreadyAtItsCeiling { .. }
+        | OpenDescriptorSoftLimitRaise::NoLimitToRaise => tracing::info!("{raise}"),
     }
 }
 
@@ -388,8 +414,12 @@ fn exit_status_once_the_engine_is_torn_down(
         }
         EngineTeardownOutcome::LeftBeneathAbandonedNodeThreads(_)
         | EngineTeardownOutcome::StillReferenced(_) => EXIT_STATUS_OF_A_REFUSAL,
-        EngineTeardownOutcome::Dropped if run_outcome.is_err() => EXIT_STATUS_OF_A_REFUSAL,
-        EngineTeardownOutcome::Dropped => 0,
+        EngineTeardownOutcome::Dropped | EngineTeardownOutcome::LeftBeneathKernelBuilds
+            if run_outcome.is_err() =>
+        {
+            EXIT_STATUS_OF_A_REFUSAL
+        }
+        EngineTeardownOutcome::Dropped | EngineTeardownOutcome::LeftBeneathKernelBuilds => 0,
     }
 }
 
@@ -408,7 +438,7 @@ fn refusals_written_once_the_engine_is_torn_down(
         refusals.push(run_refusal);
     }
     match engine_teardown_outcome {
-        EngineTeardownOutcome::Dropped => {}
+        EngineTeardownOutcome::Dropped | EngineTeardownOutcome::LeftBeneathKernelBuilds => {}
         EngineTeardownOutcome::LeftBeneathAbandonedNodeThreads(description)
         | EngineTeardownOutcome::LeftBeneathAProjectTeardownItsWatchdogAbandoned(description)
         | EngineTeardownOutcome::StillReferenced(description) => refusals.push(description.clone()),
@@ -420,6 +450,9 @@ fn refusals_written_once_the_engine_is_torn_down(
 enum EngineTeardownOutcome {
     /// Every engine thread joined, and the engine dropped.
     Dropped,
+    /// The driver still builds a kernel for a project that closed, which
+    /// nothing can cut short, so the process ends beneath it: a clean end.
+    LeftBeneathKernelBuilds,
     LeftBeneathAbandonedNodeThreads(String),
     /// A project's teardown outlived its watchdog and its thread was
     /// abandoned, so the engine is left alive beneath it and the process ends
@@ -479,6 +512,21 @@ fn tear_the_engine_down(
                 teardowns_abandoned_by_their_watchdogs.join("; "),
             )
         };
+    }
+    let kernel_builds_still_running = engine
+        .how_many_kernel_builds_of_closed_projects_still_run_after(
+            KERNEL_BUILDS_LEFT_RUNNING_RETURN_BUDGET,
+        );
+    if kernel_builds_still_running > 0 {
+        tracing::info!(
+            kernel_builds_still_running,
+            "the driver still builds kernels for projects that closed, so this process ends \
+             without waiting on them"
+        );
+        engine.let_go_of_the_process_logging();
+        std::mem::forget(projects_loaded_at_or_after_the_machine_shutdown_request);
+        std::mem::forget(engine);
+        return EngineTeardownOutcome::LeftBeneathKernelBuilds;
     }
     drop(projects_loaded_at_or_after_the_machine_shutdown_request);
 
@@ -581,6 +629,20 @@ mod tests {
         assert_eq!(
             exit_status_once_the_engine_is_torn_down(&Ok(()), &EngineTeardownOutcome::Dropped),
             0
+        );
+        assert_eq!(
+            exit_status_once_the_engine_is_torn_down(
+                &Ok(()),
+                &EngineTeardownOutcome::LeftBeneathKernelBuilds
+            ),
+            0
+        );
+        assert_eq!(
+            exit_status_once_the_engine_is_torn_down(
+                &refused_run,
+                &EngineTeardownOutcome::LeftBeneathKernelBuilds
+            ),
+            EXIT_STATUS_OF_A_REFUSAL
         );
         assert_eq!(
             exit_status_once_the_engine_is_torn_down(&refused_run, &EngineTeardownOutcome::Dropped),

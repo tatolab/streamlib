@@ -164,6 +164,7 @@ fn the_project_file_a_path_names(project_directory: &Path, path: &Path) -> Optio
 mod tests {
     use super::*;
     use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
+    use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
     #[test]
     fn a_path_is_named_relative_to_the_project_and_what_history_skips_is_left_out() {
@@ -235,7 +236,7 @@ mod tests {
     #[test]
     fn a_file_written_in_the_folder_is_told_once_gathered_and_a_hidden_one_is_not() {
         let project = tempfile::tempdir().unwrap();
-        let resolved_project_directory = std::fs::canonicalize(project.path()).unwrap();
+        let resolved_project_directory = resolve_every_link_in(project.path()).unwrap();
         create_directory_and_its_missing_parents_at_the_process_umask(
             resolved_project_directory.join("nodes"),
         )

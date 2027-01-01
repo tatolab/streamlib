@@ -1,12 +1,13 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A host's teardown joins the threads of every bridge it tore down, so none
-//! frees GPU memory once the process has gone on to tear the driver down.
+//! A host's teardown joins the threads of every bridge it tore down, and leaves
+//! the kernel builds that outlast it to the engine, so none frees GPU memory
+//! once the process has gone on to tear the driver down.
 
 use super::*;
 
-use std::io::{BufWriter, Read};
+use std::io::BufWriter;
 use std::os::unix::net::UnixStream;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,18 +24,20 @@ use crate::core::test_support::{CapturedTracingEvents, gpu_sandbox_or_skip};
 /// to release its kernel once let go.
 const LONGEST_A_BRIDGE_TAKES_TO_ROUTE_A_FRAME: Duration = Duration::from_secs(5);
 
-/// How long a held build runs on past its bridge's teardown.
-const A_BUILD_OUTLASTING_THE_STOP_BY: Duration = Duration::from_millis(400);
-
 /// Longest a test waits for the step a held build is let go after: past it, the
 /// build is let go anyway so the test fails on its assertions, not by hanging.
 const LONGEST_A_TEST_WAITS_TO_LET_THE_BUILD_GO: Duration = Duration::from_secs(30);
 
-/// A stand-in for the engine's dispatch: a compute kernel build is held until
+/// A request a bridge's escalate worker takes, not one of its kernel build
+/// workers.
+const AN_ESCALATE_OP_BUILDING_NO_KERNEL: &str = "acquire_texture";
+
+/// A stand-in for the engine's dispatch: a request of the op it holds waits until
 /// the test lets it go, and the release of the kernel it registered — the GPU
 /// memory a build finishing after its helper was given up on frees — notes
 /// whether the driver's teardown had begun.
 struct KernelBuildHeldUntilLetGo {
+    held_op: &'static str,
     escalate_request_dispatch: EscalateRequestDispatch,
     let_the_build_go: mpsc::Sender<()>,
     build_started: mpsc::Receiver<()>,
@@ -44,6 +47,11 @@ struct KernelBuildHeldUntilLetGo {
 
 impl KernelBuildHeldUntilLetGo {
     fn new() -> Self {
+        Self::holding(ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL)
+    }
+
+    /// One holding each request of `held_op`.
+    fn holding(held_op: &'static str) -> Self {
         let (let_the_build_go, build_gate) = mpsc::channel::<()>();
         let build_gate = Mutex::new(build_gate);
         let (build_started_tx, build_started) = mpsc::channel();
@@ -60,7 +68,7 @@ impl KernelBuildHeldUntilLetGo {
                     .lock()
                     .unwrap()
                     .send(driver_teardown_seen_by_the_release.load(Ordering::SeqCst));
-            } else if op == ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL {
+            } else if op == held_op {
                 let _ = build_started_tx.lock().unwrap().send(());
                 let _ = build_gate.lock().unwrap().recv();
             }
@@ -72,45 +80,13 @@ impl KernelBuildHeldUntilLetGo {
             }))
         });
         Self {
+            held_op,
             escalate_request_dispatch,
             let_the_build_go,
             build_started,
             kernel_released_once_the_driver_teardown_began,
             the_driver_teardown_began,
         }
-    }
-
-    /// Let the held build go [`A_BUILD_OUTLASTING_THE_STOP_BY`] after its
-    /// bridge's teardown shuts the socket to `helper_end` down, on a thread of
-    /// its own, so the build outlasts a teardown that has already begun. The
-    /// thread hands back whether it saw the socket shut down: a read that
-    /// failed or ran out of time lets the build go all the same, so the test
-    /// fails on that rather than hanging.
-    fn let_the_build_go_once_its_bridge_is_torn_down(
-        &self,
-        helper_end: &UnixStream,
-    ) -> std::thread::JoinHandle<bool> {
-        let let_the_build_go = self.let_the_build_go.clone();
-        let mut helper_end = helper_end.try_clone().expect("clone the helper end");
-        helper_end
-            .set_read_timeout(Some(LONGEST_A_TEST_WAITS_TO_LET_THE_BUILD_GO))
-            .expect("a read timeout");
-        std::thread::spawn(move || {
-            let mut read_into = [0_u8; 4096];
-            let the_socket_was_shut_down = loop {
-                match helper_end.read(&mut read_into) {
-                    Ok(0) => break true,
-                    Ok(_) => {}
-                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-                    Err(_) => break false,
-                }
-            };
-            if the_socket_was_shut_down {
-                std::thread::sleep(A_BUILD_OUTLASTING_THE_STOP_BY);
-            }
-            let _ = let_the_build_go.send(());
-            the_socket_was_shut_down
-        })
     }
 
     /// Let the held build go if nothing else has within
@@ -172,7 +148,7 @@ fn a_host_running_a_kernel_build_held_by(
         &mut helper_end_writer,
         &serde_json::json!({
             "rpc": "escalate_request",
-            "op": ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL,
+            "op": held.held_op,
             "request_id": "r-build",
         }),
     )
@@ -183,82 +159,105 @@ fn a_host_running_a_kernel_build_held_by(
     (host, helper_end)
 }
 
-/// A helper stopped while a kernel build runs on its bridge frees the build's
-/// GPU memory before its host's teardown returns, so before the process can
-/// go on to tear the driver down.
+/// Longest a test's host may take to close while a build is held: well short of
+/// [`LONGEST_A_TEST_WAITS_TO_LET_THE_BUILD_GO`], when a host waiting on the build
+/// would return.
+const A_HOST_NOT_WAITING_ON_THE_BUILD_CLOSES_WITHIN: Duration = Duration::from_secs(10);
+
+/// Close `host` by `close_it` while its kernel build is held, then let the
+/// build go and wait on it as the engine does before it tears the driver down.
 ///
-/// Fail-without-fix: drop the bridge without joining its threads, and the
-/// teardown returns at once; the build, let go after, releases its kernel once
-/// the driver's teardown has begun.
-#[test]
-fn a_helper_stopped_while_a_kernel_build_runs_frees_its_gpu_memory_before_its_teardown_returns() {
-    let Some(sandbox) = gpu_sandbox_or_skip(
-        "a_helper_stopped_while_a_kernel_build_runs_frees_its_gpu_memory_before_its_teardown_returns",
-    ) else {
-        return;
-    };
+/// The host must return with the build still running, raising no error, and the
+/// engine must see the build until it has released its kernel's GPU memory.
+fn a_host_closes_and_leaves_its_kernel_build_to_the_engine(
+    sandbox: GpuContextLimitedAccess,
+    close_it: impl FnOnce(&mut NodeInterpreterSpawnHost),
+) {
     let held = KernelBuildHeldUntilLetGo::new();
     let (mut host, helper_end) = a_host_running_a_kernel_build_held_by(sandbox, &held);
+    let kernel_builds_left_running = Arc::clone(
+        &host
+            .the_project_this_helper_belongs_to
+            .kernel_builds_left_running,
+    );
+    let (stand_down, watchdog) = held.let_the_build_go_if_nothing_else_does();
 
-    let letting_the_build_go = held.let_the_build_go_once_its_bridge_is_torn_down(&helper_end);
-    host.stop_the_helper_process_on_the_shutdown_ladder();
-    held.the_driver_teardown_began.store(true, Ordering::SeqCst);
-
-    let released_once_the_driver_teardown_began = held
-        .kernel_released_once_the_driver_teardown_began
-        .recv_timeout(LONGEST_A_BRIDGE_TAKES_TO_ROUTE_A_FRAME)
-        .expect("the build, finishing after its helper was given up on, releases its kernel");
+    let closing_began = Instant::now();
+    let ((), errors) =
+        CapturedTracingEvents::errors_captured_while_telling(|| {}, || close_it(&mut host));
+    let closed_after = closing_began.elapsed();
+    drop(host);
+    let _ = stand_down.send(());
     assert!(
-        !released_once_the_driver_teardown_began,
-        "the helper's teardown returned while its bridge's kernel build still ran, and the \
-         build freed its kernel's GPU memory once the driver's teardown had begun"
+        !watchdog.join().expect("the watchdog ends"),
+        "the host waited on its kernel build until the test let it go"
     );
     assert!(
-        letting_the_build_go.join().expect("the build is let go"),
-        "the bridge's socket to its helper was never shut down"
+        closed_after < A_HOST_NOT_WAITING_ON_THE_BUILD_CLOSES_WITHIN,
+        "the host took {closed_after:?} to close while a kernel build ran"
+    );
+    assert!(errors.is_empty(), "closing raised {errors:?}");
+    assert_eq!(
+        kernel_builds_left_running.how_many_still_run_after(Duration::ZERO),
+        1,
+        "the engine does not know of the kernel build its helper left running"
+    );
+
+    held.a_way_to_let_the_build_go()();
+    assert_eq!(
+        kernel_builds_left_running
+            .how_many_still_run_after(LONGEST_A_BRIDGE_TAKES_TO_ROUTE_A_FRAME),
+        0,
+        "the build let go never ended"
+    );
+    held.the_driver_teardown_began.store(true, Ordering::SeqCst);
+    let released_once_the_driver_teardown_began = held
+        .kernel_released_once_the_driver_teardown_began
+        .try_recv()
+        .expect("the build, finishing after its helper was given up on, released its kernel");
+    assert!(
+        !released_once_the_driver_teardown_began,
+        "the build freed its kernel's GPU memory once the driver's teardown had begun"
     );
     drop(helper_end);
 }
 
-/// A setup that failed while a kernel build runs on its bridge frees the
-/// build's GPU memory before the host lets go: a node whose setup failed is
-/// never torn down, so nothing else joins the bridge's threads.
+/// A helper stopped while a kernel build runs on its bridge closes without
+/// waiting on the driver, and the build's GPU memory is freed before the engine
+/// can tear the driver down.
 ///
-/// Fail-without-fix: leave the threads its failed setup tore down unjoined,
-/// and the build, let go after, releases its kernel once the driver's teardown
-/// has begun.
+/// Fail-without-fix: join the build with the bridge's other threads, and the
+/// host returns only once the watchdog lets the build go.
 #[test]
-fn a_setup_that_failed_while_a_kernel_build_runs_frees_its_gpu_memory_before_it_returns() {
+fn a_helper_stopped_while_a_kernel_build_runs_closes_and_leaves_the_build_to_the_engine() {
     let Some(sandbox) = gpu_sandbox_or_skip(
-        "a_setup_that_failed_while_a_kernel_build_runs_frees_its_gpu_memory_before_it_returns",
+        "a_helper_stopped_while_a_kernel_build_runs_closes_and_leaves_the_build_to_the_engine",
     ) else {
         return;
     };
-    let held = KernelBuildHeldUntilLetGo::new();
-    let (mut host, helper_end) = a_host_running_a_kernel_build_held_by(sandbox, &held);
-
-    let letting_the_build_go = held.let_the_build_go_once_its_bridge_is_torn_down(&helper_end);
-    let set_up = host.set_up_holding_every_later_link_until_the_setup_command_goes_out(|host| {
-        host.take_the_helper_process_group_down();
-        Err(Error::Runtime("its helper refused its setup".to_string()))
+    a_host_closes_and_leaves_its_kernel_build_to_the_engine(sandbox, |host| {
+        host.stop_the_helper_process_on_the_shutdown_ladder();
     });
-    assert!(set_up.is_err(), "the stand-in setup fails");
-    held.the_driver_teardown_began.store(true, Ordering::SeqCst);
+}
 
-    let released_once_the_driver_teardown_began = held
-        .kernel_released_once_the_driver_teardown_began
-        .recv_timeout(LONGEST_A_BRIDGE_TAKES_TO_ROUTE_A_FRAME)
-        .expect("the build, finishing after its helper was given up on, releases its kernel");
-    assert!(
-        !released_once_the_driver_teardown_began,
-        "the failed setup returned while its bridge's kernel build still ran, and the build \
-         freed its kernel's GPU memory once the driver's teardown had begun"
-    );
-    assert!(
-        letting_the_build_go.join().expect("the build is let go"),
-        "the bridge's socket to its helper was never shut down"
-    );
-    drop(helper_end);
+/// A setup that failed while a kernel build runs on its bridge leaves the build
+/// to the engine too: a node whose setup failed is never torn down, so nothing
+/// else would.
+#[test]
+fn a_setup_that_failed_while_a_kernel_build_runs_leaves_the_build_to_the_engine() {
+    let Some(sandbox) = gpu_sandbox_or_skip(
+        "a_setup_that_failed_while_a_kernel_build_runs_leaves_the_build_to_the_engine",
+    ) else {
+        return;
+    };
+    a_host_closes_and_leaves_its_kernel_build_to_the_engine(sandbox, |host| {
+        let set_up =
+            host.set_up_holding_every_later_link_until_the_setup_command_goes_out(|host| {
+                host.take_the_helper_process_group_down();
+                Err(Error::Runtime("its helper refused its setup".to_string()))
+            });
+        assert!(set_up.is_err(), "the stand-in setup fails");
+    });
 }
 
 /// A bridge thread still running past the host's bound is named in an error,
@@ -274,14 +273,14 @@ fn a_bridge_thread_outliving_its_hosts_bound_is_named_and_still_waited_on() {
     ) else {
         return;
     };
-    let held = KernelBuildHeldUntilLetGo::new();
+    let held = KernelBuildHeldUntilLetGo::holding(AN_ESCALATE_OP_BUILDING_NO_KERNEL);
     let (mut host, helper_end) = a_host_running_a_kernel_build_held_by(sandbox, &held);
     let bound = Duration::from_millis(200);
     host.tear_its_bridge_down();
     let (stand_down, watchdog) = held.let_the_build_go_if_nothing_else_does();
 
     // Let go only once the host reports the thread past its bound, so the
-    // build is still held for the whole bound however the test is scheduled.
+    // request is still held for the whole bound however the test is scheduled.
     let waiting_began = Instant::now();
     let ((), errors) = CapturedTracingEvents::errors_captured_while_telling(
         held.a_way_to_let_the_build_go(),
@@ -291,22 +290,22 @@ fn a_bridge_thread_outliving_its_hosts_bound_is_named_and_still_waited_on() {
     let _ = stand_down.send(());
     assert!(
         !watchdog.join().expect("the watchdog ends"),
-        "the host raised no error while its bridge's kernel build ran past the bound, and \
-         waited until the test let the build go"
+        "the host raised no error while its bridge's escalate worker ran past the bound, and \
+         waited until the test let it go"
     );
 
     assert!(
         waited >= bound,
-        "the host stopped waiting after {waited:?}, while its bridge's kernel build still ran"
+        "the host stopped waiting after {waited:?}, while its bridge's escalate worker still ran"
     );
-    let names_the_build_worker_and_its_node = |error: &&String| {
-        error.contains("`br-bld-") && error.contains("BlurNode") && error.contains("Pblur")
+    let names_the_escalate_worker_and_its_node = |error: &&String| {
+        error.contains("`br-esc-") && error.contains("BlurNode") && error.contains("Pblur")
     };
     assert!(
         errors
             .iter()
-            .any(|error| names_the_build_worker_and_its_node(&error)),
-        "no error named the kernel build worker that outlived the bound and its node: {errors:?}"
+            .any(|error| names_the_escalate_worker_and_its_node(&error)),
+        "no error named the escalate worker that outlived the bound and its node: {errors:?}"
     );
     drop(helper_end);
 }

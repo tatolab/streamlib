@@ -1,0 +1,144 @@
+<?xml version="1.0"?>
+<materialx version="1.39" fileprefix="../textures/">
+  <texcoord name="color_st" type="vector2">
+  </texcoord>
+  <multiply name="color_at" type="vector2">
+    <input name="in1" type="vector2" nodename="color_st" />
+    <input name="in2" type="vector2" value="1, 1" />
+  </multiply>
+  <image name="color" type="color3">
+    <input name="file" type="filename" value="pavement_color.jpg" colorspace="srgb_texture" />
+    <input name="texcoord" type="vector2" nodename="color_at" />
+  </image>
+  <constant name="tint" type="color3">
+    <input name="value" type="color3" value="1, 1, 1" />
+  </constant>
+  <multiply name="tinted" type="color3">
+    <input name="in1" type="color3" nodename="color" />
+    <input name="in2" type="color3" nodename="tint" />
+  </multiply>
+  <texcoord name="held_st" type="vector2">
+  </texcoord>
+  <multiply name="held_at" type="vector2">
+    <input name="in1" type="vector2" nodename="held_st" />
+    <input name="in2" type="vector2" value="1, 1" />
+  </multiply>
+  <image name="held" type="vector3">
+    <input name="file" type="filename" value="pavement_roughness.jpg" />
+    <input name="texcoord" type="vector2" nodename="held_at" />
+  </image>
+  <dotproduct name="rough_of" type="float">
+    <input name="in1" type="vector3" nodename="held" />
+    <input name="in2" type="vector3" value="1, 0, 0" />
+  </dotproduct>
+  <dotproduct name="metal_of" type="float">
+    <input name="in1" type="vector3" nodename="held" />
+    <input name="in2" type="vector3" value="0, 0, 0" />
+  </dotproduct>
+  <texcoord name="normals_st" type="vector2">
+  </texcoord>
+  <multiply name="normals_at" type="vector2">
+    <input name="in1" type="vector2" nodename="normals_st" />
+    <input name="in2" type="vector2" value="1, 1" />
+  </multiply>
+  <image name="normals" type="vector3">
+    <input name="file" type="filename" value="pavement_normal.jpg" />
+    <input name="texcoord" type="vector2" nodename="normals_at" />
+  </image>
+  <smoothstep name="puddle_rising" type="float">
+    <input name="in" type="float" nodename="rough_of" />
+    <input name="low" type="float" value="0.03" />
+    <input name="high" type="float" value="0.17" />
+  </smoothstep>
+  <subtract name="puddle" type="float">
+    <input name="in1" type="float" value="1" />
+    <input name="in2" type="float" nodename="puddle_rising" />
+  </subtract>
+  <smoothstep name="film_rising" type="float">
+    <input name="in" type="float" nodename="rough_of" />
+    <input name="low" type="float" value="0.15" />
+    <input name="high" type="float" value="0.62" />
+  </smoothstep>
+  <subtract name="film" type="float">
+    <input name="in1" type="float" value="1" />
+    <input name="in2" type="float" nodename="film_rising" />
+  </subtract>
+  <texcoord name="grain_st" type="vector2">
+  </texcoord>
+  <multiply name="grain_at" type="vector2">
+    <input name="in1" type="vector2" nodename="grain_st" />
+    <input name="in2" type="vector2" value="14, 32" />
+  </multiply>
+  <image name="grain" type="vector3">
+    <input name="file" type="filename" value="asphalt_grain.jpg" />
+    <input name="texcoord" type="vector2" nodename="grain_at" />
+  </image>
+  <subtract name="stone_off" type="vector3">
+    <input name="in1" type="vector3" nodename="grain" />
+    <input name="in2" type="vector3" value="0.5, 0.5, 1" />
+  </subtract>
+  <multiply name="stone_part" type="vector3">
+    <input name="in1" type="vector3" nodename="stone_off" />
+    <input name="in2" type="float" value="0.35" />
+  </multiply>
+  <add name="stone_both" type="vector3">
+    <input name="in1" type="vector3" nodename="normals" />
+    <input name="in2" type="vector3" nodename="stone_part" />
+  </add>
+  <normalmap name="stone" type="vector3">
+    <input name="in" type="vector3" nodename="stone_both" />
+  </normalmap>
+  <multiply name="film_part" type="float">
+    <input name="in1" type="float" nodename="film" />
+    <input name="in2" type="float" value="0.6" />
+  </multiply>
+  <max name="wet" type="float">
+    <input name="in1" type="float" nodename="puddle" />
+    <input name="in2" type="float" nodename="film_part" />
+  </max>
+  <constant name="flat" type="vector3">
+    <input name="value" type="vector3" value="0.5, 0.5, 1" />
+  </constant>
+  <mix name="stillness" type="float">
+    <input name="fg" type="float" value="1" />
+    <input name="bg" type="float" value="0.55" />
+    <input name="mix" type="float" nodename="puddle" />
+  </mix>
+  <mix name="still" type="vector3">
+    <input name="fg" type="vector3" nodename="flat" />
+    <input name="bg" type="vector3" nodename="normals" />
+    <input name="mix" type="float" nodename="stillness" />
+  </mix>
+  <max name="dry" type="float">
+    <input name="in1" type="float" nodename="rough_of" />
+    <input name="in2" type="float" value="0.42" />
+  </max>
+  <mix name="under" type="float">
+    <input name="fg" type="float" value="0.6" />
+    <input name="bg" type="float" nodename="dry" />
+    <input name="mix" type="float" nodename="puddle" />
+  </mix>
+  <mix name="skin" type="float">
+    <input name="fg" type="float" value="0.02" />
+    <input name="bg" type="float" value="0.17" />
+    <input name="mix" type="float" nodename="puddle" />
+  </mix>
+  <normalmap name="still_way" type="vector3">
+    <input name="in" type="vector3" nodename="still" />
+  </normalmap>
+  <open_pbr_surface name="surface" type="surfaceshader">
+    <input name="base_color" type="color3" nodename="tinted" />
+    <input name="base_diffuse_roughness" type="float" value="0.6" />
+    <input name="specular_roughness" type="float" nodename="under" />
+    <input name="specular_ior" type="float" value="1.5" />
+    <input name="geometry_normal" type="vector3" nodename="stone" />
+    <input name="coat_weight" type="float" nodename="wet" />
+    <input name="coat_ior" type="float" value="1.33" />
+    <input name="coat_darkening" type="float" value="0" />
+    <input name="coat_roughness" type="float" nodename="skin" />
+    <input name="geometry_coat_normal" type="vector3" nodename="still_way" />
+  </open_pbr_surface>
+  <surfacematerial name="look" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="surface" />
+  </surfacematerial>
+</materialx>

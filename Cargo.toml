@@ -32,6 +32,8 @@ members = [
     "runtime/tatolabd", # `tatolabd` — the runtime process: hosts the machine's open projects in the foreground, engine and built-ins, no Python in its process
     "runtime/tatolab-cli", # `tatolab` — the native CLI, linking no engine: `new`; `run`/`dev`, which compile in the project's venv and start `tatolabd` attached; `graph`, `logs` and `mcp`, which observe running runtimes through their local API sockets and their log files; `enable-virtual-camera`
     "runtime/tatolab-video-poster-frame", # the runtime unit's poster frame helper: one video access unit decoded on the machine's hardware decoder, out of the runtime's process
+    "runtime/streamlib-windows-virtual-camera-contract", # engine-free, dependency-free: what the runtime and the camera DLL Windows loads into other programs agree on — the shared memory pictures cross in, the formats, the still card and the registry entries
+    "runtime/tatolab-directshow-camera", # `tato_studio_camera.dll`: Tato Studio Camera as a DirectShow source filter, which Windows loads into the program that opened the camera (empty off Windows)
     "runtime/tatolab-video-codec-host", # the runtime unit's video codec host: one Vulkan Video device per GPU and direction, shared by every H.264 and H.265 encoder and decoder node on it, run once for the machine as a shared native service
     "runtime/streamlib-asset-media-facts", # engine-free: what an asset's bytes hold — duration, picture size, frame rate, codec, sample rate, LUT size — and its preview picture, kept in the project's .tatolab/ by content hash
     "runtime/streamlib-project-repository", # engine-free: a project as a versioned repository of assets — its project file, asset sidecars with UUIDs, transactions and the Git history the runtime writes for it
@@ -160,24 +162,12 @@ rspirv-reflect = "0.9.0"
 # so a consumer of this crate doesn't pick up Python or ML transitive deps.
 dlpark = { version = "=0.6.0", default-features = false }
 
-# CUDA bindings — used by `streamlib-adapter-cuda` (optional, behind its
-# `cuda` Cargo feature) and by `streamlib-python-wheel` (unconditional,
-# Linux-only) to import OPAQUE_FD Vulkan memory + timeline semaphores
-# into CUDA via `cudaImportExternalMemory` /
-# `cudaImportExternalSemaphore`. `fallback-dynamic-loading` means
-# libcuda.so is only required at runtime — build hosts without a CUDA
-# toolkit still compile, and runtime detection via
-# `cudarc::runtime::sys::is_culib_present()` lets the adapter fail
-# gracefully on CUDA-less machines.
-#
-# A fixed `cuda-*` feature (rather than `cuda-version-from-build-system`)
-# keeps the build free of nvcc. The version is the FLOOR of every
-# libcudart the process may dlopen, not the newest available: torch cu126
-# wheels bundle libcudart 12.6 into the venv, and when that copy wins the
-# dlopen race, any symbol newer than 12.6 in cudarc's table panics its
-# loader. The external-memory + external-semaphore APIs we use predate
-# 12.0, so the floor costs nothing. `default-features = false` skips
-# cuBLAS / cuRAND / NVRTC; we only need `runtime`.
+# CUDA bindings. `streamlib-python-wheel` uses the driver API's types alone
+# and loads the driver library itself, which any CUDA version of PyTorch works
+# beside. The `cuda_carve_out` test of `streamlib-adapter-cuda` calls the
+# runtime API through cudarc, which loads libcudart at first use, so a machine
+# without a CUDA toolkit still compiles. A fixed `cuda-*` feature keeps the
+# build free of nvcc.
 cudarc = { version = "0.19", default-features = false, features = ["driver", "runtime", "fallback-dynamic-loading", "cuda-12060"] }
 
 # Skia bindings for the streamlib-adapter-skia crate.
@@ -227,3 +217,8 @@ hyper = "1.7.0"
 # Scoped to xtask alone so nothing else pays the compile time.
 [profile.dev.package.xtask]
 opt-level = 3
+
+# iceoryx2 0.10.0's platform layer, which on Windows gives back the descriptor of a closed socket
+# and holds more descriptors and mappings. See vendor/ICEORYX2-PAL-POSIX-PATCHES.md.
+[patch.crates-io]
+iceoryx2-pal-posix = { path = "vendor/iceoryx2-pal-posix" }

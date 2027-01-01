@@ -4,6 +4,7 @@
 //! Copies between images and buffers, and the refusal of an image-to-image copy that cannot be recorded.
 
 use super::*;
+use crate::vulkan::rhi::memory_and_buffers::vulkan_upload_resources::bytes_of_an_uploaded_picture;
 
 impl RhiCommandRecorderInner {
     /// Record `vkCmdCopyImageToBuffer`. The source texture must already
@@ -71,6 +72,11 @@ impl RhiCommandRecorderInner {
                 &[region_vk],
             );
         }
+        if src.is_mapped_for_the_host() {
+            self.work_known.add(WorkKnownWhileRecording::upload_of(
+                bytes_of_an_uploaded_picture(dst.format(), region.width, region.height),
+            ));
+        }
         Ok(())
     }
 
@@ -137,6 +143,10 @@ impl RhiCommandRecorderInner {
                 dst.vk_buffer(),
                 &[region],
             );
+        }
+        if src.is_mapped_for_the_host() && !dst.is_mapped_for_the_host() {
+            self.work_known
+                .add(WorkKnownWhileRecording::upload_of(byte_count));
         }
         Ok(())
     }
@@ -208,6 +218,58 @@ impl RhiCommandRecorderInner {
         source_known_layout: VulkanLayout,
         destination: &Texture,
     ) -> Result<()> {
+        if source.format() != destination.format() {
+            return Err(self.refusal_of_an_image_copy_between_two_formats(source, destination));
+        }
+        self.refuse_an_image_to_image_copy_it_cannot_record_in_any_format(
+            source,
+            source_known_layout,
+            destination,
+        )
+    }
+
+    /// [`Self::refuse_an_image_to_image_copy_it_cannot_record`] for a copy of
+    /// the texels as stored, which an sRGB-encoded format and its twin without
+    /// the encoding store alike.
+    #[cfg(target_os = "windows")]
+    pub(crate) fn refuse_a_copy_of_stored_texels_it_cannot_record(
+        &self,
+        source: &Texture,
+        source_known_layout: VulkanLayout,
+        destination: &Texture,
+    ) -> Result<()> {
+        if source.format().without_its_srgb_encoding()
+            != destination.format().without_its_srgb_encoding()
+        {
+            return Err(self.refusal_of_an_image_copy_between_two_formats(source, destination));
+        }
+        self.refuse_an_image_to_image_copy_it_cannot_record_in_any_format(
+            source,
+            source_known_layout,
+            destination,
+        )
+    }
+
+    fn refusal_of_an_image_copy_between_two_formats(
+        &self,
+        source: &Texture,
+        destination: &Texture,
+    ) -> Error {
+        Error::GpuError(format!(
+            "RhiCommandRecorder '{}': record_copy_image_to_image: source is {:?} and destination \
+             is {:?}; an image copy converts nothing",
+            self.label,
+            source.format(),
+            destination.format()
+        ))
+    }
+
+    fn refuse_an_image_to_image_copy_it_cannot_record_in_any_format(
+        &self,
+        source: &Texture,
+        source_known_layout: VulkanLayout,
+        destination: &Texture,
+    ) -> Result<()> {
         use crate::host_rhi::HostTextureExt;
         let refusal = |reason: String| {
             Error::GpuError(format!(
@@ -229,13 +291,6 @@ impl RhiCommandRecorderInner {
                  TRANSFER_DST at once"
                     .into(),
             ));
-        }
-        if source.format() != destination.format() {
-            return Err(refusal(format!(
-                "source is {:?} and destination is {:?}; an image copy converts nothing",
-                source.format(),
-                destination.format()
-            )));
         }
         if (source.width(), source.height()) != (destination.width(), destination.height()) {
             return Err(refusal(format!(

@@ -4,8 +4,6 @@
 //! Vulkan acceleration-structure RHI primitive: building a bottom-level (BLAS)
 //! or top-level (TLAS) `VkAccelerationStructureKHR` once, and destroying it.
 
-#![cfg(any(target_os = "linux", target_os = "macos"))]
-
 use std::mem;
 use std::sync::Arc;
 
@@ -19,12 +17,20 @@ use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 use crate::vulkan::rhi::{
     HostVulkanDevice, HostVulkanQueueSubmissionsSnapshot, HostVulkanQueueSubmissionsUsingAResource,
+    WorkKnownWhileRecording,
 };
 
 mod acceleration_structure_buffer;
+mod meshes_built_again;
+mod scene_of_triangle_meshes;
 mod vulkan_acceleration_structure_handle;
 
 use acceleration_structure_buffer::AsBuffer;
+pub(crate) use meshes_built_again::{MeshBuiltAgain, MeshesBuiltAgain};
+use scene_of_triangle_meshes::MeshesOfAScene;
+pub(crate) use scene_of_triangle_meshes::{
+    CornersOfAScene, MeshPlacedInAScene, SceneBuildInFlight, TriangleMeshOfAScene,
+};
 pub use vulkan_acceleration_structure_handle::VulkanAccelerationStructure;
 
 /// Whether an acceleration structure stores geometry directly (BLAS) or
@@ -148,6 +154,9 @@ pub(crate) struct VulkanAccelerationStructureInner {
     storage_size: vk::DeviceSize,
     /// BLAS references this TLAS keeps alive. Empty for BLAS.
     referenced_blases: Vec<VulkanAccelerationStructure>,
+    /// The meshes a scene built over a vertex buffer places, which are the
+    /// scene's own. `None` for a structure built any other way.
+    meshes_of_a_scene: Option<MeshesOfAScene>,
     /// Every submission that read this structure: each trace that bound it,
     /// or bound a TLAS instancing it. Its drop waits for these alone.
     submissions_reading_it: HostVulkanQueueSubmissionsUsingAResource,
@@ -343,7 +352,7 @@ impl VulkanAccelerationStructureInner {
         // `vk::AccelerationStructureInstanceKHR` directly.
         let mut instance_blob = Vec::with_capacity(instances.len() * INSTANCE_BYTES);
         for inst in instances {
-            instance_blob.extend_from_slice(&instance_bytes(inst));
+            instance_blob.extend_from_slice(&instance_bytes(&InstanceToSerialize::of(inst)));
         }
         let instance_total_bytes = instance_blob.len() as vk::DeviceSize;
 
@@ -525,6 +534,19 @@ impl VulkanAccelerationStructureInner {
                     infos.as_ptr(),
                     range_ptrs.as_ptr(),
                 );
+                // Every later submission sees the structure as it was built: a
+                // top-level build instancing it, a trace, and a shader's
+                // inline ray query.
+                let built_before_it_is_read = [vk::MemoryBarrier2::builder()
+                    .src_stage_mask(vk::PipelineStageFlags2::ACCELERATION_STRUCTURE_BUILD_KHR)
+                    .src_access_mask(vk::AccessFlags2::ACCELERATION_STRUCTURE_WRITE_KHR)
+                    .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+                    .dst_access_mask(vk::AccessFlags2::ACCELERATION_STRUCTURE_READ_KHR)
+                    .build()];
+                let dependency = vk::DependencyInfo::builder()
+                    .memory_barriers(&built_before_it_is_read)
+                    .build();
+                device.cmd_pipeline_barrier2(cmd, &dependency);
             }
 
             if let Err(e) = unsafe { device.end_command_buffer(cmd) } {
@@ -556,7 +578,17 @@ impl VulkanAccelerationStructureInner {
                 .build();
 
             let submit_then_wait: Result<()> = unsafe {
-                HostVulkanDevice::submit_to_queue(vulkan_device, queue, &[submit], fence)
+                HostVulkanDevice::submit_known_work_to_queue_as(
+                    vulkan_device,
+                    label,
+                    WorkKnownWhileRecording::acceleration_structure_build_of(
+                        &build_geometry_info,
+                        range_info.primitive_count,
+                    ),
+                    queue,
+                    &[submit],
+                    fence,
+                )
             }
             .and_then(|_| {
                 unsafe { device.wait_for_every_fence_timed(&[fence], u64::MAX) }
@@ -607,6 +639,7 @@ impl VulkanAccelerationStructureInner {
             storage_allocation: Some(storage_allocation),
             storage_size,
             referenced_blases,
+            meshes_of_a_scene: None,
             submissions_reading_it: HostVulkanQueueSubmissionsUsingAResource::default(),
         }))
     }
@@ -616,6 +649,11 @@ impl VulkanAccelerationStructureInner {
     /// a raw `vulkanalia` handle cdylibs cannot import.
     pub(crate) fn vk_handle(&self) -> vk::AccelerationStructureKHR {
         self.handle
+    }
+
+    /// The buffer the structure lies in, by which a barrier names it.
+    pub(crate) fn storage_buffer(&self) -> vk::Buffer {
+        self.storage_buffer
     }
 
     /// Device address of the AS. For a BLAS, this is the value placed in
@@ -663,11 +701,15 @@ impl VulkanAccelerationStructureInner {
 impl Drop for VulkanAccelerationStructureInner {
     fn drop(&mut self) {
         // A top-level structure's traces read the bottom-level ones it
-        // instances, so those are let go of only after it is destroyed.
-        let Ok(referenced_blases) = self.submissions_reading_it.wait_before_it_is_destroyed(
+        // instances, so those are let go of only after it is destroyed, and
+        // never where the wait cannot tell that the GPU is done with them.
+        let Ok(read_through_it) = self.submissions_reading_it.wait_before_it_is_destroyed(
             &self.vulkan_device,
             format_args!("Acceleration structure '{}'", self.label),
-            std::mem::take(&mut self.referenced_blases),
+            (
+                std::mem::take(&mut self.referenced_blases),
+                self.meshes_of_a_scene.take(),
+            ),
         ) else {
             return;
         };
@@ -680,7 +722,7 @@ impl Drop for VulkanAccelerationStructureInner {
                     .destroy_buffer(self.storage_buffer, allocation);
             }
         }
-        drop(referenced_blases);
+        drop(read_through_it);
     }
 }
 
@@ -750,7 +792,30 @@ fn allocate_one_shot_cmd(
 /// the bytes manually in spec order sidesteps the bug entirely.
 const INSTANCE_BYTES: usize = 64;
 
-fn instance_bytes(desc: &TlasInstanceDesc) -> [u8; INSTANCE_BYTES] {
+/// One instance, its bottom-level structure by address.
+struct InstanceToSerialize {
+    transform: [[f32; 4]; 3],
+    custom_index: u32,
+    mask: u8,
+    sbt_record_offset: u32,
+    flags: vk::GeometryInstanceFlagsKHR,
+    bottom_level_address: u64,
+}
+
+impl InstanceToSerialize {
+    fn of(described: &TlasInstanceDesc) -> Self {
+        Self {
+            transform: described.transform,
+            custom_index: described.custom_index,
+            mask: described.mask,
+            sbt_record_offset: described.sbt_record_offset,
+            flags: described.flags,
+            bottom_level_address: described.blas.device_address(),
+        }
+    }
+}
+
+fn instance_bytes(desc: &InstanceToSerialize) -> [u8; INSTANCE_BYTES] {
     let mut out = [0u8; INSTANCE_BYTES];
 
     // bytes 0..48 — transform: row-major 3×4 floats.
@@ -774,7 +839,7 @@ fn instance_bytes(desc: &TlasInstanceDesc) -> [u8; INSTANCE_BYTES] {
     out[52..56].copy_from_slice(&(sbt | flags).to_ne_bytes());
 
     // bytes 56..64 — accelerationStructureReference (BLAS device address).
-    out[56..64].copy_from_slice(&desc.blas.device_address().to_ne_bytes());
+    out[56..64].copy_from_slice(&desc.bottom_level_address.to_ne_bytes());
 
     out
 }

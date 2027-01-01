@@ -242,11 +242,7 @@ mod tests {
                  ]}}"
             ),
         );
-        std::process::Command::new("git")
-            .args(["init", "-q"])
-            .current_dir(workspace.path())
-            .status()
-            .unwrap();
+        crate::make_a_git_repository_for_a_test(workspace.path());
         workspace
     }
 

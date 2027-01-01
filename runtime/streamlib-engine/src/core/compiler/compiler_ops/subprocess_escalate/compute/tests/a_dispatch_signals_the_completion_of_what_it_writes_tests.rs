@@ -19,6 +19,7 @@ use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 /// Fail-without-fix: leave a compute pass's storage images out of what a
 /// batch writes and the timeline stays at 0; answer no value for a texture's
 /// layout and the reply names none.
+#[cfg(unix)]
 #[test]
 fn a_dispatch_signals_the_completion_timeline_of_a_texture_it_writes() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {

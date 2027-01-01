@@ -22,7 +22,6 @@ pub(crate) mod python_node_declarations_checked_in_the_projects_interpreter;
 pub(crate) mod running_node_restart;
 pub(crate) mod shader_node_island;
 pub(crate) mod shader_node_island_program;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) mod shader_node_native_evaluator;
 pub(crate) mod shader_node_program;
 mod spawn_node_op;

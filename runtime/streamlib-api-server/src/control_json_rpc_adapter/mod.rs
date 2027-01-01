@@ -17,15 +17,18 @@ use axum::routing::{MethodRouter, get, post};
 use futures_util::stream::SplitStream;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime;
+use streamlib::sdk::runtime::{
+    ChangeOfTheSavedRecordings, OperationsOnTheProjectsLoadedInThisRuntime,
+};
 use streamlib_control_contract::{
-    ControlNotification, ControlOperation as _, GraphChangeKindOnTheWire, GraphChanged,
-    GraphChangedNotificationParams, InputValueChanged, InputValueChangedNotificationParams,
-    JSON_RPC_INVALID_REQUEST_ERROR_CODE, JSON_RPC_PARSE_ERROR_CODE,
-    PROJECT_LOG_RECORDS_PER_NOTIFICATION, ProjectActionChangeKindOnTheWire, ProjectActionChanged,
-    ProjectActionChangedNotificationParams, ProjectChangeKindOnTheWire, ProjectChanged,
-    ProjectChangedNotificationParams, ProjectLogRecordsWritten,
-    ProjectLogRecordsWrittenNotificationParams, ReportPresentation,
+    ControlOperation as _, GraphChangeKindOnTheWire, GraphChanged, GraphChangedNotificationParams,
+    InputValueChanged, InputValueChangedNotificationParams, JSON_RPC_INVALID_REQUEST_ERROR_CODE,
+    JSON_RPC_PARSE_ERROR_CODE, PROJECT_LOG_RECORDS_PER_NOTIFICATION,
+    ProjectActionChangeKindOnTheWire, ProjectActionChanged, ProjectActionChangedNotificationParams,
+    ProjectChangeKindOnTheWire, ProjectChanged, ProjectChangedNotificationParams,
+    ProjectLogRecordsWritten, ProjectLogRecordsWrittenNotificationParams,
+    RecordingChangeKindOnTheWire, RecordingsChanged, RecordingsChangedNotificationParams,
+    ReportPresentation,
 };
 use streamlib_project_repository::{
     ProjectChangeFeedAnnouncement, ProjectChangeOnTheFeed, ProjectRepositoriesOpenInThisRuntime,
@@ -39,10 +42,6 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::comp_graph_drops_raises_and_link_states::{
-    COMP_GRAPH_DROPS_RAISES_AND_LINK_STATES_SAMPLED_EVERY,
-    CompGraphDropsRaisesAndLinkStatesLastSampled, the_drops_raises_and_link_states_of_a_comp_graph,
-};
 use crate::control_operation_dispatcher::{ControlOperationDispatcher, ControlRequestOrigin};
 use crate::control_subscriptions_of_one_connection::{
     ControlSubscriptionsOfOneConnection, HeardOfAFollowedProject, ProjectLogNextPush,
@@ -57,6 +56,14 @@ use crate::one_control_call_answered::{
     ControlCallError, the_client_name_a_request_sent, the_contract_a_request_names,
     the_origin_of_a_request_answered_once, the_outcome_of_one_control_call,
 };
+
+mod finished_pictures_not_sent_yet;
+mod live_performance_not_sent_yet;
+mod notifications_sent;
+
+use finished_pictures_not_sent_yet::FinishedPicturesFollowed;
+use live_performance_not_sent_yet::send_the_live_performance_not_sent_yet;
+use notifications_sent::{send_a_notification, send_each_notification};
 
 const JSON_RPC_VERSION: &str = "2.0";
 
@@ -189,11 +196,19 @@ async fn serve_control_json_rpc_over_a_websocket(
         outgoing_message_sender.clone(),
         connection_ended.clone(),
     ));
+    // Listened to before a request can subscribe, so no change after its answer goes unheard. A
+    // runtime that saves no recording announces no change of one.
+    let recording_changes = dispatcher
+        .operations_on_the_loaded_projects
+        .saved_performance_recordings()
+        .ok()
+        .map(|saved| saved.listen_for_each_change());
     tokio::spawn(
         send_comp_graph_and_action_changes_until_the_connection_ends(
             Arc::clone(&dispatcher.operations_on_the_loaded_projects),
             subscriptions,
             project_changes_heard,
+            recording_changes,
             outgoing_message_sender.clone(),
             connection_ended.clone(),
         ),
@@ -508,57 +523,25 @@ async fn send_the_new_records_of_a_project_log(
     }
 }
 
-/// Send `Notification` with each of `each_params` to the client, in order; an error once the
-/// connection has ended.
-async fn send_each_notification<Notification: ControlNotification>(
-    outgoing_message_sender: &mpsc::Sender<Value>,
-    each_params: impl IntoIterator<Item = Notification::Params>,
-) -> Result<(), ()> {
-    for params in each_params {
-        send_a_notification::<Notification>(outgoing_message_sender, params).await?;
-    }
-    Ok(())
-}
-
-/// Send `Notification` with `params` to the client; an error once the connection has ended.
-async fn send_a_notification<Notification: ControlNotification>(
-    outgoing_message_sender: &mpsc::Sender<Value>,
-    params: Notification::Params,
-) -> Result<(), ()> {
-    outgoing_message_sender
-        .send(json!({
-            "jsonrpc": JSON_RPC_VERSION,
-            "method": Notification::METHOD_NAME,
-            "params": params,
-        }))
-        .await
-        .map_err(drop)
-}
-
 /// Send each change heard in a followed comp's graph as a `graph_changed`
-/// notification, each followed project whose drops, raises or link states changed since the last
-/// sample as one too, each input value change of a project whose input values the connection
+/// notification, each input value change of a project whose input values the connection
 /// follows as an `input_value_changed`, at most once each
 /// [`ONE_INPUT_VALUE_CHANGE_SENT_AT_MOST_EVERY`] for one input, and one of a comp whose graph
 /// alone it follows as `edited`, at most once each [`A_VALUE_CHANGE_TOLD_AS_EDITED_AT_MOST_EVERY`]
-/// for the comp, and each project action change as a `project_action_changed` once the connection subscribed to
-/// them, until the connection ends. Each project action change also moves each followed comp to
-/// the load it has now, sending `missed` for one whose load changed.
+/// for the comp, and each project action change as a `project_action_changed` and each change of a
+/// performance recording as a `recordings_changed` once the connection subscribed to them, until
+/// the connection ends. Each project action change also moves each followed comp to the load it
+/// has now, sending `missed` for one whose load changed.
 async fn send_comp_graph_and_action_changes_until_the_connection_ends(
     operations_on_the_loaded_projects: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     subscriptions: Arc<ControlSubscriptionsOfOneConnection>,
     mut project_changes_heard: mpsc::Receiver<HeardOfAFollowedProject>,
+    mut recording_changes: Option<tokio::sync::broadcast::Receiver<ChangeOfTheSavedRecordings>>,
     outgoing_message_sender: mpsc::Sender<Value>,
     connection_ended: CancellationToken,
 ) {
     let mut project_action_changes =
         operations_on_the_loaded_projects.listen_for_each_project_action_change();
-    let mut drops_raises_and_link_states_sampling =
-        tokio::time::interval(COMP_GRAPH_DROPS_RAISES_AND_LINK_STATES_SAMPLED_EVERY);
-    drops_raises_and_link_states_sampling
-        .set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let mut drops_raises_and_link_states_last_sampled =
-        CompGraphDropsRaisesAndLinkStatesLastSampled::default();
     let mut input_value_changes = NotificationsSentAtMostOnceEachInterval::<
         OneInputOfAProject,
         InputValueChangedNotificationParams,
@@ -567,6 +550,8 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
         String,
         GraphChangedNotificationParams,
     >::new(A_VALUE_CHANGE_TOLD_AS_EDITED_AT_MOST_EVERY);
+    let mut live_performance_last_sent = BTreeMap::new();
+    let mut finished_pictures_followed = FinishedPicturesFollowed::none_yet();
     loop {
         let next_held_change_due_at = [
             input_value_changes.next_due_at(),
@@ -595,27 +580,13 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
                     return;
                 }
             }
-            _ = drops_raises_and_link_states_sampling.tick() => {
-                let sampled_by_project = the_drops_raises_and_link_states_of_each_followed_project(
-                    operations_on_the_loaded_projects.as_ref(),
-                    &subscriptions,
-                )
-                .await;
-                for project in drops_raises_and_link_states_last_sampled
-                    .projects_whose_sample_changed(sampled_by_project)
+            () = finished_pictures_followed.next_batch_due() => {
+                if finished_pictures_followed
+                    .send_what_is_new(&operations_on_the_loaded_projects, &outgoing_message_sender)
+                    .await
+                    .is_err()
                 {
-                    let changed = GraphChangedNotificationParams {
-                        project_id: project,
-                        change: GraphChangeKindOnTheWire::DropsRaisesOrLinkStatesChanged,
-                        node: None,
-                        node_state: None,
-                    };
-                    if send_a_notification::<GraphChanged>(&outgoing_message_sender, changed)
-                        .await
-                        .is_err()
-                    {
-                        return;
-                    }
+                    return;
                 }
             }
             project_change = project_changes_heard.recv() => {
@@ -662,8 +633,48 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
                             Ok(())
                         }
                     }
+                    Some(HeardOfAFollowedProject::LivePerformanceAskedFor(project)) => {
+                        live_performance_last_sent.remove(&project);
+                        send_the_live_performance_not_sent_yet(
+                            &operations_on_the_loaded_projects,
+                            project,
+                            &mut live_performance_last_sent,
+                            &outgoing_message_sender,
+                        )
+                        .await
+                    }
+                    Some(HeardOfAFollowedProject::PicturesAskedFor { project_id, node }) => {
+                        finished_pictures_followed.follow(project_id, node);
+                        Ok(())
+                    }
+                    Some(HeardOfAFollowedProject::LivePerformanceMeasured(project)) => {
+                        if !subscriptions
+                            .follows(&project, WhatAConnectionFollowsOfAProject::LivePerformance)
+                        {
+                            continue;
+                        }
+                        send_the_live_performance_not_sent_yet(
+                            &operations_on_the_loaded_projects,
+                            project,
+                            &mut live_performance_last_sent,
+                            &outgoing_message_sender,
+                        )
+                        .await
+                    }
                 };
                 if sent.is_err() {
+                    return;
+                }
+            }
+            recordings_changed = the_next_change_of_the_recordings(&mut recording_changes) => {
+                if subscriptions.is_subscribed_to_recordings()
+                    && send_a_notification::<RecordingsChanged>(
+                        &outgoing_message_sender,
+                        recordings_changed,
+                    )
+                    .await
+                    .is_err()
+                {
                     return;
                 }
             }
@@ -725,6 +736,32 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
     }
 }
 
+/// Wait for the next change `recording_changes` hears of, or for ever when it hears no more.
+async fn the_next_change_of_the_recordings(
+    recording_changes: &mut Option<tokio::sync::broadcast::Receiver<ChangeOfTheSavedRecordings>>,
+) -> RecordingsChangedNotificationParams {
+    let Some(heard) = recording_changes else {
+        return std::future::pending().await;
+    };
+    match heard.recv().await {
+        Ok(change) => RecordingsChangedNotificationParams {
+            change: RecordingChangeKindOnTheWire::Changed,
+            recording_id: match change {
+                ChangeOfTheSavedRecordings::Recording(recording_id) => Some(recording_id),
+                ChangeOfTheSavedRecordings::Limits => None,
+            },
+        },
+        Err(RecvError::Lagged(_)) => RecordingsChangedNotificationParams {
+            change: RecordingChangeKindOnTheWire::Missed,
+            recording_id: None,
+        },
+        Err(RecvError::Closed) => {
+            *recording_changes = None;
+            std::future::pending().await
+        }
+    }
+}
+
 /// One input of a project, or one member of a bundle input, which changes of its value are sent at
 /// most once each interval for: the comp, by comp id, the node, by its graph `id`, the input,
 /// by name, and the member, by name, when it is a bundle input's.
@@ -742,37 +779,6 @@ async fn sleep_until_due(due_at: Option<std::time::Instant>) {
         Some(due_at) => tokio::time::sleep_until(tokio::time::Instant::from_std(due_at)).await,
         None => std::future::pending().await,
     }
-}
-
-/// The drops, raises and link states of each comp graph the connection follows that is loaded
-/// now, `None` for one whose graph did not export.
-async fn the_drops_raises_and_link_states_of_each_followed_project(
-    operations_on_the_loaded_projects: &dyn OperationsOnTheProjectsLoadedInThisRuntime,
-    subscriptions: &ControlSubscriptionsOfOneConnection,
-) -> BTreeMap<String, Option<Value>> {
-    let mut sampled_by_project = BTreeMap::new();
-    for project in subscriptions.every_followed_comp_graph_loaded_now() {
-        let Ok(runtime_operations) = operations_on_the_loaded_projects
-            .runtime_operations_of_the_project_a_call_names(&project)
-        else {
-            continue;
-        };
-        let sampled = match runtime_operations.to_json_async().await {
-            Ok(comp_graph) => Some(the_drops_raises_and_link_states_of_a_comp_graph(
-                &comp_graph,
-            )),
-            Err(not_exported) => {
-                tracing::debug!(
-                    %not_exported,
-                    project,
-                    "a followed project's graph did not export for its drops, raises and link states"
-                );
-                None
-            }
-        };
-        sampled_by_project.insert(project, sampled);
-    }
-    sampled_by_project
 }
 
 fn the_notification_of_an_announcement(

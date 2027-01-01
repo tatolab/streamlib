@@ -7,7 +7,7 @@
 //! interop work rides on:
 //!
 //! 1. The host allocates an OPAQUE_FD-exportable HOST_VISIBLE
-//!    `VkBuffer` via `HostVulkanBuffer::new_opaque_fd_export`
+//!    `VkBuffer` via `HostVulkanBuffer::new_exported_as_an_opaque_handle`
 //!    (new in #587) and a Vulkan timeline semaphore via
 //!    `HostVulkanTimelineSemaphore::new_exportable`.
 //! 2. The host registers the surface with `CudaSurfaceAdapter`, writes
@@ -43,6 +43,7 @@
 #![cfg(all(target_os = "linux", feature = "cuda"))]
 
 use std::mem::MaybeUninit;
+use std::os::fd::{AsRawFd as _, IntoRawFd as _};
 use std::sync::Arc;
 use streamlib::sdk::engine::HostGpuDeviceExt;
 
@@ -81,7 +82,7 @@ fn host_buffer_to_cuda_byte_equal_round_trip() {
         return;
     };
     let host_device: Arc<HostVulkanDevice> = Arc::clone(gpu.device().vulkan_device());
-    if host_device.opaque_fd_buffer_pool().is_none() {
+    if host_device.opaque_handle_buffer_pool().is_none() {
         println!(
             "cuda carve-out: OPAQUE_FD buffer pool unavailable — driver doesn't support \
              external memory; skipping"
@@ -102,13 +103,13 @@ fn host_buffer_to_cuda_byte_equal_round_trip() {
     }
 
     // ── Phase 1: host allocates OPAQUE_FD-exportable pixel buffer ──
-    let pixel_buffer = match HostVulkanBuffer::new_opaque_fd_export(
+    let pixel_buffer = match HostVulkanBuffer::new_exported_as_an_opaque_handle(
         &host_device,
         (W as u64) * (H as u64) * (BPP as u64),
     ) {
         Ok(b) => Arc::new(b),
         Err(e) => {
-            println!("cuda carve-out: new_opaque_fd_export failed: {e} — skipping");
+            println!("cuda carve-out: new_exported_as_an_opaque_handle failed: {e} — skipping");
             return;
         }
     };
@@ -225,36 +226,31 @@ fn host_buffer_to_cuda_byte_equal_round_trip() {
         "registry-returned consume_done Arc must point at the originally-registered timeline"
     );
     let memory_fd = registered_pixel_buffer
-        .export_opaque_fd_memory()
-        .expect("HostVulkanBuffer::export_opaque_fd_memory");
+        .export_opaque_handle_to_memory()
+        .expect("HostVulkanBuffer::export_opaque_handle_to_memory");
     // The CUDA carve-out below imports the producer-signaled timeline
     // (`produce_done`) — the cdylib waits for the host's write to
     // complete before reading.
     let timeline_fd = registered_produce_done
-        .export_opaque_fd()
-        .expect("HostVulkanTimelineSemaphore::export_opaque_fd");
+        .export_opaque_handle()
+        .expect("HostVulkanTimelineSemaphore::export_opaque_handle");
 
     // ── Phase 4: import into CUDA, wait on timeline, memcpy d→h ────
     // SAFETY: CUDA Driver API contract per
     // `cudarc::runtime::result::external_memory::import_external_memory_opaque_fd`
     // and the cudaImportExternalMemory docs:
-    //   - On UNIX, ownership of `memory_fd` transfers to the CUDA
-    //     driver on successful import. We MUST NOT close the fd
-    //     ourselves after this point (and the `pixel_buffer`'s
-    //     in-process VkDeviceMemory remains owned by Vulkan; the FD
-    //     is a separate kernel reference).
-    //   - Same applies to `timeline_fd` after cudaImportExternalSemaphore.
+    //   - On UNIX, an fd is the CUDA driver's once its import succeeds, and
+    //     still ours where it fails.
     let ext_mem = unsafe {
-        match external_memory::import_external_memory_opaque_fd(memory_fd, buffer_size as u64) {
-            Ok(m) => m,
-            Err(e) => {
-                // FD ownership did NOT transfer on error — close it
-                // to avoid leaking. Same for the timeline fd we
-                // haven't tried to import yet.
-                libc::close(memory_fd);
-                libc::close(timeline_fd);
-                panic!("cudaImportExternalMemory failed: {e:?}");
+        match external_memory::import_external_memory_opaque_fd(
+            memory_fd.as_raw_fd(),
+            buffer_size as u64,
+        ) {
+            Ok(m) => {
+                let _owned_by_cuda = memory_fd.into_raw_fd();
+                m
             }
+            Err(e) => panic!("cudaImportExternalMemory failed: {e:?}"),
         }
     };
 
@@ -263,7 +259,6 @@ fn host_buffer_to_cuda_byte_equal_round_trip() {
             Ok(p) => p,
             Err(e) => {
                 let _ = external_memory::destroy_external_memory(ext_mem);
-                libc::close(timeline_fd);
                 panic!("cudaExternalMemoryGetMappedBuffer failed: {e:?}");
             }
         }
@@ -274,7 +269,6 @@ fn host_buffer_to_cuda_byte_equal_round_trip() {
         unsafe { sys::cudaPointerGetAttributes(ptr_attrs.as_mut_ptr(), dev_ptr).result() };
     if let Err(e) = ptr_attrs_call {
         let _ = unsafe { external_memory::destroy_external_memory(ext_mem) };
-        unsafe { libc::close(timeline_fd) };
         panic!(
             "cudaPointerGetAttributes failed on imported OPAQUE_FD device \
              pointer: {e:?} — the Runtime API may not classify externally-\
@@ -296,12 +290,11 @@ fn host_buffer_to_cuda_byte_equal_round_trip() {
         }
         sys::cudaMemoryType::cudaMemoryTypeHost => {
             let _ = unsafe { external_memory::destroy_external_memory(ext_mem) };
-            unsafe { libc::close(timeline_fd) };
             panic!(
                 "Stage 8 regression (#588): imported OPAQUE_FD device pointer \
                  presents as `cudaMemoryTypeHost` (pinned-host, PCIe per \
                  access). Action: drop `HOST_VISIBLE` from \
-                 `HostVulkanBuffer::new_opaque_fd_export`'s memory-property \
+                 `HostVulkanBuffer::new_exported_as_an_opaque_handle`'s memory-property \
                  mask, document the change in `context.md`, and update \
                  `streamlib-adapter-cuda::dlpack` so the cdylib advertises \
                  `kDLCUDAHost = 3` instead of `kDLCUDA = 2`."
@@ -309,7 +302,6 @@ fn host_buffer_to_cuda_byte_equal_round_trip() {
         }
         sys::cudaMemoryType::cudaMemoryTypeUnregistered => {
             let _ = unsafe { external_memory::destroy_external_memory(ext_mem) };
-            unsafe { libc::close(timeline_fd) };
             panic!(
                 "Stage 8 (#588): imported OPAQUE_FD device pointer is \
                  `cudaMemoryTypeUnregistered` — the Runtime API does not \
@@ -320,7 +312,6 @@ fn host_buffer_to_cuda_byte_equal_round_trip() {
         }
         sys::cudaMemoryType::cudaMemoryTypeManaged => {
             let _ = unsafe { external_memory::destroy_external_memory(ext_mem) };
-            unsafe { libc::close(timeline_fd) };
             panic!(
                 "Stage 8 (#588): imported OPAQUE_FD device pointer is \
                  `cudaMemoryTypeManaged` — unexpected for an externally-\
@@ -351,8 +342,9 @@ fn host_buffer_to_cuda_byte_equal_round_trip() {
         (&raw mut (*p).type_).write(
             sys::cudaExternalSemaphoreHandleType::cudaExternalSemaphoreHandleTypeTimelineSemaphoreFd,
         );
-        (&raw mut (*p).handle)
-            .write(sys::cudaExternalSemaphoreHandleDesc__bindgen_ty_1 { fd: timeline_fd });
+        (&raw mut (*p).handle).write(sys::cudaExternalSemaphoreHandleDesc__bindgen_ty_1 {
+            fd: timeline_fd.as_raw_fd(),
+        });
         (&raw mut (*p).flags).write(0);
         sem_desc.assume_init()
     };
@@ -361,9 +353,9 @@ fn host_buffer_to_cuda_byte_equal_round_trip() {
         unsafe { sys::cudaImportExternalSemaphore(ext_sem.as_mut_ptr(), &sem_desc).result() };
     if let Err(e) = import_sem_result {
         let _ = unsafe { external_memory::destroy_external_memory(ext_mem) };
-        unsafe { libc::close(timeline_fd) };
         panic!("cudaImportExternalSemaphore failed: {e:?}");
     }
+    let _owned_by_cuda = timeline_fd.into_raw_fd();
     let ext_sem = unsafe { ext_sem.assume_init() };
 
     let mut stream = MaybeUninit::<sys::cudaStream_t>::uninit();

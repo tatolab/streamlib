@@ -3,20 +3,27 @@
 
 use std::sync::Arc;
 
-#[cfg(unix)]
-use std::os::fd::OwnedFd;
-
 use parking_lot::RwLock;
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+use crate::apple::thread_priority::apply_thread_priority;
+#[cfg(target_os = "linux")]
+use crate::linux::thread_priority::apply_thread_priority;
+#[cfg(target_os = "windows")]
+use crate::windows::thread_priority::apply_thread_priority;
 
 use crate::core::compiler::NodeThreadKind;
 use crate::core::compiler::compiler_ops::open_iceoryx2_service_op::{
-    insert_loss_counts_on_graph_node_once, node_timings_reported_in_this_process_on_graph_node,
+    graphics_time_on_graph_node, insert_loss_counts_on_graph_node_once,
+    node_timings_reported_in_this_process_on_graph_node, note_the_execution_on_graph_node,
 };
+use crate::core::compiler::compiler_ops::shader_node_island::the_names_of_the_shader_nodes_joined_on;
 use crate::core::compiler::scheduling::{SchedulingStrategy, scheduling_strategy_for_node};
 
 use crate::core::context::{GpuContext, IsolationTier, RuntimeContext, RuntimeContextFullAccess};
 use crate::core::descriptors::{NodeClassImportPath, NodeRuntime};
 use crate::core::error::{Error, Result};
+use crate::core::execution::readable_wake_descriptor::OwnedWaitedDescriptor;
 use crate::core::execution::thread_runner::full_access_grant_or_fail_the_node_as_untrusted;
 use crate::core::execution::{ProcessExecution, run_node_loop};
 use crate::core::graph::{
@@ -25,7 +32,7 @@ use crate::core::graph::{
     ShutdownChannelComponent, StateComponent, StepProgressOfOneNode,
     StepProgressOfOneNodeComponent, ThreadHandleComponent,
 };
-use crate::core::nodes::NodeState;
+use crate::core::nodes::{NodeInstance, NodeState};
 use crate::core::runtime::what_a_panic_said;
 
 mod port_left_unsettled_refusal;
@@ -124,6 +131,17 @@ pub(crate) fn spawn_node(
     Ok(())
 }
 
+/// Have both ends of the links of `node`, which `node_context` is of, record what becomes of their
+/// messages while its project is recorded.
+fn record_the_messages_of_the_node(node_context: &RuntimeContext, node: &NodeInstance) {
+    if let Some(output_writer_inner) = node.iceoryx2_output_writer_inner() {
+        node_context.record_the_messages_of_its_node_with(output_writer_inner.records_messages());
+    }
+    if let Some(input_mailboxes_inner) = node.iceoryx2_input_mailboxes_inner() {
+        node_context.record_the_messages_of_its_node_with(input_mailboxes_inner.records_messages());
+    }
+}
+
 fn spawn_dedicated_thread(
     graph_arc: Arc<RwLock<Graph>>,
     runtime_ctx: &Arc<RuntimeContext>,
@@ -185,54 +203,24 @@ fn spawn_dedicated_thread(
 
             tracing::info!("[{}] Thread started: id={:?}", proc_id_clone, thread_id);
 
-            // Apply thread priority (platform-specific)
-            // Skip for Manual mode - real work runs on OS-managed callback threads
-            #[cfg(any(target_os = "macos", target_os = "ios"))]
-            {
-                let is_manual = node_arc_clone
-                    .lock()
-                    .execution_config()
-                    .execution
-                    .is_manual();
-                if is_manual {
-                    tracing::info!(
-                        "[{}] Manual mode: skipping thread priority (callbacks use OS threads)",
-                        proc_id_clone
-                    );
-                } else if let Err(e) =
-                    crate::apple::thread_priority::apply_thread_priority(priority)
-                {
-                    tracing::warn!(
-                        "[{}] Failed to apply {:?} thread priority: {}",
-                        proc_id_clone,
-                        priority,
-                        e
-                    );
-                }
-            }
-
-            #[cfg(target_os = "linux")]
-            {
-                let is_manual = node_arc_clone
-                    .lock()
-                    .execution_config()
-                    .execution
-                    .is_manual();
-                if is_manual {
-                    tracing::info!(
-                        "[{}] Manual mode: skipping thread priority (callbacks use OS threads)",
-                        proc_id_clone
-                    );
-                } else if let Err(e) =
-                    crate::linux::thread_priority::apply_thread_priority(priority)
-                {
-                    tracing::warn!(
-                        "[{}] Failed to apply {:?} thread priority: {}",
-                        proc_id_clone,
-                        priority,
-                        e
-                    );
-                }
+            // Skip the thread priority for Manual mode - real work runs on OS-managed callback threads
+            let is_manual = node_arc_clone
+                .lock()
+                .execution_config()
+                .execution
+                .is_manual();
+            if is_manual {
+                tracing::info!(
+                    "[{}] Manual mode: skipping thread priority (callbacks use OS threads)",
+                    proc_id_clone
+                );
+            } else if let Err(e) = apply_thread_priority(priority) {
+                tracing::warn!(
+                    "[{}] Failed to apply {:?} thread priority: {}",
+                    proc_id_clone,
+                    priority,
+                    e
+                );
             }
 
             // === PHASE 1: Attach instance to graph ===
@@ -244,7 +232,7 @@ fn spawn_dedicated_thread(
                 let node = node_arc_clone.lock();
                 (node.out_of_process_link_wiring(), node.execution_config())
             };
-            let node_timings_reported_in_this_process = {
+            let (node_timings_reported_in_this_process, graphics_time) = {
                 let mut graph = graph_arc_clone.write();
                 let node_timings_reported_in_this_process = match out_of_process_link_wiring {
                     Some(out_of_process_link_wiring) => {
@@ -265,7 +253,15 @@ fn spawn_dedicated_thread(
                 if let Some(node) = graph.traversal_mut().v(&proc_id_clone).first_mut() {
                     node_to_attach.attach_to(node);
                 }
-                node_timings_reported_in_this_process
+                note_the_execution_on_graph_node(
+                    &mut graph,
+                    &proc_id_clone,
+                    execution_the_node_runs_in,
+                );
+                (
+                    node_timings_reported_in_this_process,
+                    graphics_time_on_graph_node(&mut graph, &proc_id_clone).unwrap_or_default(),
+                )
             };
             tracing::trace!("[{}] NodeInstanceComponent attached", proc_id_clone);
 
@@ -275,8 +271,17 @@ fn spawn_dedicated_thread(
             }
 
             // === PHASE 3: Extract components for setup and loop ===
-            let (state_arc, shutdown_rx, shutdown_wake_fd, node_display_name, node_uuid) = {
+            let (
+                state_arc,
+                shutdown_rx,
+                shutdown_wake_fd,
+                node_display_name,
+                node_uuid,
+                shader_nodes_joined_on_it,
+            ) = {
                 let mut graph = graph_arc_clone.write();
+                let shader_nodes_joined_on_it =
+                    the_names_of_the_shader_nodes_joined_on(&graph, &proc_id_clone);
                 let node = match graph.traversal_mut().v(&proc_id_clone).first_mut() {
                     Some(n) => n,
                     None => {
@@ -327,6 +332,7 @@ fn spawn_dedicated_thread(
                     shutdown_wake_fd,
                     node_display_name,
                     node_uuid,
+                    shader_nodes_joined_on_it,
                 )
             }; // Lock released here
 
@@ -363,7 +369,11 @@ fn spawn_dedicated_thread(
                         .with_node_state(Arc::clone(&state_arc))
                         .with_node_timings_reported_in_this_process(
                             node_timings_reported_in_this_process.clone(),
-                        );
+                        )
+                        .with_the_graphics_time_of_its_node(Arc::clone(&graphics_time))
+                        .with_a_row_for_its_node_in_recordings(shader_nodes_joined_on_it);
+                    record_the_messages_of_the_node(&node_context, &node_arc_clone.lock());
+                    node_context.show_what_this_thread_does_on_its_node();
                     let input_mailboxes = {
                         let tokio_handle = runtime_ctx_clone.tokio_handle();
                         let Some(full_access_grant) =
@@ -601,11 +611,10 @@ where
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn clone_shutdown_wake_fd(
     channel: &ShutdownChannelComponent,
     proc_id: &NodeRunId,
-) -> Option<OwnedFd> {
+) -> Option<OwnedWaitedDescriptor> {
     match channel.try_clone_shutdown_wake_fd() {
         Ok(fd) => Some(fd),
         Err(e) => {
@@ -618,14 +627,6 @@ fn clone_shutdown_wake_fd(
             None
         }
     }
-}
-
-#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
-fn clone_shutdown_wake_fd(
-    _channel: &ShutdownChannelComponent,
-    _proc_id: &NodeRunId,
-) -> Option<OwnedFd> {
-    None
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@
 
 use super::*;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 /// What [`Runner::remove_one_project`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,7 +80,7 @@ use std::time::{Duration, Instant};
 
 use streamlib_node_schema::NodeClassImportPath;
 
-use streamlib_runtime_client_contract::directory_at_an_explicit_mode;
+use streamlib_runtime_client_contract::owner_only_directory;
 
 const LEND_DIRECTORY_FOR_TEST: &str = "/opt/tatolab/lib/tatolab/lend";
 
@@ -135,7 +136,7 @@ const TEST_PROJECT_NAME: &str = "rig";
 /// A temporary directory spelled as the runtime keys a project, symlinks resolved:
 /// macOS's temporary directory sits under `/var`, a link to `/private/var`.
 fn resolved_temporary_directory(temporary_directory: &tempfile::TempDir) -> PathBuf {
-    std::fs::canonicalize(temporary_directory.path()).expect("a resolvable temporary directory")
+    resolve_every_link_in(temporary_directory.path()).expect("a resolvable temporary directory")
 }
 
 /// A project of its own UUID whose comps are the graph documents under `comps/`, and
@@ -171,9 +172,8 @@ impl ProjectWithGraphDocuments {
         project: Uuid,
         directory_removed_on_drop: Arc<tempfile::TempDir>,
     ) -> Self {
-        directory_at_an_explicit_mode::create_directory_and_its_missing_parents_at_mode(
+        owner_only_directory::create_an_owner_only_directory_and_its_missing_parents(
             &project_directory,
-            0o700,
         )
         .expect("the project directory");
         std::fs::write(
@@ -257,18 +257,21 @@ impl ProjectWithGraphDocuments {
 
     /// This project, given a venv whose interpreter answers the runtime's probe.
     fn given_a_venv(self) -> Self {
-        directory_at_an_explicit_mode::create_directory_and_its_missing_parents_at_mode(
-            &self.path().join(".venv").join("bin"),
-            0o755,
+        owner_only_directory::create_an_owner_only_directory_and_its_missing_parents(
+            self.interpreter()
+                .parent()
+                .expect("the interpreter's directory"),
         )
-        .expect("the venv's bin directory");
+        .expect("the interpreter's directory is made");
+        std::fs::write(self.path().join(".venv").join("pyvenv.cfg"), "")
+            .expect("the venv's config");
         write_an_executable_script_from_a_child_process(
             &self.interpreter(),
             STUB_VENV_INTERPRETER_ANSWERING_THE_PROBE,
         );
         crate::core::runtime::projects_and_their_venv::project_venv_made_with_the_runtime_unit_uv::record_the_venv_synced_with_what_the_project_holds_now(
             self.path(),
-            &PackagesTheRuntimeUnitCarries::default(),
+            &PackagesTheRuntimeUnitCarries::beside_the_lend(self.path()),
         )
         .expect("the venv's sync stamp");
         self
@@ -279,7 +282,7 @@ impl ProjectWithGraphDocuments {
     }
 
     fn interpreter(&self) -> PathBuf {
-        self.path().join(".venv").join("bin").join("python")
+        crate::core::runtime::the_projects_venv_interpreter(self.path())
     }
 
     fn project_environment(&self) -> ProjectEnvironment {
@@ -583,10 +586,12 @@ fn the_one_failed_project_of(run: &ProjectRunOutcome) -> (&ProjectLoadedOrFailed
 
 /// Makes `projects_directory` refuse every new file until it drops, so a
 /// record write fails.
+#[cfg(unix)]
 struct ProjectsDirectoryRefusingWrites<'a> {
     projects_directory: &'a Path,
 }
 
+#[cfg(unix)]
 impl<'a> ProjectsDirectoryRefusingWrites<'a> {
     fn from_now_on(projects_directory: &'a Path) -> Self {
         use std::os::unix::fs::PermissionsExt;
@@ -596,6 +601,7 @@ impl<'a> ProjectsDirectoryRefusingWrites<'a> {
     }
 }
 
+#[cfg(unix)]
 impl Drop for ProjectsDirectoryRefusingWrites<'_> {
     fn drop(&mut self) {
         use std::os::unix::fs::PermissionsExt;
@@ -677,12 +683,24 @@ impl StubRuntimeUnitUv {
             .expect("the runtime is handed its uv");
     }
 
-    /// Each run, by its arguments.
+    /// Each run, by its arguments but the packages it leaves out, which are the PyTorch
+    /// build's of the machine the test runs on.
     fn runs(&self) -> Vec<String> {
         std::fs::read_to_string(&self.uv_runs)
             .unwrap_or_default()
             .lines()
-            .map(str::to_string)
+            .map(|run| {
+                let mut arguments = run.split(' ');
+                let mut kept = Vec::new();
+                while let Some(argument) = arguments.next() {
+                    if argument == "--no-install-package" {
+                        arguments.next();
+                    } else {
+                        kept.push(argument);
+                    }
+                }
+                kept.join(" ")
+            })
             .collect()
     }
 }
@@ -806,8 +824,8 @@ mod project_lifecycle;
 mod project_records;
 mod project_removal;
 mod project_venv;
-mod projects_held_from_their_documents_while_preparing_or_closed;
 mod projects_opened_running;
+mod projects_preparing_or_closed;
 mod recorded_project_reload;
 mod refused_starts_made_again;
 mod run_refusals;

@@ -13,6 +13,7 @@ use crate::comp_graph_placed_comp_ports::{
     PortsAPlacedCompDeclares, each_link_onto_a_placed_comp_named_by_its_interface_node,
     each_link_onto_a_placed_comp_named_by_its_port, each_placing_node_in,
 };
+use streamlib_runtime_client_contract::once_no_program_holds_it::read_a_file_once_no_program_holds_it;
 
 impl ProjectRepository {
     /// The ports the comp `held_project`, the input value `comp` of a node placing one, places
@@ -55,7 +56,10 @@ impl ProjectRepository {
         let comp_asset = assets
             .get(&the_comp)
             .filter(|asset| asset.kind == ProjectAssetKind::Comp)?;
-        let bytes = std::fs::read(comp_asset.path.on_disk_under(&self.project_directory)).ok()?;
+        let bytes = read_a_file_once_no_program_holds_it(
+            comp_asset.path.on_disk_under(&self.project_directory),
+        )
+        .ok()?;
         CompGraphDocument::from_bytes(&bytes).ok()
     }
 

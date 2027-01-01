@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use crate::build_runtime::{
     runtime_client_package_directory_beside_the_lend, runtime_unit_lend_directory_in_the_workspace,
 };
+use crate::directories_the_build_writes::replace_with_an_empty_directory;
 use crate::generate_runtime_client::{
     RUNTIME_CLIENT_PACKAGE_FILES_THE_RUNTIME_UNIT_CARRIES,
     RUNTIME_CLIENT_PACKAGE_RELATIVE_TO_WORKSPACE,
@@ -48,12 +49,7 @@ fn copy_the_runtime_client_package(
     package_directory: &Path,
     staged_package_directory: &Path,
 ) -> Result<()> {
-    if staged_package_directory.exists() {
-        std::fs::remove_dir_all(staged_package_directory)
-            .with_context(|| format!("removing {}", staged_package_directory.display()))?;
-    }
-    std::fs::create_dir_all(staged_package_directory)
-        .with_context(|| format!("creating {}", staged_package_directory.display()))?;
+    replace_with_an_empty_directory(staged_package_directory)?;
     for file_name in RUNTIME_CLIENT_PACKAGE_FILES_THE_RUNTIME_UNIT_CARRIES {
         let package_file = package_directory.join(file_name);
         std::fs::copy(&package_file, staged_package_directory.join(file_name)).with_context(

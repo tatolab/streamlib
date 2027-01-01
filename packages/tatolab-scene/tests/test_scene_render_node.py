@@ -19,15 +19,17 @@ import tatolab.scene.scene_render
 import tatolab.scene.scene_render_opened_stage
 from scene_render_frame_program_stand_in import FrameDroppedStandIn
 from scene_render_stand_ins import (
+    driving,
     A_ROOM_WITH_A_FLOOR_USDA,
-    EditorViewInputs,
     THE_FLOOR_RAISED,
+    EditorViewInputs,
     ValueInput,
     a_camera_at,
     a_scene_render,
     geometry,
     image_copy_draws,
     kernel_labeled,
+    matte_kernel,
     the_room,
     uploaded,
 )
@@ -63,9 +65,9 @@ def test_a_stage_is_drawn_into_color_and_depth_from_its_corners_vertex_and_index
 
     color_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
     assert color_kernel.arguments["color_attachment_formats"] == ["rgba16_float", "rgba8_unorm", "rgba16_float"]
-    assert depth_kernel.arguments["color_attachment_formats"] == ["r32_float", "rgba16_float"]
+    assert depth_kernel.arguments["color_attachment_formats"] == ["r32_float", "rgba16_float", "rgba16_float"]
     vertices, instances = geometry(ctx, "vertex")
-    indices, editor_indices = geometry(ctx, "index")
+    indices, editor_indices, *_ = geometry(ctx, "index")
     for kernel in (color_kernel, depth_kernel):
         binding, instance_rows = kernel.arguments["vertex_input"]
         assert instance_rows["input_rate"] == "instance", "then each instance's row"
@@ -77,9 +79,9 @@ def test_a_stage_is_drawn_into_color_and_depth_from_its_corners_vertex_and_index
         assert draw["extent"] == (64, 32)
         assert draw["depth_target"].format == "depth32_float"
         lit_by = (
-            {"environment_specular", "environment_irradiance", "environment_dfg", "shadow_views", "shadow_atlas", "card_shadow_atlas", "ambient_occlusion", "scene_reflections", "scene_reflections_nearness", "area_light_table"}
+            set()
             if kernel is color_kernel
-            else set()
+            else {"records_before", "frame_before"}
         )
         assert set(draw["bindings"]) == {"records", "images", "clamped_images", "deformations", "face_points"} | {
             name for slot in range(CARD_IMAGE_SLOTS) for name in card_binding_names(slot)
@@ -89,7 +91,7 @@ def test_a_stage_is_drawn_into_color_and_depth_from_its_corners_vertex_and_index
         assert 0 < near < far
     assert vertices.byte_size == 6 * binding["stride"]
     assert vertices.floats()[:4] == [-1.0, 0.0, -1.0, 0.0], "the first corner, of mesh 0"
-    assert numpy.frombuffer(bytes(indices.data), dtype="<u4").tolist() == list(range(6))
+    assert numpy.frombuffer(bytes(indices.data), dtype="<u4").tolist() == [0, 1, 2, 0, 2, 5], "sharing two vertices"
     assert bytes(editor_indices.data) == bytes(indices.data), "the editor view's, made with them"
     assert len(render.writes) == 1 and len(depth.writes) == 1
     assert ctx.ready_reports == 1
@@ -125,25 +127,21 @@ def test_each_frame_reports_its_whole_time_and_each_drawn_parts_time(tmp_path: P
     first = [name for name, _ in ctx.timings]
     assert first == [
         "take_up", "cards", "view and index buffer", "frame passes", "gpu wait", "whole frame",
-    ], "a frame's passes are timed once a later frame's submission carries their GPU times"
+    ], "the engine measures the GPU's time on its passes"
     assert set(first) - {"whole frame"} <= set(SCENE_RENDER_TIMED_PARTS)
+    assert ctx.blocks[-5:] == [
+        *((part, ("whole frame",)) for part in ("take_up", "cards", "view and index buffer", "frame passes")),
+        ("whole frame", ()),
+    ], "each part is drawn inside the frame"
     assert all(milliseconds >= 0.0 for _, milliseconds in ctx.timings)
 
     ctx.timings.clear()
     each_frame(ctx)
     second = [name for name, _ in ctx.timings]
     assert second == [
-        "cards", "view and index buffer", "frame passes", "depth and normals", "occlusion",
-        "color", "tone map", "copy out", "gpu wait", "whole frame",
-    ], "the scene is taken up once, and the first frame, with no frame before to reflect, is timed"
+        "cards", "view and index buffer", "frame passes", "gpu wait", "whole frame",
+    ], "the scene is taken up once"
     assert set(second) - {"whole frame"} <= set(SCENE_RENDER_TIMED_PARTS)
-
-    ctx.timings.clear()
-    each_frame(ctx)
-    assert [name for name, _ in ctx.timings] == [
-        "cards", "view and index buffer", "frame passes", "depth and normals", "occlusion",
-        "reflections", "color", "tone map", "copy out", "gpu wait", "whole frame",
-    ], "the second frame reflects the first"
 
 
 def test_each_frame_draws_its_passes_in_one_batch(tmp_path: Path):
@@ -155,18 +153,21 @@ def test_each_frame_draws_its_passes_in_one_batch(tmp_path: Path):
     color_kernel, depth_kernel, _, tone_map_kernel = ctx.gpu_full_access.kernels[:4]
     scan_kernel = kernel_labeled(ctx, "scene-render-occlusion-scan")
     smoothing_kernel = kernel_labeled(ctx, "scene-render-occlusion-smoothing")
+    motion_kernel = kernel_labeled(ctx, "scene-render-motion")
     scene_linear_kernel = kernel_labeled(ctx, "scene-render-scene-linear")
     trace_kernel = kernel_labeled(ctx, "scene-render-reflections")
     reflections_smoothing_kernel = kernel_labeled(ctx, "scene-render-reflections-smoothing")
     assert ctx.gpu_limited_access.batches == [
-        [depth_kernel, scan_kernel, smoothing_kernel, color_kernel, tone_map_kernel, scene_linear_kernel],
+        [depth_kernel, motion_kernel, scan_kernel, smoothing_kernel, color_kernel, matte_kernel(ctx), tone_map_kernel, scene_linear_kernel],
         [
             depth_kernel,
+            motion_kernel,
             scan_kernel,
             smoothing_kernel,
             trace_kernel,
             reflections_smoothing_kernel,
             color_kernel,
+            matte_kernel(ctx),
             tone_map_kernel,
             scene_linear_kernel,
         ],
@@ -194,7 +195,7 @@ def test_the_depth_picture_is_drawn_into_its_own_target_and_handed_on_in_a_stora
 
     _, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
     (draw,) = depth_kernel.draws
-    drawn, _normals = draw["color_targets"]
+    drawn, _normals, _motion = draw["color_targets"]
     assert drawn.format == "r32_float" and "render_attachment" in drawn.usage
     # Copied out last, after the light the next frame's reflections read.
     copied_from, handed_on = ctx.gpu_limited_access.copies[-1]
@@ -275,7 +276,7 @@ def test_a_moved_prim_writes_the_records_texture_alone_and_not_the_deformations(
     each_frame(ctx)
 
     vertices, _ = geometry(ctx, "vertex")
-    indices, _ = geometry(ctx, "index")
+    indices, *_ = geometry(ctx, "index")
     records, deformations = uploaded(ctx, "rgba32_float", 4096)[:2]
     assert not image_copy_draws(ctx), "the room reads no image, and a move uploads none"
     assert (vertices.writes, indices.writes, records.writes, deformations.writes) == (1, 1, 2, 1)
@@ -284,6 +285,24 @@ def test_a_moved_prim_writes_the_records_texture_alone_and_not_the_deformations(
         "waits on the frame still on the GPU"
     )
     assert records.copied_from in ctx.gpu_limited_access.pixel_buffers
+
+
+def test_the_meshes_in_the_vertex_buffer_are_named_by_their_paths_once_while_they_stay_the_same(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    room = the_room(tmp_path)
+    states.waiting.append(SceneState(str(room)))
+    each_frame(ctx)
+    states.waiting.append(SceneState(str(room), THE_FLOOR_RAISED))
+    each_frame(ctx)
+    vertices, _ = geometry(ctx, "vertex")
+    assert vertices.meshes_named == [{0: "/World/Floor"}], "a moved mesh keeps its name"
+
+    renamed = tmp_path / "renamed.usda"
+    renamed.write_text(room.read_text().replace('"Floor"', '"Ground"'))
+    states.waiting.append(SceneState(str(renamed)))
+    each_frame(ctx)
+    vertices, _ = geometry(ctx, "vertex")
+    assert vertices.meshes_named[-1] == {0: "/World/Ground"}
 
 
 class DrawingRefused:
@@ -295,7 +314,7 @@ class DrawingRefused:
     def __getattr__(self, name: str) -> Any:
         return getattr(self.stage, name)
 
-    def drawing_textures(self) -> Any:
+    def drawing_textures(self, *told_apart: Any) -> Any:
         raise ValueError("the drawing is refused")
 
 
@@ -428,7 +447,7 @@ def test_an_index_buffer_the_gpu_refuses_leaves_the_last_drawing_drawn_from_the_
     room = str(the_room(tmp_path))
     states.waiting.append(SceneState(room))
     each_frame(ctx)
-    held_indices, _ = geometry(ctx, "index")
+    held_indices, *_ = geometry(ctx, "index")
     ctx.gpu_limited_access.refusing = "index"
     states.waiting.append(SceneState(room, a_crowd_of_triangles(4)))
     each_frame(ctx)
@@ -437,7 +456,7 @@ def test_an_index_buffer_the_gpu_refuses_leaves_the_last_drawing_drawn_from_the_
     assert len(render.writes) == 2, "the node keeps drawing"
     draws = ctx.gpu_full_access.kernels[0].draws
     assert draws[-1]["index_buffer"] is held_indices and draws[-1]["index_count"] == 6
-    assert numpy.frombuffer(bytes(held_indices.data), dtype="<u4").tolist() == list(range(6))
+    assert numpy.frombuffer(bytes(held_indices.data), dtype="<u4").tolist() == [0, 1, 2, 0, 2, 5]
 
 
 class TallerRecords:
@@ -459,6 +478,15 @@ class TallerRecords:
         return self.textures.records + bytes(row)
 
 
+@pytest.fixture
+def meshes_of_taller_records_are_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scene's own Rust reads the meshes of `TallerRecords` from the drawing it stands over."""
+    laid_out = _native.meshes_laid_out
+    monkeypatch.setattr(
+        _native, "meshes_laid_out", lambda *drawings: laid_out(*(getattr(one, "textures", one) for one in drawings))
+    )
+
+
 class StageWithTallerRecords:
     def __init__(self, stage: Any) -> None:
         self.stage = stage
@@ -466,10 +494,11 @@ class StageWithTallerRecords:
     def __getattr__(self, name: str) -> Any:
         return getattr(self.stage, name)
 
-    def drawing_textures(self) -> Any:
-        return TallerRecords(self.stage.drawing_textures())
+    def drawing_textures(self, *told_apart: Any) -> Any:
+        return TallerRecords(self.stage.drawing_textures(*told_apart))
 
 
+@pytest.mark.usefixtures("meshes_of_taller_records_are_named")
 def test_a_texture_the_gpu_refuses_leaves_the_last_drawing_drawn_from_textures_it_holds(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -500,6 +529,7 @@ def test_a_texture_the_gpu_refuses_leaves_the_last_drawing_drawn_from_textures_i
     assert draws[-1]["push_constants"] == draws[0]["push_constants"]
 
 
+@pytest.mark.usefixtures("meshes_of_taller_records_are_named")
 def test_a_drawing_whose_fill_is_dropped_is_written_again_when_the_state_drawn_before_comes_back(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -607,7 +637,7 @@ class RecordingStage:
 
 def test_a_new_override_layer_lets_go_of_each_driven_value_and_drives_it_again(tmp_path: Path):
     room = str(the_room(tmp_path))
-    driven = (("/World/Floor", "glow", 0.5),)
+    driven = driving("/World/Floor", ("glow", 0.5))
     opened = tatolab.scene.scene_render_opened_stage.OpenedStage(SceneState(room, "", driven))
     opened.follow(SceneState(room, "", driven))
     recording = RecordingStage(opened.stage)
@@ -637,7 +667,7 @@ def pixel_through(row: "dict[str, Any]", point: "tuple[float, float, float]") ->
 def test_the_scene_render_declares_a_view_camera_a_pick_and_an_editor_view():
     declared: "dict[str, Any]" = {member.port: member.pin_declaration for member in SceneRender.members}
 
-    assert {"view_camera", "view_field_of_view", "view_width", "view_height", "pick_at", "view_prim", "editor_view"} <= set(declared)
+    assert {"view_camera", "view_field_of_view", "view_width", "view_height", "pick_at", "view_prim", "view_copy", "editor_view"} <= set(declared)
     assert declared["view_camera"]["may_be_unset"] is True
     assert declared["pick_at"]["may_be_unset"] is True
     assert declared["view_prim"]["may_be_unset"] is True
@@ -871,7 +901,9 @@ def test_the_finish_inputs_mark_the_value_that_turns_each_off():
     assert {name: value for name, value in off.items() if value is not None} == {
         "ambient_occlusion": False,
         "reflections": False,
+        "bounced_light": False,
+        "shadows": False,
         "anti_aliasing": False,
-        "bloom": False,
         "light_wrap": 0.0,
+        "haze": 0.0,
     }

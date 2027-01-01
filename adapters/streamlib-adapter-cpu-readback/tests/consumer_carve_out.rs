@@ -181,8 +181,8 @@ fn host_image_to_consumer_staging_byte_equal_round_trip() {
         .export_dma_buf_fd()
         .expect("HostVulkanBuffer::export_dma_buf_fd");
     let sync_fd = produce_done_arc
-        .export_opaque_fd()
-        .expect("HostVulkanTimelineSemaphore::export_opaque_fd (produce_done)");
+        .export_opaque_handle()
+        .expect("HostVulkanTimelineSemaphore::export_opaque_handle (produce_done)");
     // Keep consume_done_arc alive across the test scope — the
     // consumer-side test below only exercises produce_done's OPAQUE_FD
     // import path; consume_done is part of the registration contract
@@ -197,10 +197,7 @@ fn host_image_to_consumer_staging_byte_equal_round_trip() {
             println!(
                 "carve-out round-trip: ConsumerVulkanDevice::new_on_the_device_the_runtime_named failed: {e} — skipping"
             );
-            unsafe {
-                libc::close(dma_buf_fd);
-                libc::close(sync_fd);
-            }
+            unsafe { libc::close(dma_buf_fd) };
             return;
         }
     };
@@ -208,13 +205,13 @@ fn host_image_to_consumer_staging_byte_equal_round_trip() {
         ConsumerVulkanBuffer::from_dma_buf_fd(&consumer, dma_buf_fd, (W as u64) * (H as u64) * 4)
             .expect("ConsumerVulkanBuffer::from_dma_buf_fd");
     let consumer_timeline =
-        ConsumerVulkanTimelineSemaphore::from_imported_opaque_fd(&consumer, sync_fd)
-            .expect("ConsumerVulkanTimelineSemaphore::from_imported_opaque_fd");
+        ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle(&consumer, sync_fd)
+            .expect("ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle");
 
     // Wait on the imported timeline at value 1 — the host has
     // signaled at least 3 by now, so this returns immediately. A
     // 5-second timeout would indicate a real regression in
-    // ConsumerVulkanTimelineSemaphore::from_imported_opaque_fd or
+    // ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle or
     // wait, so use `expect` rather than swallowing the error.
     consumer_timeline
         .wait(consumer_wait_value, 5_000_000_000)

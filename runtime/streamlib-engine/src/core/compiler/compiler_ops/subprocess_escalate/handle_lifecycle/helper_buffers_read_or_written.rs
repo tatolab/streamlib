@@ -4,7 +4,8 @@
 //! What a helper's batches and its rewrites of the buffers they read share:
 //! the host copy of each index buffer a draw checks its indices against; for
 //! its geometry buffers, the latest submission that read any of them, which a
-//! refill of one lets complete before it writes; for each pixel buffer a batch
+//! refill of one lets complete before it writes where it is not submitted
+//! behind them, and the refills that were; for each pixel buffer a batch
 //! copied out of, the submissions that did, which a write of it through the
 //! helper's own mapping lets complete first; and the buffers the helper writes
 //! outside the engine: each tensor it holds a writable view of, whose rewrite
@@ -16,18 +17,32 @@ use std::collections::HashMap;
 use std::sync::{Arc, MutexGuard, PoisonError, Weak};
 
 use super::{EscalateHandleRegistry, IndexBytesKeptOnTheHost, RegisteredHandle};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::GpuContext;
-use crate::core::rhi::{Buffer, GpuQueueSubmissionsSnapshot};
+use crate::core::rhi::{Buffer, GpuQueueSubmissionsSnapshot, MeshesNamedInAVertexBuffer};
 use crate::vulkan::rhi::HostVulkanBuffer;
+
+/// The most bytes one helper's refills of its geometry buffers hold staged at
+/// once: one past them waits for the draws ahead of it, so a scene uploaded a
+/// staging at a time is not staged whole.
+pub(crate) const MOST_BYTES_OF_REFILLS_IN_FLIGHT: u64 = 16 * 1024 * 1024;
+
+/// The most refills of its geometry buffers one helper has submitted and not
+/// seen complete, each holding a staging and a command buffer whatever its
+/// bytes: one past them waits as one past the bytes does.
+pub(crate) const MOST_REFILLS_IN_FLIGHT: usize = 256;
 
 /// One helper's buffers as its batches and its rewrites share them.
 #[derive(Default)]
 pub(crate) struct HelperBuffersReadOrWritten {
     index_bytes_kept_on_the_host: IndexBytesKeptOnTheHost,
+    /// The meshes the helper named in each vertex buffer, by its surface id.
+    meshes_named_in_vertex_buffers: HashMap<String, Arc<MeshesNamedInAVertexBuffer>>,
     /// What covers every submission that read any of the geometry buffers and
     /// may still run; `None` once a refill saw them all complete.
     submissions_reading_geometry_buffers: Option<GpuQueueSubmissionsSnapshot>,
+    /// Each refill of a geometry buffer submitted and not seen complete, and
+    /// how many bytes it copies.
+    refills_in_flight: Vec<(GpuQueueSubmissionsSnapshot, u64)>,
     /// For each pixel buffer, by its surface id, what covers every
     /// submission that copied out of it and was last seen running.
     submissions_reading_each_pixel_buffer: HashMap<String, GpuQueueSubmissionsSnapshot>,
@@ -96,6 +111,30 @@ impl HelperBuffersReadOrWritten {
         &mut self.index_bytes_kept_on_the_host
     }
 
+    /// Name the meshes of the vertex buffer `surface_id`, in place of those it
+    /// had: a draw checked before tells its meshes anew.
+    pub(crate) fn name_the_meshes_of_the_vertex_buffer(
+        &mut self,
+        surface_id: &str,
+        named: MeshesNamedInAVertexBuffer,
+    ) {
+        if named.is_empty() {
+            self.meshes_named_in_vertex_buffers.remove(surface_id);
+        } else {
+            self.meshes_named_in_vertex_buffers
+                .insert(surface_id.to_owned(), Arc::new(named));
+        }
+        self.note_a_refill_or_a_release();
+    }
+
+    /// The meshes the helper named in the vertex buffer `surface_id`.
+    pub(crate) fn meshes_named_in_the_vertex_buffer(
+        &self,
+        surface_id: &str,
+    ) -> Option<Arc<MeshesNamedInAVertexBuffer>> {
+        self.meshes_named_in_vertex_buffers.get(surface_id).cloned()
+    }
+
     /// Note that `submission` reads geometry buffers.
     pub(crate) fn geometry_buffers_read_by(&mut self, submission: GpuQueueSubmissionsSnapshot) {
         let latest = &mut self.submissions_reading_geometry_buffers;
@@ -119,6 +158,33 @@ impl HelperBuffersReadOrWritten {
         if self.submissions_reading_geometry_buffers.as_ref() == Some(seen_complete) {
             self.submissions_reading_geometry_buffers = None;
         }
+    }
+
+    /// Whether a refill of `byte_count` bytes may be submitted behind the
+    /// draws and refills still running rather than wait for them, forgetting
+    /// each refill `has_completed` finds complete.
+    pub(crate) fn a_refill_fits_beside_those_in_flight(
+        &mut self,
+        byte_count: u64,
+        has_completed: impl Fn(&GpuQueueSubmissionsSnapshot) -> bool,
+    ) -> bool {
+        self.refills_in_flight
+            .retain(|(submission, _)| !has_completed(submission));
+        if self.refills_in_flight.len() >= MOST_REFILLS_IN_FLIGHT {
+            return false;
+        }
+        let in_flight: u64 = self.refills_in_flight.iter().map(|(_, bytes)| bytes).sum();
+        in_flight.saturating_add(byte_count) <= MOST_BYTES_OF_REFILLS_IN_FLIGHT
+    }
+
+    /// Note that `submission` copies `byte_count` bytes into a geometry buffer
+    /// and is not waited for.
+    pub(crate) fn note_a_refill_in_flight(
+        &mut self,
+        submission: GpuQueueSubmissionsSnapshot,
+        byte_count: u64,
+    ) {
+        self.refills_in_flight.push((submission, byte_count));
     }
 
     /// Note that `submission` copies out of each pixel buffer
@@ -270,7 +336,6 @@ impl HelperBuffersReadOrWritten {
     /// is gone, or a surface `host_gpu_context` finds neither a check-out nor
     /// a claim on the frame holds any more. A surface it keeps no record of
     /// is kept.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn forget_the_writes_of_buffers_let_go_of(&mut self, host_gpu_context: &GpuContext) {
         self.written_outside_the_engine.retain(|written| {
             !written.is_gone()
@@ -301,23 +366,13 @@ impl EscalateHandleRegistry {
     /// poisoning: a copy is written whole by one refill's copy, which cannot
     /// panic part way.
     pub(crate) fn hold_the_helper_buffers(&self) -> MutexGuard<'_, HelperBuffersReadOrWritten> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            self.frame_programs_of_the_helper()
-                .lock_what_a_tick_holds(&self.helper_buffers_read_or_written)
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            self.helper_buffers_read_or_written
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-        }
+        self.frame_programs_of_the_helper()
+            .lock_what_a_tick_holds(&self.helper_buffers_read_or_written)
     }
 
     /// [`Self::hold_the_helper_buffers`] for a tick submitted with the rest of
     /// its compile, which has nothing submitted: what holds them waits for no
     /// compile.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn hold_the_helper_buffers_in_a_tick_of_a_compile(
         &self,
     ) -> MutexGuard<'_, HelperBuffersReadOrWritten> {
@@ -359,6 +414,11 @@ impl EscalateHandleRegistry {
                 helper_buffers
                     .index_bytes_kept_on_the_host()
                     .forget(handle_id);
+            }
+            if handle.is_geometry_buffer() {
+                helper_buffers
+                    .meshes_named_in_vertex_buffers
+                    .remove(handle_id);
             }
             if let Some(tensor) = tensor {
                 helper_buffers.note_a_rewrite_outside_the_engine_ended(tensor);

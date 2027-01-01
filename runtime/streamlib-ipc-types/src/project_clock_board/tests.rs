@@ -175,3 +175,31 @@ fn the_render_submissions_sit_on_an_entry_of_their_own_beside_the_clock() {
         ProjectClockBoardKey::PROJECT_CLOCK
     );
 }
+
+#[test]
+fn a_performance_recording_board_entry_is_one_u32_under_its_pinned_name() {
+    assert_eq!(
+        std::mem::size_of::<ProjectPerformanceRecordingBoardEntry>(),
+        4
+    );
+    assert_eq!(
+        std::mem::align_of::<ProjectPerformanceRecordingBoardEntry>(),
+        4
+    );
+    assert_eq!(
+        std::mem::offset_of!(
+            ProjectPerformanceRecordingBoardEntry,
+            a_recording_is_under_way
+        ),
+        0
+    );
+    assert_ne!(
+        ProjectClockBoardKey::PERFORMANCE_RECORDING,
+        ProjectClockBoardKey::RENDER_SUBMISSIONS
+    );
+    assert_eq!(
+        // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
+        unsafe { <ProjectPerformanceRecordingBoardEntry as ZeroCopySend>::type_name() },
+        "ProjectPerformanceRecordingBoardEntry"
+    );
+}

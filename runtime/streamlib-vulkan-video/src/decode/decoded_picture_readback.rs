@@ -31,11 +31,11 @@ impl SimpleDecoder {
                 })?;
                 Ok((Some(StagingBuffer { buffer }), None))
             }
-            DecodedPictureDelivery::TwoPlane420InAnExportedDmaBuf => {
+            DecodedPictureDelivery::TwoPlane420InExportedMemory => {
                 // SAFETY: the decode before this one was waited for when it
                 // was drained, so no decode writes the ring.
                 let (buffer, slot_index) = unsafe {
-                    self.exported_decoded_picture_dma_buf_ring
+                    self.exported_decoded_picture_memory_ring
                         .next_buffer_for_a_picture(
                             self.codec_device.instance(),
                             self.codec_device.physical_device(),
@@ -153,6 +153,7 @@ impl SimpleDecoder {
                 vk_dec.wait_for_decode()?;
             }
         }
+        let time_on_the_decoder = self.times_on_the_decode_queue.how_long_a_picture_took(0);
 
         // RGBA path: run NV12→RGBA GPU compute conversion, then readback RGBA
         if self.nv12_converter.is_some() {
@@ -271,14 +272,15 @@ impl SimpleDecoder {
                 is_rgba: true,
                 decoded_picture_color_vui: pending.decoded_picture_color_vui,
                 sample_format: pending.sample_format,
-                exported_dma_buf: None,
+                exported_memory: None,
+                time_on_the_decoder,
             }));
         }
 
         if let Some(slot_index) = pending.exported_ring_slot_index {
             let display_window = pending.display_window;
-            let exported_dma_buf = self
-                .exported_decoded_picture_dma_buf_ring
+            let exported_memory = self
+                .exported_decoded_picture_memory_ring
                 .picture_in_slot(slot_index, display_window.origin_x, display_window.origin_y)
                 .ok_or_else(|| {
                     VideoError::BitstreamError(format!(
@@ -295,7 +297,8 @@ impl SimpleDecoder {
                 is_rgba: false,
                 decoded_picture_color_vui: pending.decoded_picture_color_vui,
                 sample_format: pending.sample_format,
-                exported_dma_buf: Some(exported_dma_buf),
+                exported_memory: Some(exported_memory),
+                time_on_the_decoder,
             }));
         }
 
@@ -321,7 +324,8 @@ impl SimpleDecoder {
             is_rgba: false,
             decoded_picture_color_vui: pending.decoded_picture_color_vui,
             sample_format: pending.sample_format,
-            exported_dma_buf: None,
+            exported_memory: None,
+            time_on_the_decoder,
         }))
     }
 }

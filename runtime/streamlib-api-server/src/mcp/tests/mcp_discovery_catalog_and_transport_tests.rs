@@ -81,7 +81,10 @@ async fn an_initialize_handshake_over_post_mcp_is_refused_with_the_unsupported_v
         let refusal = HandshakeRevisionMcpClient {
             handshake_protocol_version: handshake_protocol_version.clone(),
         }
-        .serve_with_lifecycle(mcp_transport_to(&served), ClientLifecycleMode::Initialize)
+        .serve_with_lifecycle(
+            mcp_transport_to(&served).await,
+            ClientLifecycleMode::Initialize,
+        )
         .await
         .err()
         .unwrap_or_else(|| panic!("{handshake_protocol_version} must not be served"));
@@ -169,6 +172,7 @@ fn the_endpoint_is_stateless_demands_per_request_metadata_and_admits_any_host() 
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_client_naming_any_host_over_the_socket_is_answered() {
     let served =
@@ -191,7 +195,7 @@ async fn a_client_speaking_only_a_handshake_revision_finds_no_compatible_revisio
         LocalApiServedOnAFreshSocket::over(Arc::new(ControlPlaneMcpDispatchStubRuntime::new()));
     let refusal = ()
         .serve_with_lifecycle(
-            mcp_transport_to(&served),
+            mcp_transport_to(&served).await,
             ClientLifecycleMode::Discover {
                 preferred_versions: vec![ProtocolVersion::V_2025_06_18],
             },

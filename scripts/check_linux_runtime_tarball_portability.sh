@@ -38,7 +38,7 @@ mkdir -p "$runtime_unit_root"
 tar -xzf /linux-runtime-tarball.tar.gz -C "$runtime_unit_root"
 
 python_3_12=/opt/python/cp312-cp312/bin/python3
-# Copied with its LICENSE symlink resolved: the workspace is mounted read-only.
+# Copied, since the workspace is mounted read-only.
 cp -rL /workspace/sdk/tatolab-sdk /tmp/tatolab-sdk-source
 mkdir -p /tmp/streamlib-python-wheel
 cp -L /workspace/sdk/streamlib-python-wheel/pyproject.toml /tmp/streamlib-python-wheel/

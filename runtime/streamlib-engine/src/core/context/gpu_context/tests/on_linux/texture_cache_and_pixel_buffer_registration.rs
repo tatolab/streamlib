@@ -45,17 +45,52 @@ fn the_kernel_id_tells_two_sampler_choices_over_one_module_apart() {
     );
 }
 
+/// A pass list draws one graphics kernel only so many times, so a caller asks
+/// for a second kernel of the same pipeline by another label.
+#[test]
+fn the_graphics_kernel_id_tells_two_labels_over_one_pipeline_apart() {
+    use crate::core::rhi::{
+        AttachmentFormats, ColorBlendState, ColorWriteMask, DepthStencilState,
+        GraphicsDynamicState, GraphicsPipelineState, GraphicsPushConstants, MultisampleState,
+        PrimitiveTopology, RasterizationState, TextureFormat, VertexInputState,
+    };
+    let pipeline_state = GraphicsPipelineState {
+        topology: PrimitiveTopology::TriangleList,
+        vertex_input: VertexInputState::None,
+        rasterization: RasterizationState::default(),
+        multisample: MultisampleState::default(),
+        depth_stencil: DepthStencilState::Disabled,
+        color_blend: ColorBlendState::Disabled {
+            color_write_mask: ColorWriteMask::RGBA,
+        },
+        attachment_formats: AttachmentFormats::color_only(TextureFormat::Rgba8Unorm),
+        dynamic_state: GraphicsDynamicState::ViewportScissor,
+    };
+    let labeled = |label| {
+        graphics_kernel_cache_key(
+            label,
+            &[],
+            GraphicsPushConstants::NONE,
+            &pipeline_state,
+            2,
+            &[],
+        )
+    };
+    assert_eq!(labeled("glass"), labeled("glass"));
+    assert_ne!(labeled("glass"), labeled("glass 2"));
+}
+
 /// #1262 OPAQUE_FD/CUDA producer surface — positive mint/export/wrap
 /// path plus the zeroed-cached-fields regression.
 ///
-/// Mental-revert: if `create_opaque_fd_export_buffer` built the
+/// Mental-revert: if `create_opaque_handle_export_buffer` built the
 /// `Buffer` with a zeroed `byte_size_cached` (the silent
 /// all-zero cached size),
 /// the `byte_size() == BYTES` assertion below fails immediately —
 /// with no panic, no export error, just a wrong cached POD. GPU-gated:
 /// skips when no device is present (CI is GPU-free).
 #[test]
-fn opaque_fd_export_buffer_mint_export_wrap_and_non_zero_cache() {
+fn opaque_handle_export_buffer_mint_export_wrap_and_non_zero_cache() {
     let gpu = match GpuContext::init_for_platform() {
         Ok(g) => g,
         Err(_) => {
@@ -73,7 +108,7 @@ fn opaque_fd_export_buffer_mint_export_wrap_and_non_zero_cache() {
     // DEVICE_LOCAL CUDA flavor rides the same code path with a
     // different pool. Skip if the OPAQUE_FD pool is unavailable on
     // this driver rather than failing the suite.
-    let storage = match gpu.create_opaque_fd_export_buffer(BYTES, false) {
+    let storage = match gpu.create_opaque_handle_export_buffer(BYTES, false) {
         Ok(s) => s,
         Err(e) => {
             println!("Skipping - OPAQUE_FD export pool unavailable: {e}");
@@ -93,18 +128,15 @@ fn opaque_fd_export_buffer_mint_export_wrap_and_non_zero_cache() {
         "HOST_VISIBLE OPAQUE_FD buffer must expose a persistent mapping"
     );
 
-    // Export → fresh dup'd fd + size + device UUID.
-    let (fd, size, uuid) = gpu
-        .export_storage_buffer_opaque_fd(&storage)
-        .expect("export_storage_buffer_opaque_fd failed");
-    assert!(fd >= 0, "exported OPAQUE_FD must be non-negative, got {fd}");
+    // Export → fresh opaque handle + size + device UUID.
+    let (_opaque_handle, size, uuid) = gpu
+        .export_storage_buffer_opaque_handle(&storage)
+        .expect("export_storage_buffer_opaque_handle failed");
     assert_eq!(size, BYTES, "exported size must equal the allocation size");
     assert!(
         uuid.iter().any(|b| *b != 0),
         "device UUID must not be all-zero — CUDA device binding depends on it, got {uuid:02x?}"
     );
-    // The caller owns the dup'd fd; close it so the test leaks nothing.
-    unsafe { libc::close(fd) };
 
     // Wrap → PixelBuffer sharing the same allocation, with the
     // caller's pixel-shape metadata cached.
@@ -263,7 +295,7 @@ fn test_register_texture_left_as_round_trip() {
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
 )]
 #[test]
-fn a_pixel_buffer_registers_as_opaque_fd_with_its_memory_type_index_where_dma_buf_is_absent() {
+fn a_pixel_buffer_registers_as_opaque_handle_with_its_memory_type_index_where_dma_buf_is_absent() {
     let Ok(gpu) = GpuContext::init_for_platform() else {
         println!("no GPU device, so the pixel-buffer registration flavor test skips");
         return;

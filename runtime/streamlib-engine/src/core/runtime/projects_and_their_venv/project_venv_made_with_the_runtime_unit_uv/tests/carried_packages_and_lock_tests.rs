@@ -52,15 +52,12 @@ fn each_first_party_module_is_linked_and_declared_so_one_uv_sync_installs_it() {
         .expect("the venv is made");
 
     assert_eq!(project.uv_runs(), project.one_sync_in_the_project());
-    assert_eq!(
-        std::fs::read_link(
-            project
-                .project_directory
-                .join(".tatolab/first-party-imports/tatolab_compositor-0.68.51-py3-none-any.whl")
-        )
-        .unwrap(),
-        compositor
-    );
+    assert!(link_to_a_carried_wheel::a_link_stands_for_the_wheel(
+        &project
+            .project_directory
+            .join(".tatolab/first-party-imports/tatolab_compositor-0.68.51-py3-none-any.whl"),
+        &compositor
+    ));
     let pyproject = the_projects_pyproject(&project);
     assert_eq!(
         pyproject["project"]["dependencies"],
@@ -73,6 +70,7 @@ fn each_first_party_module_is_linked_and_declared_so_one_uv_sync_installs_it() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_to_another_runtimes_module_is_relinked_and_a_module_the_runtime_dropped_is_taken_out() {
     let project = ProjectAndAStubUv::whose_uv_runs(MAKES_A_VENV_WHOSE_INTERPRETER_RUNS);
@@ -137,6 +135,7 @@ fn an_import_naming_first_party_modules(
     (import_folder, import_pyproject)
 }
 
+#[cfg(unix)]
 #[test]
 fn each_first_party_module_an_import_names_is_linked_in_the_import_and_its_files_are_untouched() {
     let project = ProjectAndAStubUv::whose_uv_runs(MAKES_A_VENV_WHOSE_INTERPRETER_RUNS);
@@ -196,6 +195,7 @@ fn each_first_party_module_an_import_names_is_linked_in_the_import_and_its_files
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_lock_links_each_first_party_module_an_import_names_before_uv_locks() {
     let project = ProjectAndAStubUv::whose_uv_runs("exit 0");
@@ -314,7 +314,7 @@ fn a_running_venv_a_command_outside_the_runtime_took_a_first_party_module_out_of
     let project = ProjectAndAStubUv::whose_uv_runs("exit 0");
     project.given_a_venv_interpreter_running("exit 0");
     let compositor = a_first_party_module_beside(&project, "tatolab-compositor");
-    let site_packages = project.venv().join("lib/python3.12/site-packages");
+    let site_packages = project.venv().join(SITE_PACKAGES_IN_A_VENV);
     create_directory_and_its_missing_parents_at_the_process_umask(
         site_packages.join("tatolab_compositor-0.68.41.dist-info"),
     )
@@ -430,6 +430,7 @@ fn carried_packages_beside(project: &ProjectAndAStubUv) -> PackagesTheRuntimeUni
         carried_wheels_directory: Some(carried_wheels_directory),
         carried_python_downloads_directory: Some(carried_python_downloads_directory),
         core_nodes_project_directory: None,
+        pytorch_build_for_the_machines_gpu: None,
     }
 }
 
@@ -438,7 +439,7 @@ fn a_uv_finding_no_python_and_syncing_with(sync_body: &str) -> String {
     format!(
         "case \"$1 $2\" in\n\
          'python find') exit 2 ;;\n\
-         'python install') echo \"mirror=$UV_PYTHON_INSTALL_MIRROR downloads=$UV_PYTHON_DOWNLOADS_JSON_URL\" >> \"$(dirname \"$0\")/uv-environment\"; exit 0 ;;\n\
+         'python install') echo \"mirror=$UV_PYTHON_INSTALL_MIRROR downloads=$UV_PYTHON_DOWNLOADS_JSON_URL registry=$UV_PYTHON_INSTALL_REGISTRY\" >> \"$(dirname \"$0\")/uv-environment\"; exit 0 ;;\n\
          esac\n{sync_body}"
     )
 }
@@ -473,7 +474,7 @@ fn a_unit_carrying_wheels_and_python_installs_its_python_then_syncs_offline_from
             .unwrap()
             .trim(),
         format!(
-            "mirror=file://{} downloads={}",
+            "mirror=file://{} downloads={} registry=0",
             carried
                 .carried_python_downloads_directory
                 .as_ref()
@@ -719,5 +720,32 @@ fn a_lock_uv_cannot_resolve_is_refused_in_uvs_own_words() {
     assert!(
         refusal.contains("No solution found when resolving dependencies"),
         "{refusal}"
+    );
+}
+
+#[test]
+fn a_project_another_runtime_opened_is_linked_to_the_wheels_this_one_carries() {
+    let scratch = crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let project = scratch.path().join("project");
+    let wheels_of_a_runtime_since_removed = scratch.path().join("another-runtime");
+    let wheels_this_runtime_carries = scratch.path().join("this-runtime");
+    for directory in [
+        &project,
+        &wheels_of_a_runtime_since_removed,
+        &wheels_this_runtime_carries,
+    ] {
+        create_directory_and_its_missing_parents_at_the_process_umask(directory).unwrap();
+    }
+    std::fs::write(project.join("pyproject.toml"), "[project]\nname = \"p\"\n").unwrap();
+    declare_the_carried_wheels_in_the_project(&project, Some(&wheels_of_a_runtime_since_removed))
+        .expect("the other runtime links its wheels");
+    std::fs::remove_dir(&wheels_of_a_runtime_since_removed).unwrap();
+
+    declare_the_carried_wheels_in_the_project(&project, Some(&wheels_this_runtime_carries))
+        .expect("this runtime replaces the link");
+
+    assert_eq!(
+        std::fs::read_link(project.join(".tatolab/carried-wheels")).unwrap(),
+        wheels_this_runtime_carries
     );
 }

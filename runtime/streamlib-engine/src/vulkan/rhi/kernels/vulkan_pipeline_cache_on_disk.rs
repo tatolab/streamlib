@@ -7,9 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use streamlib_runtime_client_contract::directory_at_an_explicit_mode::{
-    OWNER_ONLY_DIRECTORY_MODE, create_directory_and_its_missing_parents_at_mode,
-};
+use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 use streamlib_runtime_client_contract::tatolab_state_directory::TatolabStateDirectory;
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
@@ -181,7 +179,7 @@ fn atomic_write_pipeline_cache(
     data: &[u8],
 ) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
-        create_directory_and_its_missing_parents_at_mode(parent, OWNER_ONLY_DIRECTORY_MODE)?;
+        create_an_owner_only_directory_and_its_missing_parents(parent)?;
     }
     // Same-directory temp file → POSIX rename is atomic on the same
     // filesystem. The loser of a race just overwrites the winner, which is

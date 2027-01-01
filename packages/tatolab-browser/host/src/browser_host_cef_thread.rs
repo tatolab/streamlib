@@ -6,8 +6,9 @@
 //! asked to stop.
 
 use std::collections::{HashMap, VecDeque};
-use std::ffi::CString;
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
@@ -28,10 +29,15 @@ use crate::browser_host_page_handlers::browser_host_page_client;
 use crate::browser_host_tab::{BrowserHostTab, BrowserHostTabId};
 use crate::page_data_scripts_awaiting_the_loaded_document::PageDataScriptsAwaitingTheLoadedDocument;
 use crate::tenant_profile_directory::tenant_profile_directory;
+#[cfg(target_os = "linux")]
+use crate::x_display_of_the_host::the_x_display_takes_a_connection;
 
 /// The binary CEF re-executes for its child processes, beside the host.
 #[cfg(target_os = "linux")]
 pub const BROWSER_SUBPROCESS_EXECUTABLE_NAME: &str = "tatolab-browser-subprocess";
+/// The binary CEF re-executes for its child processes, beside the host.
+#[cfg(windows)]
+pub const BROWSER_SUBPROCESS_EXECUTABLE_NAME: &str = "tatolab-browser-subprocess.exe";
 
 /// The longest the CEF thread sleeps when CEF asked for no pump sooner.
 const LONGEST_PUMP_INTERVAL: Duration = Duration::from_millis(8);
@@ -148,12 +154,17 @@ pub fn initialize_cef(
         persist_session_cookies: 1,
         ..cef_runtime_settings
     };
-    let program_name = CString::new("tatolab-browser-host").expect("no interior NUL");
+    #[cfg(unix)]
+    let program_name = c"tatolab-browser-host";
+    #[cfg(unix)]
     let mut argv = [program_name.as_ptr().cast_mut()];
+    #[cfg(unix)]
     let main_args = MainArgs {
         argc: 1,
         argv: argv.as_mut_ptr(),
     };
+    #[cfg(windows)]
+    let main_args = cef::args::Args::new().as_main_args().clone();
     let mut app = BrowserHostApp::new(cef_thread_requests.clone());
     if initialize(
         Some(&main_args),
@@ -177,7 +188,7 @@ fn path_text(path: &Path) -> CefString {
 
 /// Where CEF's subprocess, resources and locales sit in the runtime
 /// `cef_runtime_directory` holds.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn cef_runtime_settings_of(cef_runtime_directory: &Path) -> Result<Settings, String> {
     let subprocess_path = cef_runtime_directory.join(BROWSER_SUBPROCESS_EXECUTABLE_NAME);
     if !subprocess_path.is_file() {
@@ -630,6 +641,44 @@ wrap_browser_process_handler! {
     }
 }
 
+/// Chromium's name of the platform it runs on without a display.
+#[cfg(target_os = "linux")]
+const OZONE_PLATFORM_WITHOUT_A_DISPLAY: &str = "headless";
+
+/// Whether the pages of this host can be painted into GPU textures a node
+/// reads: on Linux without a display Chromium shares none.
+pub fn this_host_shares_painted_textures() -> bool {
+    #[cfg(target_os = "linux")]
+    let shares = ozone_platform_of_this_host() != OZONE_PLATFORM_WITHOUT_A_DISPLAY;
+    #[cfg(not(target_os = "linux"))]
+    let shares = true;
+    shares
+}
+
+/// The platform Chromium runs this host on, settled once: X11 where the X
+/// display this process was given opens, else the one without a display, as a
+/// page is drawn off screen and needs none.
+#[cfg(target_os = "linux")]
+fn ozone_platform_of_this_host() -> &'static str {
+    static OZONE_PLATFORM: OnceLock<&'static str> = OnceLock::new();
+    OZONE_PLATFORM.get_or_init(the_ozone_platform_this_host_can_open)
+}
+
+#[cfg(target_os = "linux")]
+fn the_ozone_platform_this_host_can_open() -> &'static str {
+    if the_x_display_takes_a_connection(None) {
+        return "x11";
+    }
+    if let Some(x_display) = std::env::var_os("DISPLAY") {
+        tracing::warn!(
+            display = %x_display.display(),
+            xauthority = ?std::env::var_os("XAUTHORITY"),
+            "the X display could not be opened, so the browser host runs without a display"
+        );
+    }
+    OZONE_PLATFORM_WITHOUT_A_DISPLAY
+}
+
 wrap_app! {
     struct BrowserHostApp {
         cef_thread_requests: CefThreadRequestSender,
@@ -663,15 +712,11 @@ wrap_app! {
                     Some(&CefString::from(value)),
                 );
             }
-            if cfg!(target_os = "linux")
-                && std::env::var_os("DISPLAY").is_none()
-                && std::env::var_os("WAYLAND_DISPLAY").is_none()
-            {
-                command_line.append_switch_with_value(
-                    Some(&CefString::from("ozone-platform")),
-                    Some(&CefString::from("headless")),
-                );
-            }
+            #[cfg(target_os = "linux")]
+            command_line.append_switch_with_value(
+                Some(&CefString::from("ozone-platform")),
+                Some(&CefString::from(ozone_platform_of_this_host())),
+            );
         }
 
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {

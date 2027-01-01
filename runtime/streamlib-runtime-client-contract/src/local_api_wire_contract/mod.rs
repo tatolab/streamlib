@@ -7,23 +7,33 @@
 
 mod audio_capture_device_wire_types;
 mod control_operation_refusal_code;
+mod finished_picture_wire_types;
 mod graph_answer_link_wire_types;
 mod graph_answer_node_component_wire_types;
 mod graph_answer_wire_types;
 mod graph_wire_types;
 mod graphics_frames_in_flight;
 mod link_check_wire_types;
+mod live_performance_wire_types;
 mod log_wire_types;
+mod node_background_work;
 mod node_type_wire_types;
 mod node_ui_wire_types;
 mod ocio_wire_types;
 mod open_project_listing_wire_types;
+mod past_hour_wire_types;
+mod pending_change_wire_types;
+mod performance_recording_wire_types;
 mod project_beat;
 mod project_beat_source;
 mod project_clock_spec;
 mod project_code_check_wire_types;
 mod project_condition_wire_types;
 mod project_wire_types;
+mod recorded_graphics_work_wire_type;
+mod recorded_meshes_wire_types;
+mod recording_comparison_wire_types;
+mod recording_stretch_wire_types;
 mod runtime_health_wire_types;
 mod video_capture_device_wire_types;
 
@@ -32,18 +42,24 @@ pub use audio_capture_device_wire_types::{
     ListAudioCaptureDevicesToolResult,
 };
 pub use control_operation_refusal_code::ControlOperationRefusalCode;
+pub use finished_picture_wire_types::{
+    FinishedPicturesOnTheWire, NodeOfOneTickOnTheWire, PicturesFinishedOnTheWire,
+    ReadProjectTickToolResult,
+};
 pub use graph_answer_link_wire_types::{
     GraphInterfacePortDirectionOnTheWire, GraphInterfacePortOnTheWire,
-    GraphLinkComponentsOnTheWire, GraphLinkOnTheWire, GraphLinkPortRefOnTheWire,
-    GraphLinkStateComponentOnTheWire, GraphLinkStateOnTheWire, GraphVariableOnTheWire,
-    LinkCarriedThroughTheFunctionNodePoolOnTheWire,
+    GraphLinkComponentsOnTheWire, GraphLinkMessagesOnTheWire, GraphLinkOnTheWire,
+    GraphLinkPortRefOnTheWire, GraphLinkStateComponentOnTheWire, GraphLinkStateOnTheWire,
+    GraphVariableOnTheWire, LinkCarriedThroughTheFunctionNodePoolOnTheWire,
 };
 pub use graph_answer_node_component_wire_types::{
-    FunctionNodeHostOnTheWire, FunctionNodePromotionOnTheWire, GraphNodeComponentsOnTheWire,
-    HelperProcessRestartsOnTheWire, NodeContentsRowOnTheWire, NodeInstanceOnTheWire,
+    ElapsedTimesOnTheWire, FunctionNodeHostOnTheWire, FunctionNodePromotionOnTheWire,
+    GraphNodeComponentsOnTheWire, HelperProcessRestartsOnTheWire, NodeContentsRowOnTheWire,
+    NodeGraphicsPassOnTheWire, NodeGraphicsTimeOnTheWire, NodeInstanceOnTheWire,
     NodeMetricsOnTheWire, NodeReadyBarrierOnTheWire, NodeShutdownChannelOnTheWire,
     NodeStateOnTheWire, NodeThreadHandleOnTheWire, NodeTimingOnTheWire,
-    ShaderNodeFusedGroupOnTheWire, WiredPropertyOnTheWire,
+    PropertyDescriptionOnTheWire, PropertyKindOnTheWire, ShaderNodeFusedGroupOnTheWire,
+    WiredPropertyOnTheWire,
 };
 pub use graph_answer_wire_types::{
     BundleMemberValueReadOnTheWire, CompThatDoesNotRead, ConfigNodeReferenceEdgeOnTheWire,
@@ -65,7 +81,19 @@ pub use link_check_wire_types::{
     LinkCandidatesCheckResult, LinkCheckResult, PinLinkMarksOnTheWire, PinLinkOutcomeOnTheWire,
     PinLinkWarningOnTheWire,
 };
+pub use live_performance_wire_types::{
+    EndOfAMeasuredWireOnTheWire, HowAMeasuredNodeRunsOnTheWire, LivePerformanceMeasuredOnTheWire,
+    LivePerformanceOfOneSecondOnTheWire, MeasuredNodeOnTheWire, MeasuredNodesOnTheWire,
+    MeasuredStepsAndValuesOnTheWire, MeasuredWireOnTheWire, MeasuredWiresOnTheWire,
+    NameANodeGaveOnTheWire, NodesOfOneSecondOnTheWire, StepsAndValuesOfOneSecondOnTheWire,
+    WireCountsOfOneSecondOnTheWire,
+};
 pub use log_wire_types::LogsToolResult;
+pub use node_background_work::{
+    BYTES_A_BACKGROUND_WORK_NAME_HOLDS, BackgroundWorkOfOneNode, BackgroundWorkReportRefused,
+    NodeBackgroundWorkOnTheWire, NodeBackgroundWorkStateOnTheWire,
+    PIECES_OF_BACKGROUND_WORK_ONE_NODE_SHOWS,
+};
 pub use node_type_wire_types::{
     DescribeNodeTypesToolResult, GraphGeneratorListed, ListNodeTypesToolResult,
     ListPinTypesToolResult, NamedPinTypeListed, NamedPinTypeReadFromSource, NodeTypeCategoryFrom,
@@ -94,6 +122,25 @@ pub use open_project_listing_wire_types::{
     ProjectVenvSyncPackageKindOnTheWire, ProjectVenvSyncPackageOnTheWire,
     ProjectVenvSyncPackageStateOnTheWire, ProjectVenvSyncPhaseOnTheWire,
     SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult,
+};
+pub use past_hour_wire_types::{
+    NodeOverThePastHourOnTheWire, PointsOfThePastHourOnTheWire, ReadPastHourToolResult,
+    ValueOverThePastHourOnTheWire, WireOverThePastHourOnTheWire,
+};
+pub use pending_change_wire_types::{
+    ListPendingChangesToolResult, PendingChangeLinkOnTheWire, PendingChangeNodeOnTheWire,
+    PendingChangeOnTheWire, PendingChangeValueOnTheWire,
+};
+pub use performance_recording_wire_types::{
+    AddRecordingMarkerToolResult, CellOfARecordingQuery, ChangeRecordingLimitsToolResult,
+    ChangeRecordingToolResult, DeleteRecordingToolResult, EndOfASavedRecording,
+    EventsOfASavedRecording, ExportRecordingToolResult, GraphicsCardDuringARecording,
+    GraphicsDeviceOfARecording, HowThreadsWereSeenOnTheirCores, ListRecordedRunsToolResult,
+    ListRecordingsToolResult, LowestAndHighestReading, MOST_ROWS_A_RECORDING_ANSWERS,
+    PackageOfARecording, QueryRecordingToolResult, RecordedRun, RecordedRunsOfANode,
+    RecordingLimits, RecordingUnderWaySoFar, SavedRecordingOnTheWire, StartRecordingToolResult,
+    StopRecordingToolResult, TotalRecordedRunsByNodeToolResult, WhatARecordedTickCountsOnTheWire,
+    WhyARecordingEndedOnTheWire,
 };
 pub use project_beat::{
     AnchoredProjectBeat, ProjectBeat, ProjectBeatAnchor, ProjectBeatTick, ticks_passed_over_between,
@@ -128,9 +175,25 @@ pub use project_wire_types::{
     ProjectDependencyOnTheWire, ProjectFileOnTheWire, ProjectFilePlaceOnTheWire,
     ProjectFileTransactionToolResult, ProjectNodeTypesReadFromSource,
     ProjectSettingsTransactionToolResult, ProjectTransactionOnTheWire,
-    ProjectTransactionsResourceContents, ProjectViewDeclaredPort, ProjectViewListed,
-    ReadAssetPreviewToolResult, ReadProjectFileToolResult, RefusedProjectActionOnTheWire,
-    RemoveProjectToolResult, SuggestedOperationCall, UpdateDependencyToolResult,
+    ProjectTransactionRequestOnTheWire, ProjectTransactionsResourceContents,
+    ProjectViewDeclaredPort, ProjectViewListed, ReadAssetPreviewToolResult,
+    ReadProjectFileToolResult, RefusedProjectActionOnTheWire, RemoveProjectToolResult,
+    SuggestedOperationCall, UpdateDependencyToolResult,
+};
+pub use recorded_graphics_work_wire_type::WorkOfAGraphicsPass;
+pub use recorded_meshes_wire_types::{TotalOfARecordedMesh, TotalRecordedMeshesToolResult};
+pub use recording_comparison_wire_types::{
+    CompareRecordingsToolResult, ComparedInputValues, ComparedPictures,
+    ComparedTimesOfRecordedBlocks, InputValueThatDiffers, PackageThatDiffers,
+    PicturesOfANodeTogether, TimesOfRecordedBlocks,
+};
+pub use recording_stretch_wire_types::{
+    BlockAtTheOtherEndOfMessages, BlockFoundInARecording, FindRecordedBlockToolResult,
+    KindOfARecordedRow, LatePictureOfARecording, ListLatePicturesToolResult,
+    ListRecordedLogLinesToolResult, MARK_OF_A_BLOCK_THAT_RAISED,
+    MARK_OF_A_BLOCK_WHOSE_PROCESS_DIED, MARK_OF_A_POINT, RanAtTheSameTime, RanBeforeALatePicture,
+    ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult,
+    RecordedLogLine, RowOfARecording, TotalOfRecordedBlocks, TotalRecordedBlocksToolResult,
 };
 pub use runtime_health_wire_types::{
     DescribeRuntimeToolResult, LOOPBACK_HTTP_LISTENER_DEFAULT_PORT,
@@ -150,6 +213,11 @@ pub const MCP_STDIO_UPGRADE_REQUEST_TARGET: &str = "/mcp/stdio";
 /// The `Upgrade` protocol token [`MCP_STDIO_UPGRADE_REQUEST_TARGET`] switches to, matched
 /// case-insensitively.
 pub const MCP_STDIO_UPGRADE_PROTOCOL_TOKEN: &str = "mcp-stdio";
+
+/// The byte that ends a client's input on an upgraded [`MCP_STDIO_UPGRADE_REQUEST_TARGET`] stream
+/// over a Windows named pipe, which cannot be closed in one direction: ASCII's end of
+/// transmission, which JSON never carries unescaped.
+pub const MCP_STDIO_END_OF_INPUT_BYTE_OVER_A_WINDOWS_NAMED_PIPE: u8 = 0x04;
 
 /// The route each control operation is served on as one JSON-RPC 2.0 request per HTTP `POST`.
 pub const CONTROL_JSON_RPC_ROUTE_PATH: &str = "/control";

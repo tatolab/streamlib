@@ -227,6 +227,12 @@ pub struct NodeDescriptor {
     /// [`NodeDescriptor::pin_conversion`] is the conversion it states.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub conversion: bool,
+    /// Each pair of pins the node type states it converts between, when it has more pins than a
+    /// conversion of its one input into its one output: the link verdict names it for a link one
+    /// of its pairs bridges, and nothing places it or casts a saved value with it.
+    /// [`NodeDescriptor::pin_conversions`] is every conversion it states.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub converts_between: Vec<crate::pin_type::PinsConvertedBetween>,
     pub inputs: Vec<PortDescriptor>,
     pub outputs: Vec<PortDescriptor>,
     /// The pin groups the node type declares: slots of inputs and outputs that repeat, each
@@ -256,6 +262,7 @@ impl NodeDescriptor {
             category: None,
             function_node_runs_as_python: false,
             conversion: false,
+            converts_between: Vec::new(),
             inputs: Vec::new(),
             outputs: Vec::new(),
             pin_groups: Vec::new(),
@@ -298,6 +305,21 @@ impl NodeDescriptor {
     /// output gives.
     pub fn stating_a_conversion(mut self) -> Self {
         self.conversion = true;
+        self
+    }
+
+    /// Declare that the node type converts what its input `input` takes into what its output
+    /// `output` gives, beside its other pins; a pin of a group is named `<group>.<pin>`.
+    pub fn converting_between(
+        mut self,
+        input: impl Into<String>,
+        output: impl Into<String>,
+    ) -> Self {
+        self.converts_between
+            .push(crate::pin_type::PinsConvertedBetween {
+                input: input.into(),
+                output: output.into(),
+            });
         self
     }
 

@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::{
-    DiagnosticOnTheWire, GraphInterfacePortOnTheWire, GraphVariableOnTheWire, NodeHealthOnTheWire,
+    DiagnosticOnTheWire, GraphInterfacePortOnTheWire, GraphVariableOnTheWire,
+    NodeBackgroundWorkOnTheWire, NodeHealthOnTheWire,
 };
 
 /// What the runtime keeps on a node, each under its own key. `failed_because`,
@@ -94,6 +95,11 @@ pub struct GraphNodeComponentsOnTheWire {
     /// parents before their children; absent on a node that reports none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contents: Option<Vec<NodeContentsRowOnTheWire>>,
+    /// The work the node does in the background while it runs, as it last reported, in the order
+    /// each piece last began; absent on a node that reports none. Work the node left unfinished
+    /// when it stopped or failed is gone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub background_work: Vec<NodeBackgroundWorkOnTheWire>,
 }
 
 /// One thing a node holds inside it, such as a prim of a scene.
@@ -114,14 +120,63 @@ pub struct NodeContentsRowOnTheWire {
     /// node's input that drives it; empty where a wire drives none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub wired: BTreeMap<String, WiredPropertyOnTheWire>,
+    /// What a client shows each of its properties as, by name; empty where the node describes
+    /// none, and a property it leaves out is shown by its value alone.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub described: BTreeMap<String, PropertyDescriptionOnTheWire>,
+    /// The path of another row whose properties a client shows with this one's, such as the
+    /// material an object of a scene is drawn with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub also_shows: Option<String>,
+}
+
+/// What a client shows a property of a node's contents row as.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct PropertyDescriptionOnTheWire {
+    /// What a person reads it as, such as `Specular Roughness`.
+    pub label: String,
+    /// What kind of value it takes.
+    pub kind: PropertyKindOnTheWire,
+    /// What it is shown among, such as `Specular`; absent where it belongs to no group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// The value it has until one is set, in the shape its value takes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<Value>,
+    /// The least a control for it goes to, for each of its numbers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum: Option<f64>,
+    /// The most a control for it goes to, for each of its numbers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maximum: Option<f64>,
+}
+
+/// What kind of value a property of a node's contents row takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum PropertyKindOnTheWire {
+    /// One number.
+    Number,
+    /// One whole number.
+    Integer,
+    /// `true` or `false`.
+    Toggle,
+    /// Three linear Rec. 709 components, red, green and blue, or four with an alpha.
+    Color,
+    /// Two, three or four numbers.
+    Vector,
+    /// `{"texture": <file>}`: a picture.
+    Image,
 }
 
 /// Where the wire driving a node's contents row's property comes in: an element of one of the
-/// node's pin groups, such as a Scene's `prim_inputs`.
+/// node's pin groups, such as a Material's `inputs`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct WiredPropertyOnTheWire {
-    /// The node's input the wire comes in on, by name, such as `prim_inputs`.
+    /// The node's input the wire comes in on, by name, such as `inputs`.
     pub input: String,
     /// Which element of that input, from 0.
     pub element: u32,
@@ -188,10 +243,50 @@ pub struct NodeMetricsOnTheWire {
     /// absent on a node never moved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub promoted_out_of_its_readers_islands: Option<FunctionNodePromotionOnTheWire>,
-    /// The timings the node reports, such as its frame and each pass of it, each averaged over
+    /// The timings the node reports, such as its whole frame and each part of it, each averaged over
     /// the last second, in the order the node first reported each; absent when it reports none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub timings: Vec<NodeTimingOnTheWire>,
+    /// How long the graphics card took over what the node submitted, as the engine measures it
+    /// when the node next asks something of the card; absent where it measured none in the last ten
+    /// seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graphics_time: Option<NodeGraphicsTimeOnTheWire>,
+}
+
+/// How long the graphics card took over what a node submitted: the time that went by there, with
+/// its waits and the work it ran beside it, so nodes sharing the card may add up to more than all
+/// of it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct NodeGraphicsTimeOnTheWire {
+    /// Of every list of passes one frame of the node submitted; rays a helper process traces
+    /// outside one are not in it.
+    pub each_frame: ElapsedTimesOnTheWire,
+    /// Of each pass, in the order the node first ran each; those of one name in a frame are added
+    /// together, and those past 256 names go by `other passes`.
+    pub passes: Vec<NodeGraphicsPassOnTheWire>,
+}
+
+/// How long the graphics card took over one pass of a node.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct NodeGraphicsPassOnTheWire {
+    /// The name the node gave it, or `pass 2` for the second of those it left unnamed.
+    pub name: String,
+    pub times: ElapsedTimesOnTheWire,
+}
+
+/// How long something took over the last seconds, in milliseconds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ElapsedTimesOnTheWire {
+    /// The average over the last whole second it ran in.
+    pub average_ms: f64,
+    /// The time half of those of the last ten seconds were within, to a sixteenth of it.
+    pub median_ms: f64,
+    /// The time 99 in 100 of those of the last ten seconds were within, to a sixteenth of it.
+    pub ninety_ninth_percentile_ms: f64,
 }
 
 /// One timing a node reports, averaged over the last second.

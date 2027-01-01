@@ -15,7 +15,8 @@ from ._pass_list_protocol import PassListTexture
 from ._runtime_lend import runtime_backed_protocol
 
 if TYPE_CHECKING:
-    from ._gpu_protocols import ComputeKernel, GeometryBuffer, GraphicsKernel
+    from ._gpu_geometry_protocols import AccelerationStructureHandle, GeometryBuffer
+    from ._gpu_protocols import ComputeKernel, GraphicsKernel
     from .array_frame import TensorGpuAttribute
     from .node_output_texture_ring import NodeOutputTextureRing
 
@@ -259,10 +260,33 @@ class FrameProgramDeclaration(Protocol):
         enables `enabled_by` where it names an enable flag."""
         ...
 
+    def build_meshes_again(
+        self,
+        structure: AccelerationStructureHandle,
+        corners: GeometryBuffer,
+        meshes: Sequence[tuple[int, int]],
+        stride: int = 12,
+        position_offset: int = 0,
+        name: str | None = None,
+        enabled_by: str | None = None,
+    ) -> None:
+        """A build of meshes of a scene again, as `PassList.build_meshes_again` records it, run
+        only in a frame that enables `enabled_by` where it names an enable flag; the node keeps
+        both the scene and the corners for as long as it runs the program."""
+        ...
+
     def dispatch(
         self,
         kernel: ComputeKernel,
-        bindings: dict[str, GpuSurfaceHandle | PassListTexture | FrameProgramSelector | str],
+        bindings: dict[
+            str,
+            GpuSurfaceHandle
+            | AccelerationStructureHandle
+            | GeometryBuffer
+            | PassListTexture
+            | FrameProgramSelector
+            | str,
+        ],
         group_count: tuple[int, int, int] | FrameProgramValue,
         push_constants: bytes | FrameProgramValue | None = None,
         name: str | None = None,
@@ -270,7 +294,8 @@ class FrameProgramDeclaration(Protocol):
     ) -> None:
         """A dispatch, as `PassList.dispatch` records it: `push_constants` may be a per-frame
         value of bytes and `group_count` a per-frame value of group counts, and a binding a
-        selector; run only in a frame that enables `enabled_by` where it names an enable flag."""
+        selector; the node keeps an acceleration structure it binds for as long as it runs the
+        program; run only in a frame that enables `enabled_by` where it names an enable flag."""
         ...
 
     def draw(
@@ -279,12 +304,14 @@ class FrameProgramDeclaration(Protocol):
         bindings: dict[
             str,
             GpuSurfaceHandle
+            | GeometryBuffer
             | PassListTexture
             | FrameProgramSelector
             | FrameProgramValue
             | FrameProgramPatchedBytes
             | str
             | Sequence[GpuSurfaceHandle | PassListTexture | FrameProgramSelector | str]
+            | dict[int, GpuSurfaceHandle | PassListTexture | FrameProgramSelector | str]
             | bytes,
         ],
         color_targets: Sequence[GpuSurfaceHandle | PassListTexture | FrameProgramSelector | str],
@@ -310,12 +337,19 @@ class FrameProgramDeclaration(Protocol):
         enabled_by: str | None = None,
         draw_counts: FrameProgramValue | None = None,
         viewport_scissor: FrameProgramValue | None = None,
+        index_ranges: GeometryBuffer | None = None,
+        range_count: int | None = None,
+        first_range: int = 0,
+        shading_rates: GpuSurfaceHandle | PassListTexture | str | None = None,
+        draws: Sequence[str] | None = None,
     ) -> None:
         """A draw, as `PassList.draw` records it: `extent` may be the rule `of_the_extent`
         answers, `push_constants` and a uniform-buffer binding a per-frame value of bytes, a
         binding, color target or depth target a selector, `draw_counts` a per-frame value of a
         draw's counts and `viewport_scissor` one of a viewport and scissor; run only in a frame
-        that enables `enabled_by` where it names an enable flag."""
+        that enables `enabled_by` where it names an enable flag. `draws` names what the pass
+        draws, such as each of its materials, which a recording keeps beside the pass's name, so
+        that two recordings compare it where that name changes."""
         ...
 
 
@@ -356,6 +390,8 @@ class FrameProgramFrame(Protocol):
         index_count: int | None = None,
         first_index: int | None = None,
         vertex_offset: int | None = None,
+        first_range: int | None = None,
+        range_count: int | None = None,
     ) -> None:
         """Set `value`, a draw's counts; a count left `None` holds what it held."""
         ...
@@ -399,13 +435,14 @@ class FrameProgramFrame(Protocol):
     def import_frame(
         self, imported: PassListTexture, frame: GpuSurfaceHandle | TensorGpuAttribute | str
     ) -> None:
-        """Have the imported slot `imported` read `frame` this frame: a pooled frame this node
-        read or acquired, as its surface handle, its surface id, or the GPU attribute of a
-        Tensor a read returned. A frame a node on another rate wrote is read once the GPU has
-        finished it, and the slot's frame before it until then, so this frame never waits for
-        that node; a node that writes one every tick of the beat is on this one's rate, however
-        far behind its frames are read. A slot the frame names no frame for imports nothing, and
-        the frame runs where no pass it runs reads the slot: each pass naming it disabled, or
+        """Have the imported slot `imported` read `frame` this frame: a pooled frame this node read
+        or acquired, or one a message of its own type names, as its surface handle, its surface id,
+        or the GPU attribute of a Tensor a read returned. The node holds a frame named by a message
+        with `claim_surface_against_producer_reuse`. A frame a node on another rate wrote is read
+        once the GPU has finished it, and the slot's frame before it until then, so this frame never
+        waits for that node; a node that writes one every tick of the beat is on this one's rate,
+        however far behind its frames are read. A slot the frame names no frame for imports nothing,
+        and the frame runs where no pass it runs reads the slot: each pass naming it disabled, or
         reading another candidate its selector chooses."""
         ...
 

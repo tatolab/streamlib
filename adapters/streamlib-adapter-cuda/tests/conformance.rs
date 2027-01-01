@@ -48,9 +48,11 @@ fn register_one(
     id: SurfaceId,
 ) -> Result<StreamlibSurface, String> {
     let host_device = Arc::clone(adapter.device());
-    let pixel_buffer =
-        HostVulkanBuffer::new_opaque_fd_export(&host_device, (W as u64) * (H as u64) * 4_u64)
-            .map_err(|e| format!("HostVulkanBuffer::new_opaque_fd_export: {e}"))?;
+    let pixel_buffer = HostVulkanBuffer::new_exported_as_an_opaque_handle(
+        &host_device,
+        (W as u64) * (H as u64) * 4_u64,
+    )
+    .map_err(|e| format!("HostVulkanBuffer::new_exported_as_an_opaque_handle: {e}"))?;
     let produce_done = HostVulkanTimelineSemaphore::new_exportable(host_device.device(), 0)
         .map_err(|e| format!("HostVulkanTimelineSemaphore::new_exportable: {e}"))?;
     let consume_done = HostVulkanTimelineSemaphore::new_exportable(host_device.device(), 0)
@@ -97,7 +99,7 @@ fn cuda_adapter_passes_run_conformance() {
         }
     };
     let host_device = Arc::clone(gpu.device().vulkan_device());
-    if host_device.opaque_fd_buffer_pool().is_none() {
+    if host_device.opaque_handle_buffer_pool().is_none() {
         println!(
             "cuda-adapter conformance: skipping — OPAQUE_FD buffer pool unavailable on this driver"
         );
@@ -127,7 +129,7 @@ fn duplicate_registration_returns_surface_already_registered() {
         }
     };
     let host_device = Arc::clone(gpu.device().vulkan_device());
-    if host_device.opaque_fd_buffer_pool().is_none() {
+    if host_device.opaque_handle_buffer_pool().is_none() {
         println!("cuda-adapter duplicate-registration: skipping — OPAQUE_FD pool unavailable");
         return;
     }
@@ -140,9 +142,11 @@ fn duplicate_registration_returns_surface_already_registered() {
     // Build a second registration's resources directly so the typed
     // AdapterError variant survives back to this test (the local
     // `register_one` helper wraps errors in `String` for ergonomics).
-    let pixel_buffer =
-        HostVulkanBuffer::new_opaque_fd_export(&host_device, (W as u64) * (H as u64) * 4_u64)
-            .expect("second pixel buffer");
+    let pixel_buffer = HostVulkanBuffer::new_exported_as_an_opaque_handle(
+        &host_device,
+        (W as u64) * (H as u64) * 4_u64,
+    )
+    .expect("second pixel buffer");
     let produce_done = HostVulkanTimelineSemaphore::new_exportable(host_device.device(), 0)
         .expect("second produce_done");
     let consume_done = HostVulkanTimelineSemaphore::new_exportable(host_device.device(), 0)
@@ -174,7 +178,7 @@ fn unregister_returns_true_on_first_call_false_on_second() {
         }
     };
     let host_device = Arc::clone(gpu.device().vulkan_device());
-    if host_device.opaque_fd_buffer_pool().is_none() {
+    if host_device.opaque_handle_buffer_pool().is_none() {
         println!("cuda-adapter unregister: skipping — OPAQUE_FD pool unavailable");
         return;
     }

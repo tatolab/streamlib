@@ -130,8 +130,7 @@ fn a_gated_failure_is_run_twice_more_and_read_as_the_median_of_its_runs() {
             "held".to_owned(),
             StressSetEntry {
                 report_only_until: Some("TAT-1128".to_owned()),
-                unpaced_run_left_out_until: None,
-                warm_up: None,
+                ..StressSetEntry::default()
             },
         )]),
     };
@@ -211,16 +210,14 @@ fn a_report_only_stress_project_or_one_whose_unpaced_run_is_left_out_is_not_run_
                 "held".to_owned(),
                 StressSetEntry {
                     report_only_until: Some("TAT-1128".to_owned()),
-                    unpaced_run_left_out_until: None,
-                    warm_up: None,
+                    ..StressSetEntry::default()
                 },
             ),
             (
                 "paced-only".to_owned(),
                 StressSetEntry {
-                    report_only_until: None,
                     unpaced_run_left_out_until: Some("TAT-1155".to_owned()),
-                    warm_up: None,
+                    ..StressSetEntry::default()
                 },
             ),
         ]),
@@ -319,9 +316,8 @@ fn a_stress_project_the_base_names_and_this_checkout_lacks_is_inconclusive() {
         stress_projects: BTreeMap::from([(
             "named-in-the-stress-set".to_owned(),
             StressSetEntry {
-                report_only_until: None,
-                unpaced_run_left_out_until: None,
                 warm_up: Some(std::time::Duration::from_secs(90)),
+                ..StressSetEntry::default()
             },
         )]),
     };
@@ -371,8 +367,7 @@ fn a_gated_stress_project_runs_no_more_once_one_of_its_runs_failed() {
             "held".to_owned(),
             StressSetEntry {
                 report_only_until: Some("TAT-1128".to_owned()),
-                unpaced_run_left_out_until: None,
-                warm_up: None,
+                ..StressSetEntry::default()
             },
         )]),
     };

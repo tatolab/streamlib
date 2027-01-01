@@ -7,6 +7,7 @@
 use std::os::fd::{AsFd, BorrowedFd, FromRawFd as _, OwnedFd};
 use std::ptr::NonNull;
 
+use crate::gpu_pool_claim_table_os_failure::claim_table_os_failure;
 use crate::{GPU_POOL_CLAIM_TABLE_BYTES, GPU_POOL_CLAIM_TABLE_ROWS, GpuPoolClaimTableRow};
 
 /// A claim table's rows, in a memfd whose size is sealed so no holder can
@@ -126,7 +127,7 @@ impl GpuPoolClaimTableMemfd {
     }
 
     /// The memfd, for handing the table to another process.
-    pub fn memfd(&self) -> BorrowedFd<'_> {
+    pub fn handle_to_share(&self) -> BorrowedFd<'_> {
         self.memfd.as_fd()
     }
 }
@@ -138,14 +139,6 @@ impl Drop for GpuPoolClaimTableMemfd {
     }
 }
 
-fn claim_table_os_failure(call: &str) -> std::io::Error {
-    let os_error = std::io::Error::last_os_error();
-    std::io::Error::new(
-        os_error.kind(),
-        format!("GPU pool claim table {call}: {os_error}"),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,7 +148,8 @@ mod tests {
     fn a_claim_taken_through_an_adopted_fd_holds_the_creators_row() {
         let created = GpuPoolClaimTableMemfd::create("adopted-claims").unwrap();
         let adopted =
-            GpuPoolClaimTableMemfd::adopt(created.memfd().try_clone_to_owned().unwrap()).unwrap();
+            GpuPoolClaimTableMemfd::adopt(created.handle_to_share().try_clone_to_owned().unwrap())
+                .unwrap();
         created.rows()[5].publish_generation(9);
 
         adopted.rows()[5]

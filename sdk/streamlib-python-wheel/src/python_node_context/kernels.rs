@@ -1,30 +1,24 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use pyo3::create_exception;
 use pyo3::exceptions::PyRuntimeError;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use pyo3::types::PyList;
 
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 
 use super::geometry_buffer::PythonGeometryBuffer;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::gpu_surface_handle::PythonGpuSurfaceHandle;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-use super::gpu_unreachable_from_a_helper_process_error;
 use super::graphics_draws::GraphicsDrawCall;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::kernel_wire_encoding::{
-    WireBindingsOf, encode_lowercase_hex, require_declared_push_constant_size,
-    supplied_kernel_bindings_to_wire,
+    WireBindingsOf, elements_of_an_array_binding, encode_lowercase_hex,
+    require_declared_push_constant_size, supplied_kernel_bindings_to_wire,
 };
 
 /// One binding of a registered kernel as reflection found it: the shaders'
@@ -34,10 +28,6 @@ use super::kernel_wire_encoding::{
 /// the same two fields whichever op asked for it.
 pub(crate) struct ReflectedKernelBinding {
     pub(crate) name: String,
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(dead_code, reason = "only the Linux and macOS builds use it")
-    )]
     pub(crate) kind: String,
 }
 
@@ -63,28 +53,13 @@ create_exception!(
 /// Python — the object is the handle. `close()` releases the engine's kernel,
 /// and dropping the object releases it if nothing closed it first.
 ///
-/// Defined on every platform so the stub's surface is honest everywhere;
-/// off Linux it is unconstructible, because `create_compute_kernel` refuses
-/// before reaching it.
 #[pyclass(name = "ComputeKernel", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonComputeKernel {
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(dead_code, reason = "only the Linux and macOS builds use it")
-    )]
     pub(super) kernel_id: String,
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(dead_code, reason = "only the Linux and macOS builds use it")
-    )]
     pub(super) push_constant_size: u32,
     /// The caller supplies surfaces by name; which kind each name is, is the
     /// shader's to say, so it is carried rather than guessed per dispatch.
     pub(super) reflected_binding_kinds: Vec<ReflectedKernelBinding>,
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(dead_code, reason = "only the Linux and macOS builds use it")
-    )]
     pub(super) helper_process_exchange_client: Arc<HelperProcessGpuExchangeClient>,
     /// Whether this kernel's registration was handed back, by `close()` or by
     /// the drop; set once, so the engine is released at most once.
@@ -115,11 +90,8 @@ impl PythonComputeKernel {
         if self.released.swap(true, Ordering::AcqRel) {
             return;
         }
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         self.helper_process_exchange_client
             .release_compute_kernel(python, &self.kernel_id);
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        let _ = python;
     }
 
     /// Refuse a kernel whose registration was handed back.
@@ -182,31 +154,19 @@ impl PythonComputeKernel {
         push_constants: Option<&[u8]>,
     ) -> PyResult<()> {
         self.refuse_if_released()?;
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            let (wire_bindings, push_constants_hex) =
-                self.validated_wire_dispatch(python, bindings, push_constants)?;
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            order_tensor_device_writes_ahead_of_the_kernel(
-                python,
-                &bound_surface_handles(bindings),
-            )?;
-            let dispatch = crate::python_helper_process_pixel_exchange::dispatch_pass_wire_entry(
-                python,
-                &self.kernel_id,
-                wire_bindings.as_any(),
-                &push_constants_hex,
-                group_count,
-                None,
-            )?;
-            self.helper_process_exchange_client
-                .run_one_pass(python, &dispatch)
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            let _ = (python, bindings, group_count, push_constants);
-            Err(gpu_unreachable_from_a_helper_process_error())
-        }
+        let (wire_bindings, push_constants_hex) =
+            self.validated_wire_dispatch(python, bindings, push_constants)?;
+        order_tensor_device_writes_ahead_of_the_kernel(python, &bound_surface_handles(bindings)?)?;
+        let dispatch = crate::python_helper_process_pixel_exchange::dispatch_pass_wire_entry(
+            python,
+            &self.kernel_id,
+            wire_bindings.as_any(),
+            &push_constants_hex,
+            group_count,
+            None,
+        )?;
+        self.helper_process_exchange_client
+            .run_one_pass(python, &dispatch)
     }
 }
 
@@ -217,7 +177,6 @@ impl PythonComputeKernel {
     /// Shared by the two entry points a dispatch has — on its own, and inside
     /// a batch — so a mistake is refused identically either way, in the
     /// caller's own stack rather than a round trip later.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn validated_wire_dispatch<'py>(
         &self,
         python: Python<'py>,
@@ -242,28 +201,13 @@ impl PythonComputeKernel {
 /// `process()`. No kernel handle string, fence, timeline or descriptor slot
 /// number reaches Python — the object is the handle.
 ///
-/// Defined on every platform so the stub's surface is honest everywhere; off
-/// Linux it is unconstructible, because `create_graphics_kernel` refuses before
-/// reaching it.
 #[pyclass(name = "GraphicsKernel", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonGraphicsKernel {
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(dead_code, reason = "only the Linux and macOS builds use it")
-    )]
     pub(super) kernel_id: String,
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(dead_code, reason = "only the Linux and macOS builds use it")
-    )]
     pub(super) push_constant_size: u32,
     /// The caller supplies surfaces by name; which kind each name is, is the
     /// shaders' to say, so it is carried rather than guessed per draw.
     pub(super) reflected_binding_kinds: Vec<ReflectedKernelBinding>,
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(dead_code, reason = "only the Linux and macOS builds use it")
-    )]
     pub(super) helper_process_exchange_client: Arc<HelperProcessGpuExchangeClient>,
 }
 
@@ -333,6 +277,10 @@ impl PythonGraphicsKernel {
         keep = None,
         color_target_mip_levels = None,
         color_target_array_layers = None,
+        index_ranges = None,
+        range_count = None,
+        first_range = 0,
+        shading_rates = None,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -359,6 +307,10 @@ impl PythonGraphicsKernel {
         keep: Option<&Bound<'_, PyAny>>,
         color_target_mip_levels: Option<Vec<u32>>,
         color_target_array_layers: Option<Vec<u32>>,
+        index_ranges: Option<PyRef<'_, PythonGeometryBuffer>>,
+        range_count: Option<u32>,
+        first_range: u32,
+        shading_rates: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<()> {
         let call = GraphicsDrawCall {
             bindings,
@@ -375,27 +327,20 @@ impl PythonGraphicsKernel {
             index_count,
             first_index,
             vertex_offset,
+            index_ranges,
+            range_count,
+            first_range,
             depth_target,
             keep,
             color_target_mip_levels,
             color_target_array_layers,
+            shading_rates,
         };
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            let wire_entry = self.validated_wire_draw(python, &call)?;
-            order_tensor_device_writes_ahead_of_the_kernel(
-                python,
-                &bound_surface_handles(bindings),
-            )?;
-            // A lone draw hands no times on; the next list hands on these.
-            self.helper_process_exchange_client
-                .run_one_pass(python, &wire_entry)
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            let _ = (python, call);
-            Err(gpu_unreachable_from_a_helper_process_error())
-        }
+        let wire_entry = self.validated_wire_draw(python, &call)?;
+        order_tensor_device_writes_ahead_of_the_kernel(python, &bound_surface_handles(bindings)?)?;
+        // A lone draw hands no times on; the next list hands on these.
+        self.helper_process_exchange_client
+            .run_one_pass(python, &wire_entry)
     }
 }
 
@@ -405,29 +350,14 @@ impl PythonGraphicsKernel {
 /// `process()`. Like the other two kernel objects, nothing about the engine's
 /// handle for it reaches Python.
 ///
-/// Defined on every platform so the stub's surface is honest everywhere; off
-/// Linux it is unconstructible, because `create_ray_tracing_kernel` refuses
-/// before reaching it.
 #[pyclass(name = "RayTracingKernel", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonRayTracingKernel {
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(dead_code, reason = "only the Linux and macOS builds use it")
-    )]
     pub(super) kernel_id: String,
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(dead_code, reason = "only the Linux and macOS builds use it")
-    )]
     pub(super) push_constant_size: u32,
     /// The caller supplies targets by name; which kind each name is, is the
     /// shaders' to say, and it is also what decides whether a name takes a
     /// surface or an acceleration structure.
     pub(super) reflected_binding_kinds: Vec<ReflectedKernelBinding>,
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(dead_code, reason = "only the Linux and macOS builds use it")
-    )]
     pub(super) helper_process_exchange_client: Arc<HelperProcessGpuExchangeClient>,
 }
 
@@ -454,55 +384,40 @@ impl PythonRayTracingKernel {
         grid: (u32, u32, u32),
         push_constants: Option<&[u8]>,
     ) -> PyResult<()> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            let push_constants = push_constants.unwrap_or_default();
-            require_declared_push_constant_size(self.push_constant_size, push_constants)?;
-            let wire_bindings = supplied_kernel_bindings_to_wire(
-                python,
-                &self.reflected_binding_kinds,
-                bindings,
-                WireBindingsOf::Trace,
-            )?;
-            self.helper_process_exchange_client.run_ray_tracing_kernel(
-                python,
-                &self.kernel_id,
-                &wire_bindings,
-                &encode_lowercase_hex(push_constants),
-                grid,
-            )
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            let _ = (python, bindings, grid, push_constants);
-            Err(gpu_unreachable_from_a_helper_process_error())
-        }
+        let push_constants = push_constants.unwrap_or_default();
+        require_declared_push_constant_size(self.push_constant_size, push_constants)?;
+        let wire_bindings = supplied_kernel_bindings_to_wire(
+            python,
+            &self.reflected_binding_kinds,
+            bindings,
+            WireBindingsOf::Trace,
+        )?;
+        self.helper_process_exchange_client.run_ray_tracing_kernel(
+            python,
+            &self.kernel_id,
+            &wire_bindings,
+            &encode_lowercase_hex(push_constants),
+            grid,
+        )
     }
 }
 
 #[pyclass(name = "AccelerationStructureHandle", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonAccelerationStructureHandle {
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(dead_code, reason = "only the Linux and macOS builds use it")
-    )]
     pub(super) acceleration_structure_id: String,
     /// Which of the two builders minted this, so binding a bottom-level
     /// structure at a trace — or instancing a top-level one — refuses in the
     /// caller's own stack.
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(dead_code, reason = "only the Linux and macOS builds use it")
-    )]
     pub(super) is_top_level: bool,
     pub(super) structure_label: String,
+    /// The bytes of the meshes a scene of them holds placed, which its next
+    /// placing is told apart from. `None` where the engine may hold others.
+    pub(super) placed_held: Mutex<Option<Vec<u8>>>,
     /// The release this handle owes the engine, paid on drop. `None` only in
     /// tests, which mint a handle without a parent to hand anything back to.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) helper_process_exchange_client: Option<Arc<HelperProcessGpuExchangeClient>>,
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl Drop for PythonAccelerationStructureHandle {
     /// The engine holds a structure's device memory for as long as the handle
     /// naming it lives, which is the lifetime a Rust caller's
@@ -526,25 +441,40 @@ impl PythonAccelerationStructureHandle {
     fn label(&self) -> String {
         self.structure_label.clone()
     }
+
+    /// Have this scene, which `build_scene_of_triangle_meshes` returned, hold
+    /// `placed`, as that call takes it, in place of what it held: no more
+    /// meshes than it was built with. Allowed while a frame runs, and waits
+    /// for none: what ran before it traces the meshes where they were.
+    fn place(&self, python: Python<'_>, placed: &[u8]) -> PyResult<()> {
+        self.place_the_meshes(python, placed)
+    }
 }
 
-/// The surface handles a binding dict binds; an id string or an acceleration
-/// structure is not one.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+/// The surface handles a binding dict binds, each element of an array of them
+/// included; an id string or an acceleration structure is not one.
 pub(super) fn bound_surface_handles(
     bindings: &Bound<'_, PyDict>,
-) -> Vec<Py<PythonGpuSurfaceHandle>> {
-    bindings
-        .values()
-        .iter()
-        .filter_map(|bound_to| bound_to.extract::<Py<PythonGpuSurfaceHandle>>().ok())
-        .collect()
+) -> PyResult<Vec<Py<PythonGpuSurfaceHandle>>> {
+    let mut handles = Vec::new();
+    for (name, bound_to) in bindings.iter() {
+        let name: String = name.extract()?;
+        let bound = match elements_of_an_array_binding(&name, &bound_to)? {
+            Some(elements) => elements.into_iter().map(|(_, element)| element).collect(),
+            None => vec![bound_to],
+        };
+        handles.extend(
+            bound
+                .iter()
+                .filter_map(|resource| resource.extract::<Py<PythonGpuSurfaceHandle>>().ok()),
+        );
+    }
+    Ok(handles)
 }
 
 /// Order every CUDA or torch-MPS write taken through these handles' tensors
 /// ahead of the kernel's Vulkan read — no fence connects torch's queue to the
 /// engine.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn order_tensor_device_writes_ahead_of_the_kernel(
     python: Python<'_>,
     bound_surface_handles: &[Py<PythonGpuSurfaceHandle>],
@@ -558,7 +488,6 @@ pub(super) fn order_tensor_device_writes_ahead_of_the_kernel(
 }
 
 /// The surface id a value bound at `name` names.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn bound_surface_id(name: &str, bound_to: &Bound<'_, PyAny>) -> PyResult<String> {
     if let Ok(handle) = bound_to.extract::<PyRef<'_, PythonGpuSurfaceHandle>>() {
         return handle.surface_id();

@@ -1,4 +1,4 @@
-==> LICENSE (macOS and Linux) <==
+==> LICENSE (macOS, Linux and Windows) <==
 
 Copyright (c) 2014, Anaconda Inc.
 All rights reserved.
@@ -25,7 +25,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-==> LICENSE.thirdparty (macOS and Linux) <==
+==> LICENSE.thirdparty (macOS, Linux and Windows) <==
 
 The llvmlite source tree includes code from LLVM that is governed by the
 following license.

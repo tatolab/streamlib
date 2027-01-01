@@ -9,11 +9,12 @@
 
 use super::*;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
     /// Load `project`, placing its comp `comp_name`, as its library host would, not started,
     /// under the id its location computes to, which it returns.
-    fn a_project_its_host_loaded_without_its_start(
+    pub(super) fn a_project_its_host_loaded_without_its_start(
         &self,
         project: &ProjectWithGraphDocuments,
         comp_name: &str,
@@ -365,7 +366,7 @@ async fn close_project_and_remove_project_queue_actions_on_the_projects_the_runt
     .unwrap();
     assert_eq!(
         close["project_directory"],
-        std::fs::canonicalize(project.path())
+        resolve_every_link_in(project.path())
             .unwrap()
             .display()
             .to_string(),

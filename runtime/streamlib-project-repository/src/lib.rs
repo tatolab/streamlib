@@ -15,7 +15,11 @@ mod comp_graph_placed_comp_ports;
 mod comp_graph_studio_contract;
 mod content_sha256;
 mod core_project_import;
+mod directory_link;
+#[cfg(feature = "history")]
+mod history_blobs_of_unchanged_files;
 mod manifest_fields;
+mod name_every_system_holds;
 mod node_ui_manifest;
 #[cfg(feature = "history")]
 mod node_ui_manifest_check;
@@ -27,6 +31,7 @@ mod project_file;
 mod project_file_access;
 #[cfg(feature = "history")]
 mod project_files_changed_outside_the_runtime_watch;
+mod project_history_directory;
 #[cfg(feature = "history")]
 mod project_history_repository;
 #[cfg(feature = "history")]
@@ -112,6 +117,7 @@ pub use core_project_import::{
     link_the_core_project_into_each_import_of, the_core_project_link_in,
     the_core_project_linked_into,
 };
+pub use directory_link::{link_a_directory, remove_a_directory_link, stands_for_a_directory};
 pub use manifest_fields::is_a_path_inside_its_own_folder;
 pub use node_ui_manifest::{
     NODE_UI_CONTRACT_READ_MINOR, NODE_UI_DIRECTORY, NODE_UI_MANIFEST_FILE_NAME,
@@ -145,10 +151,13 @@ pub use project_file::{
 pub use project_file_access::{
     ProjectFileListed, ProjectRelativeFilePath, project_files_a_listing_shows,
 };
+pub use project_history_directory::{
+    PROJECT_HISTORY_DIRECTORY, refuse_a_project_directory_with_no_room_for_its_history,
+};
 #[cfg(feature = "history")]
 pub use project_history_repository::{
-    PROJECT_HISTORY_BRANCH, PROJECT_HISTORY_DIRECTORY, PROJECT_TRANSACTION_COMMIT_TRAILER,
-    ProjectHistoryCommit, ProjectHistoryCommitWritten, ProjectHistoryRepository,
+    PROJECT_HISTORY_BRANCH, PROJECT_TRANSACTION_COMMIT_TRAILER, ProjectHistoryCommit,
+    ProjectHistoryCommitWritten, ProjectHistoryRepository,
 };
 #[cfg(feature = "history")]
 pub use project_import_copy::the_module_release_an_archive_url_names;
@@ -169,13 +178,14 @@ pub use project_pyproject_import_sources::{
 };
 #[cfg(feature = "history")]
 pub use project_repositories_open_in_this_runtime::{
-    ProjectChangeFeedAnnouncement, ProjectChangeOnTheFeed, ProjectFilesWatchedWhileHeld,
-    ProjectRepositoriesOpenInThisRuntime, ProjectRepositoryOneWriterAtATime,
+    EditJustAppliedToAProject, ProjectChangeFeedAnnouncement, ProjectChangeOnTheFeed,
+    ProjectFilesWatchedWhileHeld, ProjectRepositoriesOpenInThisRuntime,
+    ProjectRepositoryOneWriterAtATime, ToldOfEachEditApplied,
 };
 #[cfg(feature = "history")]
 pub use project_repository::{
     CoreProjectDirectoryTheRuntimeCarries, ModuleArchiveImport, ModuleArchivesTheRuntimeFetches,
-    ProjectImportListed, ProjectPythonRequirementsLock, ProjectRepository,
+    ProjectImportListed, ProjectPythonRequirementsLock, ProjectRepository, ValueOfAChange,
 };
 pub use project_repository_refusal::ProjectRepositoryRefusal;
 pub use project_runtime_version_last_updated_with::{
@@ -195,7 +205,8 @@ pub use project_transaction::{
     ProjectImportOperation, ProjectOperation, ProjectSettingsAction, ProjectSettingsOperation,
     ProjectTransaction, ProjectTransactionAsSentAndAnswered, ProjectTransactionAuthor,
     ProjectTransactionAuthorKind, ProjectTransactionLineage, ProjectTransactionLinkMadeUnjudged,
-    ProjectTransactionNodeInsertedOnALink, ProjectTransactionReversal, ProjectTransactionUndoState,
+    ProjectTransactionNodeInsertedOnALink, ProjectTransactionRequest, ProjectTransactionReversal,
+    ProjectTransactionUndoState,
 };
 pub use project_views::{
     PROJECT_VIEWS_DIRECTORY, ProjectBringingAView, ProjectViewFolderRead,

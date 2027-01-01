@@ -11,6 +11,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+import unittest.mock
 import zipfile
 from pathlib import Path
 
@@ -22,6 +23,8 @@ WORKSPACE_ROOT = Path(__file__).resolve().parent.parent
 RELEASE_VERSION = "0.70.1"
 LINUX_X86_64_PLATFORM_TAG = "manylinux_2_28_x86_64"
 MACOS_ARM64_PLATFORM_TAG = "macosx_26_0_arm64"
+WINDOWS_X86_64_PLATFORM_TAG = "win_amd64"
+THE_CATALOG_TABLE_OF_A_MODULE_ON_EVERY_PLATFORM = 'category = "Sources"\nplatforms = ["linux-x86_64", "macos-arm64", "windows-x86_64"]\n'
 
 NODE_MODULE_SOURCE = '''
 from typing import Annotated, Callable
@@ -83,7 +86,7 @@ def write_a_module_wheel(directory, distribution_name, platform_tag, entry_point
     return wheel_path
 
 
-def write_a_module_package(workspace_root, directory_name, distribution_name, title, catalog_table='category = "Sources"\n'):
+def write_a_module_package(workspace_root, directory_name, distribution_name, title, catalog_table=THE_CATALOG_TABLE_OF_A_MODULE_ON_EVERY_PLATFORM):
     """`packages/<directory_name>/` as a module project: a pyproject naming the distribution and `catalog_table` under `[tool.tatolab.catalog]`, a project file, a README and one project."""
     module_directory = Path(workspace_root) / "packages" / directory_name
     (module_directory / "comps").mkdir(parents=True)
@@ -110,6 +113,7 @@ class ModuleProjectPyproject(unittest.TestCase):
             [
                 f"tatolab_camera-{RELEASE_VERSION}-cp312-abi3-{LINUX_X86_64_PLATFORM_TAG}.whl",
                 f"tatolab_camera-{RELEASE_VERSION}-cp312-abi3-{MACOS_ARM64_PLATFORM_TAG}.whl",
+                f"tatolab_camera-{RELEASE_VERSION}-cp312-abi3-{WINDOWS_X86_64_PLATFORM_TAG}.whl",
             ],
         )
         read = tomllib.loads(pyproject)
@@ -119,16 +123,21 @@ class ModuleProjectPyproject(unittest.TestCase):
             [
                 f"tatolab-camera=={RELEASE_VERSION}; (sys_platform == 'linux' and platform_machine == 'x86_64')"
                 " or (sys_platform == 'darwin' and platform_machine == 'arm64')"
+                " or (sys_platform == 'win32' and platform_machine == 'AMD64')"
             ],
         )
         self.assertEqual(
             [source["marker"] for source in read["tool"]["uv"]["sources"]["tatolab-camera"]],
-            ["sys_platform == 'linux' and platform_machine == 'x86_64'", "sys_platform == 'darwin' and platform_machine == 'arm64'"],
+            [
+                "sys_platform == 'linux' and platform_machine == 'x86_64'",
+                "sys_platform == 'darwin' and platform_machine == 'arm64'",
+                "sys_platform == 'win32' and platform_machine == 'AMD64'",
+            ],
         )
 
     def test_a_platform_no_machine_is_named_for_is_refused(self):
         with self.assertRaises(tatolab_module_projects.ModuleProjectNotAssembled):
-            tatolab_module_projects.module_project_pyproject("tatolab-camera", RELEASE_VERSION, ["tatolab_camera-0.70.1-cp312-abi3-win_amd64.whl"])
+            tatolab_module_projects.module_project_pyproject("tatolab-camera", RELEASE_VERSION, ["tatolab_camera-0.70.1-cp312-abi3-win_arm64.whl"])
 
 
 class ModuleProjectArchives(unittest.TestCase):
@@ -158,11 +167,11 @@ class ModuleProjectArchives(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.working_directory)
 
-    def assemble_the_camera(self, entry_points=None, runtime_requirements=(f"tatolab-sdk>={RELEASE_VERSION}",) * 2, before_assembling=None):
+    def assemble_the_camera(self, entry_points=None, runtime_requirements=(f"tatolab-sdk>={RELEASE_VERSION}",) * 3, before_assembling=None):
         module_directory = write_a_module_package(self.workspace_root, "tatolab-camera", "tatolab-camera", "Camera")
         if before_assembling is not None:
             before_assembling(module_directory)
-        for platform_tag, runtime_requirement in zip((LINUX_X86_64_PLATFORM_TAG, MACOS_ARM64_PLATFORM_TAG), runtime_requirements, strict=True):
+        for platform_tag, runtime_requirement in zip((LINUX_X86_64_PLATFORM_TAG, MACOS_ARM64_PLATFORM_TAG, WINDOWS_X86_64_PLATFORM_TAG), runtime_requirements, strict=True):
             write_a_module_wheel(
                 self.wheels_directory,
                 "tatolab-camera",
@@ -179,15 +188,18 @@ class ModuleProjectArchives(unittest.TestCase):
             self.assertEqual(
                 sorted(archive.namelist()),
                 [
+                    ".python-version",
                     "README.md",
                     "comps/loop.comp.json",
                     "pyproject.toml",
                     "tatolab-project.json",
                     f"wheels/tatolab_camera-{RELEASE_VERSION}-cp312-abi3-{MACOS_ARM64_PLATFORM_TAG}.whl",
                     f"wheels/tatolab_camera-{RELEASE_VERSION}-cp312-abi3-{LINUX_X86_64_PLATFORM_TAG}.whl",
+                    f"wheels/tatolab_camera-{RELEASE_VERSION}-cp312-abi3-{WINDOWS_X86_64_PLATFORM_TAG}.whl",
                 ],
             )
             self.assertEqual(json.loads(archive.read("tatolab-project.json"))["created_with_runtime"], RELEASE_VERSION)
+            self.assertEqual(archive.read(".python-version"), b"3.12\n")
         sidecar_sha256 = Path(str(archive_path) + ".sha256").read_text().split()[0]
         self.assertEqual(sidecar_sha256, tatolab_module_projects.sha256_of_file(archive_path))
 
@@ -199,7 +211,7 @@ class ModuleProjectArchives(unittest.TestCase):
 
     def test_an_import_of_the_archive_syncs_offline_installing_the_wheel_its_platform_names(self):
         the_runtimes_version = self.tatolab_sdk_wheel.name.split("-")[1]
-        [archive_path] = self.assemble_the_camera(runtime_requirements=(f"tatolab-sdk>={the_runtimes_version}",) * 2)
+        [archive_path] = self.assemble_the_camera(runtime_requirements=(f"tatolab-sdk>={the_runtimes_version}",) * 3)
         importing_project = self.working_directory / "show"
         with zipfile.ZipFile(archive_path) as archive:
             archive.extractall(importing_project / "imports" / "camera")
@@ -243,7 +255,11 @@ class ModuleProjectArchives(unittest.TestCase):
         self.assertNotIn("release_notes", entry)
         self.assertEqual(
             entry["platforms"],
-            [{"sys_platform": "darwin", "platform_machine": "arm64"}, {"sys_platform": "linux", "platform_machine": "x86_64"}],
+            [
+                {"sys_platform": "darwin", "platform_machine": "arm64"},
+                {"sys_platform": "linux", "platform_machine": "x86_64"},
+                {"sys_platform": "win32", "platform_machine": "AMD64"},
+            ],
         )
         self.assertEqual(entry["comps"], [{"name": "Loop", "import_path": "1f9d2c3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f", "summary": ""}])
         self.assertEqual(entry["lowest_runtime_version"], RELEASE_VERSION)
@@ -308,13 +324,13 @@ class ModuleProjectArchives(unittest.TestCase):
                     tatolab_module_projects.write_the_catalog(self.output_root, self.uv, self.tatolab_sdk_wheel)
 
     def test_the_catalog_names_the_lowest_runtime_the_modules_wheels_require(self):
-        self.assemble_the_camera(runtime_requirements=("tatolab-sdk (>=0.69.44)", "tatolab-sdk>=0.69.44,<1; python_version >= '3.12'"))
+        self.assemble_the_camera(runtime_requirements=("tatolab-sdk (>=0.69.44)", "tatolab-sdk>=0.69.44,<1; python_version >= '3.12'", "tatolab-sdk>=0.69.44"))
         catalog = json.loads(tatolab_module_projects.write_the_catalog(self.output_root, self.uv, self.tatolab_sdk_wheel).read_text())
         [entry] = catalog["entries"]
         self.assertEqual(entry["lowest_runtime_version"], "0.69.44")
 
     def test_a_module_whose_lowest_runtime_is_unknown_or_differs_between_its_wheels_is_left_out(self):
-        for runtime_requirements in ((None, None), ("tatolab-sdk", "tatolab-sdk"), ("tatolab-sdk>=0.69.44", "tatolab-sdk>=0.69.45")):
+        for runtime_requirements in ((None,) * 3, ("tatolab-sdk",) * 3, ("tatolab-sdk>=0.69.44", "tatolab-sdk>=0.69.44", "tatolab-sdk>=0.69.45")):
             with self.subTest(runtime_requirements=runtime_requirements):
                 shutil.rmtree(self.workspace_root, ignore_errors=True)
                 for wheel in self.wheels_directory.glob("*.whl"):
@@ -322,7 +338,7 @@ class ModuleProjectArchives(unittest.TestCase):
                 self.assertEqual(self.assemble_the_camera(runtime_requirements=runtime_requirements), [])
 
     def test_the_catalog_names_only_the_machine_a_linux_only_modules_one_wheel_installs_on(self):
-        write_a_module_package(self.workspace_root, "tatolab-browser", "tatolab-browser", "Web page")
+        write_a_module_package(self.workspace_root, "tatolab-browser", "tatolab-browser", "Web page", 'category = "Sources"\nplatforms = ["linux-x86_64"]\n')
         write_a_module_wheel(self.wheels_directory, "tatolab-browser", LINUX_X86_64_PLATFORM_TAG, {"FrameMaker": "tatolab.browser:FrameMaker"})
         tatolab_module_projects.assemble_every_module_project(self.workspace_root, self.wheels_directory, RELEASE_VERSION, self.output_root)
         catalog = json.loads(tatolab_module_projects.write_the_catalog(self.output_root, self.uv, self.tatolab_sdk_wheel).read_text())
@@ -351,7 +367,7 @@ class ModuleProjectListingDetails(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.working_directory)
 
-    def assemble(self, catalog_table='category = "Sources"\n', before_assembling=None):
+    def assemble(self, catalog_table=THE_CATALOG_TABLE_OF_A_MODULE_ON_EVERY_PLATFORM, before_assembling=None):
         module_directory = write_a_module_package(self.workspace_root, "tatolab-camera", "tatolab-camera", "Camera", catalog_table)
         if before_assembling is not None:
             before_assembling(module_directory)
@@ -362,10 +378,20 @@ class ModuleProjectListingDetails(unittest.TestCase):
         return json.loads(Path(str(archive_path) + ".entry.json").read_text())
 
     def test_a_module_naming_no_category_the_catalog_takes_is_left_out(self):
-        for catalog_table in ("", 'category = "Gadgets"\n'):
+        platforms = 'platforms = ["linux-x86_64"]\n'
+        for catalog_table in (platforms, f'category = "Gadgets"\n{platforms}'):
             with self.subTest(catalog_table=catalog_table):
                 shutil.rmtree(self.workspace_root, ignore_errors=True)
                 self.assertEqual(self.assemble(catalog_table), [])
+
+    def test_a_module_naming_no_platform_the_catalog_knows_is_left_out(self):
+        for platforms in ("", "platforms = []\n", 'platforms = "linux-x86_64"\n', 'platforms = ["linux-x86_64", "windows"]\n'):
+            with self.subTest(platforms=platforms):
+                shutil.rmtree(self.workspace_root, ignore_errors=True)
+                self.assertEqual(self.assemble(f'category = "Sources"\n{platforms}'), [])
+
+    def test_a_module_whose_wheel_installs_beyond_the_platforms_it_names_is_left_out(self):
+        self.assertEqual(self.assemble('category = "Sources"\nplatforms = ["macos-arm64"]\n'), [])
 
     def test_the_gallery_is_published_beside_the_archive_cover_first(self):
         def write_the_pictures(module_directory):
@@ -373,7 +399,7 @@ class ModuleProjectListingDetails(unittest.TestCase):
             (module_directory / "catalog" / "cover.png").write_bytes(b"cover")
             (module_directory / "catalog" / "in-use.webp").write_bytes(b"in use")
 
-        [archive_path] = self.assemble('category = "Sources"\ngallery = ["catalog/cover.png", "catalog/in-use.webp"]\n', write_the_pictures)
+        [archive_path] = self.assemble(f'{THE_CATALOG_TABLE_OF_A_MODULE_ON_EVERY_PLATFORM}gallery = ["catalog/cover.png", "catalog/in-use.webp"]\n', write_the_pictures)
         gallery_directory = self.output_root / "modules" / f"tatolab-camera-{RELEASE_VERSION}" / "gallery"
         self.assertEqual((gallery_directory / "cover.png").read_bytes(), b"cover")
         self.assertEqual(
@@ -395,7 +421,7 @@ class ModuleProjectListingDetails(unittest.TestCase):
                 shutil.rmtree(self.workspace_root, ignore_errors=True)
                 (self.working_directory / "workspace" / "packages").mkdir(parents=True)
                 (self.working_directory / "workspace" / "packages" / "outside.png").write_bytes(b"outside")
-                self.assertEqual(self.assemble(f'category = "Sources"\ngallery = {gallery}\n', write_a_text_file), [])
+                self.assertEqual(self.assemble(f"{THE_CATALOG_TABLE_OF_A_MODULE_ON_EVERY_PLATFORM}gallery = {gallery}\n", write_a_text_file), [])
 
     def test_the_release_notes_are_the_changelogs_section_for_the_release(self):
         self.workspace_root.mkdir(parents=True)
@@ -421,6 +447,39 @@ class ModuleProjectListingDetails(unittest.TestCase):
             tatolab_module_projects.copy_version_of({"tatolab-project.json": b"{}\n", "wheels/a.whl": b"wheel", ".tatolab/left-out": b"", "comps/.DS_Store": b"", "views/node_modules/x.js": b"", "views/program/venv/pyvenv.cfg": b"", "views/program/venv/lib/x.py": b""}),
             "e26dca00880b66fe5d7f2f49e2a238ec7c9d881b48793ba29f09dd77d1c397a9",
         )
+
+
+class ModulesLeftOutForAMissingWheel(unittest.TestCase):
+    def setUp(self):
+        self.working_directory = Path(tempfile.mkdtemp())
+        self.workspace_root = self.working_directory / "workspace"
+        self.wheels_directory = self.working_directory / "wheels"
+        self.wheels_directory.mkdir()
+
+    def tearDown(self):
+        shutil.rmtree(self.working_directory)
+
+    def left_out(self, *platforms_this_run_built_for):
+        return tatolab_module_projects.leave_out_each_incomplete_module(self.workspace_root, self.wheels_directory, platforms_this_run_built_for)
+
+    def test_a_module_owes_a_wheel_only_for_the_platforms_it_names(self):
+        write_a_module_package(self.workspace_root, "tatolab-browser", "tatolab-browser", "Web page", 'category = "Sources"\nplatforms = ["linux-x86_64"]\n')
+        write_a_module_package(self.workspace_root, "tatolab-camera", "tatolab-camera", "Camera")
+        for distribution_name in ("tatolab-browser", "tatolab-camera"):
+            write_a_module_wheel(self.wheels_directory, distribution_name, LINUX_X86_64_PLATFORM_TAG, {})
+        self.assertEqual(self.left_out("linux-x86_64", "windows-x86_64"), ["tatolab-camera"])
+        self.assertEqual([wheel.name.split("-")[0] for wheel in self.wheels_directory.glob("*.whl")], ["tatolab_browser"])
+
+    def test_a_platform_this_run_did_not_build_for_is_owed_no_wheel(self):
+        write_a_module_package(self.workspace_root, "tatolab-camera", "tatolab-camera", "Camera")
+        write_a_module_wheel(self.wheels_directory, "tatolab-camera", LINUX_X86_64_PLATFORM_TAG, {})
+        self.assertEqual(self.left_out("linux-x86_64"), [])
+        self.assertEqual(len(list(self.wheels_directory.glob("*.whl"))), 1)
+
+    def test_a_pure_wheel_is_a_wheel_for_every_platform(self):
+        write_a_module_package(self.workspace_root, "tatolab-ai", "tatolab-ai", "AI")
+        (self.wheels_directory / f"tatolab_ai-{RELEASE_VERSION}-py3-none-any.whl").write_bytes(b"")
+        self.assertEqual(self.left_out("linux-x86_64", "macos-arm64", "windows-x86_64"), [])
 
 
 class CatalogMerge(unittest.TestCase):
@@ -472,6 +531,59 @@ class CatalogMerge(unittest.TestCase):
             [{"kind": "package", "name": "tatolab-camera", "version": "0.70.1"}, {"kind": "package", "name": "tatolab-rive", "version": "0.70.0"}],
         )
 
+    def test_a_release_run_again_after_a_later_one_keeps_its_own_modules_in_its_own_catalog(self):
+        def catalog_of_the_camera_at(version):
+            return {"catalog_version": 1, "entries": [{"kind": "package", "name": "tatolab-camera", "version": version}]}
+
+        with tempfile.TemporaryDirectory() as working_directory:
+            working_directory = Path(working_directory)
+            newest, releases_own = working_directory / "newest.json", working_directory / "own.json"
+            newest.write_text(json.dumps(catalog_of_the_camera_at("0.70.1")))
+            of_the_release = working_directory / tatolab_module_projects.CATALOG_OF_THE_RELEASE_RELATIVE_PATH
+
+            tatolab_module_projects.write_the_catalog(working_directory, "uv", "unread.whl", newest, releases_own)
+            self.assertEqual(json.loads(of_the_release.read_text()), catalog_of_the_camera_at("0.70.1"))
+
+            releases_own.write_text(json.dumps(catalog_of_the_camera_at("0.70.0")))
+            catalog_path = tatolab_module_projects.write_the_catalog(working_directory, "uv", "unread.whl", newest, releases_own)
+            self.assertEqual(json.loads(of_the_release.read_text()), catalog_of_the_camera_at("0.70.0"))
+            self.assertEqual(json.loads(catalog_path.read_text()), catalog_of_the_camera_at("0.70.1"))
+
+    def test_a_release_run_again_with_no_catalog_of_its_own_takes_no_later_releases_module(self):
+        def camera_at(version, **more):
+            return {"kind": "package", "name": "tatolab-camera", "version": version, **more}
+
+        newest_catalog = {
+            "catalog_version": 1,
+            "entries": [
+                camera_at("0.70.10", copy_version="c10", earlier_versions=[{"version": "0.70.8", "copy_version": "c8"}]),
+                {"kind": "package", "name": "tatolab-rive", "version": "0.70.10"},
+                {
+                    "kind": "package",
+                    "name": "tatolab-scene",
+                    "version": "0.70.9",
+                    "earlier_versions": [{"version": "0.70.8", "copy_version": "s8"}, {"version": "0.70.10", "copy_version": "s10"}],
+                },
+            ],
+        }
+        with tempfile.TemporaryDirectory() as working_directory, unittest.mock.patch.object(
+            tatolab_module_projects, "catalog_entry_of_the_archive", return_value=camera_at("0.70.9", copy_version="c9")
+        ):
+            working_directory = Path(working_directory)
+            (working_directory / "modules").mkdir()
+            (working_directory / "modules" / "tatolab-camera-0.70.9.zip").touch()
+            newest = working_directory / "newest.json"
+            newest.write_text(json.dumps(newest_catalog))
+            tatolab_module_projects.write_the_catalog(working_directory, "uv", "unread.whl", newest, working_directory / "not_served.json")
+            of_the_release = json.loads((working_directory / tatolab_module_projects.CATALOG_OF_THE_RELEASE_RELATIVE_PATH).read_text())
+        self.assertEqual(
+            of_the_release["entries"],
+            [
+                camera_at("0.70.9", copy_version="c9"),
+                {"kind": "package", "name": "tatolab-scene", "version": "0.70.9", "earlier_versions": [{"version": "0.70.8", "copy_version": "s8"}]},
+            ],
+        )
+
 
 class TheWorkspacesModuleProjects(unittest.TestCase):
     def test_every_module_the_runtime_unit_does_not_carry_is_a_module_project(self):
@@ -500,6 +612,31 @@ class TheWorkspacesModuleProjects(unittest.TestCase):
             ],
         )
 
+    def test_every_module_project_names_its_platforms_and_the_extensions_each_builds(self):
+        extensions_for = {
+            platform: tatolab_module_projects.extension_directories_for(WORKSPACE_ROOT, platform)
+            for platform in tatolab_module_projects.MACHINES_OF_MODULE_PLATFORMS
+        }
+        self.assertEqual(extensions_for["linux-x86_64"], extensions_for["macos-arm64"])
+        self.assertEqual(
+            extensions_for["windows-x86_64"],
+            [
+                "packages/streamlib-h264",
+                "packages/streamlib-h265",
+                "packages/streamlib-webrtc",
+                "packages/tatolab-aac",
+                "packages/tatolab-browser",
+                "packages/tatolab-camera",
+                "packages/tatolab-microphone",
+                "packages/tatolab-moq",
+                "packages/tatolab-opus",
+                "packages/tatolab-rive",
+                "packages/tatolab-rtmp",
+                "packages/tatolab-scene",
+                "packages/tatolab-speaker",
+                "packages/tatolab-virtualcamera",
+            ],
+        )
 
     def test_every_module_project_names_a_category_the_catalog_takes(self):
         for directory in tatolab_module_projects.every_module_project_directory_in(WORKSPACE_ROOT):

@@ -8,6 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Weak};
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use parking_lot::Mutex;
 use serde_json::Value as JsonValue;
@@ -212,7 +213,7 @@ impl ProjectStoresOpenInThisRuntime {
         &self,
         project_directory: &Path,
     ) -> Result<Arc<ProjectStore>> {
-        let resolved_project_directory = std::fs::canonicalize(project_directory)
+        let resolved_project_directory = resolve_every_link_in(project_directory)
             .unwrap_or_else(|_| project_directory.to_path_buf());
         let mut project_store_by_resolved_directory =
             self.project_store_by_resolved_directory.lock();
@@ -251,7 +252,7 @@ impl ProjectStoresOpenInThisRuntime {
         project_directory: &Path,
         node_uuids_the_project_holds: Option<&HashSet<Uuid>>,
     ) {
-        let resolved_project_directory = std::fs::canonicalize(project_directory)
+        let resolved_project_directory = resolve_every_link_in(project_directory)
             .unwrap_or_else(|_| project_directory.to_path_buf());
         let Some(held_by_this_runtime) = self
             .project_store_by_resolved_directory

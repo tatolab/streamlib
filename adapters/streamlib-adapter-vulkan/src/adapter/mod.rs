@@ -163,13 +163,7 @@ impl<D: VulkanRhiDevice> VulkanSurfaceAdapter<D> {
     /// to the new layout and returns it so the caller can publish via
     /// `SurfaceStore::update_image_layout` IPC.
     ///
-    /// When the device's
-    /// [`VulkanRhiDevice::supports_qfot_acquire_unmodified`] is
-    /// `false`, the helper still records a same-family layout
-    /// transition (so `SurfaceState::current_layout` stays consistent
-    /// with the GPU tracker), but content preservation across the
-    /// consumer's import is then driver-empirical rather than
-    /// spec-correct. This is the right shape for the cross-process
+    /// This is the right shape for the cross-process
     /// publishing seam: the cdylib's release path or the host setup
     /// hook calls this **after** the producer's framework-level
     /// writes have drained, **before** signaling the timeline value

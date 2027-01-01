@@ -23,6 +23,7 @@ mod graphics;
 mod handle_lifecycle;
 mod helper_log_record;
 mod kernel_sampler;
+mod node_background_work_reports;
 mod node_contents_reports;
 mod node_not_ready_reports;
 mod node_store;
@@ -30,6 +31,7 @@ mod port_stream_facts;
 mod process_raising_the_node_reports;
 mod raw_handle_export;
 mod ray_tracing;
+mod room_for_another_frame;
 mod shared_native_service_lease;
 mod surface_color_conversion;
 
@@ -46,6 +48,7 @@ pub(crate) use graphics::*;
 pub(crate) use handle_lifecycle::*;
 pub(crate) use helper_log_record::*;
 pub(crate) use kernel_sampler::*;
+pub(crate) use node_background_work_reports::*;
 pub(crate) use node_contents_reports::*;
 pub(crate) use node_not_ready_reports::*;
 pub(crate) use node_store::*;
@@ -53,6 +56,7 @@ pub(crate) use port_stream_facts::*;
 pub(crate) use process_raising_the_node_reports::*;
 pub(crate) use raw_handle_export::*;
 pub(crate) use ray_tracing::*;
+pub(crate) use room_for_another_frame::*;
 pub(crate) use shared_native_service_lease::*;
 pub(crate) use surface_color_conversion::*;
 
@@ -80,6 +84,9 @@ pub(crate) enum EscalateRequest {
 
     #[serde(rename = "convert_surface_into")]
     ConvertSurfaceInto(EscalateRequestConvertSurfaceInto),
+
+    #[serde(rename = "build_scene_of_triangle_meshes")]
+    BuildSceneOfTriangleMeshes(EscalateRequestBuildSceneOfTriangleMeshes),
 
     #[serde(rename = "create_geometry_buffer")]
     CreateGeometryBuffer(EscalateRequestCreateGeometryBuffer),
@@ -123,8 +130,14 @@ pub(crate) enum EscalateRequest {
     #[serde(rename = "refill_geometry_buffer")]
     RefillGeometryBuffer(EscalateRequestRefillGeometryBuffer),
 
+    #[serde(rename = "name_the_meshes_of_a_vertex_buffer")]
+    NameTheMeshesOfAVertexBuffer(EscalateRequestNameTheMeshesOfAVertexBuffer),
+
     #[serde(rename = "register_acceleration_structure_blas")]
     RegisterAccelerationStructureBlas(EscalateRequestRegisterAccelerationStructureBlas),
+
+    #[serde(rename = "place_the_meshes_of_a_scene")]
+    PlaceTheMeshesOfAScene(EscalateRequestPlaceTheMeshesOfAScene),
 
     #[serde(rename = "register_acceleration_structure_tlas")]
     RegisterAccelerationStructureTlas(EscalateRequestRegisterAccelerationStructureTlas),
@@ -165,6 +178,9 @@ pub(crate) enum EscalateRequest {
     #[serde(rename = "set_not_ready_because")]
     SetNotReadyBecause(EscalateRequestSetNotReadyBecause),
 
+    #[serde(rename = "set_node_background_work")]
+    SetNodeBackgroundWork(EscalateRequestSetNodeBackgroundWork),
+
     #[serde(rename = "set_node_contents")]
     SetNodeContents(EscalateRequestSetNodeContents),
 
@@ -179,6 +195,9 @@ pub(crate) enum EscalateRequest {
 
     #[serde(rename = "wait_device_idle")]
     WaitDeviceIdle(EscalateRequestWaitDeviceIdle),
+
+    #[serde(rename = "wait_for_room_for_another_frame")]
+    WaitForRoomForAnotherFrame(EscalateRequestWaitForRoomForAnotherFrame),
 
     #[serde(rename = "write_node_store_key")]
     WriteNodeStoreKey(EscalateRequestWriteNodeStoreKey),

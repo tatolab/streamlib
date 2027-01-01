@@ -62,6 +62,7 @@ pub(crate) enum PassKind {
     Dispatch,
     Copy,
     FillMipChain,
+    BuildMeshesAgain,
 }
 
 impl PassKind {
@@ -72,6 +73,7 @@ impl PassKind {
             Self::Dispatch => "dispatch",
             Self::Copy => "copy",
             Self::FillMipChain => "fill_mip_chain",
+            Self::BuildMeshesAgain => "build_meshes_again",
         }
     }
 
@@ -123,7 +125,7 @@ pub(crate) struct DeclarationRecording {
     pub(crate) pass_names: Vec<Arc<str>>,
     /// How many passes of each kind were recorded, for naming the next
     /// unnamed one.
-    pub(super) passes_of_each_kind: [usize; 4],
+    pub(super) passes_of_each_kind: [usize; 5],
     pub(crate) history_fallbacks: Vec<HistoryFallback>,
     pub(crate) imports: Vec<String>,
     pub(crate) follows_an_extent: bool,
@@ -138,8 +140,8 @@ pub(crate) struct DeclarationRecording {
 }
 
 /// The scope one declaration of a frame program is recorded in: draws,
-/// dispatches, copies and mip-chain fills, as a pass list records them,
-/// each with what a program adds. Leaving it normally sends the declaration
+/// dispatches, copies, mip-chain fills and builds of a scene's meshes, as a
+/// pass list records them, each with what a program adds. Leaving it normally sends the declaration
 /// and keeps what its reply lays out; a refusal raises `FrameProgramRefused`
 /// here. Leaving it by a raise sends nothing, and the program keeps the
 /// declaration it had.
@@ -301,6 +303,8 @@ fn draw_counts_named_by(draw: &Bound<'_, PyAny>) -> PyResult<FrameProgramDrawCou
         vertex_offset: draw.get_item("vertex_offset")?.extract()?,
         instance_count: count("instance_count")?,
         first_instance: count("first_instance")?,
+        first_range: count("first_range")?,
+        range_count: count("range_count")?,
     })
 }
 
@@ -547,6 +551,44 @@ impl PythonFrameProgramDeclaration {
         )
     }
 
+    /// A build of meshes of a scene again, as `PassList.build_meshes_again`
+    /// records it, run only in a frame that enables `enabled_by` where it
+    /// names an enable flag.
+    #[pyo3(signature = (structure, corners, meshes, stride = 12, position_offset = 0, name = None, enabled_by = None))]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is one argument a pass list's build takes, or one a program adds"
+    )]
+    fn build_meshes_again(
+        &self,
+        python: Python<'_>,
+        structure: &Bound<'_, PyAny>,
+        corners: &Bound<'_, PyAny>,
+        meshes: &Bound<'_, PyAny>,
+        stride: u32,
+        position_offset: u32,
+        name: Option<&str>,
+        enabled_by: Option<&str>,
+    ) -> PyResult<()> {
+        let _running = self.a_builder_runs(PassKind::BuildMeshesAgain)?;
+        let arguments = PyDict::new(python);
+        arguments.set_item("structure", structure)?;
+        arguments.set_item("corners", corners)?;
+        arguments.set_item("meshes", meshes)?;
+        arguments.set_item("stride", stride)?;
+        arguments.set_item("position_offset", position_offset)?;
+        arguments.set_item("name", name)?;
+        self.record_a_pass(
+            python,
+            PassKind::BuildMeshesAgain,
+            &arguments,
+            name,
+            enabled_by,
+            TakenByThePass::of_the_pass(self.list.get().passes_recorded()),
+            |_, _| Ok(()),
+        )
+    }
+
     /// A dispatch, as `PassList.dispatch` records it: `push_constants` may
     /// be a per-frame value of bytes and `group_count` a per-frame value of
     /// group counts, and a binding a selector; run only in a frame that
@@ -610,7 +652,8 @@ impl PythonFrameProgramDeclaration {
     /// binding a per-frame value of bytes, a binding, color target or depth
     /// target a selector, `draw_counts` a per-frame value of a draw's counts
     /// and `viewport_scissor` one of a viewport and scissor; run only in a
-    /// frame that enables `enabled_by` where it names an enable flag.
+    /// frame that enables `enabled_by` where it names an enable flag. `draws`
+    /// names what the pass draws, such as its materials, for a recording.
     #[pyo3(signature = (
         kernel,
         bindings,
@@ -635,6 +678,11 @@ impl PythonFrameProgramDeclaration {
         enabled_by = None,
         draw_counts = None,
         viewport_scissor = None,
+        index_ranges = None,
+        range_count = None,
+        first_range = 0,
+        shading_rates = None,
+        draws = None,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -666,6 +714,11 @@ impl PythonFrameProgramDeclaration {
         enabled_by: Option<&str>,
         draw_counts: Option<&Bound<'_, PythonFrameProgramValue>>,
         viewport_scissor: Option<&Bound<'_, PythonFrameProgramValue>>,
+        index_ranges: Option<&Bound<'_, PyAny>>,
+        range_count: Option<u32>,
+        first_range: u32,
+        shading_rates: Option<&Bound<'_, PyAny>>,
+        draws: Option<Vec<String>>,
     ) -> PyResult<()> {
         let _running = self.a_builder_runs(PassKind::Draw)?;
         let mut taken = TakenByThePass::of_the_pass(self.list.get().passes_recorded());
@@ -749,10 +802,14 @@ impl PythonFrameProgramDeclaration {
         arguments.set_item("index_count", index_count)?;
         arguments.set_item("first_index", first_index)?;
         arguments.set_item("vertex_offset", vertex_offset)?;
+        arguments.set_item("index_ranges", index_ranges)?;
+        arguments.set_item("range_count", range_count)?;
+        arguments.set_item("first_range", first_range)?;
         arguments.set_item("depth_target", depth_target)?;
         arguments.set_item("keep", keep)?;
         arguments.set_item("color_target_mip_levels", color_target_mip_levels)?;
         arguments.set_item("color_target_array_layers", color_target_array_layers)?;
+        arguments.set_item("shading_rates", shading_rates)?;
         arguments.set_item("name", name)?;
         self.record_a_pass(
             python,
@@ -762,6 +819,9 @@ impl PythonFrameProgramDeclaration {
             enabled_by,
             taken,
             |entry, slots| {
+                if let Some(draws) = draws.filter(|draws| !draws.is_empty()) {
+                    entry.set_item("draws", draws)?;
+                }
                 if let Some(shift) = follows_the_extent {
                     entry.set_item("render_area", of_the_extent_rule_wire_entry(python, shift)?)?;
                 }

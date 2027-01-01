@@ -7,7 +7,7 @@ the GPU.
 
 ## The comp
 
-`comps/main.comp.json` wires eight nodes:
+`comps/main.comp.json` wires ten nodes:
 
 | Node | Type | What it does here |
 | --- | --- | --- |
@@ -15,8 +15,10 @@ the GPU.
 | `face_landmarks` | `FaceLandmarks` (`tatolab-ai`) | Finds the face. Hands on where the head is (`head_transform`), how much each expression shows (`blendshapes`) and the face's 478 points (`face_points`). |
 | `smile` | `BreakBundle` (`tatolab-sdk`) | Splits `blendshapes` into one pin per expression. |
 | `lens_tint` | `Remap` (core nodes) | Turns `mouth_smile_left`, 0 to 1, into a lens opacity of 0 to 0.45. |
-| `scene` | `Scene` (`tatolab-scene`) | Loads `scenes/face_filter.usda`. Its wired prim input sets the lens material's `inputs:opacity`. |
+| `scene` | `Scene` (`tatolab-scene`) | Loads `scenes/face_filter.usda`. |
 | `glasses` | `Model` (`tatolab-scene`) | Its `part` is `/World/Face`, the face anchor, so its `place_at` moves everything under it to the head. |
+| `lens` | `Material` (`tatolab-scene`) | Takes the lenses' own material from the scene. Its first input is the lens's `opacity`. |
+| `lenses` | `Model` (`tatolab-scene`) | Its `part` is the `Lenses` mesh, drawn with `lens`. |
 | `scene_render` | `SceneRender` (`tatolab-scene`) | Draws the scene at 1280×720 over the camera, which `/World/Video` shows as the background. |
 | `preview` | Preview (core nodes' audio and video preview view) | Shows `scene_render`'s `render`. |
 
@@ -24,9 +26,10 @@ The links:
 
 - `camera.video` goes to `face_landmarks.video`, and to `scene_render.cards.0.video` as the background.
 - `face_landmarks.head_transform` goes to `glasses.place_at`.
-- `face_landmarks.blendshapes` goes to `smile.bundle`, `smile`'s `mouth_smile_left` member to `lens_tint.x`, and `lens_tint.result` to `scene.prim_inputs.0.value`.
+- `face_landmarks.blendshapes` goes to `smile.bundle`, `smile`'s `mouth_smile_left` member to `lens_tint.x`, and `lens_tint.result` to `lens.inputs.0.number`.
 - `face_landmarks.face_points` goes to `scene_render.face_points`.
-- `scene.stage` goes to `glasses.scene`, `glasses.stage` to `scene_render.scene`, and `scene_render.render` to `preview.video`.
+- `scene.stage` goes to `lens.scene`, which the material is taken from, and `lens.material` to `lenses.material`.
+- `scene.stage` goes to `glasses.scene`, `glasses.stage` to `lenses.scene`, `lenses.stage` to `scene_render.scene`, and `scene_render.render` to `preview.video`.
 
 ## The scene
 

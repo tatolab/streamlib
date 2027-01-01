@@ -4,15 +4,19 @@
 //! A glTF or GLB scene read into one USD layer, as USDA text: its node hierarchy as `Xform`
 //! prims with their transforms, each triangle primitive as a `Mesh` with its points, faces,
 //! normals, texture coordinates and tangents bound to its material, its metallic-roughness materials as
-//! Preview Surface materials reading its images, and its cameras and punctual lights.
+//! Preview Surface materials reading its images, its cameras and punctual lights, and its first
+//! animation as time samples.
 
+mod gltf_animations;
 mod gltf_cameras_and_lights;
+mod gltf_material_extensions;
 mod gltf_materials;
 mod gltf_morph_targets;
 mod gltf_skins;
+mod gltf_texture_placement;
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::{self, Display, Write as _};
 use std::path::Path;
 
@@ -37,17 +41,19 @@ pub use gltf_morph_targets::BLEND_SHAPE_WEIGHT_NAMESPACE;
 /// `scratch_folder` for its textures to read.
 pub fn usda_of_the_gltf_scene(path: &Path, scratch_folder: &Path) -> Result<String, SceneRefusal> {
     let unreadable = |reason: String| SceneRefusal::unreadable(path, reason);
-    let bytes = std::fs::read(path).map_err(|failure| unreadable(failure.to_string()))?;
-    let gltf::Gltf { document, blob } =
-        gltf::Gltf::from_slice(&bytes).map_err(|failure| unreadable(failure.to_string()))?;
-    let buffers = document
-        .buffers()
-        .map(|buffer| buffer_bytes(&buffer, blob.as_deref(), path))
-        .collect::<Result<Vec<_>, String>>()
-        .map_err(unreadable)?;
+    let gltf::Gltf { document, blob } = gltf_file(path)?;
+    let buffers = bytes_of_each_buffer(&document, blob.as_deref(), path)?;
     let images = gltf_materials::image_files(&document, &buffers, path, scratch_folder)
         .map_err(unreadable)?;
-    let mut layer = UsdaLayer::default();
+    let materials = gltf_materials::read_materials(&document, &images).map_err(unreadable)?;
+    let mut layer = UsdaLayer {
+        coordinate_sets_of_each_material: materials
+            .iter()
+            .map(gltf_materials::ReadMaterial::coordinate_sets)
+            .collect(),
+        animation: gltf_animations::Animation::first_of(&document, &buffers),
+        ..UsdaLayer::default()
+    };
     layer.write_header();
     layer
         .prim("Xform", GLTF_SCENE_ROOT_PRIM, 0, |layer| {
@@ -64,10 +70,38 @@ pub fn usda_of_the_gltf_scene(path: &Path, scratch_folder: &Path) -> Result<Stri
                 .nodes()
                 .try_for_each(|node| layer.write_node(&node, &buffers, &root, 1, &mut names))?;
             layer.write_skeletons(&document, &buffers, 1)?;
-            layer.write_materials(&document, &images, 1)
+            layer.write_materials(&materials, 1)
         })
         .map_err(unreadable)?;
     Ok(layer.text)
+}
+
+/// How long the first animation of the glTF or GLB file at `path` is, in seconds, or `None` where
+/// it moves nothing.
+pub fn animation_length_of_the_gltf_scene(path: &Path) -> Result<Option<f64>, SceneRefusal> {
+    let gltf::Gltf { document, blob } = gltf_file(path)?;
+    if document.animations().len() == 0 {
+        return Ok(None);
+    }
+    let buffers = bytes_of_each_buffer(&document, blob.as_deref(), path)?;
+    Ok(gltf_animations::Animation::first_of(&document, &buffers).length())
+}
+
+fn gltf_file(path: &Path) -> Result<gltf::Gltf, SceneRefusal> {
+    let bytes = std::fs::read(path).map_err(|failure| SceneRefusal::unreadable(path, failure))?;
+    gltf::Gltf::from_slice(&bytes).map_err(|failure| SceneRefusal::unreadable(path, failure))
+}
+
+fn bytes_of_each_buffer<'blob>(
+    document: &gltf::Document,
+    blob: Option<&'blob [u8]>,
+    path: &Path,
+) -> Result<Vec<Cow<'blob, [u8]>>, SceneRefusal> {
+    document
+        .buffers()
+        .map(|buffer| buffer_bytes(&buffer, blob, path))
+        .collect::<Result<Vec<_>, String>>()
+        .map_err(|reason| SceneRefusal::unreadable(path, reason))
 }
 
 /// The bytes of one glTF buffer: the GLB's binary chunk as it is, a base64 data URI decoded, or
@@ -134,18 +168,31 @@ struct UsdaLayer {
     text: String,
     /// Whether a primitive without a material was written, so the default one is bound.
     binds_the_default_material: bool,
+    /// The sets of texture coordinates each material reads, by its index.
+    coordinate_sets_of_each_material: Vec<BTreeSet<u32>>,
     /// The file's skins, and where their skeletons are written.
     skins: gltf_skins::Skins,
     /// The path each node was written at, by its index, which names a skin's joints.
     node_paths: HashMap<usize, String>,
+    /// What the file's first animation moves.
+    animation: gltf_animations::Animation,
 }
 
 impl UsdaLayer {
     fn write_header(&mut self) {
         let _ = writeln!(
             self.text,
-            "#usda 1.0\n(\n    defaultPrim = \"{GLTF_SCENE_ROOT_PRIM}\"\n    metersPerUnit = 1\n    upAxis = \"Y\"\n)\n"
+            "#usda 1.0\n(\n    defaultPrim = \"{GLTF_SCENE_ROOT_PRIM}\"\n    metersPerUnit = 1\n    upAxis = \"Y\""
         );
+        if let Some(length) = self.animation.length() {
+            let rate = gltf_animations::TIME_CODES_PER_SECOND;
+            let _ = writeln!(
+                self.text,
+                "    timeCodesPerSecond = {rate}\n    startTimeCode = 0\n    endTimeCode = {}",
+                length * rate
+            );
+        }
+        self.text.push_str(")\n\n");
     }
 
     /// One `def <type_name> "<name>"` prim at `depth`, its body written by `body`.
@@ -260,22 +307,14 @@ impl UsdaLayer {
         self.node_paths.insert(node.index(), path.clone());
         self.prim("Xform", &name, depth, |layer| {
             let inner = depth + 1;
-            // glTF's matrix is column-major, and USD writes a `matrix4d` row by row with the
-            // translation in its last row: glTF's columns, in order.
-            let columns = node.transform().matrix();
-            layer.list(
-                inner,
-                "matrix4d xformOp:transform",
-                ['(', ')'],
-                columns,
-                |text, [x, y, z, w]| {
-                    let _ = write!(text, "({x}, {y}, {z}, {w})");
-                },
-            );
-            layer.line(
-                inner,
-                "uniform token[] xformOpOrder = [\"xformOp:transform\"]",
-            );
+            // A joint nothing is drawn under only poses its skeleton, which animates on its own.
+            let moves = layer.animation.places(node.index())
+                && gltf_animations::holds_something_drawn(node, GLTF_DEEPEST_NODE_NESTING - depth);
+            if moves {
+                layer.write_animated_transform(node, inner);
+            } else {
+                layer.write_transform(node, inner);
+            }
             let mut child_names = HashSet::new();
             if let Some(camera) = node.camera() {
                 layer.write_camera(&camera, inner, &mut child_names)?;
@@ -286,6 +325,7 @@ impl UsdaLayer {
             if let Some(mesh) = node.mesh() {
                 let target_names = gltf_morph_targets::target_names(&mesh);
                 layer.write_blend_shape_weights(node, &mesh, &target_names, inner);
+                layer.write_animated_weights(node.index(), &target_names, inner);
                 // A skinned mesh is placed by its skin's joints, not by the node that holds it.
                 let skeleton_path = node
                     .skin()
@@ -303,6 +343,26 @@ impl UsdaLayer {
                 layer.write_node(&child, buffers, &path, inner, &mut child_names)
             })
         })
+    }
+
+    /// `node`'s transform as the file rests, at `depth`.
+    fn write_transform(&mut self, node: &gltf::Node, depth: usize) {
+        // glTF's matrix is column-major, and USD writes a `matrix4d` row by row with the
+        // translation in its last row: glTF's columns, in order.
+        let columns = node.transform().matrix();
+        self.list(
+            depth,
+            "matrix4d xformOp:transform",
+            ['(', ')'],
+            columns,
+            |text, [x, y, z, w]| {
+                let _ = write!(text, "({x}, {y}, {z}, {w})");
+            },
+        );
+        self.line(
+            depth,
+            "uniform token[] xformOpOrder = [\"xformOp:transform\"]",
+        );
     }
 
     /// One triangle primitive as a `Mesh` under the node `holder` describes.
@@ -347,11 +407,21 @@ impl UsdaLayer {
             .read_normals()
             .map(Iterator::collect)
             .filter(|normals: &Vec<[f32; 3]>| normals.len() == points.len());
-        // glTF's texture coordinates start at an image's top left, and USD's at its bottom left.
-        let texture_coordinates: Option<Vec<[f32; 2]>> = reader
-            .read_tex_coords(0)
-            .map(|coordinates| coordinates.into_f32().map(|[u, v]| [u, 1.0 - v]).collect())
-            .filter(|coordinates: &Vec<[f32; 2]>| coordinates.len() == points.len());
+        let material = primitive.material();
+        // The first set, which a renderer reads where a material names none, and each other its
+        // material reads. glTF's texture coordinates start at an image's top left, and USD's at its
+        // bottom left.
+        let sets = material
+            .index()
+            .and_then(|index| self.coordinate_sets_of_each_material.get(index));
+        let texture_coordinates: Vec<(u32, Vec<[f32; 2]>)> = std::iter::once(0)
+            .chain(sets.into_iter().flatten().copied().filter(|&set| set != 0))
+            .filter_map(|set| {
+                let read = reader.read_tex_coords(set)?.into_f32();
+                let coordinates: Vec<[f32; 2]> = read.map(|[u, v]| [u, 1.0 - v]).collect();
+                (coordinates.len() == points.len()).then_some((set, coordinates))
+            })
+            .collect();
         // A glTF tangent's `w` is MikkTSpace's for the coordinates with `v` running up, as
         // Blender exports it, so it says which way USD's `t` runs as it is.
         let tangents: Option<Vec<[f32; 4]>> = reader
@@ -360,7 +430,6 @@ impl UsdaLayer {
             .filter(|tangents: &Vec<[f32; 4]>| tangents.len() == points.len());
         let name = unique_prim_name(None, "Mesh", primitive.index(), sibling_names);
         let mesh_path = format!("{}/{name}", holder.node_path);
-        let material = primitive.material();
         // A primitive with no material has glTF's default one, whose base color is white.
         let [red, green, blue, _] = material.pbr_metallic_roughness().base_color_factor();
         let material_path = material_prim_path(material.index());
@@ -386,8 +455,9 @@ impl UsdaLayer {
                     let _ = write!(text, "({x}, {y}, {z})");
                 });
             }
-            if let Some(coordinates) = &texture_coordinates {
-                layer.list_with_interpolation(inner, "texCoord2f[] primvars:st", None, "vertex", coordinates, |text, [s, t]| {
+            for (set, coordinates) in &texture_coordinates {
+                let declared = format!("texCoord2f[] primvars:{}", gltf_texture_placement::primvar_of_the_set(*set));
+                layer.list_with_interpolation(inner, &declared, None, "vertex", coordinates, |text, [s, t]| {
                     let _ = write!(text, "({s}, {t})");
                 });
             }

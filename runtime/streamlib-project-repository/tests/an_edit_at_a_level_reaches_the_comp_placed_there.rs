@@ -197,6 +197,21 @@ fn a_level_ending_at_a_placed_comp_is_that_comps_document_drawn_under_the_placem
 }
 
 #[test]
+fn a_node_drawn_in_two_placements_is_one_node_of_the_placed_comps_document() {
+    for placing_node in [LOOK, LOOK_AGAIN] {
+        let level = the_level(&[uuid(placing_node)]).unwrap();
+        let own = level.the_own_uuid_of_the_node_drawn_as(drawn_inside(placing_node, BLUR));
+
+        assert_eq!((level.comp, own), (uuid(LOOK_PROJECT), Ok(uuid(BLUR))));
+    }
+    let drawn_in_the_other_placement = the_level(&[uuid(LOOK)])
+        .unwrap()
+        .the_own_uuid_of_the_node_drawn_as(drawn_inside(LOOK_AGAIN, BLUR));
+
+    assert!(drawn_in_the_other_placement.is_err());
+}
+
+#[test]
 fn a_node_added_wired_and_configured_at_a_placed_level_lands_in_the_placed_comp_and_undoes() {
     let level = the_level(&[uuid(LOOK)]).unwrap();
     let speck = Uuid::from_u128(0x200);

@@ -21,19 +21,23 @@ conformance gate prints as its allowlist.
 """
 
 import sys
+import types
 from collections.abc import Callable, Sequence
-from typing import Any, Literal, final
+from typing import Any, Literal, TypeVar, final
 
+from tatolab.sdk import _message
 from tatolab.sdk import _node_context_protocols as _project_protocols
 from tatolab.sdk import _node_function as _project_node_function
 
 __all__ = [
     "MODULE_HOST_TABLE_ABI_MAJOR",
     "MODULE_HOST_TABLE_ABI_MINOR",
+    "BlocksAndValuesOfThisHelpersNode",
     "ComputeKernelReleased",
     "DeviceOpenedInAFrame",
     "FrameDroppedAtTheFramesInFlightBudget",
     "FunctionNodeEvaluatedAsAStandaloneNode",
+    "GarbageCollectionUnderWay",
     "GraphicsKernelNotReady",
     "GraphicsKernelRefused",
     "KernelCreatedInAFrame",
@@ -48,6 +52,7 @@ __all__ = [
     "NodeScopeReadOutsideABuildOrAFrame",
     "RunningNodeScope",
     "SessionStartedInAFrame",
+    "TimedBlock",
     "capture_this_helper_processes_engine_log_records",
     "drain_the_engine_log_records_this_helper_captured",
     "engine_build_id_compiled_into_this_extension",
@@ -68,6 +73,8 @@ __all__ = [
     "read_the_parts_at_an_input_port",
     "read_the_stored_value_at_an_input_port",
     "read_the_message_at_an_input_port_unread",
+    "read_the_message_of_a_named_value_at_an_input_port",
+    "read_the_message_of_a_stored_value_at_an_input_port",
     "run_the_scheduling_loop_of_this_helper",
     "stop_feeding_an_input_port_from_a_function_node_island",
     "take_each_function_node_raise_newly_noted",
@@ -76,6 +83,8 @@ __all__ = [
     "write_the_named_value_on_an_output_port",
     "write_the_stored_value_on_an_output_port",
 ]
+
+_TimedFunction = TypeVar("_TimedFunction", bound=Callable[..., Any])
 
 MODULE_HOST_TABLE_ABI_MAJOR: int
 """The module host table major this runtime serves; a module's native code built for another is refused."""
@@ -328,6 +337,23 @@ def read_the_stored_value_at_an_input_port(
 ) -> dict[str, Any] | None:
     """The record `{"value": ...}` of the String, Menu, Asset or List of `pin_type` (JSON) `input_port` holds for this read; `None` when none arrived."""
 
+def read_the_message_of_a_stored_value_at_an_input_port(
+    *,
+    link_data_access: _project_protocols.NodeLinkDataAccess,
+    node_id: str,
+    input_port: str,
+    pin_type: str,
+) -> _message.Message[dict[str, Any]] | None:
+    """The message `input_port` holds for this read, its payload the record `read_the_stored_value_at_an_input_port` reads off it; `None` when none arrived."""
+
+def read_the_message_of_a_named_value_at_an_input_port(
+    *,
+    link_data_access: _project_protocols.NodeLinkDataAccess,
+    node_id: str,
+    input_port: str,
+) -> _message.Message[bytes] | None:
+    """The message `input_port` holds for this read, its payload the bytes `read_the_named_value_at_an_input_port` reads off it; `None` when none arrived."""
+
 def read_the_bundle_frame_at_an_input_port(
     *,
     inputs: _project_protocols.LinkInputDataReader,
@@ -354,8 +380,9 @@ def write_the_stored_value_on_an_output_port(
     output_port: str,
     pin_type: str,
     record: dict[str, Any],
+    timestamp_ns: int | None = None,
 ) -> None:
-    """Write `record`, `{"value": ...}` of a String, Menu, Asset or List of `pin_type` (JSON), on `output_port` as that type packs."""
+    """Write `record`, `{"value": ...}` of a String, Menu, Asset or List of `pin_type` (JSON), on `output_port` as that type packs, stamped `timestamp_ns` or project time now."""
 
 def read_the_named_value_at_an_input_port(
     *,
@@ -370,8 +397,9 @@ def write_the_named_value_on_an_output_port(
     link_data_access: _project_protocols.NodeLinkDataAccess,
     output_port: str,
     payload: bytes,
+    timestamp_ns: int | None = None,
 ) -> None:
-    """Write `payload`, the bytes a value of a named type packs as, on `output_port` as a Bytes message."""
+    """Write `payload`, the bytes a value of a named type packs as, on `output_port` as a Bytes message, stamped `timestamp_ns` or project time now."""
 
 def hand_an_unread_message_on(
     *,
@@ -401,6 +429,46 @@ def queue_a_fire_of_each_trigger_input(
     fired: list[str],
 ) -> None:
     """Queue one fire of each Trigger input of `fired`, in order and stamped with this helper's project time, for its node to read as a Trigger message; an input named twice fires twice."""
+
+@final
+class BlocksAndValuesOfThisHelpersNode:
+    """Takes what a helper's node measures of itself to the helper's parent, for `tatolab.sdk.performance`."""
+
+    def __new__(
+        cls, link_data_access: _project_protocols.NodeLinkDataAccess
+    ) -> BlocksAndValuesOfThisHelpersNode: ...
+    def timed_block(self, name: object) -> TimedBlock:
+        """What times a block `name` of this helper's node."""
+
+    def begin_a_garbage_collection(self, generation: int) -> GarbageCollectionUnderWay | None:
+        """Begin a garbage collection of `generation` on this thread; `None` while the project is not recorded."""
+
+    def finish_a_garbage_collection(self, collection: GarbageCollectionUnderWay) -> None:
+        """Finish `collection`."""
+
+    def report_a_value(self, name: object, value: float) -> None:
+        """Report that what `name` names is `value` now."""
+
+    def tell_nobody(self) -> None:
+        """Tell nothing more from here on, as in a process the node forked, blocks under way included."""
+
+@final
+class TimedBlock:
+    """Times a block of a helper's node's own code, as `tatolab.sdk.performance.timed_block` says."""
+
+    def __enter__(self) -> None: ...
+    def __exit__(
+        self,
+        raised_type: type[BaseException] | None,
+        raised: BaseException | None,
+        traceback: types.TracebackType | None,
+        /,
+    ) -> None: ...
+    def __call__(self, function: _TimedFunction, /) -> _TimedFunction: ...
+
+@final
+class GarbageCollectionUnderWay:
+    """A garbage collection under way, for `finish_a_garbage_collection`."""
 
 def open_node_link_data_access_for_helper_process() -> _project_protocols.NodeLinkDataAccess:
     """A helper process's own data plane, opened in the iceoryx2 domain its parent handed it.
@@ -458,10 +526,37 @@ def note_stop_request_from_parent_on_runtime_context(
 
 def wait_until_readable(fd: int, longest_wait_seconds: float | None = None) -> bool:
     """Wait up to `longest_wait_seconds`, forever when `None`, for `fd` to
-    become readable, with the GIL released; whether it did. On macOS the main
-    thread does what CoreMediaIO hands it meanwhile."""
+    become readable, or on Windows for the event whose handle it is, with the
+    GIL released; whether it did. On macOS the main thread does what
+    CoreMediaIO hands it meanwhile."""
     ...
 
+
+if sys.platform == "win32":
+
+    class ParentProcessPipe:
+        """The pipe a Windows helper process talks to its parent over."""
+
+        def __init__(self, path: str) -> None: ...
+        def read(self, most_bytes: int) -> bytes:
+            """Up to `most_bytes` bytes, waiting for the first; none once the
+            parent has closed its end."""
+            ...
+
+        def write(self, bytes: bytes) -> None: ...
+        def close(self) -> None: ...
+
+    class ArrivalEvent:
+        """An event `wait_until_readable` waits on, signaled until it is cleared."""
+
+        def __init__(self) -> None: ...
+        def signal(self) -> None: ...
+        def clear(self) -> None: ...
+        def handle(self) -> int: ...
+
+
+def keep_this_helper_process_at_its_full_rate() -> None:
+    """Have this helper's timed waits end on time, whatever window is in front."""
 
 def run_the_scheduling_loop_of_this_helper(
     *,
@@ -515,8 +610,8 @@ def drain_the_engine_log_records_this_helper_captured(
     the last drain, waiting up to `wait_seconds` for the first record.
 
     Each record carries `level`, `target`, `message`, `pipeline_id`,
-    `node_run_id`, `rhi_op`, `attrs` and
-    `emitted_at_wall_clock_nanoseconds`. The wait releases the GIL.
+    `node_run_id`, `rhi_op`, `attrs`, `emitted_at_wall_clock_nanoseconds` and
+    `emitted_at_monotonic_nanoseconds`. The wait releases the GIL.
     """
 
 if sys.platform == "darwin":

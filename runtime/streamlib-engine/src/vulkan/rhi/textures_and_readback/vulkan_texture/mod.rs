@@ -4,13 +4,17 @@
 //! Vulkan texture implementation for RHI.
 
 #[cfg(target_os = "linux")]
-mod linux_dma_buf_and_opaque_fd_texture_creation;
-#[cfg(target_os = "linux")]
 mod linux_dma_buf_export_and_import;
+#[cfg(target_os = "linux")]
+mod linux_dma_buf_texture_creation;
 #[cfg(target_os = "macos")]
 mod macos_iosurface_backing;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod opaque_handle_texture_creation_and_export;
 mod texture_accessors_layout_and_views;
 mod texture_creation;
+#[cfg(target_os = "windows")]
+mod windows_d3d11_texture_backing;
 
 use std::sync::{Arc, OnceLock};
 
@@ -121,7 +125,7 @@ impl Default for HostVkImageMeta {
 ///
 /// Adding a `host_inner()` guard inside any of
 /// the `new*` constructor bodies (`new`, `new_render_target_dma_buf`,
-/// `new_opaque_fd_export`, etc.) would break path 2 silently — reviewers
+/// `new_exported_as_an_opaque_handle`, etc.) would break path 2 silently — reviewers
 /// touching constructor bodies must keep them guard-free. The cdylib
 /// surface-adapter dlopen smoke tests exercise the full end-to-end
 /// path.
@@ -133,13 +137,11 @@ pub struct HostVulkanTexture {
     allocation: Option<vma::Allocation>,
     /// Raw device memory for the paths VMA cannot serve — a DMA-BUF import, or
     /// the binding an IOSurface-backed image takes.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     imported_memory: Option<vk::DeviceMemory>,
     /// Allocation size for the imported_memory path (the size we passed
     /// to `vkAllocateMemory` via `import_dma_buf_memory`). Tracked
     /// because `VulkanTextureLike::vk_memory_size` needs it for Skia's
     /// `GrVkAlloc.fSize`.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     imported_memory_size: vk::DeviceSize,
     /// Lazy-cached image view for this texture, over every mip level.
     cached_image_view: OnceLock<vk::ImageView>,
@@ -148,6 +150,9 @@ pub struct HostVulkanTexture {
     /// one level of one face. Empty for a flat one-level texture, whose
     /// whole-image view is already its level-0 view.
     cached_level_views: Box<[OnceLock<vk::ImageView>]>,
+    /// Lazy-cached view a draw reads the rate it shades each tile at
+    /// through; only of a texture created to hold rates.
+    cached_shading_rate_view: OnceLock<vk::ImageView>,
     /// How many mip levels the image has; 1 for every texture but a
     /// device-local one created with a chain.
     mip_level_count: u32,
@@ -158,14 +163,15 @@ pub struct HostVulkanTexture {
     /// to cross to a helper process.
     #[cfg(target_os = "macos")]
     backing_iosurface: Option<crate::apple::iosurface::RetainedIOSurfaceSharedAcrossThreads>,
-    /// Whether this texture was allocated from the OPAQUE_FD image
-    /// pool. Gates `export_opaque_fd_memory`: callers that
-    /// allocated via [`Self::new`] / `_render_target_dma_buf` / `_device_local`
-    /// must NOT call the OPAQUE_FD export accessor because the underlying
-    /// memory carries `DMA_BUF_EXT` (or no) export handle types, and
-    /// `vkGetMemoryFdKHR` with `OPAQUE_FD` would fail at the driver.
-    #[cfg(target_os = "linux")]
-    is_opaque_fd_export: bool,
+    /// Present on a texture from the opaque-handle image pool, whose memory
+    /// alone exports an opaque handle.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    opaque_handle_kept_between_exports:
+        Option<streamlib_consumer_rhi::opaque_handle::OpaqueHandleKeptBetweenExports>,
+    /// The Direct3D 11 texture this image's memory is, when it was made for a
+    /// window in another program to open.
+    #[cfg(target_os = "windows")]
+    d3d11_texture_handle: Option<std::os::windows::io::OwnedHandle>,
     /// DRM format modifier the driver picked for this image. Meaningful
     /// only when [`HostVkImageMeta::vk_image_tiling`] is
     /// [`vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT`] — zero is
@@ -196,18 +202,19 @@ impl Clone for HostVulkanTexture {
             vulkan_device: None,
             image: None,
             allocation: None,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory: None,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory_size: 0,
             cached_image_view: OnceLock::new(),
             cached_level_views: Box::new([]),
+            cached_shading_rate_view: OnceLock::new(),
             mip_level_count: self.mip_level_count,
             shape: self.shape,
             #[cfg(target_os = "macos")]
             backing_iosurface: None,
-            #[cfg(target_os = "linux")]
-            is_opaque_fd_export: false,
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            opaque_handle_kept_between_exports: None,
+            #[cfg(target_os = "windows")]
+            d3d11_texture_handle: None,
             #[cfg(target_os = "linux")]
             chosen_drm_format_modifier: 0,
             width: self.width,
@@ -220,6 +227,20 @@ impl Clone for HostVulkanTexture {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+impl HostVulkanTexture {
+    /// The texture, whose memory the runtime had the system's own graphics allocate, noted among
+    /// what the runtime holds on the card.
+    fn noted_as_the_runtimes_own(self) -> Self {
+        if let (Some(vulkan_device), Some(memory)) = (&self.vulkan_device, self.imported_memory) {
+            vulkan_device
+                .allocator()
+                .note_the_memory_of_a_picture(memory, self.imported_memory_size);
+        }
+        self
+    }
+}
+
 impl Drop for HostVulkanTexture {
     fn drop(&mut self) {
         // Destroy the cached image views before the image they reference.
@@ -227,14 +248,17 @@ impl Drop for HostVulkanTexture {
             if let Some(&view) = self.cached_image_view.get() {
                 unsafe { vk_dev.device().destroy_image_view(view, None) };
             }
-            for level_view in self.cached_level_views.iter() {
+            for level_view in self
+                .cached_level_views
+                .iter()
+                .chain(std::iter::once(&self.cached_shading_rate_view))
+            {
                 if let Some(&view) = level_view.get() {
                     unsafe { vk_dev.device().destroy_image_view(view, None) };
                 }
             }
         }
 
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if self.imported_memory.is_some() {
             if let Some(vk_dev) = &self.vulkan_device {
                 if let Some(image) = self.image {
@@ -313,7 +337,6 @@ impl HostVulkanTexture {
             let info = vk_dev.allocator().get_allocation_info(*allocation);
             return (info.deviceMemory, info.offset, info.size);
         }
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(memory) = self.imported_memory {
             return (memory, 0, self.imported_memory_size);
         }

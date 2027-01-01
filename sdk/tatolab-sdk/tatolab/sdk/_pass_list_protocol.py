@@ -13,7 +13,8 @@ from ._gpu_surface_protocols import GpuSurfaceHandle
 from ._runtime_lend import runtime_backed_protocol
 
 if TYPE_CHECKING:
-    from ._gpu_protocols import ComputeKernel, GeometryBuffer, GraphicsKernel
+    from ._gpu_geometry_protocols import AccelerationStructureHandle, GeometryBuffer
+    from ._gpu_protocols import ComputeKernel, GraphicsKernel
     from .node_output_texture_ring import NodeOutputTextureRing
 
 
@@ -71,17 +72,17 @@ class PassList(Protocol):
     inside this scope it pays each once. Leaving the scope normally runs the list; leaving it by
     a raise runs nothing, because half a frame is not what the author wrote.
 
-    On Linux a list returns once the engine's GPU queue has it, not once the GPU has run it,
-    whether it draws, dispatches, copies or fills a mip chain; on macOS it returns once the GPU has
-    written every texture it writes. Every reader of what it writes is ordered
-    after its writes complete: a later list or kernel on the engine's GPU, a CPU readback, a node
+    On Linux and Windows a list returns once the engine's GPU queue has it, not once the GPU has
+    run it, whether it draws, dispatches, copies or fills a mip chain; on macOS it returns once the
+    GPU has written every texture it writes. Every reader of what it writes is ordered after its
+    writes complete: a later list or kernel on the engine's GPU, a CPU readback, a node
     in another process, which waits for the completion value the frame it reads names or checks
     the surface out, and native code handed a raw handle through `export_dma_buf` or
     `export_opaque_fd`, whose export waits for the texture's writes. A node never waits for its
     own passes.
 
     A tensor a list writes is ordered after its writes as well where the device gives it a
-    completion timeline, on Linux: `__dlpack__` over it waits for the list's writes, where the
+    completion timeline, on Linux and Windows: `__dlpack__` over it waits for the list's writes, where the
     node acquired the tensor or read it off an input port, and so does a node in another process
     reading it.
 
@@ -89,7 +90,7 @@ class PassList(Protocol):
     other way in order: when a dispatch of it writes a storage buffer, as a tensor's, on macOS or
     on a device that gives the tensor no completion timeline, since `__dlpack__` reads it as soon
     as the list returns; when a dispatch of it in a retained program's tick writes one, the
-    tick's answer naming no value to wait for; on Linux, when a dispatch of it binds, to read
+    tick's answer naming no value to wait for; on Linux and Windows, when a dispatch of it binds, to read
     or write, a storage buffer whose tensor the node is writing outside the engine; when a draw of it binds a
     storage buffer another process may import that its shaders do not declare never written, or,
     on macOS, reads one at all; when it copies into a pixel buffer, whose memory the CPU reads
@@ -249,10 +250,34 @@ class PassList(Protocol):
         under."""
         ...
 
+    def build_meshes_again(
+        self,
+        structure: AccelerationStructureHandle,
+        corners: GeometryBuffer,
+        meshes: Sequence[tuple[int, int]],
+        stride: int = 12,
+        position_offset: int = 0,
+        name: str | None = None,
+    ) -> None:
+        """Add the build of meshes of a scene again to this list, over corners a pass before it
+        may have written: the rays every pass after it traces find them as they now are, placed
+        where `place` left them.
+
+        `structure` is what `build_scene_of_triangle_meshes` returned, and each of `meshes` a
+        `(mesh, first corner)`: one of those its `built_again` named, and where in `corners` it
+        now starts, with as many corners as the scene was built with. `corners` was created with
+        `acceleration_structure_input` among its usages, and holds corners of `stride` bytes, each
+        with its position, three `float32`s, `position_offset` bytes in. `name` is what the build
+        reports its GPU time under."""
+        ...
+
     def dispatch(
         self,
         kernel: ComputeKernel,
-        bindings: dict[str, GpuSurfaceHandle | PassListTexture | str],
+        bindings: dict[
+            str,
+            GpuSurfaceHandle | AccelerationStructureHandle | GeometryBuffer | PassListTexture | str,
+        ],
         group_count: tuple[int, int, int],
         push_constants: bytes | None = None,
         name: str | None = None,
@@ -268,7 +293,13 @@ class PassList(Protocol):
         kernel: GraphicsKernel,
         bindings: dict[
             str,
-            GpuSurfaceHandle | PassListTexture | str | Sequence[GpuSurfaceHandle | PassListTexture | str] | bytes,
+            GpuSurfaceHandle
+            | GeometryBuffer
+            | PassListTexture
+            | str
+            | Sequence[GpuSurfaceHandle | PassListTexture | str]
+            | dict[int, GpuSurfaceHandle | PassListTexture | str]
+            | bytes,
         ],
         color_targets: Sequence[GpuSurfaceHandle | PassListTexture | str],
         extent: tuple[int, int],
@@ -287,6 +318,10 @@ class PassList(Protocol):
         keep: Sequence[GpuSurfaceHandle | PassListTexture | str] | None = None,
         color_target_mip_levels: Sequence[int] | None = None,
         color_target_array_layers: Sequence[int] | None = None,
+        index_ranges: GeometryBuffer | None = None,
+        range_count: int | None = None,
+        first_range: int = 0,
+        shading_rates: GpuSurfaceHandle | PassListTexture | str | None = None,
         name: str | None = None,
     ) -> None:
         """Add a draw of `kernel` to this list, taking what `kernel.draw()`
@@ -294,8 +329,8 @@ class PassList(Protocol):
         than when the scope closes. `name` is what the draw reports its GPU
         time under.
 
-        One kernel may be drawn up to eight times in one list, each draw with
-        its own bindings and push constants; a ninth draw of it raises. A list
+        One kernel may be drawn up to sixteen times in one list, each draw with
+        its own bindings and push constants; a seventeenth draw of it raises. A list
         with any pass the engine refuses is refused whole, before anything is
         submitted.
         """

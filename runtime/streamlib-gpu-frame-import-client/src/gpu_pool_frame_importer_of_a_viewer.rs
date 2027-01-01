@@ -4,16 +4,16 @@
 //! What a viewer reads an Image port's frames through: each frame an Image
 //! message names, claimed in its pool's claim table and handed over as
 //! memory the viewer reads, imported once per registration — on macOS the
-//! pool slot's IOSurface, on Linux the slot itself or the engine's GPU copy
-//! of the frame, a tiled DMA-BUF image for a display import or an OPAQUE_FD
-//! buffer for a CPU read.
+//! pool slot's IOSurface, elsewhere the slot itself or the engine's GPU copy
+//! of the frame: for a display import a tiled DMA-BUF image on Linux and a
+//! Direct3D 11 texture on Windows, and for a CPU read an opaque-handle buffer.
 
 use std::sync::Arc;
 
 use streamlib_ipc_types::GpuPoolSlotFrameDescriptorBody;
 #[cfg(target_os = "macos")]
 use streamlib_surface_client::SURFACE_SHARE_IMPORT_POOL_SLOT_OP;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use streamlib_surface_client::{
     SURFACE_SHARE_FRAME_IMAGE_LAYOUT_FIELD, SURFACE_SHARE_IMPORT_VIEWED_FRAME_OP,
     SURFACE_SHARE_VIEWED_FRAME_IMPORTS_HELD_FIELD, SURFACE_SHARE_VIEWED_FRAME_READ_BY_FIELD,
@@ -34,7 +34,7 @@ use crate::{
 pub struct GpuPoolFrameImporterOfAViewer {
     surface_share_connection: SurfaceShareConnectionOfThisImporter<Arc<GpuPoolSlotOfAViewer>>,
     gpu_pool_claim_tables: GpuPoolClaimTablesOfThisImporter,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     viewed_frame_read_by: ViewedFrameReadBy,
 }
 
@@ -54,7 +54,7 @@ impl GpuPoolFrameHeldByAViewer {
         &self.frame
     }
 
-    /// The memory the frame lies in: its pool slot's, or on Linux the
+    /// The memory the frame lies in: its pool slot's, or off macOS the
     /// engine's copy of it in memory the viewer reads.
     pub fn pool_slot(&self) -> &GpuPoolSlotOfAViewer {
         &self.pool_slot
@@ -62,9 +62,9 @@ impl GpuPoolFrameHeldByAViewer {
 }
 
 impl GpuPoolFrameImporterOfAViewer {
-    /// An importer over the surface-share socket at `surface_share_address`
+    /// An importer over the surface-share service at `surface_share_address`
     /// whose frames are read the way `viewed_frame_read_by` says.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn new(
         surface_share_address: impl Into<std::ffi::OsString>,
         viewed_frame_read_by: ViewedFrameReadBy,
@@ -91,7 +91,7 @@ impl GpuPoolFrameImporterOfAViewer {
 
     /// Claim and import the frame `frame` names: the first frame of a pool
     /// fetches its claim table, the first frame over a registration imports
-    /// it, and every later one reuses that import. On Linux each frame is
+    /// it, and every later one reuses that import. Off macOS each frame is
     /// asked of the engine, which copies it on its GPU when its slot is not
     /// memory the viewer reads the way it was made to. Refused as recycled
     /// when the slot moved past the frame, so a newer one is written; refused
@@ -122,7 +122,7 @@ impl GpuPoolFrameImporterOfAViewer {
                     )
                 })
             })?;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         let pool_slot = self
             .the_viewed_frame_import(&frame, claim.pool_slot_key())
             .map_err(GpuPoolFrameHoldRefusal::Refused)?;
@@ -141,7 +141,7 @@ impl GpuPoolFrameImporterOfAViewer {
         })
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn the_viewed_frame_import(
         &self,
         frame: &GpuPoolSlotFrameDescriptorBody,
@@ -259,7 +259,7 @@ impl GpuPoolFrameImporterOfAViewer {
 
 /// What the service answered a viewer's ask for a frame with, decided while
 /// the reply holds the connection.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 enum ViewedFrameImportAnswered {
     /// A registration this viewer already imported; no handle rode the reply.
     AlreadyHeld(String),
@@ -271,7 +271,7 @@ enum ViewedFrameImportAnswered {
     },
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod tests {
     use super::*;
 

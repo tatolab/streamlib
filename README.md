@@ -562,7 +562,7 @@ module, served from Tatolab's package index, and the core ones ride the runtime 
 |---|---|
 | `tatolab-testpattern` | `TestPatternSource`: the sample animation, for a machine with no camera. |
 | Core Nodes | A project, not a module: number nodes (`Lfo`, `Remap`, `Clamp`, `Gate`, …) compiled to native code and run inside the node that reads them, shader nodes, and the Program view. The runtime links it into every project as the import `imports/core-nodes`. |
-| `tatolab-virtualcamera` | `VirtualCameraSink`, Linux only: a v4l2loopback camera any other application can select. |
+| `tatolab-virtualcamera` | `VirtualCameraSink`: a camera other applications can select, v4l2loopback or PipeWire on Linux, Tato Studio Camera on macOS and Windows. |
 
 The microphone and speaker are modules: `pip install tatolab-microphone tatolab-speaker`, then
 `from tatolab.microphone import MicrophoneSource` and `from tatolab.speaker import SpeakerSink`.
@@ -586,7 +586,7 @@ model-input tensor kernel, and the project clock every node reads as `ctx.time`.
 
 - **Linux x86_64** with a Vulkan GPU and driver; NVIDIA is what the project tests on.
 - **Apple Silicon, macOS 26 or newer**, on the Vulkan driver the runtime carries; CI runs a
-  scaffolded project there. Ray-tracing kernels, `VirtualCameraSink` and the fd-shaped raw handles
+  scaffolded project there. Ray-tracing kernels and the fd-shaped raw handles
   refuse by name on macOS.
 
 A project's venv runs CPython 3.12 to 3.13, GIL-enabled builds; the scaffold pins 3.12.
@@ -630,9 +630,11 @@ Not built yet: the macOS app and Windows.
   runtime — your terminal — so a refusal names that application and the Camera setting to change.
 - **`tatolab logs` shows nothing** — the runtime writes a project's log under that project's
   directory; run `tatolab logs` there, or name it with `--dir`.
-- **A `VirtualCameraSink` cannot create its loopback camera** — run `tatolab enable-virtual-camera`
-  once. It needs the `v4l2loopback` module for your kernel (`v4l2loopback-dkms` on Debian and
-  Ubuntu). Until then the sink refuses at setup, naming the command.
+- **A `VirtualCameraSink` cannot open its camera** — on Linux and Windows, run
+  `tatolab enable-virtual-camera` once. On Linux it needs the `v4l2loopback` module for your kernel (`v4l2loopback-dkms` on Debian and
+  Ubuntu). On Windows the same command installs Tato Studio Camera and asks for no administrator;
+  run it again after an update. Until then the sink refuses, naming the command. On macOS, allow
+  Tato Studio Camera in System Settings.
 
 ## Contributing
 

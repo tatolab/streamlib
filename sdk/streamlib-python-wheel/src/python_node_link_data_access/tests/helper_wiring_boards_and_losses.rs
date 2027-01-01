@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use streamlib::sdk::execution::node_scheduling_loop::RawWaitedDescriptor;
+use streamlib::sdk::execution::readable_descriptor_wait::wait_until_any_is_readable;
 
 /// Groups an engine-internal writer declared given up upstream reach a
 /// helper's reader as `lost_since_last_read` on the next message, through
@@ -120,14 +122,11 @@ fn a_helper_listening_on_its_project_clock_wakes_when_a_step_opens() {
         let publish_listener_fd = helper
             .project_clock_board_publish_listener_fd()
             .expect("a listening helper has the descriptor to wait on");
-        let is_readable_within = |timeout_ms: i32| {
-            let mut poll_descriptor = libc::pollfd {
-                fd: publish_listener_fd,
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            // SAFETY: one live descriptor, counted as one.
-            unsafe { libc::poll(&mut poll_descriptor, 1, timeout_ms) == 1 }
+        let is_readable_within = |timeout_ms: u64| {
+            let waited = [publish_listener_fd as RawWaitedDescriptor];
+            !wait_until_any_is_readable(&waited, std::time::Duration::from_millis(timeout_ms))
+                .unwrap()
+                .is_empty()
         };
         helper.take_every_project_clock_board_publish_noted();
         assert!(!is_readable_within(0));
@@ -342,6 +341,19 @@ fn a_helper_that_opened_its_board_mirrors_its_losses_as_its_reads_and_writes_cou
                 )),
             Some((31, 1, 1)),
             "the refused message is counted as refused, the sent one as written"
+        );
+        destination
+            .output_writer
+            .get()
+            .expect("the helper wired an output")
+            .declare_groups_given_up_upstream_before_the_next_write("frames_to_downstream", 3)
+            .unwrap();
+        assert_eq!(
+            parent_board
+                .output_port_entry("frames_to_downstream")
+                .map(|entry| entry.given_up_groups),
+            Some(3),
+            "groups given up upstream reach the parent as they are declared"
         );
 
         let second_channel = format!("{channel}_second");

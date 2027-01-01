@@ -7,7 +7,7 @@
 
 use openusd::usd;
 
-use super::{DrawnCard, bool_of, number_of, triple_of, world_transform};
+use super::{DrawnCard, number_of, switch_of, triple_of, world_transform};
 use crate::scene_refusal::SceneRefusal;
 
 /// How tall a card stands where it has no `height` authored, in scene units: a person's
@@ -34,10 +34,7 @@ pub fn drawn_card(stage: &usd::Stage, prim: &usd::Prim) -> Result<DrawnCard, Sce
         world: world_transform(stage, prim.path())?,
         height: number("height").unwrap_or(CARD_HEIGHT_DEFAULT).max(0.0),
         relief: number("relief").unwrap_or(CARD_RELIEF_DEFAULT),
-        // A wire into a card that authors no `castShadow` drives it as a number.
-        cast_shadow: bool_of(&prim.attribute("castShadow"))
-            .or_else(|| number_of(&prim.attribute("castShadow")).map(|on| on >= 0.5))
-            .unwrap_or(true),
+        cast_shadow: switch_of(&prim.attribute("castShadow")).unwrap_or(true),
         // A person keeps all of a light from what is behind them.
         shadow_strength: number("shadowStrength").unwrap_or(1.0).clamp(0.0, 1.0),
         video_gain: video_gain(

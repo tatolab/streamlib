@@ -38,6 +38,7 @@ type NodeDeclarationFindingCode = Literal[
     "init_takes_parameters",
     "class_takes_a_config",
     "conversion_reads_no_pin_types",
+    "conversion_names_no_pin",
     "declaration_retired",
     "conversion_not_one_input_to_one_output",
     "conversion_end_states_no_one_pin_type",
@@ -54,6 +55,8 @@ type NodeDeclarationFindingCode = Literal[
     "pin_type_choice_on_a_node_function",
     "node_function_not_a_plain_def",
     "node_function_takes_the_context_twice",
+    "removed_input_still_an_input",
+    "removed_inputs_on_no_node_function",
 ]
 """What a refused declaration got wrong, as the declaration check's finding names it."""
 

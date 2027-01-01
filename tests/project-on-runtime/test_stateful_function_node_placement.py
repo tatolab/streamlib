@@ -168,8 +168,8 @@ def test_a_stateful_function_node_replays_the_same_values_on_a_stepped_clock(
     Two runs of the same `Lfo`, each in a helper of its own read by its own
     class, each read a sine advanced by exactly one step of project time per
     step, whatever the machine took to run it. The LFO runs in a process of its
-    own, so a reader takes the value its LFO wrote on this step or on the step
-    before, never one off the step's sine.
+    own, and a reader waits for the value its LFO wrote on this step, so no
+    reader runs a step behind its LFO.
 
     Fail-without-fix: with the node's state or time taken from anywhere but
     its parameters, the runs drift off the step's sine.
@@ -187,30 +187,22 @@ def test_a_stateful_function_node_replays_the_same_values_on_a_stepped_clock(
         steps = run["steps"]
         assert the_steps_of_project_time_an_lfo_read_at_each_step_had_advanced(steps), (
             f"an LFO read at each step a value off the sine of the whole steps of project "
-            f"time since it started, each one step of project time on or behind the step: {steps}"
+            f"time since it started: {steps}"
         )
 
 
 def the_steps_of_project_time_an_lfo_read_at_each_step_had_advanced(
     steps: "list[list[float]]",
 ) -> bool:
-    """Whether each `[step_index, value]` is the 1 Hz sine of some whole number of
-    `STEPPED_LFO_STEP_MS` steps since the LFO started, that number rising with the
-    step index and lagging it by one step at most."""
+    """Whether each `[step_index, value]` is the 1 Hz sine of the whole number of
+    `STEPPED_LFO_STEP_MS` steps since the LFO started, on that very step."""
 
     def is_the_sine_after(steps_since_it_started: int, value: float) -> bool:
         project_seconds = steps_since_it_started * STEPPED_LFO_STEP_MS / 1000
         return value == pytest.approx(math.sin(2.0 * math.pi * (project_seconds % 1.0)), abs=1e-9)
 
     first_step_index = int(steps[0][0])
-    step_the_lfo_started_on_candidates = range(first_step_index - len(steps), first_step_index + 1)
-    for step_it_started_on in step_the_lfo_started_on_candidates:
-        if all(
-            any(
-                is_the_sine_after(max(int(step_index) - step_it_started_on - lag, 0), value)
-                for lag in (0, 1)
-            )
-            for step_index, value in steps
-        ):
-            return True
-    return False
+    return any(
+        all(is_the_sine_after(int(step_index) - step_it_started_on, value) for step_index, value in steps)
+        for step_it_started_on in range(first_step_index + 1)
+    )

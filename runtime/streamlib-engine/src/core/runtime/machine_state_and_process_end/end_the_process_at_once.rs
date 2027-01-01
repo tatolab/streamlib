@@ -40,11 +40,10 @@ pub(crate) fn park_forever() -> ! {
 /// `atexit` hook or a destructor would run the very teardown that was just
 /// interrupted, or has hung, and would unload the GPU driver beneath a thread
 /// still waiting in it.
-pub fn kill_every_helper_process_group_and_end_the_process_at_once(exit_status: libc::c_int) -> ! {
+pub fn kill_every_helper_process_group_and_end_the_process_at_once(exit_status: i32) -> ! {
     THE_PROCESS_IS_ENDING_AT_ONCE.store(true, Ordering::SeqCst);
     crate::core::runtime::kill_every_registered_helper_process_group();
     crate::core::logging::request_a_best_effort_flush();
     std::thread::sleep(LOG_FLUSH_GRACE_BEFORE_ENDING_THE_PROCESS_AT_ONCE);
-    // SAFETY: `_exit` takes a scalar status and does not return.
-    unsafe { libc::_exit(exit_status) }
+    crate::core::child_process_lifetime::end_this_process_running_no_exit_hook(exit_status)
 }

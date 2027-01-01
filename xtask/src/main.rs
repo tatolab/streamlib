@@ -8,24 +8,31 @@ use clap::{Parser, Subcommand};
 use std::path::{Path, PathBuf};
 
 pub mod build_runtime;
+pub mod cargo_build_messages;
 pub mod check_american_spelling;
 pub mod check_boundaries;
 pub mod check_control_contract_compatibility;
 pub mod check_graph_document_node_types;
+pub mod check_license_file_copies;
 pub mod check_module_host_table_surface;
 pub mod check_native_library_names;
 pub mod check_no_tatolab_namespace_package_init;
+pub mod check_paths_windows_can_check_out;
+pub mod check_the_windows_unit_carries_the_dlls_its_programs_need;
 pub mod check_vendored_trees;
+pub mod check_workspace_compiles_for_windows;
 pub mod check_workspace_version_pins;
 pub mod codec_proof_image_measurement;
 pub mod contract_component_references;
 pub(crate) mod contract_pin_types;
+mod directories_the_build_writes;
 pub mod generate_built_in_node_classes;
 pub mod generate_control_contract;
 pub mod generate_module_host_table_c_header;
 pub mod generate_python_pin_types;
 pub mod generate_runtime_client;
 pub mod normal_build_dep_graph;
+mod programs_the_build_runs;
 pub mod psnr;
 pub mod render_score;
 pub mod rgba8_image;
@@ -40,8 +47,14 @@ pub mod stage_first_party_modules;
 pub mod stage_runtime_client_package;
 pub mod stage_runtime_unit_carried_packages;
 pub mod stage_runtime_unit_code_checkers;
+pub mod stage_runtime_unit_trace_processor;
 pub mod stage_runtime_unit_uv;
 pub mod stage_sample_projects;
+pub mod stage_the_directshow_camera;
+#[cfg(windows)]
+pub mod stage_windows_bundled_vulkan_driver;
+#[cfg(windows)]
+pub mod stage_windows_visual_cpp_runtime;
 pub mod stress_benchmark;
 
 /// Tracked (and untracked-but-not-ignored) files under one repo-relative root.
@@ -83,6 +96,17 @@ pub fn list_repository_files_under(
         .collect())
 }
 
+/// [`list_repository_files_under`] lists files through git, so a test's tree has to be a repository.
+#[cfg(test)]
+pub(crate) fn make_a_git_repository_for_a_test(directory: &Path) {
+    let exit_status = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(directory)
+        .status()
+        .expect("git runs");
+    assert!(exit_status.success(), "`git init` failed ({exit_status})");
+}
+
 /// Run `cargo metadata` for the workspace rooted at `manifest_dir` and return
 /// the parsed resolve document.
 ///
@@ -90,9 +114,25 @@ pub fn list_repository_files_under(
 /// gate that rewrites `Cargo.lock` as a side effect of reading the graph
 /// reports on a graph the commit does not contain.
 pub fn run_cargo_metadata_resolve_document(manifest_dir: &Path) -> Result<serde_json::Value> {
+    run_cargo_metadata_resolve_document_with(manifest_dir, &[])
+}
+
+/// [`run_cargo_metadata_resolve_document`] resolved for `target` alone.
+pub fn run_cargo_metadata_resolve_document_for_target(
+    manifest_dir: &Path,
+    target: &str,
+) -> Result<serde_json::Value> {
+    run_cargo_metadata_resolve_document_with(manifest_dir, &["--filter-platform", target])
+}
+
+fn run_cargo_metadata_resolve_document_with(
+    manifest_dir: &Path,
+    further_arguments: &[&str],
+) -> Result<serde_json::Value> {
     let manifest_path = manifest_dir.join("Cargo.toml");
     let output = std::process::Command::new("cargo")
         .args(["metadata", "--locked", "--format-version", "1"])
+        .args(further_arguments)
         .arg("--manifest-path")
         .arg(&manifest_path)
         .output()
@@ -165,6 +205,11 @@ const ALL_SOURCE_WALKING_GATES: &[(&str, SourceWalkingGate)] = &[
         check_native_library_names::run,
     ),
     ("check-american-spelling", check_american_spelling::run),
+    (
+        "check-paths-windows-can-check-out",
+        check_paths_windows_can_check_out::run,
+    ),
+    ("check-license-file-copies", check_license_file_copies::run),
 ];
 
 /// Run every source-walking gate, reporting all failures rather than the first.
@@ -259,6 +304,21 @@ fn run_local_ci_gates(workspace_root: &Path) -> Result<()> {
             "structure lints",
             "bash",
             &["scripts/run-structure-lints.sh"],
+        ),
+        (
+            "every crate compiles for Windows",
+            "cargo",
+            &[
+                "run",
+                "--locked",
+                "-q",
+                "-p",
+                "xtask",
+                "--",
+                "check-workspace-compiles-for-windows",
+                "--compare-to",
+                "origin/main",
+            ],
         ),
         // Linux compiles in every built-in, so only Linux can render them all.
         #[cfg(target_os = "linux")]
@@ -356,7 +416,7 @@ fn run_local_ci_gates(workspace_root: &Path) -> Result<()> {
                  cargo nextest run --locked --profile ci-the-validation-layer-reports-an-error $selection \
                  && python3 scripts/ci/check_hardware_test_skip_lines.py \
                  --skip-line-prefix 'hardware test skipped, needing ' \
-                 --skip-line-reasons 'Vulkan Video|DMA-BUF modifiers|CUDA|a camera|an audio device|timeline semaphore export|an async compute queue' \
+                 --skip-line-reasons 'Vulkan Video|DMA-BUF modifiers|CUDA|a camera|an audio device|timeline semaphore export|an async compute queue|memory export' \
                  --expected-device '' --synchronization-validation-is-on \
                  target/nextest/ci-synchronization-validation/junit.xml \
                  target/nextest/ci-the-validation-layer-reports-an-error/junit.xml",
@@ -474,12 +534,13 @@ enum Commands {
     CheckModuleHostTableSurface,
 
     /// Drift trip-wire for the vendored third-party trees — the vulkanalia
-    /// fork (`vendor/tatolab-vulkanalia{,-sys,-vma}`): hashes each vendored
+    /// fork (`vendor/tatolab-vulkanalia{,-sys,-vma}`) and iceoryx2's platform
+    /// layer (`vendor/iceoryx2-pal-posix`): hashes each vendored
     /// crate dir and fails on any byte change vs. the recorded hash — the
     /// guard against accidental in-place edits (a workspace `cargo fmt --all`
     /// sweep is the classic cause). Deliberate re-vendors and recorded patches
     /// update the hashes in the same commit per
-    /// `vendor/VULKANALIA-FORK.md`.
+    /// `vendor/VULKANALIA-FORK.md` or `vendor/ICEORYX2-PAL-POSIX-PATCHES.md`.
     CheckVendoredTrees,
 
     /// CI gate keeping every in-tree `{ path = "…", version = "…" }` requirement
@@ -512,6 +573,32 @@ enum Commands {
     /// name someone else owns is named in `lint-exceptions/british-spelling.txt`.
     /// See [`check_american_spelling`].
     CheckAmericanSpelling,
+
+    /// CI gate keeping a plain `git clone` working on Windows: no path over the length limit,
+    /// no name Windows cannot hold, no two paths differing only in case, and no symlink.
+    /// See [`check_paths_windows_can_check_out`].
+    CheckPathsWindowsCanCheckOut,
+
+    /// CI gate holding each package's copy of the repository's license files equal to the
+    /// original. See [`check_license_file_copies`].
+    CheckLicenseFileCopies,
+
+    /// Compile and lint every workspace crate for Windows but those
+    /// `lint-exceptions/not-working-on-windows-yet.txt` says do not compile. Off Windows no C or
+    /// C++ is compiled. See [`check_workspace_compiles_for_windows`].
+    CheckWorkspaceCompilesForWindows {
+        /// Refuse a list that grew from the one at this commit.
+        #[arg(long, value_name = "GIT_REF")]
+        compare_to: Option<String>,
+    },
+
+    /// Refuse Windows module wheels whose extension module needs a DLL that its wheel, the
+    /// carried CPython and Windows do not supply. See
+    /// [`check_the_windows_unit_carries_the_dlls_its_programs_need`].
+    CheckWindowsModuleWheelsCarryTheDllsTheyNeed {
+        /// The folder holding the wheels.
+        wheels_directory: PathBuf,
+    },
 
     /// CI gate refusing two crates that build a native library of one name, and a Python
     /// module named otherwise than the library it is. See [`check_native_library_names`].
@@ -564,6 +651,13 @@ enum Commands {
         macos_developer_id_application_identity: Option<String>,
     },
 
+    /// Build the Vulkan loader, unpack lavapipe, the software driver, and place
+    /// both in the runtime package's `_vulkan_driver/`, where `build-runtime`
+    /// takes them from and tests on a machine with no graphics driver find
+    /// them. See [`stage_windows_bundled_vulkan_driver`].
+    #[cfg(windows)]
+    StageWindowsBundledVulkanDriver,
+
     /// Download uv's release archive for this host at its pinned version,
     /// check its pinned sha256, and unpack `uv` into
     /// `target/runtime-unit-uv/`; `build-runtime` copies it into the unit's
@@ -576,6 +670,12 @@ enum Commands {
     /// into `target/runtime-unit-code-checkers/`; `build-runtime` places them
     /// in the unit's `bin/`. See [`stage_runtime_unit_code_checkers`].
     StageRuntimeUnitCodeCheckers,
+
+    /// Download Perfetto's release archive for this host at its pinned version, check its pinned
+    /// sha256, and unpack its trace processor into `target/runtime-unit-trace-processor/`;
+    /// `build-runtime` places it in the unit's `bin/`. See
+    /// [`stage_runtime_unit_trace_processor`].
+    StageRuntimeUnitTraceProcessor,
 
     /// Resolve the core modules' third-party requirements and the scaffold's Python for every
     /// platform the runtime unit ships, download each to learn its sha256, and rewrite
@@ -723,6 +823,18 @@ fn main() -> Result<()> {
             }
         }
         Commands::CheckAmericanSpelling => check_american_spelling::run(&workspace_root()?)?,
+        Commands::CheckPathsWindowsCanCheckOut => {
+            check_paths_windows_can_check_out::run(&workspace_root()?)?
+        }
+        Commands::CheckLicenseFileCopies => check_license_file_copies::run(&workspace_root()?)?,
+        Commands::CheckWorkspaceCompilesForWindows { compare_to } => {
+            check_workspace_compiles_for_windows::run(&workspace_root()?, compare_to.as_deref())?
+        }
+        Commands::CheckWindowsModuleWheelsCarryTheDllsTheyNeed { wheels_directory } => {
+            check_the_windows_unit_carries_the_dlls_its_programs_need::run_over_module_wheels(
+                &wheels_directory,
+            )?
+        }
         Commands::CheckNativeLibraryNames => check_native_library_names::run(&workspace_root()?)?,
         Commands::CheckNoTatolabNamespacePackageInit => {
             check_no_tatolab_namespace_package_init::run(&workspace_root()?)?
@@ -744,11 +856,22 @@ fn main() -> Result<()> {
             ),
             macos_developer_id_application_identity.as_deref(),
         )?,
+        #[cfg(windows)]
+        Commands::StageWindowsBundledVulkanDriver => {
+            stage_windows_bundled_vulkan_driver::stage_the_windows_bundled_vulkan_driver(
+                &workspace_root()?,
+            )?;
+        }
         Commands::StageRuntimeUnitUv => {
             stage_runtime_unit_uv::stage_the_runtime_unit_uv(&workspace_root()?)?;
         }
         Commands::StageRuntimeUnitCodeCheckers => {
             stage_runtime_unit_code_checkers::stage_the_runtime_unit_code_checkers(
+                &workspace_root()?,
+            )?;
+        }
+        Commands::StageRuntimeUnitTraceProcessor => {
+            stage_runtime_unit_trace_processor::stage_the_runtime_unit_trace_processor(
                 &workspace_root()?,
             )?;
         }

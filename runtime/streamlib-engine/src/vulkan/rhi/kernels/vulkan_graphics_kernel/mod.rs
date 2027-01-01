@@ -26,14 +26,16 @@ use std::ffi::c_void;
 
 use crate::core::rhi::{
     BufferUsages, DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsBindingSpec,
-    GraphicsKernelDescriptor, GraphicsPipelineState, IndexType, Texture, VertexInputState,
-    VulkanLayout,
+    GraphicsKernelDescriptor, GraphicsPipelineState, IndexRange, IndexType, MeshesOfADraw, Texture,
+    VertexInputState, VulkanLayout,
 };
 use crate::core::{Error, Result};
 
+use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::KernelDescriptorPoolKind;
 use crate::vulkan::rhi::{
     HostVulkanDevice, HostVulkanQueueSubmissionsUsingAResource, VulkanBufferLike,
 };
+use bindings_staged_in_order::BindingsStagedInOrder;
 use pipeline_state_conversions::index_type_to_vk;
 
 /// The fewest bytes a uniform buffer a kernel fills is made with.
@@ -50,6 +52,8 @@ pub(crate) struct VulkanGraphicsKernelInner {
     push_constant_stages: vk::ShaderStageFlags,
     pipeline_state: GraphicsPipelineState,
     descriptor_sets_in_flight: u32,
+    /// The kind of pool `descriptor_sets` come from, as its layout names too.
+    descriptor_pool_kind: KernelDescriptorPoolKind,
     /// The pipeline, its layouts and samplers, shared with every kernel built
     /// over it with a descriptor ring of its own.
     shared_pipeline: Arc<KernelPipelineSharedByItsDescriptorRings>,
@@ -76,22 +80,47 @@ pub(crate) struct VulkanGraphicsKernelInner {
 /// What one draw has staged: its bindings, push constants and geometry.
 #[derive(Clone)]
 pub(crate) struct PendingState {
-    /// What each element of each binding is set to, by `(binding, element)`:
-    /// element 0 for a binding of one resource.
-    bindings: HashMap<(u32, u32), BindingResource>,
+    bindings: BindingsStagedInOrder,
     push_constants: Vec<u8>,
     vertex_buffers: HashMap<u32, BoundBuffer>,
     index_buffer: Option<BoundIndexBuffer>,
+    /// The stretches of the index buffer an indexed draw reads in place of
+    /// the one its call names, one draw of each in order.
+    index_ranges: Option<Arc<[IndexRange]>>,
+    /// The indexed draw taken apart by the meshes it draws, recorded so where
+    /// each is counted.
+    meshes: Option<Arc<MeshesOfADraw>>,
+    /// The view the draw reads the rate it shades each tile at through.
+    shading_rates: Option<vk::ImageView>,
 }
 
 impl PendingState {
     pub(crate) fn new() -> Self {
         Self {
-            bindings: HashMap::new(),
+            bindings: BindingsStagedInOrder::default(),
             push_constants: Vec::new(),
             vertex_buffers: HashMap::new(),
             index_buffer: None,
+            index_ranges: None,
+            meshes: None,
+            shading_rates: None,
         }
+    }
+
+    /// Have an indexed draw read `ranges` of the index buffer.
+    pub(crate) fn read_the_index_ranges(&mut self, ranges: Arc<[IndexRange]>) {
+        self.index_ranges = Some(ranges);
+    }
+
+    /// Count each of `meshes` of an indexed draw by itself, where the
+    /// recorder counts.
+    pub(crate) fn count_apart(&mut self, meshes: Arc<MeshesOfADraw>) {
+        self.meshes = Some(meshes);
+    }
+
+    /// Have the draw shade each tile at the rate `view` holds of it.
+    pub(crate) fn shade_at_the_rates_of(&mut self, view: vk::ImageView) {
+        self.shading_rates = Some(view);
     }
 }
 
@@ -205,6 +234,7 @@ pub enum OffscreenDraw {
     DrawIndexed(DrawIndexedCall),
 }
 
+mod bindings_staged_in_order;
 mod descriptor_ring_of_its_own;
 mod kernel_construction;
 mod offscreen_attachment_entry;
@@ -215,7 +245,7 @@ mod spirv_validation;
 mod staged_graphics_draw_bindings;
 
 use crate::vulkan::rhi::kernels::kernel_pipeline_shared_by_its_descriptor_rings::KernelPipelineSharedByItsDescriptorRings;
-pub(crate) use offscreen_drawing::OffscreenPassChecked;
+pub(crate) use offscreen_drawing::{DrawCountedByItsMeshes, OffscreenPassChecked};
 pub use staged_graphics_draw_bindings::StagedGraphicsDrawBindings;
 
 impl VulkanGraphicsKernelInner {
@@ -262,8 +292,9 @@ impl VulkanGraphicsKernelInner {
         use crate::host_rhi::HostTextureExt;
         let view = texture.vulkan_inner().image_view()?;
         let sampler = self.shared_pipeline.samplers.sampler_for(spec.sampler)?;
-        staged.bindings.insert(
-            (binding, element),
+        staged.bindings.set(
+            binding,
+            element,
             BindingResource::SampledImage { view, sampler },
         );
         Ok(())
@@ -281,8 +312,9 @@ impl VulkanGraphicsKernelInner {
         self.expect_kind(binding, GraphicsBindingKind::StorageBuffer)?;
         let (vk_buf, size) =
             buffer.vk_buffer_bound_as(BufferUsages::STORAGE, || self.binding_site(binding))?;
-        staged.bindings.insert(
-            (binding, 0),
+        staged.bindings.set(
+            binding,
+            0,
             BindingResource::Buffer {
                 buffer: vk_buf,
                 size,
@@ -300,8 +332,9 @@ impl VulkanGraphicsKernelInner {
         self.expect_kind(binding, GraphicsBindingKind::UniformBuffer)?;
         let (vk_buf, size) =
             buffer.vk_buffer_bound_as(BufferUsages::UNIFORM, || self.binding_site(binding))?;
-        staged.bindings.insert(
-            (binding, 0),
+        staged.bindings.set(
+            binding,
+            0,
             BindingResource::Buffer {
                 buffer: vk_buf,
                 size,
@@ -323,7 +356,7 @@ impl VulkanGraphicsKernelInner {
         let view = texture.vulkan_inner().image_view_of_level(0)?;
         staged
             .bindings
-            .insert((binding, 0), BindingResource::StorageImage { view });
+            .set(binding, 0, BindingResource::StorageImage { view });
         Ok(())
     }
 
@@ -629,6 +662,23 @@ impl VulkanGraphicsKernel {
     /// out of them, as declared at construction.
     pub fn vertex_input(&self) -> &crate::core::rhi::VertexInputState {
         &self.host_inner().pipeline_state.vertex_input
+    }
+
+    /// How the pipeline assembles vertices into primitives, as declared at
+    /// construction.
+    pub(crate) fn topology(&self) -> crate::core::rhi::PrimitiveTopology {
+        self.host_inner().pipeline_state.topology
+    }
+
+    /// Whether triangles drawn in another order may draw another picture: what is nearest is seen
+    /// whatever comes first only where each writes its depth and blends with nothing.
+    pub(crate) fn draws_by_the_order_of_its_triangles(&self) -> bool {
+        let pipeline_state = &self.host_inner().pipeline_state;
+        !pipeline_state.depth_stencil.writes_depth()
+            || matches!(
+                pipeline_state.color_blend,
+                crate::core::rhi::ColorBlendState::Enabled(_)
+            )
     }
 
     /// The depth test the pipeline runs, as declared at construction.

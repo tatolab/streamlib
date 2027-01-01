@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """Scene Render declares its frame once as a frame program and runs every later frame from what
-that frame changes, which reaches the engine through shared memory: no frame asks the engine
-anything over the node's socket.
+that frame changes, which reaches the engine through shared memory. All a frame asks the engine
+over the node's socket is a slot new to an output pool, and the ranges of the meshes in view
+written again as what a moving camera sees changes.
 
-Each frame Scene Render records says how many bytes of requests the engine has read from the
-node's socket. On the stepped stand-in scene, its camera moving through its time samples, that
-count holds over the run's later frames while every picture is the one
+Scene Render reports of each frame how many bytes of requests the engine has read from the
+node's socket, which a recording of its project holds. On the stepped stand-in scene, its camera moving through its time samples, that
+count holds past the first two frames the camera moves in while every picture is the one
 `scene_render_stepped_picture_hashes.json` records for the device. And Scene Render resized while
 it plays, its camera standing still, draws its new size with no request: its picture at the new
 size is the one a Scene Render started at that size draws, and the count holds across the resize.
@@ -15,12 +16,10 @@ A video playing into a camera card of the scene lands each of its frames with no
 while the pictures show it, and so do new face points arriving each tick. And the virtual set
 with 50 cubes of Preview Surfaces of their own, its camera orbiting, which changes the values
 of every material's draw each frame, runs frame after frame from one declaration of its program:
-its epoch holds, and so does the count.
+its epoch holds, and the count grows by those ranges alone.
 """
 
 import json
-import re
-import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -33,7 +32,6 @@ from scene_render_frame_program_probes import (
     FACE_POINT_COUNT,
     PICTURES_COUNTED,
     PICTURES_OF_THE_FINAL_STRETCH,
-    STEADY_PICTURE_MARKER,
 )
 from scene_render_frame_program_projects import (
     HEIGHT,
@@ -46,19 +44,37 @@ from scene_render_frame_program_projects import (
     write_the_stand_in_scene_seen_from_a_still_camera,
     write_the_virtual_set,
 )
+from scene_render_frame_program_recordings import (
+    CAMERA_TIME_CODE,
+    DECLARATIONS,
+    FACE_POINTS,
+    REQUEST_BYTES,
+    VALUE_BYTES,
+    SceneRenderFramesRecorded,
+    a_recording_of_frames,
+)
 from scene_render_frame_program_records import (
-    PREVIEW_SURFACES_IN_THEIR_OWN_SHADING,
-    REQUEST_BYTES_IN_A_RECORD,
-    frames_since_every_preview_surface_kernel_is_ready,
+    SURFACES_DRAWN_MATTE,
     requests_past_those_for_new_pool_slots,
-    why_the_measured_frames_cannot_come,
+    requests_past_those_of_a_moving_camera,
+)
+from scene_render_frame_program_waits import (
+    await_a_steady_picture_drawn_through_every_kernel,
+    await_every_preview_surface_kernel,
 )
 from scene_render_stepped_probes import PICTURES_HASHED
 from scene_render_stepped_projects import the_stand_in_scene_drawn_on_a_stepped_clock
 from scene_render_stepped_stand_in_scene import write_the_stand_in_scene
 from tatolab.scene.scene_render_frame_program import ARENA_BYTES_FOR_VALUES
 from test_moq_gateway_nodes import set_input_values_while_playing
-from test_scene_render_stepped_pictures import RECORDED_HASHES, SELECTED_DEVICE_LOG_LINE, host_cpu_model
+from test_scene_render_stepped_pictures import (
+    RECORDED_HASHES,
+    SELECTED_DEVICE_LOG_LINE,
+    await_every_surface_drawn_through_its_shader,
+    host_cpu_model,
+    of_a_run_with_every_tick_answered,
+    pictures_hashed_once_the_camera_moves,
+)
 
 pytestmark = pytest.mark.requires_gpu
 
@@ -66,64 +82,43 @@ PICTURES_REPORTED_TIMEOUT_SECONDS = 600.0
 #: The fewest pictures of the final stretch a video still playing into a camera card changes:
 #: more than the one change a single frame landing and then holding makes.
 CHANGES_OF_A_VIDEO_STILL_PLAYING = 3
-#: The later frames of a run that ask only for slots new to the node: a declaration the frame
-#: program takes up once a kernel built off the frame is ready lands before them.
-LATER_FRAMES_ASKING_NOTHING_ELSE = 30
-
-
-#: The count each frame's record carries of the face points it drew its live faces over.
-FACE_POINTS_IN_A_RECORD = re.compile(r"Scene Render drew a frame .*?\bface_point_count=(\d+)")
-
-
-def face_point_counts_of_each_frame(stderr_lines: "list[str]") -> "list[int]":
-    """The face point count each Scene Render frame recorded in `stderr_lines`, in order."""
-    return [int(found.group(1)) for line in stderr_lines if (found := FACE_POINTS_IN_A_RECORD.search(line))]
-
-
-def counts_past(baseline: int, counts: "list[int]") -> "list[int]":
-    """Each of `counts`, cumulative counts of request bytes, past `baseline`, the count before
-    them: a request made since, even one made before the first of them was recorded."""
-    return [count for count in counts if count != baseline]
-
-
-def test_a_request_made_before_the_first_count_after_it_is_counted_past_the_count_before():
-    assert counts_past(100, [108, 108, 108]) == [108, 108, 108]
-    assert counts_past(100, [100, 100]) == []
-
-
-def request_bytes_of_each_frame(stderr_lines: "list[str]") -> "list[int]":
-    """The count of request bytes each Scene Render frame recorded in `stderr_lines`, in order."""
-    return [int(found.group(1)) for line in stderr_lines if (found := REQUEST_BYTES_IN_A_RECORD.search(line))]
+#: The later frames of a run that ask only for slots new to the node, and the frames before them
+#: since the MaterialX kernel of every Preview Surface is ready, for the declaration that takes it up.
+LATER_FRAMES_ASKING_NOTHING_ELSE, SETTLING_FRAMES = 30, 30
+#: The kernels Scene Render builds off the frame for the stand-in scene, each taken up by declaring
+#: the frame program again: its camera cards' view's, and its plain Preview Surfaces' MaterialX one.
+KERNELS_BUILT_OFF_THE_FRAME = 2
 
 
 def test_the_frames_after_the_first_ask_the_engine_nothing_while_each_picture_is_the_recorded_one(
     start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
     tmp_path: Path,
 ):
-    project_directory = tmp_path / "stepped"
-    run = write_a_one_comp_project_of_a_suite_comp_function(
-        project_directory, the_stand_in_scene_drawn_on_a_stepped_clock
-    )
-    write_the_stand_in_scene(project_directory)
-    tatolabd = start_tatolabd_running_project(run)
-    reported = tatolabd.await_marker("PROBE_RESULT", timeout=PICTURES_REPORTED_TIMEOUT_SECONDS)
-    tatolabd.interrupt()
-    tatolabd.await_clean_exit()
-    assert "failure" not in reported, reported["failure"]
+    def drawn_by_a_run(project_directory: Path) -> "tuple[TatolabdUnderTest, tuple[list[dict], list[int]]]":
+        run = write_a_one_comp_project_of_a_suite_comp_function(
+            project_directory, the_stand_in_scene_drawn_on_a_stepped_clock
+        )
+        write_the_stand_in_scene(project_directory)
+        tatolabd = start_tatolabd_running_project(run)
+        project_id = await_every_surface_drawn_through_its_shader(tatolabd)
+        frames = SceneRenderFramesRecorded(tatolabd.local_api_client(), project_id)
+        pictures = pictures_hashed_once_the_camera_moves(tatolabd, project_id)
+        frames.stop()
+        # The camera plays from the frame it starts at to the last one recorded.
+        frames_it_plays = len(frames.values_of_each_frame(CAMERA_TIME_CODE))
+        assert frames_it_plays >= PICTURES_HASHED, f"the recording holds {frames_it_plays} frames of a playing camera"
+        counts = frames.values_of_each_frame(REQUEST_BYTES)[-frames_it_plays:]
+        tatolabd.interrupt()
+        tatolabd.await_clean_exit()
+        return tatolabd, (pictures, counts)
 
-    counts = request_bytes_of_each_frame(tatolabd.stderr_text.splitlines())
-    assert len(counts) >= PICTURES_HASHED, f"Scene Render recorded {len(counts)} frames"
-    later = counts[-LATER_FRAMES_ASKING_NOTHING_ELSE:]
-    assert requests_past_those_for_new_pool_slots(later) == [], (
-        f"a later frame asked the engine something over the node's socket: {later}"
-    )
-    assert len(requests_past_those_for_new_pool_slots(counts[1:])) <= 1, (
-        "past the first frame, the program is declared again at most once, as a kernel built off "
-        f"the frame is taken up: {counts}"
+    tatolabd, (pictures, counts) = of_a_run_with_every_tick_answered(drawn_by_a_run, tmp_path / "stepped")
+
+    assert requests_past_those_for_new_pool_slots(counts[1:]) == [], (
+        f"a frame after the first two asked the engine something over the node's socket: {counts}"
     )
 
     (device,) = set(SELECTED_DEVICE_LOG_LINE.findall(tatolabd.stderr_text))
-    pictures = reported["pictures"]
     first_project_time_ns = pictures[0]["project_time_ns"]
     drawn = [
         {
@@ -145,17 +140,6 @@ def test_the_frames_after_the_first_ask_the_engine_nothing_while_each_picture_is
         )
 
 
-def steady_pictures_of(tatolabd: TatolabdUnderTest, count: int) -> "list[dict]":
-    """The first `count` steady pictures `tatolabd`'s project reported, failing on a failure."""
-    pictures = [
-        tatolabd.await_marker(STEADY_PICTURE_MARKER, timeout=PICTURES_REPORTED_TIMEOUT_SECONDS, occurrence=occurrence)
-        for occurrence in range(1, count + 1)
-    ]
-    for picture in pictures:
-        assert "failure" not in picture, picture["failure"]
-    return pictures
-
-
 def test_a_scene_render_resized_while_it_plays_draws_the_new_size_asking_the_engine_nothing(
     start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
     tmp_path: Path,
@@ -167,24 +151,25 @@ def test_a_scene_render_resized_while_it_plays_draws_the_new_size_asking_the_eng
     write_the_stand_in_scene_seen_from_a_still_camera(resized_directory)
     tatolabd = start_tatolabd_running_project(run)
     project_id = tatolabd.await_the_latest_project_loaded()
-    (first,) = steady_pictures_of(tatolabd, 1)
-    held_steady_at = len(tatolabd.stderr_text.splitlines())
-    before_the_resize = request_bytes_of_each_frame(tatolabd.stderr_text.splitlines()[:held_steady_at])
+    first = await_a_steady_picture_drawn_through_every_kernel(tatolabd, PICTURES_REPORTED_TIMEOUT_SECONDS)
+    frames = SceneRenderFramesRecorded(tatolabd.local_api_client(), project_id)
     set_input_values_while_playing(
         tatolabd.local_api_client(), project_id, [("scene_render", "width", RESIZED_WIDTH)]
     )
-    _, resized = steady_pictures_of(tatolabd, 2)
+    resized_shape = [HEIGHT, RESIZED_WIDTH, 4]
+    resized = await_a_steady_picture_drawn_through_every_kernel(
+        tatolabd, PICTURES_REPORTED_TIMEOUT_SECONDS, resized_shape
+    )
+    frames.stop()
+    across_the_resize = frames.values_of_each_frame(REQUEST_BYTES)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
-    assert resized["shape"] == [HEIGHT, RESIZED_WIDTH, 4] and resized["shape"] != first["shape"]
-    across_the_resize = request_bytes_of_each_frame(tatolabd.stderr_text.splitlines()[held_steady_at:])
-    assert before_the_resize, "Scene Render recorded its frames before the resize"
-    assert len(across_the_resize) > 2, "Scene Render recorded its frames across the resize"
-    asked = counts_past(before_the_resize[-1], across_the_resize)
+    assert first["shape"] != resized_shape
+    assert len(across_the_resize) > 2, "the recording holds the frames across the resize"
+    asked = requests_past_those_for_new_pool_slots(across_the_resize)
     assert asked == [], (
-        f"a frame asked the engine something over the node's socket across the resize, past the "
-        f"{before_the_resize[-1]} bytes before it: {asked}"
+        f"a frame asked the engine something other than for a new pool slot across the resize: {asked}"
     )
 
     started_directory = tmp_path / "started-at-the-resized-width"
@@ -193,7 +178,7 @@ def test_a_scene_render_resized_while_it_plays_draws_the_new_size_asking_the_eng
     )
     write_the_stand_in_scene_seen_from_a_still_camera(started_directory)
     tatolabd = start_tatolabd_running_project(run)
-    (started_at_it,) = steady_pictures_of(tatolabd, 1)
+    started_at_it = await_a_steady_picture_drawn_through_every_kernel(tatolabd, PICTURES_REPORTED_TIMEOUT_SECONDS)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
@@ -213,6 +198,12 @@ def test_a_video_playing_into_a_camera_card_lands_each_frame_asking_the_engine_n
     write_the_stand_in_scene_seen_from_a_still_camera(project_directory, with_a_camera_card=True)
     tatolabd = start_tatolabd_running_project(run)
     reported = tatolabd.await_marker(DIFFERING_PICTURES_MARKER, timeout=PICTURES_REPORTED_TIMEOUT_SECONDS)
+    await_every_preview_surface_kernel(tatolabd, PICTURES_REPORTED_TIMEOUT_SECONDS)
+    counts = a_recording_of_frames(
+        tatolabd.local_api_client(),
+        tatolabd.await_the_latest_project_loaded(),
+        SETTLING_FRAMES + LATER_FRAMES_ASKING_NOTHING_ELSE,
+    ).values_of_each_frame(REQUEST_BYTES)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
     assert "failure" not in reported, reported["failure"]
@@ -223,9 +214,7 @@ def test_a_video_playing_into_a_camera_card_lands_each_frame_asking_the_engine_n
         f"the card shows the video's frames as they play, over a still scene, through the last "
         f"{PICTURES_OF_THE_FINAL_STRETCH} pictures counted: {reported}"
     )
-    counts = request_bytes_of_each_frame(tatolabd.stderr_text.splitlines())
     later = counts[-LATER_FRAMES_ASKING_NOTHING_ELSE:]
-    assert len(later) == LATER_FRAMES_ASKING_NOTHING_ELSE, f"Scene Render recorded {len(counts)} frames"
     assert requests_past_those_for_new_pool_slots(later) == [], (
         f"a later frame asked the engine something over the node's socket while the video played: {later}"
     )
@@ -241,37 +230,46 @@ def test_face_points_arriving_each_tick_are_imported_asking_the_engine_nothing(
     )
     write_the_stand_in_scene_seen_from_a_still_camera(project_directory)
     tatolabd = start_tatolabd_running_project(run)
+    project_id = tatolabd.await_the_latest_project_loaded()
+    local_api = tatolabd.local_api_client()
+    from_the_first = SceneRenderFramesRecorded(local_api, project_id)
     reported = tatolabd.await_marker(DIFFERING_PICTURES_MARKER, timeout=PICTURES_REPORTED_TIMEOUT_SECONDS)
+    await_every_preview_surface_kernel(tatolabd, PICTURES_REPORTED_TIMEOUT_SECONDS)
+    from_the_first.stop()
+    later_frames = a_recording_of_frames(
+        local_api, project_id, SETTLING_FRAMES + LATER_FRAMES_ASKING_NOTHING_ELSE
+    )
+    declarations = later_frames.values_of_each_frame(DECLARATIONS)[-1]
+    counts = [
+        *from_the_first.values_of_each_frame(REQUEST_BYTES),
+        *later_frames.values_of_each_frame(REQUEST_BYTES),
+    ]
+    drawn_over = later_frames.values_of_each_frame(FACE_POINTS)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
     assert "failure" not in reported, reported["failure"]
 
     assert reported["pictures"] == PICTURES_COUNTED
-    counts = request_bytes_of_each_frame(tatolabd.stderr_text.splitlines())
     later = counts[-LATER_FRAMES_ASKING_NOTHING_ELSE:]
-    assert len(later) == LATER_FRAMES_ASKING_NOTHING_ELSE, f"Scene Render recorded {len(counts)} frames"
     assert requests_past_those_for_new_pool_slots(later) == [], (
         f"a later frame asked the engine something over the node's socket as face points arrived: {later}"
     )
-    assert len(requests_past_those_for_new_pool_slots(counts[1:])) <= 1, (
-        "past the first frame, the program is declared again at most once, as a kernel built off the "
-        f"frame is taken up, and never as points first arrive: {counts}"
+    assert declarations <= 1 + KERNELS_BUILT_OFF_THE_FRAME, (
+        f"the program was declared {declarations} times over the whole run"
     )
-    drawn_over = face_point_counts_of_each_frame(tatolabd.stderr_text.splitlines())
+    assert len(requests_past_those_for_new_pool_slots(counts[1:])) <= KERNELS_BUILT_OFF_THE_FRAME, (
+        "past the first frame, the program is declared again at most once for each kernel built off "
+        f"the frame, as it is taken up, and never as points first arrive: {counts}"
+    )
     assert drawn_over[-LATER_FRAMES_ASKING_NOTHING_ELSE:] == [FACE_POINT_COUNT] * LATER_FRAMES_ASKING_NOTHING_ELSE, (
         f"each later frame drew its live faces over the {FACE_POINT_COUNT} points imported: {drawn_over}"
     )
 
 
-#: The epoch of the frame program each frame's record says it ran.
-EPOCH_IN_A_RECORD = re.compile(r"Scene Render drew a frame .*?\bframe_program_epoch=(\d+)")
-#: The bytes of per-frame values each frame's record says its program lays out in its arena.
-VALUE_BYTES_IN_A_RECORD = re.compile(r"Scene Render drew a frame .*?\bframe_program_value_bytes=(\d+)")
-#: The frames after the last MaterialX kernel is ready before the measured ones, for the
-#: declaration that takes it up, and the frames measured.
-SETTLING_FRAMES, MEASURED_FRAMES = 30, 120
-#: Longest the 50 materials' kernels and the measured frames may take.
-ORBITING_FRAMES_TIMEOUT_SECONDS = 900.0
+#: The frames measured, past `SETTLING_FRAMES`.
+MEASURED_FRAMES = 120
+#: Longest the 50 materials' kernels may take.
+ORBITING_KERNELS_TIMEOUT_SECONDS = 900.0
 
 
 def test_fifty_materials_seen_from_an_orbiting_camera_run_each_frame_from_one_declaration(
@@ -284,37 +282,25 @@ def test_fifty_materials_seen_from_an_orbiting_camera_run_each_frame_from_one_de
     )
     write_the_virtual_set(project_directory)
     tatolabd = start_tatolabd_running_project(run)
-    deadline = time.monotonic() + ORBITING_FRAMES_TIMEOUT_SECONDS
-    while (
-        len(frames_since_every_preview_surface_kernel_is_ready(tatolabd.stderr_text.splitlines()))
-        < SETTLING_FRAMES + MEASURED_FRAMES
-    ):
-        refusal = why_the_measured_frames_cannot_come(
-            tatolabd.process, tatolabd.stderr_text, tatolabd.recent_stderr
-        )
-        assert refusal is None, refusal
-        assert time.monotonic() < deadline, (
-            f"Scene Render did not draw {SETTLING_FRAMES + MEASURED_FRAMES} frames after every "
-            f"Preview Surface's MaterialX kernel was ready within {ORBITING_FRAMES_TIMEOUT_SECONDS}s"
-        )
-        time.sleep(1.0)
+    await_every_preview_surface_kernel(tatolabd, ORBITING_KERNELS_TIMEOUT_SECONDS)
+    frames = a_recording_of_frames(
+        tatolabd.local_api_client(), tatolabd.await_the_latest_project_loaded(), SETTLING_FRAMES + MEASURED_FRAMES
+    )
+    measured = slice(SETTLING_FRAMES, SETTLING_FRAMES + MEASURED_FRAMES)
+    counts = frames.values_of_each_frame(REQUEST_BYTES)[measured]
+    epochs = frames.values_of_each_frame(DECLARATIONS)[measured]
+    value_bytes = set(frames.values_of_each_frame(VALUE_BYTES)[measured])
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
-    records = frames_since_every_preview_surface_kernel_is_ready(tatolabd.stderr_text.splitlines())[SETTLING_FRAMES:]
-    measured = records[:MEASURED_FRAMES]
-    assert PREVIEW_SURFACES_IN_THEIR_OWN_SHADING not in tatolabd.stderr_text, (
+    assert SURFACES_DRAWN_MATTE.search(tatolabd.stderr_text) is None, (
         "every Preview Surface is drawn through its MaterialX shader"
     )
     assert "Scene Render declares its frame program again" not in tatolabd.stderr_text
-    counts = request_bytes_of_each_frame(measured)
-    assert requests_past_those_for_new_pool_slots(counts) == [], (
+    assert requests_past_those_of_a_moving_camera(counts) == [], (
         f"a frame of the orbiting camera asked the engine something over the node's socket, as "
         f"declaring the program again does: {counts}"
     )
-    epochs = [int(found.group(1)) for line in measured if (found := EPOCH_IN_A_RECORD.search(line))]
-    assert len(epochs) == MEASURED_FRAMES, f"{len(epochs)} of {MEASURED_FRAMES} records name their epoch"
     assert len(set(epochs)) == 1, f"the program was declared again while the camera moved: {epochs}"
-    value_bytes = {int(found.group(1)) for line in measured if (found := VALUE_BYTES_IN_A_RECORD.search(line))}
     assert len(value_bytes) == 1, f"every frame lays out its per-frame values alike: {value_bytes}"
     assert max(value_bytes) <= ARENA_BYTES_FOR_VALUES, f"the per-frame values fit the arena: {value_bytes}"

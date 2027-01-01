@@ -13,7 +13,6 @@
 
 mod computed_value_ends;
 mod device_frames_on_the_beat;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod host_memory_pixel_rows;
 mod module_host_lent_port_verbs;
 mod module_host_surface_verbs;
@@ -27,7 +26,9 @@ use pyo3::prelude::*;
 use pyo3::types::PyCapsule;
 use streamlib::sdk::context::CaptureDeviceAccessPrompting;
 use streamlib::sdk::error::Error;
-use streamlib::sdk::iceoryx2::{InputMailboxesInner, OutputWriterInner};
+use streamlib::sdk::iceoryx2::{
+    HelperProcessLossCountBoardWriter, InputMailboxesInner, OutputWriterInner,
+};
 use streamlib_scope::CallTooSlowForAFrame;
 use tatolab_module_sdk::module_host_table_abi::{
     MODULE_HOST_TABLE_ABI_MAJOR, MODULE_HOST_TABLE_ABI_MINOR,
@@ -37,9 +38,10 @@ use tatolab_module_sdk::module_host_table_abi::{
     MODULE_HOST_TABLE_LOG_LEVEL_WARN, MODULE_HOST_TABLE_PYTHON_CAPSULE_NAME,
     MODULE_HOST_TABLE_STATUS_EMPTY, MODULE_HOST_TABLE_STATUS_ENDED, MODULE_HOST_TABLE_STATUS_OK,
     MODULE_HOST_TABLE_STATUS_REFUSED, ModuleHostTable, ModuleHostTableColorInfo,
-    ModuleHostTableDmaBufImport, ModuleHostTableErrorMessage, ModuleHostTableHostMemoryPixels,
-    ModuleHostTableHostMemoryPixelsToFill, ModuleHostTableIOSurfaceImport,
-    ModuleHostTableNodeOutputTextureRequest, ModuleHostTablePayloadDescriptor,
+    ModuleHostTableD3D11TextureImport, ModuleHostTableDmaBufImport, ModuleHostTableErrorMessage,
+    ModuleHostTableHostMemoryPixels, ModuleHostTableHostMemoryPixelsToFill,
+    ModuleHostTableIOSurfaceImport, ModuleHostTableNodeOutputTextureRequest,
+    ModuleHostTableOpaqueWin32HandleImport, ModuleHostTablePayloadDescriptor,
     ModuleHostTableSharedNativeServiceLease, ModuleHostTableSharedNativeServiceLeaseHandle,
     ModuleHostTableStatus, ModuleHostTableSurfaceHandle, ModuleHostTableUtf8,
 };
@@ -79,6 +81,8 @@ use audio_playback_streams::{
     audio_playback_stream_stop,
 };
 
+use blocks_and_values_marked_by_native_code::{block_begin, block_end, report_value};
+
 use virtual_camera_streams::{
     VirtualCameraStreamsOpenedForOneNode, virtual_camera_stream_close,
     virtual_camera_stream_liveness, virtual_camera_stream_offer_extent, virtual_camera_stream_open,
@@ -88,6 +92,8 @@ use virtual_camera_streams::{
 mod audio_capture_streams;
 mod audio_playback_streams;
 mod audio_stream_on_a_device;
+mod blocks_and_values_marked_by_native_code;
+mod sound_lost_by_a_device;
 mod virtual_camera_streams;
 
 /// The `tracing` target a module's records are emitted under in this helper;
@@ -106,6 +112,7 @@ struct ModuleHostOfOneNode {
     output_writer: Arc<OutputWriterInner>,
     lent_input_port_names: Vec<String>,
     lent_output_port_names: Vec<String>,
+    loss_count_board_writer: Option<Arc<HelperProcessLossCountBoardWriter>>,
     escalate_request_to_parent: Option<Py<PyAny>>,
     stop_requested_by_parent: Arc<AtomicBool>,
     host_capabilities_json: String,
@@ -241,11 +248,17 @@ fn module_host_of_one_node(
                 computed_value_end_by_its_device,
                 computed_value_end_release,
                 device_frame_write_on_the_projects_beat,
+                surface_import_opaque_win32_handle,
+                surface_import_d3d11_texture,
+                block_begin,
+                block_end,
+                report_value,
             },
             node_id: node_id.to_string(),
             input_mailboxes: data_plane.input_mailboxes,
             output_writer: data_plane.output_writer,
             lent_input_port_names: data_plane.lent_input_port_names,
+            loss_count_board_writer: data_plane.loss_count_board_writer,
             lent_output_port_names: data_plane.lent_output_port_names,
             escalate_request_to_parent,
             stop_requested_by_parent,
@@ -313,6 +326,40 @@ unsafe fn refuse(
         error_message.write(refusal);
     }
     MODULE_HOST_TABLE_STATUS_REFUSED
+}
+
+/// Write the surface `answer` answers `request` with into the caller's slot,
+/// refusing in `no_request_refusal`'s words where no request was handed.
+///
+/// # Safety
+///
+/// `node_host` is the table's own; each other pointer is null or live for the
+/// call.
+unsafe fn answer_with_a_surface<Request>(
+    node_host: *mut c_void,
+    request: *const Request,
+    surface_slot: *mut ModuleHostTableSurfaceHandle,
+    error_message: *mut ModuleHostTableErrorMessage,
+    no_request_refusal: &str,
+    answer: impl FnOnce(
+        &SurfacesLentToNativeCode,
+        &Request,
+    ) -> Result<ModuleHostTableSurfaceHandle, String>,
+) -> ModuleHostTableStatus {
+    let node_host = unsafe { node_host_of(node_host) };
+    let Some(request) = (unsafe { request.as_ref() }) else {
+        return unsafe { refuse(error_message, no_request_refusal) };
+    };
+    let Some(surface_slot) = (unsafe { surface_slot.as_mut() }) else {
+        return unsafe { refuse(error_message, "no slot was handed for the surface") };
+    };
+    match answer(&node_host.surfaces_lent_to_native_code, request) {
+        Ok(handle) => {
+            *surface_slot = handle;
+            MODULE_HOST_TABLE_STATUS_OK
+        }
+        Err(refusal) => unsafe { refuse(error_message, &refusal) },
+    }
 }
 
 /// Write the engine's `refusal` into the caller's buffer, answering a device's refusal with the
@@ -436,22 +483,53 @@ unsafe extern "C" fn surface_import_dma_buf(
     error_message: *mut ModuleHostTableErrorMessage,
 ) -> ModuleHostTableStatus {
     // SAFETY: the SDK hands a retained node host and live pointers.
-    let node_host = unsafe { node_host_of(node_host) };
-    let Some(dma_buf_import) = (unsafe { dma_buf_import.as_ref() }) else {
-        return unsafe { refuse(error_message, "no DMA-BUF import was handed") };
-    };
-    let Some(imported_surface) = (unsafe { imported_surface.as_mut() }) else {
-        return unsafe { refuse(error_message, "no slot was handed for the imported surface") };
-    };
-    match node_host
-        .surfaces_lent_to_native_code
-        .import_dma_buf(dma_buf_import)
-    {
-        Ok(handle) => {
-            *imported_surface = handle;
-            MODULE_HOST_TABLE_STATUS_OK
-        }
-        Err(refusal) => unsafe { refuse(error_message, &refusal) },
+    unsafe {
+        answer_with_a_surface(
+            node_host,
+            dma_buf_import,
+            imported_surface,
+            error_message,
+            "no DMA-BUF import was handed",
+            |surfaces, request| surfaces.import_dma_buf(request),
+        )
+    }
+}
+
+unsafe extern "C" fn surface_import_opaque_win32_handle(
+    node_host: *mut c_void,
+    opaque_win32_handle_import: *const ModuleHostTableOpaqueWin32HandleImport,
+    imported_surface: *mut ModuleHostTableSurfaceHandle,
+    error_message: *mut ModuleHostTableErrorMessage,
+) -> ModuleHostTableStatus {
+    // SAFETY: the SDK hands a retained node host and live pointers.
+    unsafe {
+        answer_with_a_surface(
+            node_host,
+            opaque_win32_handle_import,
+            imported_surface,
+            error_message,
+            "no opaque Windows handle import was handed",
+            |surfaces, request| surfaces.import_opaque_win32_handle(request),
+        )
+    }
+}
+
+unsafe extern "C" fn surface_import_d3d11_texture(
+    node_host: *mut c_void,
+    d3d11_texture_import: *const ModuleHostTableD3D11TextureImport,
+    imported_surface: *mut ModuleHostTableSurfaceHandle,
+    error_message: *mut ModuleHostTableErrorMessage,
+) -> ModuleHostTableStatus {
+    // SAFETY: the SDK hands a retained node host and live pointers.
+    unsafe {
+        answer_with_a_surface(
+            node_host,
+            d3d11_texture_import,
+            imported_surface,
+            error_message,
+            "no Direct3D 11 texture import was handed",
+            |surfaces, request| surfaces.import_d3d11_texture(request),
+        )
     }
 }
 
@@ -461,23 +539,16 @@ unsafe extern "C" fn surface_import_iosurface(
     imported_surface: *mut ModuleHostTableSurfaceHandle,
     error_message: *mut ModuleHostTableErrorMessage,
 ) -> ModuleHostTableStatus {
-    // SAFETY: as in `surface_import_dma_buf`.
-    let node_host = unsafe { node_host_of(node_host) };
-    let Some(iosurface_import) = (unsafe { iosurface_import.as_ref() }) else {
-        return unsafe { refuse(error_message, "no IOSurface import was handed") };
-    };
-    let Some(imported_surface) = (unsafe { imported_surface.as_mut() }) else {
-        return unsafe { refuse(error_message, "no slot was handed for the imported surface") };
-    };
-    match node_host
-        .surfaces_lent_to_native_code
-        .import_iosurface(iosurface_import)
-    {
-        Ok(handle) => {
-            *imported_surface = handle;
-            MODULE_HOST_TABLE_STATUS_OK
-        }
-        Err(refusal) => unsafe { refuse(error_message, &refusal) },
+    // SAFETY: the SDK hands a retained node host and live pointers.
+    unsafe {
+        answer_with_a_surface(
+            node_host,
+            iosurface_import,
+            imported_surface,
+            error_message,
+            "no IOSurface import was handed",
+            |surfaces, request| surfaces.import_iosurface(request),
+        )
     }
 }
 
@@ -487,23 +558,16 @@ unsafe extern "C" fn output_texture_acquire_from_node_output_pool(
     acquired_surface: *mut ModuleHostTableSurfaceHandle,
     error_message: *mut ModuleHostTableErrorMessage,
 ) -> ModuleHostTableStatus {
-    // SAFETY: as in `surface_import_dma_buf`.
-    let node_host = unsafe { node_host_of(node_host) };
-    let Some(request) = (unsafe { request.as_ref() }) else {
-        return unsafe { refuse(error_message, "no texture request was handed") };
-    };
-    let Some(acquired_surface) = (unsafe { acquired_surface.as_mut() }) else {
-        return unsafe { refuse(error_message, "no slot was handed for the acquired surface") };
-    };
-    match node_host
-        .surfaces_lent_to_native_code
-        .acquire_texture_from_node_output_pool(request)
-    {
-        Ok(handle) => {
-            *acquired_surface = handle;
-            MODULE_HOST_TABLE_STATUS_OK
-        }
-        Err(refusal) => unsafe { refuse(error_message, &refusal) },
+    // SAFETY: the SDK hands a retained node host and live pointers.
+    unsafe {
+        answer_with_a_surface(
+            node_host,
+            request,
+            acquired_surface,
+            error_message,
+            "no texture request was handed",
+            |surfaces, request| surfaces.acquire_texture_from_node_output_pool(request),
+        )
     }
 }
 

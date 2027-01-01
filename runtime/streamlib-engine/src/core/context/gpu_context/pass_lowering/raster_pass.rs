@@ -23,7 +23,7 @@ impl GpuContext {
             .depth_stencil()
             .depth_a_never_written_target_clears_to();
         let mut draw_bindings = kernel.begin_draw();
-        let mut bound_textures = Vec::new();
+        let mut storage_images_written = Vec::new();
         let mut bound_storage_buffers = Vec::new();
         let mut geometry_buffers = Vec::new();
         let mut depth_target = None;
@@ -43,24 +43,19 @@ impl GpuContext {
                         element,
                         registration.texture(),
                     )?;
-                    bound_textures.push(LoweredBoundTexture {
-                        registration: registration.clone(),
-                        written: false,
-                    });
                 }
                 (
                     AccessUsage::StorageImage { binding, .. },
                     BoundResource::Texture(registration),
                 ) => {
                     draw_bindings.set_storage_image(binding, registration.texture())?;
-                    bound_textures.push(LoweredBoundTexture {
-                        registration: registration.clone(),
-                        written: access.usage.writes(),
-                    });
+                    if access.usage.writes() {
+                        storage_images_written.push(registration.clone());
+                    }
                 }
                 (
                     AccessUsage::StorageBuffer { binding, .. },
-                    BoundResource::StorageBuffer(buffer),
+                    BoundResource::StorageBuffer(buffer) | BoundResource::GeometryBuffer(buffer),
                 ) => {
                     draw_bindings.set_storage_buffer(binding, buffer)?;
                     bound_storage_buffers.push(LoweredBoundStorageBuffer::of_the_access(
@@ -121,6 +116,9 @@ impl GpuContext {
                         depth_clear_value,
                     )?);
                 }
+                (AccessUsage::ShadingRates, BoundResource::Texture(registration)) => {
+                    draw_bindings.set_shading_rates(registration.texture())?;
+                }
                 (usage, _) => {
                     return Err(Error::GpuError(format!(
                         "{usage} names surface {surface_id:?}, which a raster pass cannot use so"
@@ -145,13 +143,19 @@ impl GpuContext {
         if kernel.push_constant_size() > 0 || !raster.push_constants.is_empty() {
             draw_bindings.set_push_constants(&raster.push_constants)?;
         }
+        if let Some(ranges) = &raster.index_ranges {
+            draw_bindings.set_index_ranges(Arc::clone(ranges));
+        }
+        if let Some(meshes) = &raster.meshes {
+            draw_bindings.count_apart(Arc::clone(meshes));
+        }
         for uniform_buffer in &raster.uniform_buffers {
             draw_bindings
                 .set_uniform_bytes(uniform_buffer.binding, uniform_buffer.bytes.clone())?;
         }
         Ok(LoweredRasterPass {
             draw_bindings,
-            bound_textures,
+            storage_images_written,
             bound_storage_buffers,
             geometry_buffers,
             color_targets,

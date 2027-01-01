@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! `tatolab`: `new` writes a project; `open`, `close`, `reload`, `dev`, `rm`,
-//! `projects` and `clock` open and manage the projects the machine's runtime holds; `graph`, `logs` and
-//! `mcp` observe them; `call` runs any operation by name — each through the runtime's local API socket, at its fixed path; `logs` also reads a project's JSONL log files; `enable-virtual-camera` grants this
-//! machine's users the virtual camera's loopback device, once; `--version` adds the runtime's
-//! description to the CLI's own version. No verb starts a runtime.
+//! `projects` and `clock` open and manage the projects the machine's runtime holds; `graph`, `logs`,
+//! `record` and `mcp` observe them; `recordings` manages what `record` saved; `call` runs any
+//! operation by name — each through the runtime's local API socket, at its fixed path; `logs` also
+//! reads a project's JSONL log files; `enable-virtual-camera` grants this machine's users the
+//! virtual camera's loopback device, once; `--version` adds the runtime's description to the CLI's
+//! own version. No verb starts a runtime.
 
 #![allow(
     clippy::disallowed_macros,
@@ -13,12 +15,15 @@
 )]
 
 mod cli_and_runtime_version_flag;
+mod enable_virtual_camera_verb;
+mod local_api_connected_stream;
 mod local_api_connection;
 mod local_api_mcp_stdio_pipe;
 mod local_api_mcp_tool_client;
 mod local_api_unix_socket_http_client;
 mod machine_runtime_local_api_socket;
 mod operation_call_verb;
+mod performance_recording_verb;
 mod process_signal_handling;
 mod project_actions_on_the_runtime;
 mod project_argument_resolution_through_the_listing;
@@ -31,9 +36,9 @@ mod runtime_gone_while_following_a_project;
 mod runtime_log_record_decoding_and_filters;
 mod runtime_logs_verb;
 mod runtime_observation_verbs;
+mod saved_recordings_verb;
 mod verb_output_table;
 mod verb_standard_output;
-mod virtual_camera_loopback_permission_grant;
 
 #[cfg(test)]
 #[path = "../tests/common/stub_local_api_server.rs"]
@@ -48,10 +53,12 @@ use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser, Subcommand};
 
+use crate::enable_virtual_camera_verb::{
+    EnableVirtualCameraRequest, run_the_enable_virtual_camera_verb,
+};
 use crate::project_actions_on_the_runtime::{
     PROJECT_ARGUMENT_HELP, PROJECT_ARGUMENT_LONG_HELP, ProjectActionTool,
 };
-use crate::virtual_camera_loopback_permission_grant::VirtualCameraGrantTargetMachine;
 
 /// A command that ends `tatolab` with a message on stderr and an exit code.
 #[derive(Debug)]
@@ -269,6 +276,49 @@ enum TatolabVerb {
         #[arg(long = "project", value_name = "PROJECT")]
         requested_project: Option<String>,
     },
+    /// Record when each node of an open project runs, into a file Perfetto opens.
+    #[command(
+        long_about = "The runtime records the project for --seconds and saves the recording \
+                      outside the project's folder, as a .pftrace file https://ui.perfetto.dev \
+                      opens: one track for each node that ran, one slice for each of its runs, \
+                      with the tick it was for, if any, and the processor time its thread spent, left out \
+                      on Windows. Waits until it is saved, then prints the file, how many \
+                      events it holds and how many were lost. Ctrl-C leaves the recording to end \
+                      by itself at --seconds, saved in the file printed as it began. Refused while the \
+                      project is being recorded."
+    )]
+    Record {
+        #[arg(help = PROJECT_ARGUMENT_HELP, long_help = PROJECT_ARGUMENT_LONG_HELP)]
+        project: Option<String>,
+        /// How many seconds to record, at least 1; `tatolab recordings limits` prints the most.
+        #[arg(
+            long = "seconds",
+            default_value_t = 5,
+            value_parser = clap::value_parser!(u32).range(1..)
+        )]
+        seconds: u32,
+        /// Count what the graphics card does in each pass too, such as the triangles drawn and how
+        /// often its shaders ran, which slows the card a little.
+        #[arg(long = "count-graphics-work")]
+        count_graphics_work: bool,
+        /// Count each mesh of a pass by itself as well, which `tatolab recordings meshes` prints,
+        /// for the passes of a node that names its meshes. It slows the card much more: take times
+        /// from another recording.
+        #[arg(long = "count-each-mesh")]
+        count_each_mesh: bool,
+    },
+    /// List the performance recordings the runtime saved, or rename, keep, export,
+    /// delete or question one.
+    #[command(
+        long_about = "Without a subcommand, lists every recording `tatolab record`, Studio or an \
+                      agent made, the latest first: its name, project, when it began, how long it \
+                      records, its size, and the id each subcommand takes. When all of them pass \
+                      the limit, a new one deletes the oldest that are not kept."
+    )]
+    Recordings {
+        #[command(subcommand)]
+        subcommand: Option<saved_recordings_verb::SavedRecordingsSubcommand>,
+    },
     /// Run any operation the runtime serves to agents, by name, and print its JSON answer.
     #[command(
         long_about = "Run OPERATION with --params, the JSON object `describe_operations` states \
@@ -332,17 +382,22 @@ enum TatolabVerb {
                       outlives this connection."
     )]
     Mcp,
-    /// Grant this machine's users the permission a VirtualCameraSink needs, once.
+    /// Set up what a VirtualCameraSink needs on this machine, once.
     #[command(
-        long_about = "Install the standard grant behind the virtual camera's loopback door: load \
-                      v4l2loopback with no devices (persisted in modules-load.d and modprobe.d) \
-                      and tag its control node `uaccess` for the logged-in user. One privileged \
-                      step through pkexec (sudo in a headless shell); the engine never runs it."
+        long_about = "On Windows, install Tato Studio Camera for the person running this, with no \
+                      administrator asked; run it again after an update. On Linux, install the \
+                      standard grant behind the virtual camera's loopback door: load v4l2loopback \
+                      with no devices (persisted in modules-load.d and modprobe.d) and tag its \
+                      control node `uaccess` for the logged-in user. One privileged step through \
+                      pkexec (sudo in a headless shell); the engine never runs it."
     )]
     EnableVirtualCamera {
-        /// Write the three files' contents and the commands to stdout and change nothing.
+        /// Say what would be installed and change nothing.
         #[arg(long = "print")]
-        print_grant_without_installing: bool,
+        print_without_enabling: bool,
+        /// Windows: take Tato Studio Camera off this person's cameras again.
+        #[arg(long, conflicts_with = "print_without_enabling")]
+        remove: bool,
     },
 }
 
@@ -457,6 +512,20 @@ fn run_one_verb(verb: TatolabVerb) -> Result<u8, TatolabCommandFailure> {
         TatolabVerb::Clock { project, scale } => {
             project_actions_on_the_runtime::set_project_clock_scale(project.as_deref(), scale)
         }
+        TatolabVerb::Record {
+            project,
+            seconds,
+            count_graphics_work,
+            count_each_mesh,
+        } => performance_recording_verb::record_an_open_project(
+            project.as_deref(),
+            seconds,
+            count_graphics_work,
+            count_each_mesh,
+        ),
+        TatolabVerb::Recordings { subcommand } => {
+            saved_recordings_verb::list_or_change_the_saved_recordings(subcommand)
+        }
         TatolabVerb::Graph { requested_project } => {
             runtime_observation_verbs::print_local_api_tool_result_of_the_running_runtime(
                 runtime_observation_verbs::GRAPH_TOOL_NAME,
@@ -486,21 +555,11 @@ fn run_one_verb(verb: TatolabVerb) -> Result<u8, TatolabCommandFailure> {
         TatolabVerb::Logs(logs_arguments) => runtime_logs_verb::run_runtime_logs_verb(logs_arguments),
         TatolabVerb::Mcp => local_api_mcp_stdio_pipe::pipe_stdio_to_the_running_runtimes_mcp_server(),
         TatolabVerb::EnableVirtualCamera {
-            print_grant_without_installing: true,
-        } => virtual_camera_loopback_permission_grant::print_virtual_camera_grant_for_hand_install(),
-        TatolabVerb::EnableVirtualCamera {
-            print_grant_without_installing: false,
-        } => VirtualCameraGrantTargetMachine::this_machine()
-            .map_err(|kernel_identification_failure| {
-                TatolabCommandFailure::refused(format!(
-                    "cannot read this machine's kernel name and release: \
-                     {kernel_identification_failure}"
-                ))
-            })
-            .and_then(|mut grant_target_machine| {
-                virtual_camera_loopback_permission_grant::install_virtual_camera_grant_through_privilege_escalation_helper(
-                    &mut grant_target_machine,
-                )
-            }),
+            print_without_enabling,
+            remove,
+        } => run_the_enable_virtual_camera_verb(EnableVirtualCameraRequest::from_flags(
+            print_without_enabling,
+            remove,
+        )),
     }
 }

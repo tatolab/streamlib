@@ -92,11 +92,23 @@ impl Runner {
             .handle()
     }
 
+    /// How many kernels the driver still builds, `bound` from now, for projects
+    /// that closed without waiting on them. A host about to end its process
+    /// while one does ends it at once, for a build cannot be cut short and
+    /// dropping the engine waits on it.
+    pub fn how_many_kernel_builds_of_closed_projects_still_run_after(
+        &self,
+        bound: std::time::Duration,
+    ) -> usize {
+        self.engine_resources_shared_by_every_project
+            .kernel_builds_left_running
+            .how_many_still_run_after(bound)
+    }
+
     /// Let go of the process's logging now, for a caller about to leave this
     /// engine alive rather than drop it: its queued records are written, and
     /// fds 1 and 2 are handed back once no other engine holds them.
     pub fn let_go_of_the_process_logging(&self) {
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         self.engine_resources_shared_by_every_project
             .process_logging_pathway_hold
             .let_go();
@@ -138,6 +150,20 @@ impl Runner {
             .core_project_history_directory
             .get()
             .map(Path::to_path_buf)
+    }
+
+    /// Hand this runtime the directory it saves each performance recording in, made as the first
+    /// one starts, and Perfetto's `trace_processor_shell`, which answers questions of a saved one,
+    /// or why there is none. The host calls it once; a second call is refused. A runtime never
+    /// handed one refuses to record.
+    pub fn set_performance_recordings_directory(
+        &self,
+        performance_recordings_directory: PathBuf,
+        trace_processor: std::result::Result<PathBuf, String>,
+    ) -> Result<()> {
+        self.engine_resources_shared_by_every_project
+            .performance_recordings
+            .save_each_in(performance_recordings_directory, trace_processor)
     }
 
     /// Hand this runtime the programs and the kit it checks a project's views and controls

@@ -13,12 +13,16 @@ use rmcp::model::{CallToolRequestParams, CallToolResult, ContentBlock, ProtocolV
 use rmcp::service::{
     ClientInitializeError, ClientLifecycleMode, ClientServiceExt, RunningService, ServiceError,
 };
+#[cfg(unix)]
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+#[cfg(unix)]
 use rmcp::transport::{StreamableHttpClientTransport, UnixSocketHttpClient};
+#[cfg(unix)]
 use streamlib_runtime_client_contract::local_api_wire_contract::MCP_STREAMABLE_HTTP_ROUTE_PATH;
 use tokio::io::AsyncReadExt;
 
 use crate::TatolabCommandFailure;
+use crate::local_api_connected_stream::split_the_local_api_stream;
 use crate::local_api_connection::LocalApiConnection;
 use crate::local_api_unix_socket_http_client::{
     UpgradedLocalApiMcpStdioStream, upgrade_local_api_connection_to_mcp_stdio,
@@ -30,6 +34,7 @@ const CALL_OPERATION_TOOL_NAME: &str = "call_operation";
 
 /// The authority of the URI the client addresses; it fills `Host`, and the socket path is the
 /// address.
+#[cfg(unix)]
 const LOCAL_API_MCP_URI_AUTHORITY: &str = "localhost";
 
 /// Bounds every one-shot verb's tool call and connect: none waits for a project action to run.
@@ -115,6 +120,7 @@ pub(crate) struct LocalApiMcpToolClient {
 impl LocalApiMcpToolClient {
     /// Connect to the local API at `local_api_socket_path` through `server/discover`, bounding
     /// the connect and every later request by `request_timeout`.
+    #[cfg(unix)]
     pub(crate) async fn connect(
         local_api_socket_path: &Path,
         request_timeout: Duration,
@@ -148,6 +154,17 @@ impl LocalApiMcpToolClient {
             local_api_socket_path: local_api_socket_path.to_path_buf(),
             request_timeout,
         })
+    }
+
+    /// Connect to the local API at `local_api_socket_path` through `server/discover`, bounding
+    /// the connect and every later request by `request_timeout`. The MCP SDK dials no named pipe,
+    /// so every connection is a `/mcp/stdio` upgrade.
+    #[cfg(windows)]
+    pub(crate) async fn connect(
+        local_api_socket_path: &Path,
+        request_timeout: Duration,
+    ) -> Result<Self, LocalApiMcpToolClientFailure> {
+        Self::connect_over_an_mcp_stdio_upgrade(local_api_socket_path, request_timeout).await
     }
 
     /// Connect to the local API at `local_api_socket_path` over a `/mcp/stdio` upgrade of its
@@ -186,7 +203,7 @@ impl LocalApiMcpToolClient {
             }
         };
         let (local_api_project_read_half, local_api_stream_write_half) =
-            local_api_project.into_split();
+            split_the_local_api_stream(local_api_project);
         // What hyper read past the `101`'s head comes before anything read from the socket.
         let local_api_stream_reader = std::io::Cursor::new(bytes_streamed_behind_the_response_head)
             .chain(local_api_project_read_half);
@@ -338,6 +355,7 @@ impl LocalApiMcpToolClient {
 
 /// The path handed to the socket client: absolute, because `rmcp` reads a leading `@` as a Linux
 /// abstract socket and refuses an empty path by panicking, where the local API socket is a file.
+#[cfg(unix)]
 fn socket_path_to_dial(local_api_socket_path: &Path) -> Option<String> {
     let absolute_socket_path = std::path::absolute(local_api_socket_path).ok()?;
     absolute_socket_path.to_str().map(str::to_owned)

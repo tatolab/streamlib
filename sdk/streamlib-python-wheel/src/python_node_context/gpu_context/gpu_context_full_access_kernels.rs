@@ -4,17 +4,15 @@
 //! The graphics and ray-tracing kernels and the acceleration structures
 //! `GpuContextFullAccess` creates.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use streamlib_scope::CallTooSlowForAFrame;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::HelperProcessRayTracingKernelRegistration;
 use crate::python_node_context::gpu_unreachable_from_a_helper_process_error;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_node_context::kernel_wire_encoding::{
     RAY_TRACING_BINDING_KIND_WIRE_NAMES, RAY_TRACING_SHADER_STAGE_WIRE_BITS,
     declared_staged_kernel_bindings_to_wire, encode_little_endian_f32_hex,
@@ -24,6 +22,7 @@ use crate::python_node_context::kernel_wire_encoding::{
 use crate::python_node_context::kernels::{
     PythonAccelerationStructureHandle, PythonGraphicsKernel, PythonRayTracingKernel,
 };
+use crate::python_node_context::scene_of_triangle_meshes::build_scene_of_triangle_meshes_through_the_helper_process_exchange;
 use crate::python_node_context::{
     PythonGeometryBuffer, create_geometry_buffer_through_the_helper_process_exchange,
 };
@@ -139,7 +138,6 @@ impl PythonGpuContextFullAccess {
             depth_write,
             samplers,
         };
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             let op = arguments.registration_op(python)?;
             let (kernel_id, reflected_binding_kinds) =
@@ -159,9 +157,13 @@ impl PythonGpuContextFullAccess {
     /// `byte_size` bytes, or of `data`'s length, with `data` written at its
     /// start and every other byte zero.
     ///
-    /// `usage` is some of `"vertex"` and `"index"`: a draw binds the buffer in
-    /// those roles and is refused in any other. Allowed while a frame runs; it
-    /// lives as long as the returned object does, and `write` fills it again.
+    /// `usage` is some of `"vertex"` and `"index"`, the roles a draw binds the
+    /// buffer in, `"acceleration_structure_input"`, which
+    /// `build_scene_of_triangle_meshes` reads, and `"storage"`, a storage
+    /// buffer binding a kernel reads or writes, named beside another and never
+    /// beside `"index"`; any other use is refused.
+    /// Allowed while a frame runs; it lives as long as the returned object
+    /// does, and `write` fills it again.
     #[pyo3(signature = (data, usage, byte_size = None))]
     fn create_geometry_buffer(
         &self,
@@ -176,6 +178,49 @@ impl PythonGpuContextFullAccess {
             data,
             &usage,
             byte_size,
+        )
+    }
+
+    /// Build the top-level acceleration structure a trace, or a dispatch
+    /// tracing rays inline, binds, over the meshes of a geometry buffer.
+    ///
+    /// `vertices` was created with `"acceleration_structure_input"` among its
+    /// usages, and holds corners of `stride` bytes, three to a triangle, each
+    /// with its position, three `float32`s, `position_offset` bytes in. Each
+    /// of `meshes` is a `(first corner, corner count)` of them. `placed` is a
+    /// record of 56 bytes for each mesh placed: its row-major 3×4 transform as
+    /// twelve `float32`s, then its place in `meshes` and its 8-bit mask, each a
+    /// `uint32`. Allowed while a frame runs, and waits for none: what runs
+    /// after it traces the scene built. The scene keeps nothing of `vertices`,
+    /// and its handle's `place` moves its meshes. Those whose places
+    /// `built_again` holds may be built again by a pass list's
+    /// `build_meshes_again` as their corners move.
+    #[pyo3(signature = (vertices, stride, meshes, placed, *, position_offset = 0, label = "", built_again = Vec::new()))]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the Python signature, one argument each"
+    )]
+    fn build_scene_of_triangle_meshes(
+        &self,
+        python: Python<'_>,
+        vertices: &PythonGeometryBuffer,
+        stride: u32,
+        meshes: Vec<(u32, u32)>,
+        placed: &[u8],
+        position_offset: u32,
+        label: &str,
+        built_again: Vec<u32>,
+    ) -> PyResult<PythonAccelerationStructureHandle> {
+        build_scene_of_triangle_meshes_through_the_helper_process_exchange(
+            self.helper_process_exchange_client.as_ref(),
+            python,
+            vertices,
+            stride,
+            &meshes,
+            placed,
+            position_offset,
+            label,
+            &built_again,
         )
     }
 
@@ -213,7 +258,6 @@ impl PythonGpuContextFullAccess {
             CallTooSlowForAFrame::CreatesAKernel,
             "create_ray_tracing_kernel",
         )?;
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             let wire_stages = ray_tracing_stages_to_wire(python, stages)?;
             let wire_groups = ray_tracing_shader_groups_to_wire(python, groups, wire_stages.len())?;
@@ -281,7 +325,6 @@ impl PythonGpuContextFullAccess {
                 indices.len()
             )));
         }
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             let acceleration_structure_id = exchange_client.register_acceleration_structure_blas(
                 python,
@@ -293,6 +336,7 @@ impl PythonGpuContextFullAccess {
                 acceleration_structure_id,
                 is_top_level: false,
                 structure_label: label.to_string(),
+                placed_held: Mutex::new(None),
                 helper_process_exchange_client: Some(Arc::clone(exchange_client)),
             });
         }
@@ -314,7 +358,6 @@ impl PythonGpuContextFullAccess {
         instances: &Bound<'_, PyAny>,
         label: &str,
     ) -> PyResult<PythonAccelerationStructureHandle> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             let wire_instances = tlas_instances_to_wire(python, instances)?;
             let acceleration_structure_id = exchange_client.register_acceleration_structure_tlas(
@@ -326,6 +369,7 @@ impl PythonGpuContextFullAccess {
                 acceleration_structure_id,
                 is_top_level: true,
                 structure_label: label.to_string(),
+                placed_held: Mutex::new(None),
                 helper_process_exchange_client: Some(Arc::clone(exchange_client)),
             });
         }

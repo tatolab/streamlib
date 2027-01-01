@@ -25,7 +25,6 @@ use crate::vulkan::rhi::{
 mod adopted_nv12_iosurface_conversion_recording;
 mod rgba_texture_conversion_recording;
 mod session_resolved_surfaces;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod yuyv_pixel_buffer_conversion_recording;
 
 /// Where a conversion source's pixels reach the GPU from.
@@ -91,9 +90,7 @@ pub(crate) struct SurfaceColorConversionSession {
     rgba_or_bgra_texture_sources_by_surface_id: HashMap<String, TextureRegistration>,
     image_to_image_color_converters:
         Option<crate::vulkan::rhi::ImageToImageColorConvertersWithTheirKernelsBuilt>,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     yuyv_pixel_buffer_destinations_by_surface_id: HashMap<String, PixelBuffer>,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     rgba_to_yuyv_color_converter: Option<RhiColorConverter>,
     #[cfg(target_os = "macos")]
     nv12_iosurface_destinations_by_surface_id:
@@ -121,7 +118,6 @@ impl SurfaceColorConversionSession {
         ycbcr_side_color: &H273ColorVui,
     ) -> Result<TextureSettledByAConversion> {
         gpu.refuse_a_retired_frame_id(source_surface_id)?;
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if self.converts_into_a_yuyv_pixel_buffer(gpu, source_surface_id, destination_surface_id)? {
             return self.convert_an_rgba_texture_into_a_yuyv_pixel_buffer(
                 gpu,
@@ -511,7 +507,7 @@ fn pooled_frame_held_in_this_process(
 /// The surface-share registration's pixels: imported into the device, or —
 /// for a foreign device's DMA-BUF the device cannot import — mapped into this
 /// process and read by the GPU through that mapping.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn resolve_color_conversion_source_through_the_surface_store(
     gpu: &GpuContext,
     surface_id: &str,
@@ -522,6 +518,7 @@ fn resolve_color_conversion_source_through_the_surface_store(
              service is connected to look it up"
         ))
     })?;
+    #[cfg(target_os = "linux")]
     if !gpu.gpu_capabilities().supports_cross_device_dma_buf_probe
         && let Ok(registration) = store.lookup_dma_buf_registration_without_importing_it(surface_id)
         && registration.planes.written_by_a_foreign_device()
@@ -541,6 +538,7 @@ fn resolve_color_conversion_source_through_the_surface_store(
             height: looked_up.height,
             planes: looked_up.planes,
         }),
+        #[cfg(target_os = "linux")]
         Err(import_failure) => {
             match store.lookup_dma_buf_registration_without_importing_it(surface_id) {
                 Ok(registration) if registration.planes.written_by_a_foreign_device() => {
@@ -556,6 +554,8 @@ fn resolve_color_conversion_source_through_the_surface_store(
                 _ => Err(import_failure),
             }
         }
+        #[cfg(target_os = "windows")]
+        Err(import_failure) => Err(import_failure),
     }
 }
 

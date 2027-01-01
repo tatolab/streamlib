@@ -4,6 +4,7 @@
 //! iceoryx2 Node wrapper for StreamLib runtime.
 
 mod frame_program_channel;
+mod helper_process_loss_count_board_services;
 
 use std::sync::Arc;
 
@@ -12,17 +13,13 @@ use iceoryx2::node::{Node, NodeCleanupFailure, NodeView};
 use iceoryx2::port::listener::Listener;
 use iceoryx2::port::notifier::Notifier;
 use iceoryx2::prelude::*;
-use parking_lot::Mutex;
+use parking_lot::{Mutex, MutexGuard};
 
 use iceoryx2::service::builder::publish_subscribe::{
     Builder as PublishSubscribeServiceBuilder, PublishSubscribeOpenError,
     PublishSubscribeOpenOrCreateError,
 };
 
-use super::helper_process_loss_count_board::{
-    HelperProcessLossCountBoard, HelperProcessLossCountBoardWriter, inbound_link_slot_keys,
-    output_port_keys,
-};
 use super::project_clock_board::{
     ProjectClockBoard, ProjectClockBoardPublishListener, ProjectClockBoardReader,
 };
@@ -47,15 +44,13 @@ pub use streamlib_ipc_types::{
     ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES, engine_owned_iceoryx2_prefix_for_this_user,
 };
 use streamlib_ipc_types::{
-    ChannelDataServicePortFactory, Iceoryx2DomainRefusal, channel_data_service_builder,
+    ChannelDataServicePortFactory, DeadNodeCleanupLockOfAnIceoryx2Domain, Iceoryx2DomainRefusal,
+    Iceoryx2NodeOpeningServices, channel_data_service_builder,
     create_the_reserved_slot_subscriber_of,
 };
 use streamlib_ipc_types::{
-    HelperProcessFunctionNodeCallBreadcrumbBoardEntry, HelperProcessFunctionNodeOverrunBoardEntry,
-    HelperProcessFunctionNodeStateBoardEntry, HelperProcessLossCountBoardKey,
-    HelperProcessNodeTimingsBoardEntry, HelperProcessStepProgressBoardEntry,
-    InboundLinkLossCountBoardSlot, OutputPortBagCountBoardEntry, ProjectClockBoardEntry,
-    ProjectClockBoardKey, ProjectRenderSubmissionsBoardEntry,
+    ProjectClockBoardEntry, ProjectClockBoardKey, ProjectPerformanceRecordingBoardEntry,
+    ProjectRenderSubmissionsBoardEntry,
 };
 
 /// Nodes a channel or notify service admits per subscriber or notifier slot.
@@ -130,7 +125,8 @@ pub(crate) fn iceoryx2_config_for_domain(
 fn engine_error_of_an_iceoryx2_domain_refusal(refusal: Iceoryx2DomainRefusal) -> Error {
     match refusal {
         Iceoryx2DomainRefusal::Configuration(reason) => Error::Configuration(reason),
-        Iceoryx2DomainRefusal::NodeCreation(reason) => Error::Runtime(reason),
+        Iceoryx2DomainRefusal::NodeCreation(reason)
+        | Iceoryx2DomainRefusal::DeadNodeCleanupLock(reason) => Error::Runtime(reason),
     }
 }
 
@@ -149,6 +145,8 @@ pub fn reclaim_dead_iceoryx2_nodes_in_engine_owned_domain(
     domain_root: &std::path::Path,
 ) -> Result<u64> {
     let config = engine_owned_iceoryx2_config(domain_root)?;
+    let _dead_node_cleanup_lock = DeadNodeCleanupLockOfAnIceoryx2Domain::wait_for(&config)
+        .map_err(engine_error_of_an_iceoryx2_domain_refusal)?;
     let mut reclaimed_dead_nodes = 0u64;
     let mut dead_nodes_another_cleaner_is_reclaiming = 0u64;
     let listing = Node::<ipc_threadsafe::Service>::list(&config, |node_state| {
@@ -245,6 +243,15 @@ impl Iceoryx2Node {
         }
     }
 
+    /// This node, to create or open services on while no other process cleans up
+    /// after a dead node in its domain.
+    fn opening_services(
+        &self,
+    ) -> Result<Iceoryx2NodeOpeningServices<MutexGuard<'_, Node<ipc_threadsafe::Service>>>> {
+        Iceoryx2NodeOpeningServices::on(self.inner.lock())
+            .map_err(engine_error_of_an_iceoryx2_domain_refusal)
+    }
+
     /// The iceoryx2 configuration this node was created with.
     #[cfg(test)]
     pub(crate) fn config(&self) -> Config {
@@ -264,7 +271,7 @@ impl Iceoryx2Node {
         service_name: &str,
         max_notifiers: usize,
     ) -> Result<Iceoryx2NotifyService> {
-        let node = self.inner.lock();
+        let node = self.opening_services()?;
         let service_name = iceoryx2_service_name_of(service_name)?;
 
         let service = node
@@ -290,22 +297,22 @@ impl Iceoryx2Node {
         let service_name = iceoryx2_service_name_of(service_name)?;
         // Locked per attempt rather than across the whole recovery, so the
         // budget below never holds this node's other openers behind it.
-        let open_or_create_once = || {
-            let node = self.inner.lock();
-            channel_data_service_builder_under_the_channel_policy(
+        let open_or_create_once = || -> Result<_> {
+            let node = self.opening_services()?;
+            Ok(channel_data_service_builder_under_the_channel_policy(
                 &node,
                 &service_name,
                 max_subscribers,
                 channel_service_creation_depth,
             )
-            .open_or_create()
+            .open_or_create())
         };
 
         let started_opening = std::time::Instant::now();
         let mut reopens = 0;
         let mut retry_interval = DEAD_HOLDER_RECLAIM_FIRST_RETRY_INTERVAL;
         loop {
-            let failure = match open_or_create_once() {
+            let failure = match open_or_create_once()? {
                 Ok(service) => {
                     if reopens > 0 {
                         tracing::info!(
@@ -360,7 +367,7 @@ impl Iceoryx2Node {
         &self,
         service_name: &str,
     ) -> Result<Option<Iceoryx2Service>> {
-        let node = self.inner.lock();
+        let node = self.opening_services()?;
         let service_name = iceoryx2_service_name_of(service_name)?;
 
         match channel_data_service_builder(&node, &service_name).open() {
@@ -385,90 +392,6 @@ impl Iceoryx2Node {
             ))),
         }
     }
-    /// Create the loss-count board a helper spawn writes on: every inbound-link
-    /// slot, an entry per declared output port, the step-progress entry, the
-    /// call breadcrumb, the overrun entry and a state entry per stateful
-    /// function node the helper calls, all zero.
-    pub fn create_helper_process_loss_count_board(
-        &self,
-        service_name: &str,
-        output_port_names: Vec<String>,
-        stateful_function_node_breadcrumb_numbers: Vec<u32>,
-    ) -> Result<HelperProcessLossCountBoard> {
-        let service = {
-            let node = self.inner.lock();
-            let iceoryx2_service_name = iceoryx2_service_name_of(service_name)?;
-            let mut creator = node
-                .service_builder(&iceoryx2_service_name)
-                .blackboard_creator::<HelperProcessLossCountBoardKey>()
-                .max_readers(LOSS_COUNT_BOARD_MAX_READERS)
-                .max_nodes(LOSS_COUNT_BOARD_MAX_NODES);
-            for key in inbound_link_slot_keys() {
-                creator = creator.add_with_default::<InboundLinkLossCountBoardSlot>(key);
-            }
-            for key in output_port_keys(output_port_names.len()) {
-                creator = creator.add_with_default::<OutputPortBagCountBoardEntry>(key);
-            }
-            creator = creator.add_with_default::<HelperProcessStepProgressBoardEntry>(
-                HelperProcessLossCountBoardKey::STEP_PROGRESS,
-            );
-            creator = creator
-                .add_with_default::<HelperProcessFunctionNodeCallBreadcrumbBoardEntry>(
-                    HelperProcessLossCountBoardKey::FUNCTION_NODE_CALL_BREADCRUMB,
-                );
-            creator = creator.add_with_default::<HelperProcessFunctionNodeOverrunBoardEntry>(
-                HelperProcessLossCountBoardKey::FUNCTION_NODE_OVERRUN,
-            );
-            creator = creator.add_with_default::<HelperProcessNodeTimingsBoardEntry>(
-                HelperProcessLossCountBoardKey::NODE_TIMINGS,
-            );
-            for &breadcrumb_number in &stateful_function_node_breadcrumb_numbers {
-                creator = creator.add_with_default::<HelperProcessFunctionNodeStateBoardEntry>(
-                    HelperProcessLossCountBoardKey::function_node_state(breadcrumb_number),
-                );
-            }
-            creator.create().map_err(|refusal| {
-                Error::Runtime(format!(
-                    "could not create the loss-count board '{service_name}': {refusal:?}"
-                ))
-            })?
-        };
-        HelperProcessLossCountBoard::reading(
-            service_name.to_string(),
-            output_port_names,
-            stateful_function_node_breadcrumb_numbers,
-            service,
-        )
-    }
-
-    /// Open the loss-count board a helper's parent created and named, as the
-    /// one writer it admits.
-    pub fn open_helper_process_loss_count_board_writer(
-        &self,
-        service_name: &str,
-        output_port_names: &[String],
-        stateful_function_node_breadcrumb_numbers: &[u32],
-    ) -> Result<HelperProcessLossCountBoardWriter> {
-        let service = {
-            let node = self.inner.lock();
-            let iceoryx2_service_name = iceoryx2_service_name_of(service_name)?;
-            node.service_builder(&iceoryx2_service_name)
-                .blackboard_opener::<HelperProcessLossCountBoardKey>()
-                .open()
-                .map_err(|refusal| {
-                    Error::Runtime(format!(
-                        "could not open the loss-count board '{service_name}' its parent \
-                         named: {refusal:?}"
-                    ))
-                })?
-        };
-        HelperProcessLossCountBoardWriter::writing(
-            service_name.to_string(),
-            output_port_names,
-            stateful_function_node_breadcrumb_numbers,
-            service,
-        )
-    }
 
     /// Create the clock board a scaled or stepped project publishes `initial`
     /// on, as its one writer.
@@ -478,7 +401,7 @@ impl Iceoryx2Node {
         initial: ProjectClockBoardEntry,
     ) -> Result<ProjectClockBoard> {
         let service = {
-            let node = self.inner.lock();
+            let node = self.opening_services()?;
             let iceoryx2_service_name = iceoryx2_service_name_of(service_name)?;
             node.service_builder(&iceoryx2_service_name)
                 .blackboard_creator::<ProjectClockBoardKey>()
@@ -487,6 +410,9 @@ impl Iceoryx2Node {
                 .add::<ProjectClockBoardEntry>(ProjectClockBoardKey::PROJECT_CLOCK, initial)
                 .add_with_default::<ProjectRenderSubmissionsBoardEntry>(
                     ProjectClockBoardKey::RENDER_SUBMISSIONS,
+                )
+                .add_with_default::<ProjectPerformanceRecordingBoardEntry>(
+                    ProjectClockBoardKey::PERFORMANCE_RECORDING,
                 )
                 .create()
                 .map_err(|refusal| {
@@ -537,13 +463,19 @@ impl Iceoryx2Node {
                      notifies refused its engine the listener: {refusal:?}"
                 ))
             })?;
-        Ok(ProjectStepProgressWait::listening(
+        ProjectStepProgressWait::listening(
             listener,
             ProjectStepProgressNotifier::notifying(
                 board_service_name,
                 step_progress_event_service,
             )?,
-        ))
+        )
+        .map_err(|failure| {
+            Error::Runtime(format!(
+                "the engine cannot wait on the event step progress on the project clock board \
+                 '{board_service_name}' notifies: {failure}"
+            ))
+        })
     }
 
     /// Wake the step coordinator of the project whose clock board is named
@@ -576,7 +508,7 @@ impl Iceoryx2Node {
             iceoryx2::service::builder::event::Builder<ipc_threadsafe::Service>,
         ) -> Result<ProjectStepProgressEventService>,
     ) -> Result<ProjectStepProgressEventService> {
-        let node = self.inner.lock();
+        let node = self.opening_services()?;
         create_or_open(event_service_builder(
             &node,
             &format!("{board_service_name}/step-progress"),
@@ -612,10 +544,14 @@ impl Iceoryx2Node {
                  notifies refused this helper a listener: {refusal:?}"
                 ))
             })?;
-        Ok(ProjectClockBoardPublishListener::listening(
-            listener,
-            publish_event_service,
-        ))
+        ProjectClockBoardPublishListener::listening(listener, publish_event_service).map_err(
+            |failure| {
+                Error::Runtime(format!(
+                    "this helper cannot wait on the event each publish on the project clock board \
+                     '{board_service_name}' notifies: {failure}"
+                ))
+            },
+        )
     }
 
     /// Hand `create_or_open` the builder of the event each publish on the clock
@@ -628,7 +564,7 @@ impl Iceoryx2Node {
             iceoryx2::service::builder::event::Builder<ipc_threadsafe::Service>,
         ) -> T,
     ) -> Result<T> {
-        let node = self.inner.lock();
+        let node = self.opening_services()?;
         Ok(create_or_open(each_publish_event_service_builder(
             &node,
             board_service_name,
@@ -646,7 +582,7 @@ impl Iceoryx2Node {
         service_name: &str,
     ) -> Result<ProjectClockBoardReader> {
         let service = {
-            let node = self.inner.lock();
+            let node = self.opening_services()?;
             let iceoryx2_service_name = iceoryx2_service_name_of(service_name)?;
             node.service_builder(&iceoryx2_service_name)
                 .blackboard_opener::<ProjectClockBoardKey>()

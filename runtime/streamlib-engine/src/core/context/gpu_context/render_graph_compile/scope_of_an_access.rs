@@ -67,12 +67,21 @@ pub(crate) enum GraphAccessKind {
     /// A depth target the draw tests against and never writes, loaded and left
     /// as it is.
     DepthTargetOnlyTested,
+    /// The rate a draw shades each tile of its picture at.
+    ShadingRates,
     TransferSource,
     /// Written by a transfer; `discards` where the transfer replaces every
     /// texel of each subresource it names, so what they held is not kept.
     TransferDestination {
         discards: bool,
     },
+    /// An acceleration structure a shader traces rays through.
+    AccelerationStructureTraced,
+    /// A scene whose meshes are built again: what its meshes were is read to
+    /// refit them.
+    AccelerationStructureBuilt,
+    /// The corners the meshes of a scene are built over.
+    AccelerationStructureBuildInput,
 }
 
 impl GraphAccessKind {
@@ -230,6 +239,12 @@ pub(crate) fn scope_of(
             VulkanAccess::DEPTH_STENCIL_ATTACHMENT_READ,
             Some(VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL),
         ),
+        // In the layout the dispatch that chose the rates leaves them in.
+        GraphAccessKind::ShadingRates => only_reads(
+            VulkanStage::SHADING_RATE_ATTACHMENT,
+            VulkanAccess::SHADING_RATE_ATTACHMENT_READ,
+            Some(VulkanLayout::GENERAL),
+        ),
         GraphAccessKind::TransferSource => only_reads(
             VulkanStage::ALL_TRANSFER,
             VulkanAccess::TRANSFER_READ,
@@ -244,6 +259,22 @@ pub(crate) fn scope_of(
                 transfer_layout(VulkanLayout::TRANSFER_DST_OPTIMAL),
             )
         },
+        GraphAccessKind::AccelerationStructureTraced => only_reads(
+            shader_stages,
+            VulkanAccess::ACCELERATION_STRUCTURE_READ,
+            None,
+        ),
+        GraphAccessKind::AccelerationStructureBuilt => read_and_written(
+            VulkanStage::ACCELERATION_STRUCTURE_BUILD,
+            Some(VulkanAccess::ACCELERATION_STRUCTURE_READ),
+            Some(VulkanAccess::ACCELERATION_STRUCTURE_WRITE),
+            None,
+        ),
+        GraphAccessKind::AccelerationStructureBuildInput => only_reads(
+            VulkanStage::ACCELERATION_STRUCTURE_BUILD,
+            VulkanAccess::SHADER_READ,
+            None,
+        ),
     }
 }
 
@@ -285,5 +316,17 @@ pub(crate) fn where_a_later_reader_reads_a_buffer() -> StagesAndAccesses {
             | VulkanAccess::SHADER_STORAGE_READ
             | VulkanAccess::TRANSFER_READ
             | VulkanAccess::HOST_READ,
+    )
+}
+
+/// Where later work reads an acceleration structure: a dispatch or a trace
+/// through it, and the next build of it, which writes over it too. Named only
+/// where there is one, on a device that traces rays.
+pub(crate) fn where_a_later_reader_reads_an_acceleration_structure() -> StagesAndAccesses {
+    StagesAndAccesses::of(
+        VulkanStage::COMPUTE_SHADER
+            | VulkanStage::RAY_TRACING_SHADER
+            | VulkanStage::ACCELERATION_STRUCTURE_BUILD,
+        VulkanAccess::ACCELERATION_STRUCTURE_READ | VulkanAccess::ACCELERATION_STRUCTURE_WRITE,
     )
 }

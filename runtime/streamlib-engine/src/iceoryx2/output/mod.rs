@@ -15,11 +15,14 @@ use super::{
     ChannelDataServiceLoanedSample, ChannelDataServicePublisher, DataChannelPayloadDescriptor,
     DataChannelSampleUserHeader, Iceoryx2Service, MessageGroupBoundary,
 };
+use crate::core::context::texture_pools_and_rings::node_output_surface_pool::OutputFramesKeptByTheOutputLinksOfOneNode;
 use crate::core::context::{ProjectClock, project_time_now_ns_on};
 use crate::core::descriptors::PortStreamFacts;
 use crate::core::error::{Error, Result};
 use crate::core::execution::continuous_schedule::beat_tick_a_message_written_now_carries;
 use crate::core::output_port_stream_facts::StreamFactsOfOutputPorts;
+use crate::core::performance_recording::RecordsTheMessagesOfANode;
+use crate::iceoryx2::HelperProcessLossCountBoardWriter;
 
 mod channel_egress;
 mod output_writer;
@@ -60,6 +63,7 @@ pub struct OutputWriterInner {
     bag_counts: Arc<BagCountsByOutputPort>,
     stream_facts_of_output_ports: std::sync::OnceLock<Arc<StreamFactsOfOutputPorts>>,
     project_clock: std::sync::OnceLock<Arc<ProjectClock>>,
+    records_messages: Arc<RecordsTheMessagesOfANode>,
     /// Each output port that keeps its last message, by name, with that message once it wrote
     /// one. Held apart from [`Self::channels`], so a port keeps it while no link reaches it.
     /// Locked after [`Self::channels`] wherever both are held.
@@ -67,6 +71,9 @@ pub struct OutputWriterInner {
     /// Whether any output port keeps its last message, read before either lock so a writer
     /// whose ports keep none is never locked for it.
     some_output_port_keeps_its_last_message: AtomicBool,
+    /// What the links on its ports keep of the frames the node writes, which a pool of its
+    /// output pictures is sized for.
+    output_frames_kept_by_its_output_links: Arc<OutputFramesKeptByTheOutputLinksOfOneNode>,
 }
 
 /// The last message an output port that keeps one wrote, whether a link carried it or none
@@ -167,13 +174,38 @@ impl OutputWriterInner {
             bag_counts: Arc::new(BagCountsByOutputPort::default()),
             stream_facts_of_output_ports: std::sync::OnceLock::new(),
             project_clock: std::sync::OnceLock::new(),
+            records_messages: Arc::default(),
             last_message_kept_by_output_port: Mutex::new(HashMap::new()),
             some_output_port_keeps_its_last_message: AtomicBool::new(false),
+            output_frames_kept_by_its_output_links: Arc::default(),
         }
+    }
+
+    /// What the links on its ports keep of the frames the node writes.
+    pub(crate) fn output_frames_kept_by_its_output_links(
+        &self,
+    ) -> &Arc<OutputFramesKeptByTheOutputLinksOfOneNode> {
+        &self.output_frames_kept_by_its_output_links
     }
 
     pub(crate) fn reach_the_project_clock(&self, project_clock: Arc<ProjectClock>) {
         let _ = self.project_clock.set(project_clock);
+    }
+
+    /// What records the messages the node sends.
+    pub(crate) fn records_messages(&self) -> &RecordsTheMessagesOfANode {
+        &self.records_messages
+    }
+
+    /// Record what the node sends on `board`, the board of the helper this is, while
+    /// `its_project_is_recorded`.
+    pub fn record_messages_on_the_board(
+        &self,
+        board: Arc<HelperProcessLossCountBoardWriter>,
+        its_project_is_recorded: fn() -> bool,
+    ) {
+        self.records_messages
+            .hand_the_marked_ones_to_the_board(board, its_project_is_recorded);
     }
 
     fn implicit_stamp_now_ns(&self) -> i64 {
@@ -375,6 +407,7 @@ impl OutputWriterInner {
                 publisher,
                 channel: channel.clone(),
                 subscribers_connected_at_the_last_send: Vec::new(),
+                readers_noted_on_its_numbering: Vec::new(),
                 next_sequence_number: 0,
                 messages_lost_upstream_before_the_next_send: 0,
                 links: Vec::new(),
@@ -390,14 +423,15 @@ impl OutputWriterInner {
                         expected_payload_bytes,
                     ),
                 bag_counters: self.bag_counts.counters_for_output_port(output_port),
+                records_messages: Arc::clone(&self.records_messages),
                 a_loan_is_open: Arc::new(AtomicBool::new(false)),
                 installation: NEXT_CHANNEL_EGRESS_INSTALLATION.fetch_add(1, Ordering::Relaxed),
             },
         );
     }
 
-    /// Write every new total of `output_port`'s refused-bag and written-bag
-    /// counts onto its board entry, as the counts move.
+    /// Write every new total of `output_port`'s refused-bag, written-bag and
+    /// given-up group counts onto its board entry, as the counts move.
     ///
     /// How a helper process's counts reach its parent. Refused for a port with
     /// no channel publisher, and for one whose channel already mirrors.
@@ -417,7 +451,25 @@ impl OutputWriterInner {
                      counts of it to mirror"
                 ))
             })?;
+        let already_mirrored = || {
+            Error::Link(format!(
+                "output port '{output_port}' already mirrors its bag counts onto a board entry"
+            ))
+        };
+        let next_number_board_entry_mirror = bag_count_board_entry_mirror.clone();
+        let readers_board_entry_mirror = bag_count_board_entry_mirror.clone();
+        bag_counters
+            .mirror_its_numbering_into(
+                Box::new(move |next_number| {
+                    next_number_board_entry_mirror.mirror_next_number(next_number)
+                }),
+                Box::new(move |publisher, readers| {
+                    readers_board_entry_mirror.mirror_readers(publisher, readers)
+                }),
+            )
+            .map_err(|_| already_mirrored())?;
         let refused_bag_board_entry_mirror = bag_count_board_entry_mirror.clone();
+        let given_up_group_board_entry_mirror = bag_count_board_entry_mirror.clone();
         bag_counters
             .mirror_every_new_total_into(
                 Box::new(move |refused_bags| {
@@ -426,12 +478,11 @@ impl OutputWriterInner {
                 Box::new(move |written_bags| {
                     bag_count_board_entry_mirror.mirror_written_bags(written_bags)
                 }),
+                Box::new(move |given_up_groups| {
+                    given_up_group_board_entry_mirror.mirror_given_up_groups(given_up_groups)
+                }),
             )
-            .map_err(|_| {
-                Error::Link(format!(
-                    "output port '{output_port}' already mirrors its bag counts onto a board entry"
-                ))
-            })
+            .map_err(|_| already_mirrored())
     }
 
     pub fn bag_counts_by_output_port(&self) -> Arc<BagCountsByOutputPort> {
@@ -487,11 +538,13 @@ impl OutputWriterInner {
     /// whole [`ChannelEgress`] (publisher + data service) is released so this
     /// writer holds nothing against the channel once no link uses it, and a
     /// reconnect never exceeds the notify service's create-time `max_notifiers`
-    /// cap (`ExceedsMaxSupportedNotifiers`). The port's refused-bag and
-    /// written-bag counts go with it.
+    /// cap (`ExceedsMaxSupportedNotifiers`). The port's refused-bag,
+    /// written-bag and given-up group counts go with it.
     ///
     /// Returns `true` when that last link went away and the publisher was removed.
     pub fn remove_channel_link(&self, output_port: &str, link_id: &str) -> bool {
+        self.output_frames_kept_by_its_output_links
+            .forget_an_unwired_output_link(link_id);
         let mut channels = self.channels.lock();
         let Some(egress) = channels.get_mut(output_port) else {
             return false;
@@ -701,9 +754,9 @@ impl OutputWriterInner {
     /// `ordered` reader as one lost message each, ahead of the next message
     /// this port sends.
     ///
-    /// For engine-internal writers only. A declaration after the port's last
-    /// write reaches no reader; this port's count still has it. A declared
-    /// port no link has reached counts nothing, as a write to it sends nothing.
+    /// A declaration after the port's last write reaches no reader; this
+    /// port's count still has it. A declared port no link has reached counts
+    /// nothing, as a write to it sends nothing.
     #[doc(hidden)]
     pub fn declare_groups_given_up_upstream_before_the_next_write(
         &self,

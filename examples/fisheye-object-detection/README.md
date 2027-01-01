@@ -231,7 +231,7 @@ Then watch two ports in Tato Studio's viewer: `syntheticfisheyelens`'s
 with its detections outlined. The detections themselves ride
 `detections_to_downstream`, a List of `DetectedObject` bundles — each a class, a
 confidence and a box in frame pixels — so another node reads any one of them by
-member. Point the camera at something COCO knows (a person, a chair, a bottle, a
+member, and `tatolab-scene`'s Detections to boxes node takes the whole list. Point the camera at something COCO knows (a person, a chair, a bottle, a
 laptop) and the boxes appear; a webcam aimed at a blank wall detects nothing
 and says so, once a second, in the log.
 
@@ -324,6 +324,7 @@ what was built.
 | `max_width` / `max_height` | `camerasource` | The camera's resolution cap; the negotiated format is clamped to fit. 1280×720. |
 | `radial_distortion_k1` / `_k2` | `syntheticfisheyelens`, `undistortingobjectdetector` | The lens the comp simulates and the lens the rectifier assumes; negative `k1` is barrel. Keep the two nodes equal. |
 | `detection_confidence_threshold` | `undistortingobjectdetector` | How sure the model must be before a box is drawn. |
+| `draws_the_boxes` | `undistortingobjectdetector` | Whether the boxes are drawn on the frame it hands on. |
 | `detection_model_weights` | `undistortingobjectdetector` | Any ultralytics detection checkpoint; `yolov8n.pt` by default, resolved against the project directory. |
 
 ## Where the pixels do touch the host

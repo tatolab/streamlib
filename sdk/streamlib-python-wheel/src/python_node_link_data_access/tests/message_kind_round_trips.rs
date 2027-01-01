@@ -154,6 +154,52 @@ fn a_records_message_round_trips_a_dict_and_refuses_a_missing_declared_key() {
     });
 }
 
+/// A large scene's list of prims is megabytes, which a link carries whole; a map past what a
+/// channel to a helper process holds is refused at the write, with its size.
+#[test]
+fn a_records_message_carries_megabytes_and_refuses_what_no_channel_holds() {
+    Python::initialize();
+    Python::attach(|python| {
+        let (source, destination) = one_wired_link(python, "records-message-of-megabytes");
+        let record = python
+            .eval(
+                c"{'value': ['/World/Shelf/Jar%06d Xform' % jar for jar in range(300_000)]}",
+                None,
+                None,
+            )
+            .unwrap();
+        let encoded = records_message_payload_of("frames_to_downstream", &record, &[]).unwrap();
+        assert!(encoded.len() > 8_000_000, "{} bytes", encoded.len());
+        source
+            .write_described_by(
+                python,
+                "frames_to_downstream",
+                PyBytes::new(python, &encoded).as_any(),
+                None,
+                true,
+                |_| Ok(DataChannelPayloadDescriptor::records_message()),
+            )
+            .unwrap();
+
+        let received = read_as_the_type_of_its_kind(
+            python,
+            &destination,
+            MessageKindOfTheRead::RecordsMessage,
+        );
+        assert!(received.eq(&record).unwrap(), "the prims arrived changed");
+
+        let past_every_channel = python
+            .eval(c"{'value': 'x' * (16 * 1024 * 1024)}", None, None)
+            .unwrap();
+        let refusal = records_message_payload_of("frames_to_downstream", &past_every_channel, &[])
+            .expect_err("no channel to a helper process holds it");
+        assert!(
+            refusal.to_string().contains("encodes to 16777"),
+            "{refusal}"
+        );
+    });
+}
+
 /// A read through a Packets input that also takes Records hands back a
 /// Records message as its dict; an input taking Packets alone refuses it.
 #[test]

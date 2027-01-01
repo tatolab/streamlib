@@ -424,6 +424,8 @@ impl<'compile_point> FrameProgramTickTurnToSubmit<'compile_point> {
                     .take()
                     .expect("a tick runs its compile's submission at most once");
                 let submitted = naming_whose_work_this_thread_submits(
+                    // Each tick's thread named what records the project.
+                    None,
                     || {
                         places
                             .iter()

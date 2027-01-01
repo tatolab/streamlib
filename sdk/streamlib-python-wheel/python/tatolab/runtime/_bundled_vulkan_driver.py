@@ -3,9 +3,9 @@
 
 """Points the Vulkan loader at the driver the wheel carries.
 
-A stock Mac has no Vulkan driver, and neither has a Linux machine with no GPU
-driver installed, so the wheel ships one beside the loader in `_vulkan_driver/`:
-MoltenVK on macOS, Mesa's lavapipe on Linux. The engine opens that loader by
+A stock Mac has no Vulkan driver, and neither has a Linux or Windows machine
+with no GPU driver installed, so the wheel ships one beside the loader in `_vulkan_driver/`:
+MoltenVK on macOS, Mesa's lavapipe on Linux and Windows. The engine opens that loader by
 path; this names the ICD manifest to it. A wheel built without the directory
 staged carries none, and there this is a no-op.
 """
@@ -15,12 +15,11 @@ import sys
 from collections.abc import MutableMapping
 from pathlib import Path
 
-# Staged by `scripts/stage_macos_bundled_vulkan_driver.sh` or
-# `scripts/stage_linux_bundled_vulkan_driver.sh`; the engine's loader search
+# Staged by `cargo xtask build-runtime`; the engine's loader search
 # (`vulkan_loader_library.rs`) looks in the same directory.
 BUNDLED_VULKAN_DRIVER_DIRECTORY = Path(__file__).resolve().parent / "_vulkan_driver"
 # The names `runtime_unit_layout.rs` gives the manifest per platform; lavapipe's
-# is Mesa's own name for it on x86_64, the one Linux build.
+# is Mesa's own name for it on x86_64, the one Linux and Windows build.
 BUNDLED_ICD_MANIFEST_FILE_NAME = "MoltenVK_icd.json" if sys.platform == "darwin" else "lvp_icd.x86_64.json"
 
 # Either one replaces the loader's driver search outright; a user who set one

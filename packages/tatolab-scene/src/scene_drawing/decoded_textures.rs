@@ -32,6 +32,7 @@ pub(super) fn decoded_texture(resolved: &str) -> Result<DrawnTexture, String> {
         path: resolved.to_owned(),
         width,
         height,
+        is_opaque: texels.are_opaque(),
         texels,
     })
 }

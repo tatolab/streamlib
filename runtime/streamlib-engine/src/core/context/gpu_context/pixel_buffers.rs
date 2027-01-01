@@ -164,7 +164,6 @@ impl GpuContext {
     /// for was freed meanwhile: freeing evicts the slot's published id before
     /// its canvas, so a canvas cached after that eviction would outlive the
     /// slot for the runtime's life.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn evict_a_canvas_cached_after_its_slot_was_freed(
         &self,
         surface_id: &str,
@@ -186,7 +185,6 @@ impl GpuContext {
         }
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn refresh_pixel_buffer_texture(
         &self,
         surface_id: &str,
@@ -194,7 +192,7 @@ impl GpuContext {
         width: u32,
         height: u32,
     ) -> Result<TextureRegistration> {
-        use crate::core::rhi::{TextureDescriptor, TextureFormat, TextureUsages};
+        use crate::core::rhi::{PixelFormat, TextureDescriptor, TextureFormat, TextureUsages};
 
         // Refused before touching the cache: a zero extent cannot describe a
         // texture, and callers that pass one (a kernel-dispatch binding
@@ -212,30 +210,27 @@ impl GpuContext {
         // texture is a reusable canvas for the slot, and the per-frame
         // identity check happened before the buffer was resolved.
         let slot_key = pool_slot_key_of_surface_id(surface_id);
+        // The copy is made texel by texel, so the canvas holds a float picture's 8 bytes a pixel.
+        let canvas_format = match pixel_buffer.format() {
+            PixelFormat::Rgba16Float => TextureFormat::Rgba16Float,
+            _ => TextureFormat::Rgba8Unorm,
+        };
         let texture = {
             let mut cache = self.buffer_texture_cache.lock();
-            if let Some(existing) = cache.get(slot_key) {
-                if existing.width() == width && existing.height() == height {
-                    existing.clone()
-                } else {
-                    cache.remove(slot_key);
-                    let desc = TextureDescriptor::new(width, height, TextureFormat::Rgba8Unorm)
-                        .with_usage(
-                            TextureUsages::COPY_DST
-                                | TextureUsages::TEXTURE_BINDING
-                                | TextureUsages::STORAGE_BINDING,
-                        );
-                    let new_texture = self.device.create_texture_local(&desc)?;
-                    cache.insert(slot_key.to_string(), new_texture.clone());
-                    new_texture
-                }
+            let cached_canvas = cache.get(slot_key).filter(|cached| {
+                cached.width() == width
+                    && cached.height() == height
+                    && cached.format() == canvas_format
+            });
+            if let Some(cached_canvas) = cached_canvas {
+                cached_canvas.clone()
             } else {
-                let desc = TextureDescriptor::new(width, height, TextureFormat::Rgba8Unorm)
-                    .with_usage(
-                        TextureUsages::COPY_DST
-                            | TextureUsages::TEXTURE_BINDING
-                            | TextureUsages::STORAGE_BINDING,
-                    );
+                cache.remove(slot_key);
+                let desc = TextureDescriptor::new(width, height, canvas_format).with_usage(
+                    TextureUsages::COPY_DST
+                        | TextureUsages::TEXTURE_BINDING
+                        | TextureUsages::STORAGE_BINDING,
+                );
                 let new_texture = self.device.create_texture_local(&desc)?;
                 cache.insert(slot_key.to_string(), new_texture.clone());
                 new_texture
@@ -262,7 +257,6 @@ impl GpuContext {
     /// Copies the host-visible pixel buffer data to a device-local texture via
     /// vkCmdCopyBufferToImage, then registers the texture so display/encoder
     /// consumers can resolve it by surface_id.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn upload_pixel_buffer_as_texture(
         &self,
         surface_id: &str,
@@ -351,7 +345,6 @@ impl GpuContext {
     /// that same terminal layout before the value is recorded, so a consumer
     /// waits for the copy and barriers out of the layout the image is
     /// actually in. Answers once the copy has completed.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn copy_pixel_buffer_to_texture(
         &self,
         pixel_buffer: &crate::core::rhi::PixelBuffer,
@@ -434,7 +427,6 @@ impl GpuContext {
         // A stopped project's nodes make no later batch to sweep the holds, so
         // what they keep for work that completed since their last sweep, such
         // as a kernel its torn-down helpers released, is let go of here.
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         self.let_go_of_pass_list_holds_whose_submission_completed();
     }
 

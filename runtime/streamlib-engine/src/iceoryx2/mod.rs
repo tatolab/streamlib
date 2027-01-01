@@ -18,9 +18,13 @@ pub(crate) mod iceoryx2_domain_for_this_test_process;
 mod input;
 mod input_port_borrow_quota;
 mod input_port_message_payload;
+mod listener_waited_descriptor;
+#[cfg(test)]
+pub(crate) use listener_waited_descriptor::ListenerAThreadCanWaitOn;
 mod loss_counters;
 mod mailbox;
 mod message_group_loss_recovery_gate;
+mod messages_of_a_link;
 mod node;
 mod output;
 mod payload;
@@ -29,6 +33,7 @@ mod project_clock_board;
 mod project_step_progress_event;
 mod read_mode;
 
+pub use crate::core::performance_recording::{BlockUnderWay, WhoseBlockItIs};
 #[cfg(test)]
 pub(crate) use audio_window::channels_block_of_one_window;
 pub use audio_window::{
@@ -47,6 +52,7 @@ pub use channel_idle_poll_backoff::{
     CHANNEL_LONGEST_IDLE_POLL_BACKOFF, CHANNEL_QUIET_BEFORE_THE_BACKOFF_CLIMBS,
     CHANNEL_SHORTEST_IDLE_POLL_BACKOFF, ChannelIdlePollBackoff,
 };
+pub(crate) use channel_name::output_a_channel_of_the_node_is_of;
 pub use channel_name::{
     CHANNEL_CHUNK_SEPARATOR, ChannelName, InboundLinkName, MAX_CHANNEL_NAME_BYTES,
     source_channel_name, validate_channel_name,
@@ -58,6 +64,7 @@ pub use function_node_island_input_port::{
     FunctionNodeIslandEvaluatedAtEachRead, FunctionNodeIslandOutputForOneRead,
     FunctionNodeIslandOutputValue, MessageAFunctionNodeIslandHandsOnUnread,
 };
+pub(crate) use helper_process_loss_count_board::NAMES_ARE_WRITTEN_AFTER_A_SECOND_ENDED;
 #[cfg(test)]
 pub(crate) use helper_process_loss_count_board::a_loss_count_board_and_its_helpers_writer_for_this_test_process;
 pub use helper_process_loss_count_board::{
@@ -92,6 +99,8 @@ pub use mailbox::{
 pub use message_group_loss_recovery_gate::{
     MessageGroupLossRecoveryDisposition, MessageGroupLossRecoveryGate,
 };
+pub(crate) use messages_of_a_link::messages_of_a_link;
+pub use messages_of_a_link::{MessagesOfALinkAtItsReaders, NumberingOfAnOutputPort};
 pub use payload::MessageGroupBoundary;
 pub use streamlib_ipc_types::BREADCRUMB_NUMBER_OF_THE_FUNCTION_NODE_A_HELPER_RUNS_AS_A_STANDALONE_NODE;
 pub(crate) use streamlib_ipc_types::bind_an_iceoryx2_listener_outside_every_child_process_start;

@@ -1,15 +1,17 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use super::{
-    LoweredBoundStorageBuffer,
-    a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on,
-    a_bound_storage_buffer_needs_the_batchs_wait,
-};
+use super::a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on;
+#[cfg(unix)]
+use super::{LoweredBoundStorageBuffer, a_bound_storage_buffer_needs_the_batchs_wait};
+use crate::core::context::GpuContext;
+#[cfg(unix)]
+use crate::core::context::StorageBufferAllocationFlavor;
+#[cfg(unix)]
 use crate::core::context::gpu_context::pass_declaration::{
     AccessUsage, StorageAccess, storage_access_of_a_graphics_binding,
 };
-use crate::core::context::{GpuContext, StorageBufferAllocationFlavor};
+#[cfg(unix)]
 use crate::core::rhi::{GraphicsBindingSpec, GraphicsShaderStageFlags, TensorStorageBufferLayout};
 
 /// Linux and macOS, whose helpers order each rewrite of a tensor after the
@@ -32,6 +34,7 @@ fn linux_and_macos_answer_a_batch_only_reading_a_shared_storage_buffer_at_its_su
 /// A storage buffer another process may import, bound at binding 0 of a
 /// draw, as the kernel's reconciled `spec` declares it: the access the draw
 /// declares, and the buffer as its raster pass is lowered.
+#[cfg(unix)]
 fn a_shared_storage_buffer_bound_as(
     spec: &GraphicsBindingSpec,
 ) -> (StorageAccess, LoweredBoundStorageBuffer) {
@@ -57,6 +60,7 @@ fn a_shared_storage_buffer_bound_as(
 /// read and written, its pass is lowered with it written, and its batch waits
 /// before its reply even where a batch only reading one is answered at its
 /// submit.
+#[cfg(unix)]
 #[test]
 fn a_draw_binding_a_shared_storage_buffer_its_shaders_write_makes_its_batch_wait() {
     let written = GraphicsBindingSpec::storage_buffer(0, GraphicsShaderStageFlags::FRAGMENT);
@@ -82,6 +86,7 @@ fn a_draw_binding_a_shared_storage_buffer_its_shaders_write_makes_its_batch_wait
 /// A draw binding a shared storage buffer its shaders never write declares it
 /// read alone, its pass is lowered with it unwritten, and its batch waits only
 /// where a batch only reading one is not answered at its submit.
+#[cfg(unix)]
 #[test]
 fn a_draw_binding_a_shared_storage_buffer_its_shaders_never_write_waits_only_off_linux_and_macos() {
     let never_written = GraphicsBindingSpec {
@@ -137,7 +142,7 @@ fn a_recorder_handed_back_unsubmitted_times_a_longer_list_next() {
         return;
     };
     let mut recorder = gpu
-        .an_idle_pass_list_recorder_for(&[])
+        .an_idle_pass_list_recorder_for(&[], false)
         .expect("a recorder of the pool");
     if !recorder.time_each_recording_on_the_gpu(1).expect("timing") {
         println!("this queue writes no timestamps — skipping");
@@ -150,7 +155,7 @@ fn a_recorder_handed_back_unsubmitted_times_a_longer_list_next() {
     gpu.hand_a_pass_list_recorder_that_submitted_nothing_back(recorder);
 
     let mut handed_out_again = gpu
-        .an_idle_pass_list_recorder_for(&[])
+        .an_idle_pass_list_recorder_for(&[], false)
         .expect("the recorder handed back");
     assert!(
         handed_out_again

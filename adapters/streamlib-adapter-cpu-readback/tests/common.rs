@@ -12,13 +12,13 @@
 //! sees the imported staging buffers natively as
 //! `Arc<HostVulkanBuffer>` through `HostSurfaceRegistration<HostMarker>`.
 
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 #![allow(
     dead_code,
     reason = "each test binary compiles its own copy and uses part of it"
 )]
 
-#[path = "support/render_target_texture.rs"]
+#[path = "../../streamlib-adapter-vulkan/tests/support/render_target_texture.rs"]
 pub(crate) mod render_target_texture;
 
 use std::sync::{Arc, OnceLock};

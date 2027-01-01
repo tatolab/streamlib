@@ -16,10 +16,10 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     control_rest_operation_route_path,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::UnixStream;
 
 use crate::control_json_rpc_adapter::tests::ControlServedWithAnMcpClient;
 use crate::control_operation_dispatcher::ControlOperationRefusal;
+use crate::control_plane_stub_support::connect_to_the_local_api_at;
 use crate::one_control_call_answered::ControlCallError;
 
 /// One REST call of `method_name` with `extra_headers` and `body`: its status and its body.
@@ -29,7 +29,7 @@ async fn rest_post_with_headers(
     extra_headers: &str,
     body: &str,
 ) -> (u16, Value) {
-    let mut connection = UnixStream::connect(&served.served.local_api_socket_path)
+    let mut connection = connect_to_the_local_api_at(&served.served.local_api_socket_path)
         .await
         .unwrap();
     let request = format!(
@@ -241,7 +241,16 @@ async fn an_operation_that_needs_a_connection_is_refused_over_rest_as_over_contr
             "subscribe_input_value_changes",
             json!({ "projects": [project_id] }),
         ),
+        (
+            "subscribe_live_performance",
+            json!({ "projects": [project_id] }),
+        ),
+        (
+            "subscribe_finished_pictures",
+            json!({ "project_id": project_id, "node": uuid::Uuid::new_v4() }),
+        ),
         ("subscribe_project_action_changes", json!({})),
+        ("subscribe_recording_changes", json!({})),
         (
             "open_viewer",
             json!({ "project_id": project_id, "node_id": "nobody", "port": "video" }),

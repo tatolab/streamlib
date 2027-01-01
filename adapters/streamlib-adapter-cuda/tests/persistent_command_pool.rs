@@ -55,7 +55,7 @@ fn persistent_pool_count_stays_at_one_across_repeated_submits() {
         return;
     };
     let host_device: Arc<HostVulkanDevice> = Arc::clone(gpu.device().vulkan_device());
-    if host_device.opaque_fd_buffer_pool().is_none() {
+    if host_device.opaque_handle_buffer_pool().is_none() {
         println!(
             "cuda persistent_pool: skipping — OPAQUE_FD buffer pool unavailable on this driver"
         );
@@ -67,14 +67,14 @@ fn persistent_pool_count_stays_at_one_across_repeated_submits() {
     // host-pipeline producer flow `submit_host_copy_image_to_buffer`
     // is built for; HOST_VISIBLE would also work but DEVICE_LOCAL is
     // the on-path scenario for this hot-path test.
-    let pixel_buffer = match HostVulkanBuffer::new_opaque_fd_export_device_local(
+    let pixel_buffer = match HostVulkanBuffer::new_exported_as_an_opaque_handle_device_local(
         &host_device,
         (W as u64) * (H as u64) * 4,
     ) {
         Ok(b) => Arc::new(b),
         Err(e) => {
             println!(
-                "cuda persistent_pool: new_opaque_fd_export_device_local failed: {e} — skipping"
+                "cuda persistent_pool: new_exported_as_an_opaque_handle_device_local failed: {e} — skipping"
             );
             return;
         }

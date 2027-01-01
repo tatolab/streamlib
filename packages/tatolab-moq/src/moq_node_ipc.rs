@@ -35,8 +35,13 @@ pub const ICEORYX2_DOMAIN_ROOT_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_ICEORYX2_
 /// The most bytes a domain root and its prefix may take together: iceoryx2
 /// names its Unix sockets `<root>/<prefix><entity file name>`, and a socket path
 /// must fit `sun_path` with room for the longest name iceoryx2 appends.
-pub const ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES: usize =
-    if cfg!(target_os = "macos") { 58 } else { 63 };
+pub const ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES: usize = if cfg!(target_os = "macos") {
+    58
+} else if cfg!(windows) {
+    62
+} else {
+    63
+};
 
 /// Bytes a sample's slice starts at; a longer payload grows it.
 const SLICE_BYTES_A_CONTENT_PUBLISHER_STARTS_AT: usize = 64 * 1024;
@@ -145,6 +150,8 @@ pub enum MoqReceivedContentSampleKind {
     CatalogEntry = 1,
     /// Consecutive groups the gateway gave up, counted in the header.
     GroupsGivenUp = 2,
+    /// The group being read ended before its last object.
+    TheGroupBeingReadEndedEarly = 3,
 }
 
 /// The header of a sample a gateway writes to a receive node's content service.
@@ -156,6 +163,8 @@ pub struct MoqTrackContentReceivedFromTheGatewayHeader {
     pub sequence_number: u64,
     /// Groups given up, on a [`MoqReceivedContentSampleKind::GroupsGivenUp`] sample.
     pub groups_given_up: u64,
+    /// Groups the read has opened or given up so far, those this sample tells of included.
+    pub groups_opened_or_given_up_so_far: u64,
     /// The object's own timestamp in nanoseconds; zero when it carries none.
     pub object_timestamp_ns: u64,
     /// A [`MoqReceivedContentSampleKind`].
@@ -241,6 +250,7 @@ impl MoqNodeIpc {
     ) -> Result<Self> {
         set_log_level(LogLevel::Error);
         let config = moq_module_iceoryx2_config(domain_root)?;
+        let _dead_node_cleanup_lock = wait_for_the_dead_node_cleanup_lock(&config)?;
         let node = NodeBuilder::new()
             .config(&config)
             .create::<ipc_threadsafe::Service>()
@@ -266,6 +276,7 @@ impl MoqNodeIpc {
         subscriber_buffer_samples: usize,
         history_samples: usize,
     ) -> Result<PublishSubscribePortFactory<ipc_threadsafe::Service, [u8], H>> {
+        let _dead_node_cleanup_lock = wait_for_the_dead_node_cleanup_lock(self.node.config())?;
         self.node
             .service_builder(&Self::service_name(name)?)
             .publish_subscribe::<[u8]>()
@@ -286,6 +297,7 @@ impl MoqNodeIpc {
         &self,
         name: &str,
     ) -> Result<EventServicePortFactory<ipc_threadsafe::Service>> {
+        let _dead_node_cleanup_lock = wait_for_the_dead_node_cleanup_lock(self.node.config())?;
         self.node
             .service_builder(&Self::service_name(name)?)
             .event()
@@ -472,32 +484,54 @@ pub fn publish_slice<H: std::fmt::Debug + ZeroCopySend + Default>(
     Ok(())
 }
 
-/// The file prefix every iceoryx2 node of this module and OS user shares,
-/// distinct from the engine's, so the two domains never share memory.
-fn moq_module_iceoryx2_prefix_for_this_user() -> String {
+/// The file prefix every iceoryx2 node of this module shares under `domain_root`, distinct from
+/// the engine's, so the two domains never share memory.
+///
+/// On Windows iceoryx2 keeps some of its files in one folder of the whole machine, whichever root
+/// it is given, so the prefix names the root, which sits in one user's own folder.
+fn moq_module_iceoryx2_prefix_under(domain_root: &Path) -> String {
     #[cfg(unix)]
-    // SAFETY: `getuid` reads the calling process's real user id and cannot fail.
-    let user_id = unsafe { libc::getuid() };
-    #[cfg(not(unix))]
-    let user_id = 0;
-    format!("tm{user_id}_")
+    {
+        let _ = domain_root;
+        // SAFETY: `getuid` reads the calling process's real user id and cannot fail.
+        format!("tm{}_", unsafe { libc::getuid() })
+    }
+    #[cfg(windows)]
+    {
+        let fingerprint = fnv1a_64_hash_of(domain_root.as_os_str().as_encoded_bytes());
+        format!("tm{:06x}_", fingerprint & 0xff_ffff)
+    }
+}
+
+/// FNV-1a: unlike the standard library's hasher, the same in every process, whichever Rust built it.
+#[cfg(windows)]
+fn fnv1a_64_hash_of(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 fn moq_module_iceoryx2_config(domain_root: &Path) -> Result<Config> {
-    let prefix = moq_module_iceoryx2_prefix_for_this_user();
+    let prefix = moq_module_iceoryx2_prefix_under(domain_root);
     let root_bytes = domain_root.as_os_str().as_encoded_bytes();
     if root_bytes.len() + prefix.len() > ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES {
+        let where_a_shorter_one_is_set = if cfg!(windows) {
+            "; this user's %LOCALAPPDATA% folder needs a shorter path"
+        } else {
+            "; set XDG_RUNTIME_DIR to a shorter directory"
+        };
         return Err(MoqModuleError::Ipc {
             what: format!(
                 "the iceoryx2 domain root {} with prefix {prefix} is past the \
                  {ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES}-byte budget a Unix socket path \
-                 leaves them; set XDG_RUNTIME_DIR to a shorter directory",
+                 leaves them{where_a_shorter_one_is_set}",
                 domain_root.display()
             ),
         });
     }
     let mut config = Config::default();
     config.global.service.cleanup_dead_nodes_on_open = true;
+    config.global.node.cleanup_dead_nodes_on_destruction = !cfg!(windows);
     config.global.set_root_path(
         &iceoryx2::prelude::Path::new(root_bytes).map_err(|refusal| MoqModuleError::Ipc {
             what: format!(
@@ -513,10 +547,59 @@ fn moq_module_iceoryx2_config(domain_root: &Path) -> Result<Config> {
     Ok(config)
 }
 
+/// Held while this process alone may ask about dead nodes of the module's domain.
+#[must_use = "another process may clean up in the domain once this is dropped"]
+struct DeadNodeCleanupLock {
+    #[cfg(windows)]
+    _locked_until_closed: std::fs::File,
+}
+
+/// Wait until this process alone may ask about dead nodes in the domain `config`
+/// names.
+///
+/// On Windows iceoryx2 asks whether a node is alive by taking its file lock for
+/// an instant, and ends a process that is told a dead node is alive because
+/// another process was asking.
+#[cfg(windows)]
+fn wait_for_the_dead_node_cleanup_lock(config: &Config) -> Result<DeadNodeCleanupLock> {
+    let domain_root = String::from_utf8_lossy(config.global.root_path().as_bytes()).into_owned();
+    let lock = || {
+        std::fs::create_dir_all(&domain_root)?;
+        let lock_file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(Path::new(&domain_root).join("moq-dead-node-cleanup.lock"))?;
+        lock_file.lock()?;
+        Ok(DeadNodeCleanupLock {
+            _locked_until_closed: lock_file,
+        })
+    };
+    lock().map_err(|failure: std::io::Error| MoqModuleError::Ipc {
+        what: format!("the iceoryx2 domain rooted at {domain_root} could not be locked: {failure}"),
+    })
+}
+
+/// Asking about a dead node changes nothing outside Windows.
+#[cfg(not(windows))]
+fn wait_for_the_dead_node_cleanup_lock(_config: &Config) -> Result<DeadNodeCleanupLock> {
+    Ok(DeadNodeCleanupLock {})
+}
+
 #[cfg(test)]
 mod layout_regression_tests {
     use super::*;
     use std::mem::{align_of, offset_of, size_of};
+
+    /// Every process under one root must name the same domain, whichever build of the wheel it runs.
+    #[cfg(windows)]
+    #[test]
+    fn the_prefix_of_a_root_is_the_same_in_every_build() {
+        assert_eq!(
+            moq_module_iceoryx2_prefix_under(Path::new(r"C:\Users\a\AppData\Local\Tatolab\moq")),
+            "tmb9ffad_"
+        );
+    }
 
     #[test]
     fn the_header_a_send_node_writes_lays_out_as_its_readers_read_it() {
@@ -543,7 +626,7 @@ mod layout_regression_tests {
 
     #[test]
     fn the_header_a_gateway_writes_lays_out_as_its_readers_read_it() {
-        assert_eq!(size_of::<MoqTrackContentReceivedFromTheGatewayHeader>(), 32);
+        assert_eq!(size_of::<MoqTrackContentReceivedFromTheGatewayHeader>(), 40);
         assert_eq!(align_of::<MoqTrackContentReceivedFromTheGatewayHeader>(), 8);
         assert_eq!(
             offset_of!(MoqTrackContentReceivedFromTheGatewayHeader, sequence_number),
@@ -556,17 +639,24 @@ mod layout_regression_tests {
         assert_eq!(
             offset_of!(
                 MoqTrackContentReceivedFromTheGatewayHeader,
-                object_timestamp_ns
+                groups_opened_or_given_up_so_far
             ),
             16
         );
         assert_eq!(
-            offset_of!(MoqTrackContentReceivedFromTheGatewayHeader, kind),
+            offset_of!(
+                MoqTrackContentReceivedFromTheGatewayHeader,
+                object_timestamp_ns
+            ),
             24
         );
         assert_eq!(
+            offset_of!(MoqTrackContentReceivedFromTheGatewayHeader, kind),
+            32
+        );
+        assert_eq!(
             offset_of!(MoqTrackContentReceivedFromTheGatewayHeader, starts_group),
-            28
+            36
         );
     }
 

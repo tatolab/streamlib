@@ -5,8 +5,12 @@
 
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use vulkanalia::vk::KhrExternalSemaphoreFdExtensionDeviceCommands;
+
+use streamlib_consumer_rhi::opaque_handle::{
+    OPAQUE_HANDLE_SEMAPHORE_EXTENSION, OPAQUE_SEMAPHORE_HANDLE_TYPE,
+    OpaqueHandleKeptBetweenExports, OwnedOpaqueHandle, export_an_opaque_handle_to_a_semaphore,
+    import_an_opaque_handle_into_a_semaphore,
+};
 
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::device::device_loss::with_a_loss_noted;
@@ -22,9 +26,9 @@ use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 ///
 /// Created with `VkSemaphoreTypeCreateInfo` chained into the standard
 /// `VkSemaphoreCreateInfo`. Optionally created with
-/// `VkExportSemaphoreCreateInfo` so [`Self::export_opaque_fd`] can hand a
-/// file descriptor to a subprocess, which imports it via
-/// [`Self::from_imported_opaque_fd`] into its own `VkDevice`. The two
+/// `VkExportSemaphoreCreateInfo` so [`Self::export_opaque_handle`] can hand an
+/// opaque handle to a subprocess, which imports it via
+/// [`Self::from_imported_opaque_handle`] into its own `VkDevice`. The two
 /// processes then signal/wait the same timeline.
 ///
 /// Host-internal. The public exportable-timeline surface is the
@@ -43,6 +47,7 @@ pub struct HostVulkanTimelineSemaphore {
     /// driver has no export mechanism the request is honored without the
     /// export declaration, and the export methods refuse.
     cross_process_export_was_requested: bool,
+    opaque_handle_kept_between_exports: OpaqueHandleKeptBetweenExports,
     /// Whether `VkExportMetalObjectCreateInfoEXT{METAL_SHARED_EVENT}` was
     /// chained at creation, so MoltenVK hands the backing `MTLSharedEvent`
     /// to [`Self::export_metal_shared_event_mach_send_right`].
@@ -50,18 +55,15 @@ pub struct HostVulkanTimelineSemaphore {
     metal_shared_event_export_was_declared: bool,
 }
 
-/// Whether `device` enabled `VK_KHR_external_semaphore_fd`. Declaring an
-/// OPAQUE_FD export without it makes `vkCreateSemaphore` refuse, and
-/// `vkGetSemaphoreFdKHR` is then vulkanalia's panicking stub for a command the
-/// loader never resolved.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-fn device_enables_semaphore_export_by_file_descriptor(device: &vulkanalia::Device) -> bool {
+/// Whether `device` enabled the extension that exports a semaphore as an opaque handle. Declaring the export without the
+/// extension makes `vkCreateSemaphore` refuse, and exporting is then vulkanalia's panicking stub for
+/// a command the loader never resolved.
+fn device_enables_the_opaque_handle_semaphore_extension(device: &vulkanalia::Device) -> bool {
     device
         .extensions()
-        .contains(&vk::KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION.name)
+        .contains(&OPAQUE_HANDLE_SEMAPHORE_EXTENSION.name)
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl HostVulkanTimelineSemaphore {
     /// Create an in-process timeline semaphore (no export).
     ///
@@ -72,16 +74,15 @@ impl HostVulkanTimelineSemaphore {
     /// [`RhiCommandRecorder`](crate::vulkan::rhi::RhiCommandRecorder) `submit_signaling_timeline`
     /// path is the canonical entry point.
     /// Use [`Self::new_exportable`] when the timeline must be shared
-    /// with a subprocess via sync-fd.
+    /// with a subprocess.
     pub fn new(device: &vulkanalia::Device, initial_value: u64) -> Result<Self> {
         Self::create(device, initial_value, false)
     }
 
     /// Create an exportable timeline semaphore.
     ///
-    /// On Linux `vkGetSemaphoreFdKHR` hands a fresh OPAQUE_FD per
-    /// [`Self::export_opaque_fd`] call; ownership transfers to the caller
-    /// (close after use, or pass via SCM_RIGHTS). On macOS the backing
+    /// On Linux and Windows each [`Self::export_opaque_handle`] call answers
+    /// a handle of its own, which the caller owns. On macOS the backing
     /// `MTLSharedEvent` is declared exportable, and
     /// [`Self::export_metal_shared_event_mach_send_right`] mints a Mach send
     /// right to it.
@@ -99,7 +100,7 @@ impl HostVulkanTimelineSemaphore {
             .initial_value(initial_value)
             .build();
         let mut export_info = vk::ExportSemaphoreCreateInfo::builder()
-            .handle_types(vk::ExternalSemaphoreHandleTypeFlags::OPAQUE_FD)
+            .handle_types(OPAQUE_SEMAPHORE_HANDLE_TYPE)
             .build();
         let mut metal_export_info = vk::ExportMetalObjectCreateInfoEXT::builder()
             .export_object_type(vk::ExportMetalObjectTypeFlagsEXT::METAL_SHARED_EVENT)
@@ -114,7 +115,7 @@ impl HostVulkanTimelineSemaphore {
         // builder's pNext takes `&mut` and would borrow `type_info` for the
         // struct's life.
         let info = if cross_process_export_was_requested
-            && device_enables_semaphore_export_by_file_descriptor(device)
+            && device_enables_the_opaque_handle_semaphore_extension(device)
         {
             export_info.next = (&mut type_info as *mut _) as *mut std::ffi::c_void;
             vk::SemaphoreCreateInfo::builder()
@@ -142,94 +143,62 @@ impl HostVulkanTimelineSemaphore {
             device: device.clone(),
             semaphore,
             cross_process_export_was_requested,
+            opaque_handle_kept_between_exports: Default::default(),
             #[cfg(target_os = "macos")]
             metal_shared_event_export_was_declared: metal_shared_event_export_is_declared,
         })
     }
 
-    /// Import a timeline semaphore from an OPAQUE_FD handed in by the
-    /// host. Subprocess side of [`Self::export_opaque_fd`].
-    ///
-    /// `VK_SEMAPHORE_IMPORT_TEMPORARY_BIT` is NOT used: the imported
-    /// semaphore takes permanent payload ownership, matching how DMA-BUF
-    /// memory imports are bound for surface lifetime.
-    ///
-    /// On success the kernel fd ownership transfers to the Vulkan driver;
-    /// the caller MUST NOT close `fd` afterwards. On error the caller
-    /// retains ownership and is responsible for closing it.
-    pub fn from_imported_opaque_fd(
+    /// Import the timeline semaphore another device exported with
+    /// [`Self::export_opaque_handle`], for good.
+    pub fn from_imported_opaque_handle(
         device: &vulkanalia::Device,
-        fd: std::os::unix::io::RawFd,
+        opaque_handle: OwnedOpaqueHandle,
     ) -> Result<Self> {
-        // The semaphore must already exist before import. Create it as a
-        // timeline semaphore with initial value 0; the import then
-        // replaces the payload with the host's timeline state.
-        let mut type_info = vk::SemaphoreTypeCreateInfo::builder()
-            .semaphore_type(vk::SemaphoreType::TIMELINE)
-            .initial_value(0)
-            .build();
-        let info = vk::SemaphoreCreateInfo::builder()
-            .push_next(&mut type_info)
-            .build();
-        let semaphore = unsafe { device.create_semaphore(&info, None) }.map_err(|e| {
-            Error::GpuError(format!(
-                "Failed to create receiving timeline semaphore for import: {e}"
-            ))
-        })?;
-
-        let import_info = vk::ImportSemaphoreFdInfoKHR::builder()
-            .semaphore(semaphore)
-            .flags(vk::SemaphoreImportFlags::empty())
-            .handle_type(vk::ExternalSemaphoreHandleTypeFlags::OPAQUE_FD)
-            .fd(fd)
-            .build();
-
-        let import_result = unsafe { device.import_semaphore_fd_khr(&import_info) };
-        if let Err(e) = import_result {
-            unsafe { device.destroy_semaphore(semaphore, None) };
-            return Err(Error::GpuError(format!(
-                "vkImportSemaphoreFdKHR failed: {e}"
-            )));
+        let receiving_semaphore = Self::create(device, 0, false)?;
+        // SAFETY: a timeline semaphore just made on `device`, in no submission, receives a timeline's
+        // payload.
+        unsafe {
+            import_an_opaque_handle_into_a_semaphore(
+                device,
+                receiving_semaphore.semaphore,
+                opaque_handle,
+            )
         }
-
-        Ok(Self {
-            device: device.clone(),
-            semaphore,
-            cross_process_export_was_requested: false,
-            #[cfg(target_os = "macos")]
-            metal_shared_event_export_was_declared: false,
-        })
+        .map_err(|e| {
+            Error::GpuError(format!("the timeline's opaque handle did not import: {e}"))
+        })?;
+        Ok(receiving_semaphore)
     }
 
-    /// Export the semaphore as a fresh OPAQUE_FD suitable for SCM_RIGHTS
-    /// passing to a subprocess. Each call returns a NEW fd; callers own
-    /// the returned fd and must close it after use (or after the
-    /// subprocess has imported its own copy).
-    pub fn export_opaque_fd(&self) -> Result<std::os::unix::io::RawFd> {
+    /// A new opaque handle to the semaphore, for another process to import.
+    pub fn export_opaque_handle(&self) -> Result<OwnedOpaqueHandle> {
         if !self.cross_process_export_was_requested {
             return Err(Error::GpuError(
-                "HostVulkanTimelineSemaphore::export_opaque_fd: semaphore was not created with `new_exportable`".into(),
+                "HostVulkanTimelineSemaphore::export_opaque_handle: semaphore was not created with `new_exportable`".into(),
             ));
         }
-        if !device_enables_semaphore_export_by_file_descriptor(&self.device) {
-            #[cfg(target_os = "linux")]
-            let refusal = "HostVulkanTimelineSemaphore::export_opaque_fd: the device did not \
-                 enable VK_KHR_external_semaphore_fd, so it has no vkGetSemaphoreFdKHR and its \
-                 timelines cannot cross a process boundary";
+        if !device_enables_the_opaque_handle_semaphore_extension(&self.device) {
+            #[cfg(not(target_os = "macos"))]
+            let where_to_go_instead = "its timelines cannot cross a process boundary";
             #[cfg(target_os = "macos")]
-            let refusal = "HostVulkanTimelineSemaphore::export_opaque_fd: the device did not \
-                 enable VK_KHR_external_semaphore_fd, so it has no vkGetSemaphoreFdKHR — the \
-                 Apple cross-process timeline is a Metal shared event \
+            let where_to_go_instead = "the Apple cross-process timeline is a Metal shared event \
                  (export_metal_shared_event_mach_send_right)";
-            return Err(Error::GpuError(refusal.into()));
+            return Err(Error::GpuError(format!(
+                "HostVulkanTimelineSemaphore::export_opaque_handle: the device did not enable {}, \
+                 so {where_to_go_instead}",
+                OPAQUE_HANDLE_SEMAPHORE_EXTENSION.name
+            )));
         }
-        let info = vk::SemaphoreGetFdInfoKHR::builder()
-            .semaphore(self.semaphore)
-            .handle_type(vk::ExternalSemaphoreHandleTypeFlags::OPAQUE_FD)
-            .build();
-        let fd = unsafe { self.device.get_semaphore_fd_khr(&info) }
-            .map_err(|e| Error::GpuError(format!("vkGetSemaphoreFdKHR failed: {e}")))?;
-        Ok(fd)
+        // SAFETY: this device made the semaphore exportable, with the extension enabled.
+        unsafe {
+            export_an_opaque_handle_to_a_semaphore(
+                &self.device,
+                self.semaphore,
+                &self.opaque_handle_kept_between_exports,
+            )
+        }
+        .map_err(|e| Error::GpuError(format!("the timeline did not export an opaque handle: {e}")))
     }
 
     /// Block until the timeline counter has reached or surpassed `value`.
@@ -302,7 +271,7 @@ impl HostVulkanTimelineSemaphore {
     }
 
     /// A Mach send right to the `MTLSharedEvent` MoltenVK backs this timeline
-    /// with — the macOS peer of [`Self::export_opaque_fd`]. The Vulkan value
+    /// with — the macOS peer of [`Self::export_opaque_handle`]. The Vulkan value
     /// is the event's `signaledValue`, one to one. Errors when the export was
     /// not declared at creation (no [`Self::new_exportable`], or no
     /// `VK_EXT_metal_objects`) or MoltenVK hands back no event; the caller
@@ -350,19 +319,15 @@ impl HostVulkanTimelineSemaphore {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl Drop for HostVulkanTimelineSemaphore {
     fn drop(&mut self) {
         unsafe { self.device.destroy_semaphore(self.semaphore, None) };
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 unsafe impl Send for HostVulkanTimelineSemaphore {}
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 unsafe impl Sync for HostVulkanTimelineSemaphore {}
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl crate::vulkan::rhi::VulkanTimelineSemaphoreLike for HostVulkanTimelineSemaphore {
     fn wait(&self, value: u64, timeout_ns: u64) -> streamlib_consumer_rhi::Result<()> {
         HostVulkanTimelineSemaphore::wait(self, value, timeout_ns)
@@ -391,7 +356,6 @@ mod tests {
     /// a timed-out wait into `Ok`. Mental-revert: with the `SuccessCode::
     /// TIMEOUT` mapping removed from [`HostVulkanTimelineSemaphore::wait`],
     /// this test fails at the `expect_err`.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[cfg_attr(
         not(feature = "hardware-tests"),
         ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -416,7 +380,6 @@ mod tests {
         );
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[cfg_attr(
         not(feature = "hardware-tests"),
         ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -444,7 +407,7 @@ mod tests {
     /// answering as if the value was reached: a reader waiting on a picture's
     /// completion would otherwise read it undrawn. Skipped, naming the
     /// capability, where the device says it exports no timeline semaphore.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     #[cfg_attr(
         not(feature = "hardware-tests"),
         ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -469,9 +432,9 @@ mod tests {
         let produced = HostVulkanTimelineSemaphore::new_exportable(device.device(), 0)
             .expect("an exportable timeline");
         let imported =
-            streamlib_consumer_rhi::ConsumerVulkanTimelineSemaphore::from_imported_opaque_fd(
+            streamlib_consumer_rhi::ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle(
                 &consumer_device,
-                produced.export_opaque_fd().expect("the timeline's fd"),
+                produced.export_opaque_handle().expect("the timeline's fd"),
             )
             .expect("the timeline imports onto the consumer");
 
@@ -490,19 +453,19 @@ mod tests {
 
     /// The device's `supports_semaphore_export` is the gate every engine
     /// minter of a cross-process timeline asks first, so it must be exact:
-    /// where it says yes, an exportable timeline creates and exports a valid
-    /// kernel fd; where it says no (lavapipe), the driver refuses or the
-    /// export refuses by name — never an fd, and never vulkanalia's
-    /// panicking stub for an unloaded `vkGetSemaphoreFdKHR`. Cross-process
+    /// where it says yes, an exportable timeline creates and exports an opaque
+    /// handle; where it says no (lavapipe), the driver refuses or the
+    /// export refuses by name — never a handle, and never vulkanalia's
+    /// panicking stub for an unloaded command. Cross-process
     /// import is exercised by the surface-adapter integration tests in
     /// `streamlib-adapter-vulkan`.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     #[cfg_attr(
         not(feature = "hardware-tests"),
         ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
     )]
     #[test]
-    fn a_timeline_exports_as_an_opaque_fd_exactly_where_the_device_says_it_can() {
+    fn a_timeline_exports_as_an_opaque_handle_exactly_where_the_device_says_it_can() {
         let device = HostVulkanDevice::new().expect("the rig must produce a Vulkan device");
         let device_name = device.name();
         let exportable = HostVulkanTimelineSemaphore::new_exportable(device.device(), 0);
@@ -512,15 +475,15 @@ mod tests {
                     "{device_name} says it exports a timeline but refused one: {creation_failure}"
                 )
             });
-            let fd = semaphore
-                .export_opaque_fd()
-                .expect("a device that exports a timeline exports its fd");
-            assert!(fd >= 0, "exported sync fd should be a valid kernel fd");
-            unsafe { libc::close(fd) };
+            for export in 1..=2 {
+                semaphore.export_opaque_handle().unwrap_or_else(|refusal| {
+                    panic!("export {export} of one timeline on {device_name}: {refusal}")
+                });
+            }
         } else if let Ok(semaphore) = exportable {
             assert!(
-                semaphore.export_opaque_fd().is_err(),
-                "{device_name} says it exports no timeline, yet handed one out as an fd"
+                semaphore.export_opaque_handle().is_err(),
+                "{device_name} says it exports no timeline, yet handed one out"
             );
         }
     }
@@ -529,7 +492,7 @@ mod tests {
     /// the guard this reaches `vkGetSemaphoreFdKHR`, which the loader never
     /// resolved — vulkanalia's unloaded-command stub panics, and a panic in this
     /// position aborts the whole test binary rather than failing one case.
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
     #[cfg_attr(
         not(feature = "hardware-tests"),
         ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -541,7 +504,7 @@ mod tests {
             .expect("a timeline semaphore must still be creatable without fd export");
 
         let refusal = semaphore
-            .export_opaque_fd()
+            .export_opaque_handle()
             .expect_err("a platform without vkGetSemaphoreFdKHR must refuse the export");
         assert!(
             refusal

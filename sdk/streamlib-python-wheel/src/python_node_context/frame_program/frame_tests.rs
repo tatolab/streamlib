@@ -28,7 +28,7 @@ fn a_refused_write_leaves_the_frame_whole_and_a_value_of_another_size_is_refused
 with program.frame() as frame:
     wrong_size = raised(lambda: frame.set(tint, bytes([5] * 32)))
     assert isinstance(wrong_size, ValueError) and "is 16 bytes, not 32" in str(wrong_size), str(wrong_size)
-    wrong_kind = raised(lambda: frame.set(counts, bytes([5] * 28)))
+    wrong_kind = raised(lambda: frame.set(counts, bytes([5] * 36)))
     assert "set it with `set_draw_counts`" in str(wrong_kind), str(wrong_kind)
     past_the_candidates = raised(lambda: frame.choose(source, 2))
     assert isinstance(past_the_candidates, ValueError), repr(past_the_candidates)

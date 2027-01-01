@@ -2,29 +2,32 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """An Instances node adds many copies of one shape to the scene on the scene wire: the shape once,
-marked to be drawn as copies, and the copies' places, sizes and colors beside it, one value per
+marked to be drawn as copies, and the copies' places, sizes, colors and labels beside it, one value per
 copy or one for all, the count following the positions unless it is set."""
 
 from __future__ import annotations
 
+import random
 from pathlib import Path
-from typing import Any, cast
+from types import SimpleNamespace
+from typing import Any, Literal, cast
 
 import numpy
 import pytest
 
 from tatolab.scene.instances import Instances, copies_numbers, scene_with_the_copies, values_of
 from tatolab.scene.scene_state import NUMBERS_PER_COPY, AddedObject, ObjectCopies, SceneState
-from tatolab.sdk import Asset, Tensor
+from tatolab.scene.spawned_copies import NANOSECONDS_PER_SECOND
+from tatolab.sdk import Asset, Message, Tensor
 from test_model_node import SHARD, ArrivingScenes, NamedProjectContext
 from test_scene_node import RecordingOutputPin, ValueInput
 
 SHARD_ASSET = Asset("5d0c2b1a-3e4f-4a6b-8c7d-9e0f1a2b3c4d")
 
 
-def a_tensor(values: "list[Any]") -> Tensor:
+def a_tensor(values: "list[Any]", stamped_ns: int = 0) -> Tensor:
     # A numpy array speaks DLPack, as a CPU attribute does.
-    return Tensor({"values": cast(Any, numpy.array(values, dtype=numpy.float32))}, 0)
+    return Tensor({"values": cast(Any, numpy.array(values, dtype=numpy.float32))}, stamped_ns)
 
 
 def numbers_of(copies: ObjectCopies) -> "numpy.ndarray":
@@ -32,17 +35,35 @@ def numbers_of(copies: ObjectCopies) -> "numpy.ndarray":
 
 
 class ArrivingValues:
-    """A per-copy input: each read takes the next Tensor to arrive, or nothing once none is left."""
+    """A per-copy input: each read takes the next value to arrive, or nothing once none is left."""
 
-    def __init__(self, *tensors: "Tensor | None") -> None:
-        self.tensors = list(tensors)
+    def __init__(self, *values: "Tensor | list[str] | None") -> None:
+        self.values = list(values)
 
-    def read(self) -> "Tensor | None":
-        return self.tensors.pop(0) if self.tensors else None
+    def read(self) -> "Tensor | list[str] | None":
+        return self.values.pop(0) if self.values else None
+
+
+class ArrivingTriggers:
+    """The `spawn` input: `waiting` triggers, stamped `stamped_ns`, are read one at a time."""
+
+    def __init__(self, waiting: int = 0) -> None:
+        self.waiting = waiting
+        self.stamped_ns = 0
+
+    def read_message(self) -> "Message[Literal[True]] | None":
+        if not self.waiting:
+            return None
+        self.waiting -= 1
+        return Message(
+            payload=True, timestamp_ns=self.stamped_ns, starts_group=True, lost_since_last_read=0, inbound_link="every"
+        )
 
 
 def an_instances_node(
-    tmp_path: Path, positions: ArrivingValues, sizes: "ArrivingValues | None" = None, count: "int | None" = None
+    tmp_path: Path, positions: ArrivingValues, sizes: "ArrivingValues | None" = None, count: "int | None" = None,
+    spawn: "ArrivingTriggers | None" = None, lifetime: "float | None" = None,
+    labels: "ArrivingValues | None" = None,
 ) -> "tuple[Any, NamedProjectContext, RecordingOutputPin, ValueInput]":
     shard = tmp_path / "shard.usda"
     shard.write_text(SHARD)
@@ -54,8 +75,12 @@ def an_instances_node(
         positions=positions,
         sizes=sizes or ArrivingValues(),
         colors=ArrivingValues(),
+        labels=labels or ArrivingValues(),
+        label_size=ValueInput(0.5),
         count=counted,
-        visible=ValueInput(True),
+        spawn=spawn or ArrivingTriggers(),
+        lifetime=ValueInput(lifetime),
+        material=ValueInput(None), visible=ValueInput(True),
         stage=stage,
     )
     return each_look, ctx, stage, counted
@@ -94,7 +119,7 @@ def test_a_tensor_of_one_value_reads_as_one_value_for_all_and_one_of_the_wrong_w
 
 
 def test_the_shape_is_added_to_be_drawn_as_copies_their_count_following_the_positions(tmp_path: Path):
-    positions = ArrivingValues(a_tensor([[0, 0, 0], [1, 0, 0], [2, 0, 0]]), None, a_tensor([[5, 5, 5]]))
+    positions = ArrivingValues(a_tensor([[0, 0, 0], [1, 0, 0], [2, 0, 0]]), None, None, a_tensor([[5, 5, 5]]))
     each_look, ctx, stage, _ = an_instances_node(tmp_path, positions)
 
     each_look(ctx)
@@ -102,7 +127,7 @@ def test_the_shape_is_added_to_be_drawn_as_copies_their_count_following_the_posi
     each_look(ctx)
 
     first = stage.writes[0]
-    assert first.added == (AddedObject("Dots", str(tmp_path / "shard.usda"), None, True, None, instanced=True),)
+    assert first.added == (AddedObject("Dots", str(tmp_path / "shard.usda"), None, True, None, instanced=True, node="the-uuid-of-Dots"),)
     (copies,) = first.copies
     assert copies.name == "Dots" and copies.count == 3
     assert numbers_of(copies)[:, 0].tolist() == [0, 1, 2]
@@ -128,7 +153,7 @@ def test_a_count_set_draws_that_many_copies_whatever_the_positions_hold(tmp_path
 
 
 def test_values_it_cannot_read_are_said_and_leave_the_values_before(tmp_path: Path):
-    positions = ArrivingValues(a_tensor([[0, 0, 0], [1, 1, 1]]), a_tensor([[1, 2]]))
+    positions = ArrivingValues(a_tensor([[0, 0, 0], [1, 1, 1]]), None, a_tensor([[1, 2]]))
     each_look, ctx, stage, _ = an_instances_node(tmp_path, positions)
 
     each_look(ctx)
@@ -155,3 +180,131 @@ def test_the_copies_travel_on_the_wire_and_two_scenes_differing_in_them_alone_ar
     assert SceneState.from_bytes(b'{"source": "/scenes/set.usda"}').copies == ()
     with pytest.raises(ValueError, match="not a whole number of copies"):
         ObjectCopies("Dots", b"\0" * 8)
+
+
+def look_at(each_look: Any, ctx: NamedProjectContext, seconds: float) -> None:
+    ctx.time = round(seconds * 1_000_000_000)
+    each_look(ctx)
+
+
+def test_spawned_on_a_steady_trigger_the_count_alive_settles_at_the_rate_times_the_lifetime(tmp_path: Path):
+    triggers = ArrivingTriggers()
+    each_look, ctx, stage, _ = an_instances_node(tmp_path, ArrivingValues(), spawn=triggers, lifetime=1.5)
+    alive = []
+    for frame in range(60 * 5):
+        # Ten a second, on every sixth look of sixty a second.
+        triggers.waiting = 1 if frame % 6 == 0 else 0
+        look_at(each_look, ctx, frame / 60)
+        alive.append(stage.writes[-1].copies[0].count)
+
+    assert alive[0] == 1 and alive[30] == 6, "each trigger adds one"
+    assert set(alive[90:]) == {15}, "10 a second, each for 1.5 seconds"
+    assert ctx.contents_reports[-1][0]["properties"] == {"count": 15, "last_spawned_at_seconds": 4.9}
+
+
+def test_a_spawned_copy_keeps_the_values_it_was_added_with_and_the_oldest_leaves_first(tmp_path: Path):
+    triggers = ArrivingTriggers(1)
+    positions = ArrivingValues(
+        a_tensor([[1, 0, 0]]), None, a_tensor([[2, 0, 0], [3, 0, 0]]), None, a_tensor([[9, 9, 9]])
+    )
+    each_look, ctx, stage, most = an_instances_node(tmp_path, positions, spawn=triggers, lifetime=10.0)
+
+    look_at(each_look, ctx, 0)
+    triggers.waiting = 1
+    look_at(each_look, ctx, 1)
+    look_at(each_look, ctx, 2)
+    after_two = stage.writes[-1].copies[0]
+    assert numbers_of(after_two)[:, 0].tolist() == [1, 2, 3], "a copy for each row, none moved by later positions"
+    assert after_two.left == 0
+
+    look_at(each_look, ctx, 10)
+    after_the_first_left = stage.writes[-1].copies[0]
+    assert numbers_of(after_the_first_left)[:, 0].tolist() == [2, 3] and after_the_first_left.left == 1
+
+    most.value = 1
+    look_at(each_look, ctx, 10.5)
+    assert numbers_of(stage.writes[-1].copies[0])[:, 0].tolist() == [3], "`count` is the most alive at once"
+    look_at(each_look, ctx, 11)
+    assert stage.writes[-1].copies[0].count == 0
+    assert SceneState.from_bytes(stage.writes[-1].to_bytes()).copies[0].left == 3
+
+
+def test_each_copy_takes_its_own_label_or_the_one_for_all_and_keeps_it_until_others_arrive(tmp_path: Path):
+    positions = ArrivingValues(a_tensor([[1, 0, 0], [2, 0, 0], [3, 0, 0]]))
+    labels = ArrivingValues(["car 0.97", ""], None, ["dot"], [])
+    each_look, ctx, stage, _ = an_instances_node(tmp_path, positions, labels=labels)
+    for second in range(4):
+        look_at(each_look, ctx, second)
+
+    assert [written.copies[0].labels for written in stage.writes] == [
+        ("car 0.97", ""), ("car 0.97", ""), ("dot", "dot", "dot"), ()
+    ]
+    assert stage.writes[0].copies[0].label_size == 0.5
+
+
+def test_a_spawned_copy_keeps_the_label_it_was_added_with(tmp_path: Path):
+    triggers = ArrivingTriggers(1)
+    positions = ArrivingValues(a_tensor([[1, 0, 0], [2, 0, 0]]), None, a_tensor([[3, 0, 0]]))
+    labels = ArrivingValues(["first"], ["second"])
+    each_look, ctx, stage, most = an_instances_node(tmp_path, positions, spawn=triggers, labels=labels)
+    look_at(each_look, ctx, 0)
+    assert stage.writes[-1].copies[0].labels == ("first", "first")
+
+    triggers.waiting, most.value = 1, 2
+    look_at(each_look, ctx, 1)
+    copies = stage.writes[-1].copies[0]
+    assert copies.labels == ("first", "second") and numbers_of(copies)[:, 0].tolist() == [2, 3]
+
+
+TICKS_A_SECOND = 30
+
+
+def the_tick(index: int) -> int:
+    return round(index * NANOSECONDS_PER_SECOND / TICKS_A_SECOND)
+
+
+def test_copies_spawn_evenly_whatever_order_the_nodes_run_in_within_a_tick(tmp_path: Path):
+    order = random.Random(1003)
+    positions, triggers = ArrivingValues(), ArrivingTriggers()
+    each_look, ctx, stage, _ = an_instances_node(tmp_path, positions, spawn=triggers, lifetime=1.0)
+    late: "list[Tensor | list[str] | None]" = []
+    fired_late = False
+    alive = []
+    for tick in range(300):
+        now_ns = the_tick(tick)
+        # A point that moves one along each tick, stamped a little after the tick's own time.
+        moved = a_tensor([[tick, 0, 0]], now_ns + order.randrange(3_000_000))
+        fires = tick % 3 == 0
+        runs_before_the_point, runs_before_the_trigger = order.random() < 0.4, order.random() < 0.4
+        positions.values = late if runs_before_the_point else [*late, moved]
+        late = [moved] if runs_before_the_point else []
+        triggers.waiting = int(fired_late) + int(fires and not runs_before_the_trigger)
+        triggers.stamped_ns = the_tick(tick - 1) if fired_late else now_ns
+        fired_late = fires and runs_before_the_trigger
+        ctx.tick = SimpleNamespace(time_ns=now_ns, dt_ns=the_tick(1), ticks_skipped=0)
+        each_look(ctx)
+        alive.append(numbers_of(stage.writes[-1].copies[0])[:, 0].tolist())
+
+    for tick, places in enumerate(alive):
+        assert all(place % 3 == 0 for place in places), "each copy stands where the point was on its trigger's tick"
+        assert places == list(range(int(places[0]), int(places[0]) + 3 * len(places), 3)) if places else tick < 3
+        assert tick < 40 or len(places) in (9, 10), "a trigger is taken up at most one tick late"
+
+
+def test_a_trigger_stamped_by_another_clock_spawns_now_at_the_newest_place(tmp_path: Path):
+    triggers = ArrivingTriggers(1)
+    triggers.stamped_ns = 5
+    each_look, ctx, stage, _ = an_instances_node(
+        tmp_path, ArrivingValues(a_tensor([[1, 0, 0]], 1), a_tensor([[2, 0, 0]], 2)), spawn=triggers, lifetime=1.0
+    )
+    ctx.tick = SimpleNamespace(time_ns=the_tick(900), dt_ns=the_tick(1), ticks_skipped=0)
+    each_look(ctx)
+
+    assert numbers_of(stage.writes[-1].copies[0])[:, 0].tolist() == [2]
+    assert ctx.contents_reports[-1][0]["properties"]["last_spawned_at_seconds"] == 30
+
+
+def test_with_a_lifetime_set_no_copy_is_drawn_before_the_first_trigger(tmp_path: Path):
+    each_look, ctx, stage, _ = an_instances_node(tmp_path, ArrivingValues(a_tensor([[1, 0, 0]])), lifetime=1.0)
+    look_at(each_look, ctx, 0)
+    assert stage.writes[0].copies[0].count == 0

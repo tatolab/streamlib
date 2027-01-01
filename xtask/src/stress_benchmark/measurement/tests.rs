@@ -8,14 +8,13 @@ const MS: u64 = 1_000_000;
 
 fn frame(node: &str, host_ms: u64, period_ms: f64, gpu_ms: f64) -> FrameRecord {
     FrameRecord {
-        node_run_id: node.to_owned(),
+        node_path: node.to_owned(),
         host_ns: host_ms * MS,
         frame_period_ms: Some(period_ms),
         whole_frame_ms: Some(period_ms - 1.0),
         cpu_ms_through_the_submit: Some(2.0),
         cpu_wait_ms: Some(gpu_ms + 0.5),
         blocked_in_its_submission_ms: Some(gpu_ms + 0.5),
-        submit_to_answer_ms: Some(gpu_ms + 0.5),
         frames_in_flight: None,
         frame_program_tick: None,
         gpu_ms: Some(gpu_ms),
@@ -268,39 +267,39 @@ fn each_frame_s_line_has_a_column_for_every_heading() {
     );
 }
 
-/// Two Scene Renders keep their places from run to run, though each run gives their nodes new
-/// run ids.
+/// Two Scene Renders keep their places from run to run, whichever draws first.
 ///
-/// Mental-revert: keyed by run id, the renders of two runs sort by random ids and a baseline's
-/// first Scene Render is compared with either of the next run's.
+/// Mental-revert: placed by the first frame, a window opening between the two's frames numbers
+/// either first, and a baseline's first Scene Render is compared with either of the next run's.
 #[test]
-fn scene_renders_are_placed_by_the_order_they_first_drew_never_by_run_id() {
-    let mut records = vec![frame("Pzzz", 5, 16.0, 6.0), frame("Paaa", 7, 16.0, 9.0)];
-    for index in 1..10u64 {
-        records.push(frame("Pzzz", 5 + index * 16, 16.0, 6.0));
-        records.push(frame("Paaa", 7 + index * 16, 16.0, 9.0));
+fn scene_renders_are_placed_by_name_whichever_draws_first_in_the_window() {
+    let mut records = Vec::new();
+    for index in 0..20u64 {
+        records.push(frame("left", 1 + index * 16, 16.0, 6.0));
+        records.push(frame("right", 5 + index * 16, 16.0, 9.0));
     }
-    let measured = StressProjectMeasurement::of(
-        "a stress",
-        None,
-        &records,
-        &[],
-        &window(0, 170),
-        2,
-        StressPacing::Paced,
-    )
-    .unwrap();
-    let placed: Vec<(usize, f64)> = measured
-        .scene_renders
-        .iter()
-        .map(|render| (render.scene_render, render.gpu_time.median_ms))
-        .collect();
-    assert_eq!(placed, [(1, 6.0), (2, 9.0)]);
-    let written = serde_json::to_string(&measured).unwrap();
-    assert!(
-        !written.contains("Pzzz") && !written.contains("node_run_id"),
-        "{written}"
-    );
+    for window_start_ms in [97, 101] {
+        let measured = StressProjectMeasurement::of(
+            "a stress",
+            None,
+            &records,
+            &[],
+            &window(window_start_ms, 300),
+            2,
+            StressPacing::Paced,
+        )
+        .unwrap();
+        let placed: Vec<(usize, f64)> = measured
+            .scene_renders
+            .iter()
+            .map(|render| (render.scene_render, render.gpu_time.median_ms))
+            .collect();
+        assert_eq!(
+            placed,
+            [(1, 6.0), (2, 9.0)],
+            "a window from {window_start_ms} ms"
+        );
+    }
 }
 
 #[test]
@@ -379,42 +378,6 @@ fn the_frame_program_s_rises_are_counted_over_the_frames_naming_an_epoch() {
     assert_eq!(measured.scene_renders[0].frame_program, None);
 }
 
-/// The place of each Scene Render is the order it first drew in over the whole run, whatever
-/// window the warm-up leaves.
-///
-/// Mental-revert: placed by the window's frames alone, a window opening between B's and A's
-/// frames numbers B first, though A drew first.
-#[test]
-fn scene_renders_are_placed_by_their_first_frame_of_the_run_not_of_the_window() {
-    let mut records = Vec::new();
-    for index in 0..20u64 {
-        records.push(frame("Pbbb", 1 + index * 16, 16.0, 6.0));
-        records.push(frame("Paaa", 5 + index * 16, 16.0, 9.0));
-    }
-    for window_start_ms in [97, 101] {
-        let measured = StressProjectMeasurement::of(
-            "a stress",
-            None,
-            &records,
-            &[],
-            &window(window_start_ms, 300),
-            2,
-            StressPacing::Paced,
-        )
-        .unwrap();
-        let placed: Vec<(usize, f64)> = measured
-            .scene_renders
-            .iter()
-            .map(|render| (render.scene_render, render.gpu_time.median_ms))
-            .collect();
-        assert_eq!(
-            placed,
-            [(1, 6.0), (2, 9.0)],
-            "a window from {window_start_ms} ms"
-        );
-    }
-}
-
 /// Mental-revert: gaps counted past a fixed 24 ms call every frame of an unpaced run slower
 /// than that a gap.
 #[test]
@@ -445,21 +408,20 @@ fn an_unpaced_run_counts_no_gaps_and_a_paced_run_counts_them_past_its_pacing_s_t
 /// counted, the last frame's own 3 ms are taken for a wait.
 #[test]
 fn the_cpu_off_the_wait_is_each_frame_s_whole_frame_less_what_its_submission_blocked() {
-    // Whole frame, what its submission blocked, submit to answer, every wait counted.
+    // Whole frame, what its submission blocked, every wait counted.
     let records: Vec<FrameRecord> = [
         // Its submission waited 6 ms, and 3 ms were waited elsewhere.
-        (10.0, 6.0, 6.0, 9.0),
-        (12.0, 2.0, 2.0, 5.0),
-        // Answered without waiting, so the 3 ms are the CPU's own, beside 5 ms waited elsewhere.
-        (11.0, 0.0, 3.0, 5.0),
+        (10.0, 6.0, 9.0),
+        (12.0, 2.0, 5.0),
+        // Its submission did not wait, and 5 ms were waited elsewhere.
+        (11.0, 0.0, 5.0),
     ]
     .iter()
     .enumerate()
     .map(
-        |(index, (whole_frame_ms, blocked_ms, submit_to_answer_ms, cpu_wait_ms))| FrameRecord {
+        |(index, (whole_frame_ms, blocked_ms, cpu_wait_ms))| FrameRecord {
             whole_frame_ms: Some(*whole_frame_ms),
             blocked_in_its_submission_ms: Some(*blocked_ms),
-            submit_to_answer_ms: Some(*submit_to_answer_ms),
             cpu_wait_ms: Some(*cpu_wait_ms),
             ..frame("A", 10 + index as u64 * 16, 16.0, 6.0)
         },
@@ -500,24 +462,6 @@ fn measured_as_recorded(
     )?
     .scene_renders
     .remove(0))
-}
-
-/// A version whose records time each frame's submission and not every wait on the GPU is refused
-/// as too old, by what its records lack.
-///
-/// Mental-revert: it is refused for a CPU wait of no values, as though it drew nothing, or its
-/// submission's wait is read as every wait.
-#[test]
-fn a_version_whose_records_do_not_count_every_wait_is_refused_as_too_old() {
-    let refused = measured_as_recorded(|frame| FrameRecord {
-        cpu_wait_ms: None,
-        blocked_in_its_submission_ms: None,
-        ..frame
-    })
-    .unwrap_err()
-    .to_string();
-    assert!(refused.contains("too old"), "{refused}");
-    assert!(refused.contains("host_waits_on_gpu_work_ms"), "{refused}");
 }
 
 /// A version whose records do not time a submission's own wait is measured without its CPU time

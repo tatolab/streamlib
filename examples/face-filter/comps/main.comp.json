@@ -68,8 +68,38 @@
         "port": "stage"
       },
       "target": {
+        "node": "9d4e6b82-51fa-4c37-b0a9-3f8e1d7c5a26",
+        "port": "scene"
+      }
+    },
+    {
+      "source": {
+        "node": "9d4e6b82-51fa-4c37-b0a9-3f8e1d7c5a26",
+        "port": "stage"
+      },
+      "target": {
         "node": "e7413f5c-d7c0-431b-90a4-8fa7da1cb2bc",
         "port": "scene"
+      }
+    },
+    {
+      "source": {
+        "node": "0f9d7c2e-996d-44dc-9d37-962d01d89536",
+        "port": "stage"
+      },
+      "target": {
+        "node": "c3a7d1f4-2b6e-4d95-8f10-7e4b9c2a6d58",
+        "port": "scene"
+      }
+    },
+    {
+      "source": {
+        "node": "c3a7d1f4-2b6e-4d95-8f10-7e4b9c2a6d58",
+        "port": "material"
+      },
+      "target": {
+        "node": "9d4e6b82-51fa-4c37-b0a9-3f8e1d7c5a26",
+        "port": "material"
       }
     },
     {
@@ -98,8 +128,8 @@
         "port": "result"
       },
       "target": {
-        "node": "0f9d7c2e-996d-44dc-9d37-962d01d89536",
-        "port": "prim_inputs.0.value"
+        "node": "c3a7d1f4-2b6e-4d95-8f10-7e4b9c2a6d58",
+        "port": "inputs.0.number"
       }
     }
   ],
@@ -537,8 +567,6 @@
     {
       "id": "0f9d7c2e-996d-44dc-9d37-962d01d89536",
       "input_values": {
-        "prim_inputs.0.attribute": "inputs:opacity",
-        "prim_inputs.0.prim": "/World/Looks/Lens/Surface",
         "scene": {
           "asset": "1af6c1d1-4902-407c-9855-cc9c74fb3ab5"
         }
@@ -547,8 +575,8 @@
       "studio": {
         "contract": 1,
         "position": [
-          750,
-          0
+          625,
+          150
         ]
       },
       "type": "tatolab.scene:Scene"
@@ -562,7 +590,38 @@
       "studio": {
         "contract": 1,
         "position": [
-          900,
+          875,
+          150
+        ]
+      },
+      "type": "tatolab.scene.model:Model"
+    },
+    {
+      "id": "c3a7d1f4-2b6e-4d95-8f10-7e4b9c2a6d58",
+      "input_values": {
+        "inputs.0.input": "opacity",
+        "taken_from": "/World/Face/Glasses/Lenses"
+      },
+      "name": "lens",
+      "studio": {
+        "contract": 1,
+        "position": [
+          875,
+          -100
+        ]
+      },
+      "type": "tatolab.scene.material:Material"
+    },
+    {
+      "id": "9d4e6b82-51fa-4c37-b0a9-3f8e1d7c5a26",
+      "input_values": {
+        "part": "/World/Face/Glasses/Lenses"
+      },
+      "name": "lenses",
+      "studio": {
+        "contract": 1,
+        "position": [
+          1125,
           150
         ]
       },
@@ -579,7 +638,7 @@
       "studio": {
         "contract": 1,
         "position": [
-          1000,
+          1375,
           150
         ]
       },
@@ -591,7 +650,7 @@
       "studio": {
         "contract": 1,
         "position": [
-          1250,
+          1625,
           150
         ]
       },

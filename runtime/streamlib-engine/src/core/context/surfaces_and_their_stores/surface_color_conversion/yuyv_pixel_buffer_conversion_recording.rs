@@ -21,7 +21,6 @@ impl SurfaceColorConversionSession {
     /// kept the first time a conversion names it. A source this session
     /// already reads as YCbCr, or a pooled frame, never asks the surface
     /// store.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn converts_into_a_yuyv_pixel_buffer(
         &mut self,
         gpu: &GpuContext,
@@ -59,7 +58,6 @@ impl SurfaceColorConversionSession {
     /// `ycbcr_side_color`'s matrix and range, and return once the buffer's
     /// CPU readers see it — with the source's registration, whose layout the
     /// conversion settled.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn convert_an_rgba_texture_into_a_yuyv_pixel_buffer(
         &mut self,
         gpu: &GpuContext,

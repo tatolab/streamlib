@@ -45,7 +45,7 @@
 fn main() {}
 
 #[cfg(target_os = "linux")]
-use std::os::fd::{AsRawFd, FromRawFd, RawFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 #[cfg(target_os = "linux")]
 use std::os::unix::net::UnixStream;
 #[cfg(target_os = "linux")]
@@ -167,8 +167,9 @@ fn run() -> ExitCode {
             ),
         );
     }
-    let consume_done_fd = fds[fds.len() - 1];
-    let produce_done_fd = fds[fds.len() - 2];
+    // SAFETY: the fds the request just delivered; nothing else holds them.
+    let [produce_done_fd, consume_done_fd] = [fds[fds.len() - 2], fds[fds.len() - 1]]
+        .map(|delivered_fd| unsafe { OwnedFd::from_raw_fd(delivered_fd) });
     let dma_buf_fds: Vec<RawFd> = fds[..fds.len() - 2].to_vec();
 
     // Build our own VkDevice. The parent has no GPU work in flight when
@@ -201,29 +202,30 @@ fn run() -> ExitCode {
         Err(e) => return die(Some(&socket), format!("import_render_target_dma_buf: {e}")),
     };
 
-    // Import both timeline semaphores. Vulkan takes ownership of each
-    // fd on success; we close every other fd ourselves.
-    let produce_done =
-        match ConsumerVulkanTimelineSemaphore::from_imported_opaque_fd(&device, produce_done_fd) {
-            Ok(t) => t,
-            Err(e) => {
-                for f in &dma_buf_fds {
-                    unsafe { libc::close(*f) };
-                }
-                unsafe { libc::close(consume_done_fd) };
-                return die(Some(&socket), format!("import produce_done_fd: {e}"));
+    let produce_done = match ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle(
+        &device,
+        produce_done_fd,
+    ) {
+        Ok(t) => t,
+        Err(e) => {
+            for f in &dma_buf_fds {
+                unsafe { libc::close(*f) };
             }
-        };
-    let consume_done =
-        match ConsumerVulkanTimelineSemaphore::from_imported_opaque_fd(&device, consume_done_fd) {
-            Ok(t) => t,
-            Err(e) => {
-                for f in &dma_buf_fds {
-                    unsafe { libc::close(*f) };
-                }
-                return die(Some(&socket), format!("import consume_done_fd: {e}"));
+            return die(Some(&socket), format!("import produce_done_fd: {e}"));
+        }
+    };
+    let consume_done = match ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle(
+        &device,
+        consume_done_fd,
+    ) {
+        Ok(t) => t,
+        Err(e) => {
+            for f in &dma_buf_fds {
+                unsafe { libc::close(*f) };
             }
-        };
+            return die(Some(&socket), format!("import consume_done_fd: {e}"));
+        }
+    };
 
     // dma_buf_fds were dup'd by the kernel during SCM_RIGHTS; the
     // VkImage import does NOT take ownership in our import path (the

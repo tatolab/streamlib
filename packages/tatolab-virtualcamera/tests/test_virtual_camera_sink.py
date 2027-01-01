@@ -10,7 +10,9 @@ integration suite's `tests/project-on-runtime/test_virtual_camera_sink.py`.
 import ctypes
 import errno
 import importlib.metadata
+import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 from tatolab.sdk import (
@@ -33,7 +35,7 @@ from tatolab.virtualcamera import (
     copy_rows_between,
     backend_refusal_for_the_platform_or_none,
     loopback_backend_refusal_or_none,
-    macos_camera_name_for,
+    configured_name_or_tato_studio_camera,
     neither_backend_opens_refusal,
     virtual_camera_backend_taken,
 )
@@ -44,6 +46,7 @@ from tatolab.virtualcamera.upstream_frame_rate import (
 )
 from tatolab.virtualcamera.v4l2_color_fields import (
     V4l2PixFormatColorFields,
+    color_without_a_label_of,
     v4l2_color_fields_of,
     yuyv_picture_color_of,
 )
@@ -112,7 +115,7 @@ def test_its_value_inputs_are_the_camera_name_and_the_backend():
     assert settings["backend"].default == "auto"
     assert settings["backend"].pin_declaration["pin_type"] == {
         "kind": "is",
-        "pin_type": {"type": "menu", "option_names": ["auto", "v4l2loopback", "pipewire", "coremediaio"]},
+        "pin_type": {"type": "menu", "option_names": ["auto", "v4l2loopback", "pipewire", "coremediaio", "directshow"]},
     }
 
 
@@ -166,37 +169,48 @@ def test_auto_takes_the_pipewire_backend_where_the_loopback_backend_is_not_permi
 
 
 @pytest.mark.parametrize("access", list(ControlNodeAccess))
-def test_auto_on_macos_takes_tato_studio_camera(access):
-    assert virtual_camera_backend_taken("auto", access, "darwin") == "coremediaio"
+@pytest.mark.parametrize(("platform", "backend"), [("darwin", "coremediaio"), ("win32", "directshow")])
+def test_auto_on_macos_and_windows_takes_tato_studio_camera(platform, backend, access):
+    assert virtual_camera_backend_taken("auto", access, platform) == backend
 
 
 def test_each_platform_opens_its_own_backends():
     for backend in ("v4l2loopback", "pipewire"):
         assert backend_refusal_for_the_platform_or_none("Desk cam", backend, "linux") is None
     assert backend_refusal_for_the_platform_or_none("Desk cam", "coremediaio", "darwin") is None
+    assert backend_refusal_for_the_platform_or_none("Desk cam", "directshow", "win32") is None
 
 
-@pytest.mark.parametrize("backend", ["v4l2loopback", "pipewire"])
-def test_a_linux_backend_on_macos_is_refused_naming_the_macos_one(backend):
-    refusal = backend_refusal_for_the_platform_or_none("Desk cam", backend, "darwin")
+@pytest.mark.parametrize(
+    ("backend", "platform", "platform_name", "backends_to_take"),
+    [
+        ("v4l2loopback", "darwin", "macOS", ["coremediaio"]),
+        ("pipewire", "darwin", "macOS", ["coremediaio"]),
+        ("directshow", "darwin", "macOS", ["coremediaio"]),
+        ("v4l2loopback", "win32", "Windows", ["directshow"]),
+        ("pipewire", "win32", "Windows", ["directshow"]),
+        ("coremediaio", "win32", "Windows", ["directshow"]),
+        ("coremediaio", "linux", "Linux", ["v4l2loopback", "pipewire"]),
+        ("directshow", "linux", "Linux", ["v4l2loopback", "pipewire"]),
+    ],
+)
+def test_another_platforms_backend_is_refused_naming_this_ones(
+    backend, platform, platform_name, backends_to_take
+):
+    refusal = backend_refusal_for_the_platform_or_none("Desk cam", backend, platform)
 
     assert refusal is not None
     assert '"Desk cam"' in refusal
-    assert "`coremediaio`" in refusal
-
-
-def test_the_macos_backend_on_linux_is_refused_naming_the_linux_ones():
-    refusal = backend_refusal_for_the_platform_or_none("Desk cam", "coremediaio", "linux")
-
-    assert refusal is not None
-    assert "`v4l2loopback`" in refusal
+    assert f"{platform_name} has no {backend} backend" in refusal
+    for backend_to_take in [*backends_to_take, "auto"]:
+        assert f"`{backend_to_take}`" in refusal
 
 
 def test_any_other_platform_is_refused():
-    refusal = backend_refusal_for_the_platform_or_none("Desk cam", "pipewire", "win32")
+    refusal = backend_refusal_for_the_platform_or_none("Desk cam", "pipewire", "freebsd14")
 
     assert refusal is not None
-    assert "win32" in refusal
+    assert "freebsd14" in refusal
 
 
 @pytest.mark.parametrize(
@@ -216,6 +230,20 @@ def test_auto_with_neither_backend_names_both_refusals_and_the_verb_for_the_loop
     assert '"Desk cam": neither camera backend opens' in refusal.words
     assert "`tatolab enable-virtual-camera`" in refusal.words
     assert "no PipeWire daemon answers" in refusal.words
+
+
+def test_the_package_loads_where_python_has_no_fcntl():
+    """Mental revert: import `fcntl` unguarded, and no Windows project with the node opens."""
+    program = (
+        "import ctypes, mmap, sys\n"
+        "import tatolab.sdk\n"
+        "sys.platform = 'win32'\n"
+        "sys.modules['fcntl'] = None\n"
+        "from tatolab.virtualcamera import v4l2_loopback_output_device, v4l2loopback_control_node\n"
+    )
+    loaded = subprocess.run([sys.executable, "-c", program], capture_output=True, text=True)
+
+    assert loaded.returncode == 0, loaded.stderr
 
 
 def the_node_named(node_name: str) -> TheNodeAVirtualCameraIsNamedFor:
@@ -263,10 +291,10 @@ def test_a_configured_name_is_capped_to_the_label_on_a_character_boundary():
 def test_on_macos_an_unnamed_sink_feeds_tato_studio_camera_and_a_named_one_its_own_camera():
     # Mental revert: give every macOS sink Tato Studio Camera, and two named sinks fight
     # over one camera instead of each being listed under its own name.
-    assert macos_camera_name_for(None) == TATO_STUDIO_CAMERA_NAME
-    assert macos_camera_name_for("   ") == TATO_STUDIO_CAMERA_NAME
-    assert macos_camera_name_for("  Desk cam ") == "Desk cam"
-    assert macos_camera_name_for("é" * 20) == "é" * 15
+    assert configured_name_or_tato_studio_camera(None) == TATO_STUDIO_CAMERA_NAME
+    assert configured_name_or_tato_studio_camera("   ") == TATO_STUDIO_CAMERA_NAME
+    assert configured_name_or_tato_studio_camera("  Desk cam ") == "Desk cam"
+    assert configured_name_or_tato_studio_camera("é" * 20) == "é" * 15
 
 
 class FakeControlNode:
@@ -474,6 +502,19 @@ def test_an_absent_color_axis_takes_the_engines_ycbcr_default():
     ) == ColorInfo("bt709", "srgb", "smpte170m", "full")
 
 
+@pytest.mark.parametrize(
+    "frame_color",
+    [None, ColorInfo("bt709", "srgb", "identity", "full"), ColorInfo("bt709", "srgb", "bt709", "full")],
+)
+def test_a_picture_no_field_announces_is_converted_as_programs_read_one(frame_color):
+    """Mental revert: convert as for V4L2, and a full-range BT.709 frame shows with crushed blacks
+    and shifted colors in every program, as nothing tells it how to read the picture."""
+    picture_color = color_without_a_label_of(frame_color)
+
+    assert (picture_color.matrix, picture_color.range) == ("smpte170m", "limited")
+    assert picture_color.transfer == (frame_color or ColorInfo(transfer="bt709")).transfer
+
+
 def test_an_rgb_frames_identity_matrix_takes_the_engines_ycbcr_matrix():
     assert yuyv_picture_color_of(
         ColorInfo(primaries="bt709", transfer="srgb", matrix="identity", range="full")
@@ -585,6 +626,8 @@ class RecordsNowhere:
     def error(self, message: str, **fields: object) -> None:
         pass
 
+    info = warn = error
+
 
 class AbsentControlNode(FakeControlNode):
     def access(self) -> ControlNodeAccess:
@@ -624,3 +667,90 @@ def test_auto_folds_only_a_device_refusal_of_the_pipewire_backend_into_the_loopb
         VirtualCamera("Desk cam", "auto", named_for, object(), AbsentControlNode({}))
     assert type(failed.value) is RuntimeError
     assert str(failed.value) == "not a module host table"
+
+
+class ValuesKept:
+    """The last value of each name the sink reports."""
+
+    def __init__(self) -> None:
+        self.last: "dict[str, float]" = {}
+
+    def report_value(self, name: str, value: float) -> None:
+        self.last[name] = value
+
+
+class StandInPixelBuffer:
+    bytes_per_row = 8
+    base_address = 1
+
+    def lock(self, read_only: bool) -> None: ...
+
+    def unlock(self) -> None: ...
+
+    def close(self) -> None: ...
+
+
+@pytest.mark.parametrize("backend", ["pipewire", "directshow"])
+def test_a_picture_nobody_watched_is_told_apart_from_one_that_was_lost(monkeypatch, backend):
+    """Fail-without-fix: a camera no program has open looks like one that loses every picture."""
+    told_by_pipewire_alone = ["no_consumer_is_watching"] * 2 if backend == "pipewire" else []
+    became_of_each: "list[str | Exception]" = [
+        "published",
+        *told_by_pipewire_alone,
+        "every_buffer_is_held_by_the_consumer",
+        RuntimeError("the memory is gone"),
+        "published",
+    ]
+
+    class StandInHostCamera:
+        failure_that_ended_the_camera = None
+
+        def __init__(self, module_host_table: object, camera_name: str) -> None: ...
+
+        def offer_extent(self, width: int, height: int) -> None: ...
+
+        def write_yuyv_frame(self, *rows_and_timestamp: int) -> str:
+            became = became_of_each.pop(0)
+            if isinstance(became, Exception):
+                raise became
+            return became
+
+    values = ValuesKept()
+    monkeypatch.setattr(virtualcamera, "log", RecordsNowhere())
+    monkeypatch.setattr(virtualcamera, "performance", values)
+    monkeypatch.setattr(virtualcamera, "HostCameraBackend", StandInHostCamera)
+    monkeypatch.setattr(
+        virtualcamera,
+        "backend_refusal_for_the_platform_or_none",
+        lambda camera_name, backend: None,
+    )
+    camera = VirtualCamera(
+        "Desk cam",
+        backend,
+        TheNodeAVirtualCameraIsNamedFor("/project", "stream", "camera"),
+        object(),
+        AbsentControlNode({}),
+    )
+
+    def values_after(written: int, lost: int, nobody_watched: int) -> "dict[str, int]":
+        told_by_every_backend = {"pictures written": written, "pictures lost": lost}
+        if backend != "pipewire":
+            return told_by_every_backend
+        return {**told_by_every_backend, "pictures nobody watched": nobody_watched}
+
+    assert values.last == values_after(written=0, lost=0, nobody_watched=0)
+
+    ctx = SimpleNamespace(
+        gpu_limited_access=SimpleNamespace(
+            acquire_pixel_buffer=lambda *extent_and_format: StandInPixelBuffer(),
+            convert_surface_into=lambda *surfaces_and_color: None,
+        )
+    )
+    frame = SimpleNamespace(width=4, height=2, surface_id="s", color=None, timestamp_ns=1)
+    for _ in range(len(became_of_each)):
+        camera.present(ctx, frame)
+    assert values.last == values_after(written=2, lost=2, nobody_watched=2)
+
+    camera.present(ctx, SimpleNamespace(**{**vars(frame), "width": 3}))
+    camera.present(ctx, frame)
+    assert values.last["pictures lost"] == 4, "one it cannot carry, and each one after"

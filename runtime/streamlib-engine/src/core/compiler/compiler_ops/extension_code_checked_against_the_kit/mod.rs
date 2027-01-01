@@ -403,5 +403,5 @@ fn the_extension_folders_to_check(
     folders
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

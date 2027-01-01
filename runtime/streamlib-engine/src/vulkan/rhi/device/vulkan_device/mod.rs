@@ -5,11 +5,10 @@
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
-use vulkanalia_vma as vma;
 
 use crate::core::{Error, Result};
 
@@ -23,7 +22,7 @@ use crate::vulkan::rhi::device::vulkan_device_selection::VulkanDevicePassOverRea
 use crate::vulkan::rhi::device::vulkan_instance::HostVulkanInstance;
 use crate::vulkan::rhi::device::vulkan_validation_messenger::VulkanValidationMessenger;
 use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::{
-    VulkanSubgroupOperationSupport, VulkanTextureArraySupport,
+    VulkanShaderCapabilitySupport, VulkanTextureArraySupport,
 };
 use crate::vulkan::rhi::memory_and_buffers::vulkan_frame_allocation_device_memory_budget::{
     FrameAllocationDeviceMemoryBudgetGate, FrameDeviceMemoryPlacement, FrameDeviceMemoryRequest,
@@ -35,41 +34,65 @@ use crate::vulkan::rhi::{
     VulkanValidationMessageCounts,
 };
 
+mod allocator_noting_what_it_holds;
+pub(crate) use allocator_noting_what_it_holds::AllocatorNotingWhatItHolds;
+pub(crate) use allocator_noting_what_it_holds::CardMemoryByUse;
 mod compute_beside_graphics;
 pub(crate) use compute_beside_graphics::WhatASubmissionUses;
+#[cfg(target_os = "windows")]
+mod d3d11_textures_another_program_opens;
 mod device_capabilities;
 mod device_creation;
 #[cfg(target_os = "linux")]
-mod dma_buf_and_opaque_fd_texture_creation;
+mod dma_buf_export_memory_pools;
 #[cfg(target_os = "linux")]
-mod drm_and_opaque_fd_physical_device_probes;
+mod dma_buf_fd_refusal;
 #[cfg(target_os = "linux")]
+mod dma_buf_texture_creation;
+#[cfg(target_os = "linux")]
+mod drm_render_node_probe;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod export_memory_pools;
 #[cfg(target_os = "linux")]
 mod export_pool_sentinels;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod external_handle_device_extensions;
 mod frame_allocation_within_the_device_memory_budget;
+mod gpu_clock_on_the_machines_clock;
+pub(crate) use gpu_clock_on_the_machines_clock::{
+    GpuMomentsOnTheMachinesClock, TicksOfAQueuesTimestamps,
+};
 mod memory_import;
 #[cfg(target_os = "macos")]
 mod metal_objects_interop_and_iosurface_backed_images;
 #[cfg(target_os = "macos")]
 mod metal_working_set_readings;
-#[cfg(target_os = "linux")]
-mod opaque_fd_memory_import_and_dma_buf_fd_refusal;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod opaque_handle_memory_import;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod opaque_handle_semaphore_export_probe;
 mod ownership_transfer_and_uploads;
 pub(crate) use ownership_transfer_and_uploads::OneShotSubmissionInFlight;
 #[cfg(target_os = "linux")]
 mod pipeline_prewarm;
 mod queue_submission;
 pub(crate) use queue_submission::{OwesATimelineSignal, WhetherToAskForWhatIsOwedAgain};
-#[cfg(target_os = "linux")]
+mod queue_submissions_timed_for_a_recording;
+pub(crate) use queue_submissions_timed_for_a_recording::HowARecordingTimesASubmission;
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
 mod ray_tracing_device_extensions;
+mod shading_rate_device_extension;
 mod texture_creation;
-#[cfg(target_os = "linux")]
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
 mod vulkan_memory_budget_readings;
 
 #[cfg(target_os = "linux")]
+use dma_buf_export_memory_pools::DmaBufExportPools;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use export_memory_pools::OpaqueHandleExportPools;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) use export_memory_pools::{
-    MappedOpaqueFdBufferHostAccessPattern, VmaExportPoolPinnedToOneMemoryType,
+    MappedOpaqueHandleBufferHostAccessPattern, VmaExportPoolPinnedToOneMemoryType,
 };
 #[cfg(target_os = "linux")]
 use export_pool_sentinels::ExportPoolSentinel;
@@ -91,14 +114,14 @@ pub struct HostVulkanDevice {
     max_memory_allocation_count: u32,
     /// Whether `VK_EXT_memory_budget` was enabled: the driver reports each
     /// heap's budget and usage, rather than the allocator estimating them.
-    #[cfg(target_os = "linux")]
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     has_memory_budget: bool,
     /// Weighs every frame allocation against the device-memory bound and
     /// makes it, one at a time. A lock of its own, never [`Self::device_mutex`].
     frame_allocation_device_memory_budget_gate: FrameAllocationDeviceMemoryBudgetGate,
     /// The frame index handed to `vmaSetCurrentFrameIndex`, which is what
     /// makes VMA fetch a fresh budget from the driver.
-    #[cfg(target_os = "linux")]
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     device_memory_budget_fresh_fetch_frame_index: std::sync::atomic::AtomicU32,
     /// The Metal device MoltenVK drives, whose recommended working set bounds
     /// frame allocations on macOS.
@@ -110,6 +133,9 @@ pub struct HostVulkanDevice {
     transfer_queue_family_index: u32,
     transfer_queue: vk::Queue,
     device_name: String,
+    /// The driver and its version, in its own words.
+    driver_description: String,
+    /// Whether the device imports and exports memory as opaque handles.
     supports_external_memory: bool,
     /// Whether the device is `VK_PHYSICAL_DEVICE_TYPE_CPU` — a software
     /// rasterizer such as lavapipe.
@@ -127,18 +153,6 @@ pub struct HostVulkanDevice {
     /// without perturbing per-handle-type accounting for other export
     /// handle types — notably OPAQUE_FD. False on NVIDIA Linux per #638.
     supports_cross_device_dma_buf_probe: bool,
-    /// Whether `VK_EXT_external_memory_acquire_unmodified` was enabled
-    /// at device creation. Lets the host's acquire barrier chain
-    /// `VkExternalMemoryAcquireUnmodifiedEXT` so producer-side content
-    /// survives the QFOT acquire (#633). When unavailable, the QFOT
-    /// helpers fall back to bridging UNDEFINED → target —
-    /// structurally permanent on NVIDIA Linux (extension not on
-    /// NVIDIA's roadmap as of 2026-05-03; Mesa is the eventual
-    /// landing point). `VK_QUEUE_FAMILY_EXTERNAL` (the queue family
-    /// index used for QFOT src/dst) is core Vulkan 1.1 and is always
-    /// available; this acquire-side extension is the only meaningful
-    /// gate.
-    has_acquire_unmodified: bool,
     /// Whether `VK_EXT_external_memory_host` was enabled at device
     /// creation. Gates the host-pointer import tier of
     /// [`crate::vulkan::rhi::HostMappingReadByGpu`]: a caller-owned mapping becomes a
@@ -149,6 +163,21 @@ pub struct HostVulkanDevice {
     /// is true; a page on every driver seen so far. Zero when the
     /// extension is absent.
     min_imported_host_pointer_alignment: u64,
+    /// The extension the device reads its GPU's clock through; `None` where it has none.
+    extension_reading_the_gpu_clock:
+        Option<gpu_clock_on_the_machines_clock::ExtensionReadingTheGpuClock>,
+    latest_reading_of_both_clocks: gpu_clock_on_the_machines_clock::LatestReadingOfBothClocks,
+    /// Whether the device resets a query with no command buffer.
+    resets_queries_from_the_host: bool,
+    /// Whether the device counts what each pass does.
+    counts_the_work_of_passes: bool,
+    /// Whether a draw shades each tile of its picture at a rate read from a
+    /// texture.
+    shades_tiles_at_rates_of_their_own: bool,
+    queue_submissions_timed_for_a_recording:
+        queue_submissions_timed_for_a_recording::QueueSubmissionsTimedForARecording,
+    /// The device itself, once it is made.
+    itself: OnceLock<Weak<HostVulkanDevice>>,
     /// Whether the `VK_KHR_ray_tracing_pipeline` extension chain
     /// (acceleration_structure + ray_tracing_pipeline +
     /// deferred_host_operations + pipeline_library) was enabled at
@@ -163,9 +192,9 @@ pub struct HostVulkanDevice {
     /// kernel needs at every dispatch — caching on the device avoids
     /// a re-query per kernel.
     ray_tracing_properties: Option<RayTracingPipelineProperties>,
-    /// The subgroup operations and stages the driver serves, checked against
+    /// The numbers, subgroup operations and stages the driver serves, checked against
     /// each kernel's shaders at construction.
-    subgroup_operation_support: VulkanSubgroupOperationSupport,
+    shader_capability_support: VulkanShaderCapabilitySupport,
     /// What the device serves of arrays of sampled textures, checked against
     /// each graphics kernel's shaders at construction.
     texture_array_support: VulkanTextureArraySupport,
@@ -197,92 +226,27 @@ pub struct HostVulkanDevice {
     /// The compute queue's latest submission each other queue has waited for.
     compute_submission_waited_for_on_each_queue: [AtomicU64; HostVulkanSubmissionQueue::COUNT],
     /// VMA allocator for all GPU memory allocation. Option for controlled drop order.
-    allocator: Option<Arc<vma::Allocator>>,
-    /// VMA pool for DMA-BUF exportable HOST_VISIBLE buffers (pixel buffers for IPC).
-    /// Created when external memory is supported. Carries VkExportMemoryAllocateInfo
-    /// via pMemoryAllocateNext, isolated from the default pool so non-export
-    /// allocations don't carry export flags (which NVIDIA rejects after swapchain
-    /// creation when set globally on the allocator).
+    allocator: Option<Arc<AllocatorNotingWhatItHolds>>,
+    /// Dropped by hand before `allocator`, which a pool holds.
     #[cfg(target_os = "linux")]
-    dma_buf_buffer_pool: Option<VmaExportPoolPinnedToOneMemoryType>,
-    /// VMA pool for DMA-BUF exportable DEVICE_LOCAL images (textures for IPC).
-    #[cfg(target_os = "linux")]
-    dma_buf_image_pool: Option<VmaExportPoolPinnedToOneMemoryType>,
-    /// VMA pool for DMA-BUF exportable images created with
-    /// `VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT` and a render-target-capable
-    /// DRM modifier from [`Self::drm_modifier_table`]. Separate from
-    /// [`Self::dma_buf_image_pool`] because the memory type index for tiled
-    /// DRM-modifier images may differ from the OPTIMAL pool's, and because
-    /// callers should never get a sampler-only LINEAR image when they asked
-    /// for an RT-capable one.
-    #[cfg(target_os = "linux")]
-    dma_buf_image_pool_tiled: Option<VmaExportPoolPinnedToOneMemoryType>,
-    /// VMA pool for OPAQUE_FD exportable HOST_VISIBLE buffers — the export
-    /// flavor CUDA / OpenCL interop expects. Separate from
-    /// [`Self::dma_buf_buffer_pool`] because `VkExportMemoryAllocateInfo`'s
-    /// `handleTypes` differ (OPAQUE_FD vs DMA_BUF_EXT) and a single VMA pool
-    /// can carry only one chained `pNext`.
-    #[cfg(target_os = "linux")]
-    opaque_fd_buffer_pool: Option<VmaExportPoolPinnedToOneMemoryType>,
-    /// VMA pool for OPAQUE_FD exportable HOST_VISIBLE buffers on a
-    /// HOST_CACHED memory type — the CPU-read sibling of
-    /// [`Self::opaque_fd_buffer_pool`]. `None` on a device with no cached
-    /// exportable type; see
-    /// [`Self::create_opaque_fd_buffer_pool_host_cached`].
-    #[cfg(target_os = "linux")]
-    opaque_fd_buffer_pool_host_cached: Option<VmaExportPoolPinnedToOneMemoryType>,
-    /// VMA pool for OPAQUE_FD exportable DEVICE_LOCAL buffers — the
-    /// GPU-resident sibling of [`Self::opaque_fd_buffer_pool`]. CUDA imports
-    /// the same OPAQUE_FD handle type, but the underlying memory lives in
-    /// VRAM (~600 GB/s on RTX 3090) instead of pinned host (~16-32 GB/s
-    /// PCIe), which matters for hot-path camera→inference flows. Separate
-    /// pool because VMA pools are pinned to a single memory-type-index and
-    /// DEVICE_LOCAL types differ from HOST_VISIBLE ones.
-    #[cfg(target_os = "linux")]
-    opaque_fd_buffer_pool_device_local: Option<VmaExportPoolPinnedToOneMemoryType>,
-    /// VMA pool for OPAQUE_FD exportable DEVICE_LOCAL **images** —
-    /// `VK_IMAGE_TILING_OPTIMAL`, no DRM modifier. CUDA's
-    /// `cudaExternalMemoryGetMappedMipmappedArray` consumes the
-    /// underlying memory by OPAQUE_FD and treats it as a tiled mipmapped
-    /// array; LINEAR returns `CUDA_ERROR_INVALID_VALUE` and OPAQUE_FD
-    /// is not compatible with `DRM_FORMAT_MODIFIER_EXT` on NVIDIA, so
-    /// OPTIMAL is the only valid combination. Separate from the
-    /// buffer-flavored OPAQUE_FD pools because a VMA pool can chain
-    /// only one `VkExportMemoryAllocateInfo` per pool — same reason
-    /// the DMA-BUF image pool is split from the DMA-BUF buffer pool.
-    #[cfg(target_os = "linux")]
-    opaque_fd_image_pool: Option<VmaExportPoolPinnedToOneMemoryType>,
-    /// Backing storage for the buffer pool's VkExportMemoryAllocateInfo. VMA stores
-    /// a raw pointer to this struct via pMemoryAllocateNext, so we must keep it
-    /// alive for the pool's entire lifetime.
-    #[cfg(target_os = "linux")]
-    _dma_buf_buffer_export_info: Option<Box<vk::ExportMemoryAllocateInfo>>,
-    /// Backing storage for the image pool's VkExportMemoryAllocateInfo.
-    #[cfg(target_os = "linux")]
-    _dma_buf_image_export_info: Option<Box<vk::ExportMemoryAllocateInfo>>,
-    /// Backing storage for the tiled image pool's VkExportMemoryAllocateInfo.
-    #[cfg(target_os = "linux")]
-    _dma_buf_image_tiled_export_info: Option<Box<vk::ExportMemoryAllocateInfo>>,
-    /// Backing storage for the OPAQUE_FD buffer pool's VkExportMemoryAllocateInfo.
-    #[cfg(target_os = "linux")]
-    _opaque_fd_buffer_export_info: Option<Box<vk::ExportMemoryAllocateInfo>>,
-    /// Backing storage for the host-cached OPAQUE_FD buffer pool's
-    /// VkExportMemoryAllocateInfo.
-    #[cfg(target_os = "linux")]
-    _opaque_fd_buffer_export_info_host_cached: Option<Box<vk::ExportMemoryAllocateInfo>>,
-    /// Backing storage for the DEVICE_LOCAL OPAQUE_FD buffer pool's
-    /// VkExportMemoryAllocateInfo.
-    #[cfg(target_os = "linux")]
-    _opaque_fd_buffer_export_info_device_local: Option<Box<vk::ExportMemoryAllocateInfo>>,
-    /// Backing storage for the OPAQUE_FD image pool's
-    /// VkExportMemoryAllocateInfo.
-    #[cfg(target_os = "linux")]
-    _opaque_fd_image_export_info: Option<Box<vk::ExportMemoryAllocateInfo>>,
+    dma_buf_export_pools: DmaBufExportPools,
+    /// Dropped by hand before `allocator`, which a pool holds.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    opaque_handle_export_pools: OpaqueHandleExportPools,
     /// `VkPhysicalDeviceIDProperties::deviceUUID` queried at construction.
     /// Required by CUDA-Vulkan interop on multi-GPU rigs to match the
     /// CUDA device whose `cudaDeviceProp::uuid` equals this value;
     /// using a mismatched device silently fails on the import.
     physical_device_uuid: [u8; 16],
+    /// `VkPhysicalDeviceIDProperties::deviceLUID`, which Direct3D names the same graphics card by
+    /// until Windows restarts; `None` for a device Direct3D does not know.
+    #[cfg(target_os = "windows")]
+    physical_device_luid: Option<[u8; 8]>,
+    /// The Direct3D 11 device that makes the textures a window in another program opens and opens
+    /// those another program shares, made on the first one. It draws nothing.
+    #[cfg(target_os = "windows")]
+    d3d11_device_shared_textures_are_reached_through:
+        parking_lot::Mutex<Option<windows::Win32::Graphics::Direct3D11::ID3D11Device>>,
     /// `VkPhysicalDeviceLimits::minStorageBufferOffsetAlignment`: every
     /// storage-buffer descriptor's offset must be a multiple of it.
     min_storage_buffer_offset_alignment: u64,
@@ -431,9 +395,10 @@ pub struct RayTracingPipelineProperties {
 /// The allocator a frame's VMA allocation comes from. It alone decides the
 /// memory type, and through it the heap, whose budget weighs the frame.
 #[derive(Clone, Copy)]
-pub(crate) enum VmaFrameAllocationSource<#[cfg(target_os = "linux")] 'a> {
+pub(crate) enum VmaFrameAllocationSource<#[cfg(any(target_os = "linux", target_os = "windows"))] 'a>
+{
     /// An export pool, which allocates from the one memory type it is pinned to.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     ExportPool(&'a VmaExportPoolPinnedToOneMemoryType),
     /// The device's default allocator, which picks a memory type per create info.
     DefaultAllocator,
@@ -490,7 +455,7 @@ impl Drop for VulkanLogicalDeviceDestroyedUnlessTaken {
 
 /// Whether the memory type at `memory_type_index` carries HOST_CACHED.
 ///
-/// [`HostVulkanDevice::create_opaque_fd_buffer_pool_host_cached`] turns
+/// [`HostVulkanDevice::create_opaque_handle_buffer_pool_host_cached`] turns
 /// on this alone. Indices at or past `memoryTypeCount` are not real
 /// memory types and answer `false`.
 pub(crate) fn memory_type_index_is_host_cached(
@@ -514,6 +479,11 @@ impl HostVulkanDevice {
     /// Get the device name.
     pub fn name(&self) -> String {
         self.device_name.clone()
+    }
+
+    /// The driver and its version, in its own words.
+    pub fn driver_description(&self) -> &str {
+        &self.driver_description
     }
 
     /// Get the Vulkan entry point loader.
@@ -596,10 +566,6 @@ impl VulkanRhiDevice for HostVulkanDevice {
             .map_err(|e| streamlib_consumer_rhi::ConsumerRhiError::Gpu(e.to_string()))
     }
 
-    fn supports_qfot_acquire_unmodified(&self) -> bool {
-        HostVulkanDevice::supports_qfot_acquire_unmodified(self)
-    }
-
     fn release_to_foreign(
         &self,
         image: vk::Image,
@@ -626,7 +592,6 @@ impl VulkanRhiDevice for HostVulkanDevice {
 /// [`crate::core::context::TextureRegistration`] write it back via
 /// `note_the_access_a_write_left`; callers minting one register it as
 /// left in this layout.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[must_use = "the terminal layout must reach the destination's registration — discarding it leaves a registration claiming a layout the image is not in, and the next consumer barriers out of a layout that was never recorded"]
 pub struct PixelBufferUploadFinalTextureLayout {
@@ -636,7 +601,7 @@ pub struct PixelBufferUploadFinalTextureLayout {
 
 impl HostVulkanDevice {
     /// Get the VMA allocator for GPU memory management.
-    pub fn allocator(&self) -> &Arc<vma::Allocator> {
+    pub(crate) fn allocator(&self) -> &Arc<AllocatorNotingWhatItHolds> {
         self.allocator
             .as_ref()
             .expect("VMA allocator not initialized")
@@ -673,6 +638,8 @@ impl Drop for HostVulkanDevice {
         // Queue-mutex-guarded wait (drains every queue before teardown);
         // uncontended at Drop but keeps the single discipline everywhere.
         let _ = self.wait_idle();
+        self.queue_submissions_timed_for_a_recording
+            .destroy(&self.device);
         drop(self.queue_submission_completion_timelines.take());
         // Each holds a semaphore of the device.
         self.timeline_signals_owed
@@ -684,34 +651,18 @@ impl Drop for HostVulkanDevice {
         //  0. Export pool sentinels — freed before any pool is
         //     destroyed (vmaDestroyPool aborts on a live dedicated
         //     allocation) and release their Arc<Allocator> refs.
-        //  1. DMA-BUF + OPAQUE_FD pools — release Arc<Allocator> refs and call vmaDestroyPool
+        //  1. Export pools — release Arc<Allocator> refs and call vmaDestroyPool
         //  2. Allocator — call vmaDestroyAllocator (only after all Arc refs gone)
-        //  3. Export info Boxes — VMA no longer references them after pool destruction
-        //  4. Device — the instance goes with the last `HostVulkanInstance` holder
+        //  3. Device — the instance goes with the last `HostVulkanInstance` holder
         #[cfg(target_os = "linux")]
         {
             self.export_pool_sentinels.clear();
-            drop(self.dma_buf_buffer_pool.take());
-            drop(self.dma_buf_image_pool.take());
-            drop(self.dma_buf_image_pool_tiled.take());
-            drop(self.opaque_fd_buffer_pool.take());
-            drop(self.opaque_fd_buffer_pool_host_cached.take());
-            drop(self.opaque_fd_buffer_pool_device_local.take());
-            drop(self.opaque_fd_image_pool.take());
+            drop(std::mem::take(&mut self.dma_buf_export_pools));
         }
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        drop(std::mem::take(&mut self.opaque_handle_export_pools));
 
         drop(self.allocator.take());
-
-        #[cfg(target_os = "linux")]
-        {
-            drop(self._dma_buf_buffer_export_info.take());
-            drop(self._dma_buf_image_export_info.take());
-            drop(self._dma_buf_image_tiled_export_info.take());
-            drop(self._opaque_fd_buffer_export_info.take());
-            drop(self._opaque_fd_buffer_export_info_host_cached.take());
-            drop(self._opaque_fd_buffer_export_info_device_local.take());
-            drop(self._opaque_fd_image_export_info.take());
-        }
 
         unsafe { self.device.destroy_device(None) };
     }

@@ -24,7 +24,7 @@ pyo3 = { version = "0.29.2", features = ["abi3-py312"] }
 # The module host table the player's reading thread writes its node's ports
 # through, with no Python attached. The one engine-facing dependency a module
 # carries, and it links no engine.
-tatolab-module-sdk = { path = "../../sdk/tatolab-module-sdk", version = "1.13.0", features = ["pyo3"] }
+tatolab-module-sdk = { path = "../../sdk/tatolab-module-sdk", version = "1.21.0", features = ["pyo3"] }
 
 # 0.17.2, not the 0.20 line: at 0.20 webrtc-rs was rewritten onto a sans-IO
 # core with a different API — a builder, an event-handler trait, and `rtc` as a
@@ -46,9 +46,13 @@ http-body-util = "0.1.5"
 rustls = { version = "0.23.43", features = ["ring"] }
 
 # The one clock the whole runtime agrees on, read the same way the engine
-# reads it: `CLOCK_MONOTONIC` off macOS, `mach_absolute_time` from libSystem on it.
-[target.'cfg(not(target_os = "macos"))'.dependencies]
+# reads it: `CLOCK_MONOTONIC` on Linux, `QueryPerformanceCounter` on Windows, and
+# `mach_absolute_time` from libSystem on macOS.
+[target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_System_Performance"] }
 
 [dev-dependencies]
 tokio = { version = "1.53.1", features = ["rt-multi-thread", "sync", "time", "macros", "net"] }

@@ -6,7 +6,7 @@
 //! A stress project is a comp document in `tests/project-on-runtime/stress-projects`. The command
 //! stages it as a project beside the virtual set's scene, runs it on the runtime unit under a
 //! machine root of its own, and once every Scene Render in it has drawn and the warm-up has
-//! passed, reads each frame Scene Render records to the project's log over the measured window.
+//! passed, records the project over the measured window and reads each frame from the recording.
 //! It prints, and writes as `stress-benchmark.json`, each Scene Render's frame period (median,
 //! 99th percentile and worst), the gaps longer than 1.5 times its interval, its CPU wait on the
 //! GPU per frame, and, for the project, the GPU's busy share and the frames in flight. The run's
@@ -22,14 +22,15 @@ pub mod inference_overlap;
 pub mod measurement;
 mod own_runtime;
 pub mod pacing;
+mod recorded_window;
 pub mod records;
 pub mod results;
 pub mod speed_gate_metric;
 pub mod staging;
 pub mod stress_set;
+pub mod ticks_of_the_beat;
 pub mod verdict;
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -44,17 +45,20 @@ use self::first_frames::{
 };
 use self::gate::{StressBenchmarkRunPlan, gate_against_the_baselines, run_each_stress_project};
 use self::gpu_sharing::GpuSharingWatch;
-use self::inference_overlap::{NodePlaces, chrome_trace, inferences_of_the_window};
 use self::measurement::{StressProjectMeasurement, each_frame_table};
 use self::own_runtime::{
-    NodeNotReady, ProjectState, RUNTIME_ANSWERS_WITHIN, RuntimeUnderItsOwnRoot, TATOLAB, TATOLABD,
+    NodeNotReady, ProjectState, RuntimeUnderItsOwnRoot, TATOLAB, TATOLABD,
     refuse_a_unit_that_would_take_the_machine_s_runtime, runtime_executable,
 };
 use self::pacing::StressPacing;
-use self::records::{FrameRecord, InferenceRecord, MeasuredWindow, records_in};
+use self::recorded_window::SavedRecordingOfTheWindow;
+use self::records::frame_program_ticks::TRACING_FILTER_ADMITTING_FRAME_PROGRAM_TICKS;
+use self::records::model_form::{ModelFormRecord, each_model_s_form_at};
+use self::records::{FrameRecord, MeasuredWindow, records_in};
 use self::results::{MeasuredOn, StressBenchmarkResults, StressProjectOutcome, driver_version_in};
 use self::staging::{StressSources, package_build_root, stage_the_stress_project};
 use self::stress_set::{STRESS_SET_PATH, StressSet};
+use self::ticks_of_the_beat::{FrameProgramTickRecords, TicksOfTheBeatReading};
 use streamlib_runtime_client_contract::runtime_log_file_paths::{
     rotated_runtime_log_segment_path, rotated_runtime_log_segment_sequences_on_disk,
 };
@@ -76,8 +80,9 @@ pub struct StressBenchmarkArguments {
     /// stress project the stress set gives a warm-up of its own takes that one.
     #[arg(long, default_value_t = 20.0)]
     warm_up_seconds: f64,
-    /// Seconds a project may take to open, sync its venv, build its packages and have every
-    /// Scene Render draw and every node run, before the stress project is given up.
+    /// Seconds a project may take to open, sync its venv, build its packages, have every Scene
+    /// Render draw and every node run, and finish what its nodes do in the background, before the
+    /// stress project is given up.
     #[arg(long, default_value_t = 900.0)]
     first_frames_within_seconds: f64,
     /// The runtime unit, built with `cargo xtask build-runtime
@@ -87,7 +92,15 @@ pub struct StressBenchmarkArguments {
     /// Print each measured frame's split, as `frames.tsv` holds it, beside the summary.
     #[arg(long)]
     print_each_frame: bool,
-    /// Directory each stress project's project, runtime log and `stress-benchmark.json` are
+    /// Also read, from each paced run, what each tick of the beat cost a project one node of which
+    /// reads a slower node's frames: its queue submissions, whether it was held, and
+    /// the claims on each of the slower node's frames. Every node is taken to be on the beat but
+    /// those of the types the stress set names off it. The command fails when a claim does not
+    /// hold, or the runtime's records cannot say. The engine logs each tick for it, so such a
+    /// run's timings are not a baseline's.
+    #[arg(long, conflicts_with_all = ["compare_against", "write_baseline"])]
+    read_the_ticks_of_the_beat: bool,
+    /// Directory each stress project's project, runtime log, recording and `stress-benchmark.json` are
     /// written under.
     #[arg(long, default_value = "target/stress-benchmark")]
     out: PathBuf,
@@ -201,11 +214,14 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
         unpaced: arguments.unpaced,
         reruns_of_a_gated_failure: arguments.reruns_of_a_gated_failure,
     };
-    let run_settings = |pacing| StressRunSettings {
+    let run_settings = |stress_project: &str, pacing: StressPacing| StressRunSettings {
         sources: &sources,
         runtime_unit: &runtime_unit,
         package_builds: &package_builds,
         print_each_frame: arguments.print_each_frame,
+        reads_the_ticks_of_the_beat: arguments.read_the_ticks_of_the_beat
+            && pacing == StressPacing::Paced,
+        node_types_off_the_beat: stress_set.node_types_off_the_beat(stress_project),
         pacing,
     };
     let mut run_one = |stress_project: &str, out: &Path, pacing: StressPacing| {
@@ -218,7 +234,12 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
             },
             StressPacing::Unpaced => durations.unpaced,
         };
-        run_one_stress_project(&run_settings(pacing), stress_project, out, &durations)
+        run_one_stress_project(
+            &run_settings(stress_project, pacing),
+            stress_project,
+            out,
+            &durations,
+        )
     };
     run_each_stress_project(
         &stress_projects,
@@ -268,6 +289,12 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
         failed.len(),
         results.stress_projects.len(),
         failed.join(", ")
+    );
+    let not_held = results.claims_that_do_not_hold();
+    anyhow::ensure!(
+        not_held.is_empty(),
+        "what the ticks of the beat were read for does not hold: {}",
+        not_held.join("; ")
     );
     Ok(())
 }
@@ -504,6 +531,9 @@ struct StressRunSettings<'a> {
     runtime_unit: &'a Path,
     package_builds: &'a Path,
     print_each_frame: bool,
+    reads_the_ticks_of_the_beat: bool,
+    /// The types of the stress project's nodes that run off the project's beat.
+    node_types_off_the_beat: &'a [String],
     pacing: StressPacing,
 }
 
@@ -530,7 +560,13 @@ fn run_one_stress_project(
         settings.package_builds,
         settings.pacing,
     )?;
-    let runtime = RuntimeUnderItsOwnRoot::start(settings.runtime_unit, &out.join("tatolabd.log"))?;
+    let runtime = RuntimeUnderItsOwnRoot::start(
+        settings.runtime_unit,
+        &out.join("tatolabd.log"),
+        settings
+            .reads_the_ticks_of_the_beat
+            .then_some(TRACING_FILTER_ADMITTING_FRAME_PROGRAM_TICKS),
+    )?;
     let project_argument = project.display().to_string();
     let opened = runtime.tatolab(&["open", "--dir", &project_argument])?;
     anyhow::ensure!(
@@ -546,69 +582,62 @@ fn run_one_stress_project(
     );
     let opened_at = Instant::now();
     loop {
-        let drawing: BTreeSet<String> = records_in::<FrameRecord>(&log)?
-            .into_iter()
-            .map(|record| record.node_run_id)
-            .collect();
         let listing = runtime.the_project_listing()?;
-        let node_not_ready = if drawing.len() < staged.scene_render_count {
-            runtime.a_node_not_ready(&listing)?
-        } else {
-            None
-        };
+        let nodes = runtime.nodes_of_the_project(&listing)?;
         let pass = FirstFramesPass {
-            drawing: drawing.len(),
+            drawing: nodes.scene_renders_drawing,
             scene_render_count: staged.scene_render_count,
             project: &listing,
-            node_not_ready: node_not_ready.as_ref(),
+            node_not_ready: nodes.not_ready.as_ref(),
             waited: opened_at.elapsed(),
             bound: first_frames_within,
         };
         match after_the_pass(&pass) {
             FirstFramesWait::Drawn => break,
             FirstFramesWait::KeepWaiting => std::thread::sleep(Duration::from_secs(2)),
-            FirstFramesWait::GiveUp(why) => bail!(quoting_the_log(&why, &log, &drawing)),
+            FirstFramesWait::GiveUp(why) => bail!(quoting_the_log(&why, &log)),
         }
     }
     // A model node may still be loading its weights after Scene Render's first frame; the
-    // measurement is of every node running.
+    // measurement is of every node running. Work a node does in the background, such as compiling
+    // its model, may begin only during the warm-up, which then starts over once that is done.
     loop {
+        loop {
+            match runtime.a_node_not_ready(&runtime.the_project_listing()?)? {
+                None => break,
+                Some(NodeNotReady::Unhealthy(why)) => bail!(quoting_the_log(
+                    &format!("a node is unhealthy: {why}"),
+                    &log
+                )),
+                Some(NodeNotReady::StillStarting(why)) => anyhow::ensure!(
+                    opened_at.elapsed() < first_frames_within,
+                    "not every node ran within {first_frames_within:?}: {why}"
+                ),
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        println!(
+            "{stress_project}: every node running after {:.0} s; warming up for {warm_up:?}",
+            opened_at.elapsed().as_secs_f64()
+        );
+        std::thread::sleep(warm_up);
         match runtime.a_node_not_ready(&runtime.the_project_listing()?)? {
             None => break,
-            Some(NodeNotReady::Unhealthy(why)) => bail!(quoting_the_log(
-                &format!("a node is unhealthy: {why}"),
-                &log,
-                &BTreeSet::new()
-            )),
-            Some(NodeNotReady::StillStarting(why)) => anyhow::ensure!(
-                opened_at.elapsed() < first_frames_within,
-                "not every node ran within {first_frames_within:?}: {why}"
-            ),
+            Some(not_ready) => {
+                anyhow::ensure!(
+                    opened_at.elapsed() < first_frames_within,
+                    "not every node was ready within {first_frames_within:?}: {not_ready}"
+                );
+                println!("{stress_project}: {not_ready}; waiting for it");
+            }
         }
-        std::thread::sleep(Duration::from_secs(2));
     }
-    println!(
-        "{stress_project}: every node running after {:.0} s; warming up for {warm_up:?}",
-        opened_at.elapsed().as_secs_f64()
-    );
-    std::thread::sleep(warm_up);
-    // The window is set on the records' own `host_ts`, the runtime's clock, from the newest
-    // record when the warm-up ends to `measured_for` after it.
-    let window_start_ns = newest_record_ns(&log)?;
-    let window = MeasuredWindow::new(
-        window_start_ns,
-        window_start_ns + u64::try_from(measured_for.as_nanos())?,
-    )?;
+    let listing = runtime.the_project_listing()?;
+    let project_id = listing
+        .project_id()
+        .context("the project is not listed as its measured window begins")?;
     let gpu_sharing = GpuSharingWatch::start(runtime.pid());
-    std::thread::sleep(measured_for);
-    let measured_at = Instant::now();
-    while newest_record_ns(&log)? < window.end_ns() {
-        anyhow::ensure!(
-            measured_at.elapsed() < RUNTIME_ANSWERS_WITHIN,
-            "no frame was recorded past the measured window within {RUNTIME_ANSWERS_WITHIN:?}"
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    let recording = SavedRecordingOfTheWindow::record(&runtime, project_id, measured_for)?;
     let gpu_shared_with = gpu_sharing.end();
     let listing = runtime.the_project_listing()?;
     if listing.state == ProjectState::Failed {
@@ -617,8 +646,7 @@ fn run_one_stress_project(
                 "the project failed while it was measured: {}",
                 listing.line_or_not_listed()
             ),
-            &log,
-            &BTreeSet::new()
+            &log
         ));
     }
     if let Some(not_ready) = runtime.a_node_not_ready(&listing)? {
@@ -626,10 +654,10 @@ fn run_one_stress_project(
             &format!(
                 "a node was not running, ready and healthy when the window ended: {not_ready}"
             ),
-            &log,
-            &BTreeSet::new()
+            &log
         ));
     }
+    let recorded = recording.read(&runtime, out)?;
     let removed = runtime.tatolab(&["rm", "--dir", &project_argument])?;
     if !removed.status.success() {
         eprintln!(
@@ -640,37 +668,58 @@ fn run_one_stress_project(
     drop(runtime);
 
     refuse_a_log_that_rolled_over(&log)?;
-    let records = records_in::<FrameRecord>(&log)?;
-    let inferences = records_in::<InferenceRecord>(&log)?;
-    let frames_in_the_window = window.select(&records);
+    let window_on_the_logs_clock = &recorded.window_on_the_logs_clock;
+    for model in each_model_s_form_at(
+        window_on_the_logs_clock.end_ns(),
+        &records_in::<ModelFormRecord>(&log)?,
+    ) {
+        println!("{stress_project}: {model}");
+    }
+    let frames_in_the_window = recorded.window.select(&recorded.frames);
     write_the_frame_table(out, &frames_in_the_window, settings.print_each_frame)?;
-    write_the_inference_trace(
-        out,
-        &frames_in_the_window,
-        &inferences_of_the_window(&window, &frames_in_the_window, &inferences),
-        &NodePlaces::of(&records, &inferences),
-    )?;
+    let device = selected_device_in(&std::fs::read_to_string(out.join("tatolabd.log"))?);
     let mut measurement = StressProjectMeasurement::of(
         stress_project,
-        selected_device_in(&std::fs::read_to_string(out.join("tatolabd.log"))?),
-        &records,
-        &inferences,
-        &window,
+        device,
+        &recorded.frames,
+        &recorded.inferences,
+        &recorded.window,
         staged.scene_render_count,
         settings.pacing,
     )?;
     measurement.gpu_shared_with = gpu_shared_with;
+    if settings.reads_the_ticks_of_the_beat {
+        let reading = the_ticks_of_the_beat(&log, window_on_the_logs_clock, settings)?;
+        write_to(&out.join("ticks-of-the-beat.tsv"), reading.table())?;
+        measurement.ticks_of_the_beat = Some(Box::new(reading));
+    }
     Ok(measurement)
 }
 
+/// What each tick of the beat cost over `window`, from `log`, the project's log.
+fn the_ticks_of_the_beat(
+    log: &Path,
+    window: &MeasuredWindow,
+    settings: &StressRunSettings<'_>,
+) -> Result<TicksOfTheBeatReading> {
+    FrameProgramTickRecords::in_the_log(log)
+        .and_then(|records| {
+            TicksOfTheBeatReading::of(
+                &records,
+                settings.node_types_off_the_beat,
+                window,
+                settings.pacing.frame_interval_ms(),
+            )
+        })
+        .with_context(|| format!("reading the ticks of the beat in {}", log.display()))
+}
+
 /// `why` a stress project failed, followed by the runtime's errors and the end of `log`, the
-/// project's log, of the nodes outside `drawing`, and where the log is. The log is read only
-/// here, so a log that cannot be read never ends a wait.
-fn quoting_the_log(why: &str, log: &Path, drawing: &BTreeSet<String>) -> String {
+/// project's log, and where the log is. The log is read only here, so a log that cannot be read
+/// never ends a wait.
+fn quoting_the_log(why: &str, log: &Path) -> String {
     let quoted = match std::fs::read_to_string(log) {
-        Ok(project_log) => {
-            with_the_log(why, &quoted_log(&project_log, drawing, LOG_RECORDS_QUOTED))
-        }
+        Ok(project_log) => with_the_log(why, &quoted_log(&project_log, LOG_RECORDS_QUOTED)),
         Err(unread) => format!("{why}; the project log could not be read: {unread}"),
     };
     format!("{quoted}\nsee {}", log.parent().unwrap_or(log).display())
@@ -687,24 +736,6 @@ fn write_the_frame_table(
     if print_each_frame {
         print!("{table}");
     }
-    Ok(())
-}
-
-/// Write the measured window's submissions and inferences as `trace.json`, when a model
-/// recorded its inferences.
-fn write_the_inference_trace(
-    out: &Path,
-    frames: &[&FrameRecord],
-    inferences: &[&InferenceRecord],
-    places: &NodePlaces,
-) -> Result<()> {
-    if inferences.is_empty() {
-        return Ok(());
-    }
-    std::fs::write(
-        out.join("trace.json"),
-        serde_json::to_string(&chrome_trace(frames, inferences, places))?,
-    )?;
     Ok(())
 }
 
@@ -739,15 +770,6 @@ fn refuse_a_log_that_rolled_over(log: &Path) -> Result<()> {
             .join(", ")
     );
     Ok(())
-}
-
-/// The `host_ts` of the newest frame record in `log`.
-fn newest_record_ns(log: &Path) -> Result<u64> {
-    records_in::<FrameRecord>(log)?
-        .iter()
-        .map(|record| record.host_ns)
-        .max()
-        .context("no frame is recorded")
 }
 
 #[cfg(test)]

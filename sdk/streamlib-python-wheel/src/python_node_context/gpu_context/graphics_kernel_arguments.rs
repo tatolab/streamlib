@@ -7,11 +7,9 @@
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::{
     HelperProcessGraphicsKernelRegistration, graphics_kernel_registration_op,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_node_context::kernel_wire_encoding::{
     GRAPHICS_BINDING_KIND_WIRE_NAMES, GRAPHICS_SHADER_STAGE_WIRE_BITS,
     GraphicsPipelineStateArguments, declared_staged_kernel_bindings_to_wire, encode_lowercase_hex,
@@ -23,13 +21,6 @@ pub(crate) const CREATE_GRAPHICS_KERNEL: &str = "create_graphics_kernel";
 
 /// The arguments `create_graphics_kernel` and `request_graphics_kernel` both
 /// take, as Python passed them.
-#[cfg_attr(
-    not(any(target_os = "linux", target_os = "macos")),
-    expect(
-        dead_code,
-        reason = "only the Linux and macOS builds read the arguments"
-    )
-)]
 pub(crate) struct GraphicsKernelArguments<'a, 'py> {
     pub(crate) color_attachment_formats: Vec<String>,
     pub(crate) vertex_source: Option<&'a str>,
@@ -55,7 +46,6 @@ pub(crate) struct GraphicsKernelArguments<'a, 'py> {
     pub(crate) samplers: Option<&'a Bound<'py, PyDict>>,
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl<'py> GraphicsKernelArguments<'_, 'py> {
     /// The `register_graphics_kernel` op these arguments make, refused here for
     /// a binding, sampler or pipeline state the wire cannot carry.

@@ -48,6 +48,10 @@ tracing.workspace = true
 uuid = { version = "1.11", features = ["v4", "v5", "serde"] }
 zip = { version = "8.6", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
 
+[target.'cfg(windows)'.dependencies]
+# The link to the core project: a junction, which an ordinary Windows account may create.
+junction = "2.1"
+
 [dev-dependencies]
 tempfile.workspace = true
 toml.workspace = true

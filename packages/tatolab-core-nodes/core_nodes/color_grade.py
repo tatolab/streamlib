@@ -11,8 +11,8 @@ moving a control changes a value in the next frame's draw and builds no shader:
 3. a look-up table file as the look, mixed with the picture by its strength.
 
 The passes are one frame program, declared once for the look chosen: a frame names its picture,
-the passes it draws and their live values. The node reports the GPU's time on a frame's draws as
-its `grade` timing. A pass whose controls are all neutral is not drawn, so a grade left at neutral
+the passes it draws and their live values. The engine shows the GPU's time on them as the pass
+`grade`. A pass whose controls are all neutral is not drawn, so a grade left at neutral
 hands the picture on unchanged, pixel for pixel. Between passes the picture is held in 16-bit
 float, so one pass's rounding does not band the next.
 
@@ -58,8 +58,6 @@ PICTURE_FORMAT = "rgba8_unorm"
 BETWEEN_PASSES_FORMAT = "rgba16_float"
 _DRAWN_AND_SAMPLED_USAGE = ["render_attachment", "texture_binding"]
 _SAMPLED_USAGE = ["texture_binding"]
-#: The timing that reports the GPU's time on a frame's draws.
-GRADE_TIMING = "grade"
 
 #: Each control's lowest and highest setting: within what OCIO's grading transforms accept, and
 #: short of where one stops acting, as Gain at 0 does.
@@ -302,10 +300,6 @@ class _GradeProgram:
                 # A program the engine invalidated is refused every frame until it is declared again.
                 self._declared = None
             raise
-        for completed in this_frame.gpu_times_of_completed_ticks:
-            frame_ctx.report_timing(
-                GRADE_TIMING, sum(milliseconds for _, milliseconds in completed.gpu_time_of_each_pass)
-            )
         read = self.pictures.picture_read_by(this_frame, declared.picture)
         return None if read.is_read_again else (self._program.exported(self._output_ring), read)
 

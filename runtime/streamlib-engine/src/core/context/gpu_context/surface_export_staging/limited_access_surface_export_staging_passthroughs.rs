@@ -11,7 +11,6 @@ use super::*;
 // implement these, so a cdylib caller panics at the `host_inner` guard.
 impl crate::core::context::GpuContextLimitedAccess {
     /// See [`GpuContext::share_surface_export_staging`].
-    #[cfg(target_os = "linux")]
     pub fn share_surface_export_staging(&self, staging: &SurfaceExportStaging) -> Result<String> {
         self.host_inner().share_surface_export_staging(staging)
     }
@@ -56,12 +55,16 @@ impl crate::core::context::GpuContextLimitedAccess {
             .copy_surface_export_staging_over_every_pixel_of_surface(staging, surface_id)
     }
 
-    /// See [`GpuContext::export_surface_export_staging_opaque_fd`].
-    pub fn export_surface_export_staging_opaque_fd(
+    /// See [`GpuContext::export_surface_export_staging_opaque_handle`].
+    pub fn export_surface_export_staging_opaque_handle(
         &self,
         staging: &SurfaceExportStaging,
-    ) -> Result<(std::os::unix::io::RawFd, u64, [u8; 16])> {
+    ) -> Result<(
+        streamlib_consumer_rhi::opaque_handle::OwnedOpaqueHandle,
+        u64,
+        [u8; 16],
+    )> {
         self.host_inner()
-            .export_surface_export_staging_opaque_fd(staging)
+            .export_surface_export_staging_opaque_handle(staging)
     }
 }

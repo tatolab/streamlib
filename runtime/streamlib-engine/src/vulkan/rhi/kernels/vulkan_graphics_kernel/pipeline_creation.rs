@@ -14,10 +14,12 @@ use crate::core::rhi::{
     TextureFormat, VertexInputState,
 };
 use crate::core::{Error, Result};
+use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::KernelDescriptorPoolKind;
 use crate::vulkan::rhi::kernels::vulkan_pipeline_cache_on_disk::{
     PipelineCacheKernelKind, create_pipeline_cache_handle, persist_pipeline_cache,
     pipeline_cache_file_path_keyed_by, read_cache_blob,
 };
+use crate::vulkan::rhi::recorded_as_a_shader_compile;
 
 use super::pipeline_state_conversions::{
     blend_factor_to_vk, blend_op_to_vk, color_write_mask_to_vk, cull_mode_to_vk,
@@ -67,6 +69,7 @@ pub(super) fn destroy_shader_modules(
 pub(super) fn create_descriptor_set_layout(
     device: &vulkanalia::Device,
     bindings: &[GraphicsBindingSpec],
+    pool_kind: KernelDescriptorPoolKind,
 ) -> Result<vk::DescriptorSetLayout> {
     let layout_bindings: Vec<vk::DescriptorSetLayoutBinding> = bindings
         .iter()
@@ -80,6 +83,7 @@ pub(super) fn create_descriptor_set_layout(
         })
         .collect();
     let info = vk::DescriptorSetLayoutCreateInfo::builder()
+        .flags(pool_kind.set_layout_flags())
         .bindings(&layout_bindings)
         .build();
     unsafe { device.create_descriptor_set_layout(&info, None) }
@@ -114,6 +118,7 @@ pub(super) fn create_pipeline_layout(
 pub(super) fn create_descriptor_pool(
     device: &vulkanalia::Device,
     bindings: &[GraphicsBindingSpec],
+    pool_kind: KernelDescriptorPoolKind,
     sets_in_flight: u32,
 ) -> Result<vk::DescriptorPool> {
     let mut counts: HashMap<vk::DescriptorType, u32> = HashMap::new();
@@ -130,6 +135,7 @@ pub(super) fn create_descriptor_pool(
         })
         .collect();
     let info = vk::DescriptorPoolCreateInfo::builder()
+        .flags(pool_kind.pool_flags())
         .max_sets(sets_in_flight)
         .pool_sizes(&pool_sizes)
         .build();
@@ -161,6 +167,7 @@ pub(super) fn create_graphics_pipeline_with_cache(
     state: &GraphicsPipelineState,
     label: &str,
     pipeline_cache_directory_of_its_project: Option<&Path>,
+    shades_tiles_at_rates_of_their_own: bool,
 ) -> Result<vk::Pipeline> {
     // Reject NV12 as a color attachment (planar-format output is not a
     // graphics-pipeline target).
@@ -341,10 +348,29 @@ pub(super) fn create_graphics_pipeline_with_cache(
     if matches!(state.depth_stencil, DepthStencilState::Enabled { .. }) {
         pipeline_info_builder = pipeline_info_builder.depth_stencil_state(&depth_stencil_info);
     }
+    // Each pixel shaded, unless the draw names a texture of rates, whose rate
+    // of a tile then replaces that.
+    let mut shading_rate = vk::PipelineFragmentShadingRateStateCreateInfoKHR::builder()
+        .fragment_size(vk::Extent2D {
+            width: 1,
+            height: 1,
+        })
+        .combiner_ops([
+            vk::FragmentShadingRateCombinerOpKHR::KEEP,
+            vk::FragmentShadingRateCombinerOpKHR::REPLACE,
+        ])
+        .build();
+    if shades_tiles_at_rates_of_their_own {
+        pipeline_info_builder = pipeline_info_builder
+            .flags(vk::PipelineCreateFlags::RENDERING_FRAGMENT_SHADING_RATE_ATTACHMENT_KHR)
+            .push_next(&mut shading_rate);
+    }
     let pipeline_info = pipeline_info_builder.build();
 
-    let pipelines_result =
-        unsafe { device.create_graphics_pipelines(cache_handle, &[pipeline_info], None) };
+    let pipelines_result = recorded_as_a_shader_compile(
+        || format!("pipeline of {label}"),
+        || unsafe { device.create_graphics_pipelines(cache_handle, &[pipeline_info], None) },
+    );
 
     if pipeline_cache.is_some() {
         persist_pipeline_cache(

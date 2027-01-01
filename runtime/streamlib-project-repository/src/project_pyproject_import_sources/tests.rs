@@ -578,3 +578,35 @@ fn each_tatolab_module_required_from_an_index_is_found_but_the_sdk_and_sourced_o
     );
     assert!(module_requirements_an_index_serves("not = [toml").is_empty());
 }
+
+/// A load declares the first-party modules and then the imports, each writing the file it changes,
+/// and `tatolab dev` loads the project again whenever the file is written.
+#[test]
+fn a_manifest_already_holding_the_modules_and_the_imports_is_left_as_it_is_by_each() {
+    let project = tempfile::tempdir().unwrap();
+    let imports = [an_import_named(
+        project.path(),
+        "tatolab-core-nodes",
+        "tatolab-core-nodes",
+    )];
+    let modules = ["tatolab-audio", "tatolab-moq"].map(|name| FirstPartyModuleDeclaredByAProject {
+        distribution_name: name.to_owned(),
+        link_file_name: format!("{}-0.68.82-py3-none-any.whl", name.replace('-', "_")),
+    });
+    let with_the_modules = |pyproject: &str| {
+        pyproject_with_each_first_party_module_as_a_uv_path_source(
+            pyproject,
+            project.path(),
+            &modules,
+        )
+        .unwrap()
+    };
+    let with_the_imports = |pyproject: &str| {
+        pyproject_with_each_import_as_a_uv_path_source(pyproject, project.path(), &imports).unwrap()
+    };
+
+    let first_load = with_the_imports(&with_the_modules(SCAFFOLDED_PYPROJECT));
+
+    assert_eq!(with_the_modules(&first_load), first_load);
+    assert_eq!(with_the_imports(&first_load), first_load);
+}

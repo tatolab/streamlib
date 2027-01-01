@@ -13,7 +13,7 @@
 //! the host-flavor adapter — the same code path runs on the consumer
 //! side with `ConsumerVulkanDevice`.
 
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 
 #[path = "common.rs"]
 mod common;

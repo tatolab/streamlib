@@ -323,6 +323,11 @@ pub enum RuntimeEvent {
     GraphWillChange,
     /// Emitted after graph changed
     GraphDidChange,
+    /// What the project did in the second that just ended was measured.
+    LivePerformanceDidGetMeasured,
+    /// What a node reports of itself changed, such as why it is not ready or what it holds, or a
+    /// link came to another state.
+    NodeReportsOrLinkStatesDidChange,
     /// The value one input of a node reads while unlinked changed, set live or saved, and no
     /// node, link or port changed with it: `value_read` is what `graph` renders for the input,
     /// `None` for an input that takes no stored value. On a bundle input each change names its

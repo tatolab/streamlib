@@ -11,7 +11,6 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::Escalat
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestFailTheNode;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseOk;
 use crate::core::graph::{NodeFailure, NodeFailureCause};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::vulkan::rhi::device::device_loss::refuse_where_the_gpu_is_lost;
 
 /// The first failure a node reported of itself, or its GPU work met. A lost GPU
@@ -33,7 +32,6 @@ impl FailureTheNodeReportedOfItself {
     /// Keep that the node's GPU work failed for `reason`, unless the node
     /// already failed: as failed for the lost GPU where it is lost, which the
     /// work's own `reason` does not name, over any other failure.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn record_its_failed_gpu_work(&self, reason: String) {
         match refuse_where_the_gpu_is_lost() {
             Ok(()) => self.record(reason),
@@ -116,7 +114,6 @@ mod tests {
 
     /// Fail-without-fix: keep the loss as the node failing itself, and an edit
     /// makes the node anew on a GPU that is gone.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn gpu_work_failed_on_a_lost_gpu_is_kept_as_the_loss() {
         use crate::vulkan::rhi::device::device_loss::loss_faked_under_test::with_the_gpu_lost_on_this_thread;
@@ -144,7 +141,6 @@ mod tests {
 
     /// Fail-without-fix: keep only the first failure, and a node whose batch
     /// failed just before the GPU was lost reads as failing itself.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn a_lost_gpu_is_kept_over_a_failure_reported_before_it() {
         use crate::vulkan::rhi::device::device_loss::loss_faked_under_test::with_the_gpu_lost_on_this_thread;

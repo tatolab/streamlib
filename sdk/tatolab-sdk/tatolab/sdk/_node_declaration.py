@@ -18,7 +18,7 @@ from __future__ import annotations
 import dataclasses
 import inspect
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Callable, Literal, NoReturn, Optional, ParamSpec, Protocol, TypeVar, overload
 
 from ._class_node_declaration import read_node_function_ports_and_members
@@ -29,6 +29,7 @@ from ._node_meta_declaration import (
     read_node_meta,
     take_node_meta_held_for_the_kind_decorator,
     the_conversion_a_node_states,
+    the_removed_inputs_a_node_states,
 )
 from ._node_function import NodeFunction
 from ._rust_function_node_declaration import RustFunctionNode, declare_rust_function_node
@@ -54,6 +55,8 @@ NODE_DECLARATION_KIND_STAMP = "__tatolab_node_kind__"
 NODE_DECLARATION_DESCRIPTION_STAMP = "__tatolab_node_description__"
 NODE_DECLARATION_CATEGORY_STAMP = "__tatolab_node_category__"
 NODE_DECLARATION_CONVERSION_STAMP = "__tatolab_node_conversion__"
+# The inputs a node had and has no more, each with what to do instead; read where the node runs.
+NODE_DECLARATION_REMOVED_INPUTS_STAMP = "__tatolab_node_removed_inputs__"
 # The decorator that read the node's ports, which `@node.meta` above it reads; never described.
 NODE_DECLARATION_DECLARED_BY_STAMP = "__tatolab_node_declared_by__"
 NODE_DECLARATION_EXECUTION_STAMP = "__tatolab_node_execution__"
@@ -71,6 +74,7 @@ _DECLARATION_STAMPS_EVERY_NODE_KIND_CARRIES = {
     "description": NODE_DECLARATION_DESCRIPTION_STAMP,
     "category": NODE_DECLARATION_CATEGORY_STAMP,
     "conversion": NODE_DECLARATION_CONVERSION_STAMP,
+    "removed_inputs": NODE_DECLARATION_REMOVED_INPUTS_STAMP,
     "declared_by": NODE_DECLARATION_DECLARED_BY_STAMP,
     "input_ports": NODE_DECLARATION_INPUT_PORTS_STAMP,
     "output_ports": NODE_DECLARATION_OUTPUT_PORTS_STAMP,
@@ -362,9 +366,10 @@ class NodeDeclarationDecorator:
         *,
         category: Optional[str] = None,
         description: Optional[str] = None,
-        conversion: Optional[Literal[True]] = None,
+        conversion: "Literal[True] | Mapping[str, str | Sequence[str]] | None" = None,
+        removed_inputs: Optional[Mapping[str, str]] = None,
     ) -> "Callable[[_NodeUnderDeclaration], _NodeUnderDeclaration]":
-        """Declare what describes a node type: its `category`, its `description`, and whether it is a conversion.
+        """Declare what describes a node type: its `category`, its `description`, whether it is a conversion, and the inputs it had.
 
         Written above or below the decorator that says the node's kind, and the same
         on every kind. `category` is the group an editor files the node type under,
@@ -376,13 +381,25 @@ class NodeDeclarationDecorator:
 
         `conversion=True` states that the node converts the pin type of its one input that
         takes a wire into that of its one output; every other input is a value input of a node
-        written as one function. Its pins say what it bridges. A link only it bridges is refused naming it, with the call
+        written as one function. A node with more pins names the input it converts and the output it
+        converts it into, `conversion={"detections": "positions"}`, a list of them where
+        it gives several, and a pin of a group as `"<group>.<pin>"`. Its pins say what it bridges: their types and, where they state a
+        `PinMeaning`, their meanings. A link only it bridges is refused naming it, with the call
         that places it, and `connect` never places it itself. Only bare `@node` and
         `@node.shader` declare one, and any other shape is refused at decoration as a
         `NodeDeclarationRefusal`. A node that is no conversion leaves it out.
+
+        `removed_inputs={"glow": "Add a Glow node after this one."}` names each input the node
+        had in an earlier version and has no more, with what to do instead. A project saved with
+        a value on one opens with the value ignored, and the node logs a warning saying so in
+        those words. Only a node written as one function, `@node(...)` on a `def`, states them;
+        an input that has only a new name says `FormerlyNamed` instead.
         """
         declared = read_node_meta(
-            category=category, description=description, conversion=conversion
+            category=category,
+            description=description,
+            conversion=conversion,
+            removed_inputs=removed_inputs,
         )
 
         def apply_to_node(node_under_declaration: _NodeUnderDeclaration) -> _NodeUnderDeclaration:
@@ -399,6 +416,13 @@ class NodeDeclarationDecorator:
                         pin_groups=getattr(node_under_declaration, NODE_DECLARATION_PIN_GROUPS_STAMP, []),
                         a_node_function=isinstance(node_under_declaration, NodeFunction),
                     )
+                the_removed_inputs_a_node_states(
+                    getattr(node_under_declaration, "__name__"),
+                    declared,
+                    input_ports=getattr(node_under_declaration, NODE_DECLARATION_INPUT_PORTS_STAMP),
+                    pin_groups=getattr(node_under_declaration, NODE_DECLARATION_PIN_GROUPS_STAMP, []),
+                    a_node_function=isinstance(node_under_declaration, NodeFunction),
+                )
                 for meta_key, stamped_value in stamped.items():
                     setattr(
                         node_under_declaration,
@@ -577,6 +601,17 @@ def _stamp_a_process_node(
     setattr(node_class, NODE_DECLARATION_DESCRIPTION_STAMP, declared_meta.get("description", ""))
     setattr(node_class, NODE_DECLARATION_CATEGORY_STAMP, declared_meta.get("category"))
     setattr(node_class, NODE_DECLARATION_CONVERSION_STAMP, conversion)
+    setattr(
+        node_class,
+        NODE_DECLARATION_REMOVED_INPUTS_STAMP,
+        the_removed_inputs_a_node_states(
+            getattr(node_class, "__name__"),
+            declared_meta,
+            input_ports=input_ports,
+            pin_groups=pin_groups,
+            a_node_function=isinstance(node_class, NodeFunction),
+        ),
+    )
     setattr(node_class, NODE_DECLARATION_DECLARED_BY_STAMP, "@node")
     setattr(
         node_class,

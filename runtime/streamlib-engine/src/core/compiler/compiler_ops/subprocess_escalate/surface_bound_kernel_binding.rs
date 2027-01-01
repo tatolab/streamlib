@@ -146,7 +146,7 @@ pub(super) fn refuse_a_kernel_binding_name_supplied_twice<'a>(
 /// Match a draw's or a trace's supplied bindings against the kernel's declared
 /// ones.
 ///
-/// The graphics and ray-tracing twin of [`plan_supplied_compute_bindings`](crate::core::compiler::compiler_ops::subprocess_escalate::compute::linux_and_macos::plan_supplied_compute_bindings),
+/// The graphics and ray-tracing twin of [`plan_supplied_compute_bindings`](crate::core::compiler::compiler_ops::subprocess_escalate::compute::compute_kernel_ops::plan_supplied_compute_bindings),
 /// with the same rules: every failure raises before any resource is bound and
 /// long before a submission, and every message names the kernel's own bindings.
 /// Bindings do not persist on a kernel, so one run supplies all of them or
@@ -274,6 +274,10 @@ pub(super) fn resolve_surface_bound_kernel_binding_resource(
             resolve_tensor_storage_buffer(host_gpu_context, binding_name, surface_id)
                 .map(SurfaceBoundKernelBindingResource::StorageBuffer)
         }
+        SurfaceBoundKernelBindingKind::AccelerationStructure => {
+            resolve_top_level_acceleration_structure(host_gpu_context, binding_name, surface_id)
+                .map(SurfaceBoundKernelBindingResource::AccelerationStructure)
+        }
     }
 }
 
@@ -313,7 +317,37 @@ impl TexturesResolvedOnce {
     }
 }
 
-/// The tensor storage buffer the parent-wide map holds under `surface_id`.
+/// The top-level acceleration structure registered under
+/// `acceleration_structure_id`, which a trace or a shader's inline ray query
+/// traces through; refused for an id naming none, and for a bottom-level one.
+pub(super) fn resolve_top_level_acceleration_structure(
+    host_gpu_context: &crate::core::context::GpuContext,
+    binding_name: &str,
+    acceleration_structure_id: &str,
+) -> crate::core::error::Result<crate::vulkan::rhi::VulkanAccelerationStructure> {
+    use crate::core::error::Error;
+    use crate::vulkan::rhi::AccelerationStructureKind;
+
+    let structure = host_gpu_context
+        .acceleration_structure_by_id(acceleration_structure_id)
+        .ok_or_else(|| {
+            Error::GpuError(format!(
+                "binding `{binding_name}` names no acceleration structure registered under id \
+                 {acceleration_structure_id:?}"
+            ))
+        })?;
+    if structure.kind() != AccelerationStructureKind::TopLevel {
+        return Err(Error::GpuError(format!(
+            "binding `{binding_name}` names {acceleration_structure_id:?}, which is a \
+             bottom-level structure; rays are traced through the top-level one a \
+             `register_acceleration_structure_tlas` returned"
+        )));
+    }
+    Ok(structure.as_ref().clone())
+}
+
+/// The tensor storage buffer the parent-wide map holds under `surface_id`, or
+/// the geometry buffer a kernel may bind as one.
 fn resolve_tensor_storage_buffer(
     host_gpu_context: &crate::core::context::GpuContext,
     binding_name: &str,
@@ -326,6 +360,18 @@ fn resolve_tensor_storage_buffer(
                 "binding `{binding_name}` names surface {surface_id:?}, which this graph \
                  cannot resolve to a tensor storage buffer: {e}"
             ))
+        })
+        .and_then(|buffer| {
+            if buffer
+                .usages()
+                .contains(crate::core::rhi::BufferUsages::STORAGE)
+            {
+                return Ok(buffer);
+            }
+            Err(crate::core::error::Error::GpuError(format!(
+                "binding `{binding_name}` names surface {surface_id:?}, a geometry buffer created \
+                 without `storage` among its usages"
+            )))
         })
 }
 
@@ -393,6 +439,16 @@ pub(super) fn refuse_one_image_bound_as_two_kinds(
     invocation_phrase: &str,
     bound_surfaces: &[BoundSurfaceUnderKindClashCheck<'_>],
 ) -> crate::core::error::Result<()> {
+    // A draw binds hundreds of textures, all sampled, each frame it runs:
+    // surfaces of one kind can't clash, and are compared with none.
+    let one_kind = bound_surfaces
+        .iter()
+        .filter(|binding| binding.surface_bound_resource.bound_image().is_some())
+        .map(|binding| binding.surface_bound_resource.kind())
+        .is_sorted_by(|kind, next| kind == next);
+    if one_kind {
+        return Ok(());
+    }
     for (index, binding) in bound_surfaces.iter().enumerate() {
         // A texture carrying no image is its own error, raised where the
         // descriptor would be written. Skipped rather than compared, because
@@ -463,7 +519,8 @@ pub(super) fn transition_bound_kernel_inputs_into_descriptor_layouts(
         .filter_map(|binding| match &binding.surface_bound_resource {
             SurfaceBoundKernelBindingResource::StorageImage(registration) => Some(registration),
             SurfaceBoundKernelBindingResource::SampledTexture(_)
-            | SurfaceBoundKernelBindingResource::StorageBuffer(_) => None,
+            | SurfaceBoundKernelBindingResource::StorageBuffer(_)
+            | SurfaceBoundKernelBindingResource::AccelerationStructure(_) => None,
         })
         .collect();
 
@@ -570,7 +627,8 @@ pub(super) fn bound_textures_of_a_run<'binding>(
                     writes: true,
                 },
             ),
-            SurfaceBoundKernelBindingResource::StorageBuffer(_) => continue,
+            SurfaceBoundKernelBindingResource::StorageBuffer(_)
+            | SurfaceBoundKernelBindingResource::AccelerationStructure(_) => continue,
         };
         let may_be_written = kind != GraphAccessKind::SampledRead;
         let image = registration.texture().vulkan_inner().image();

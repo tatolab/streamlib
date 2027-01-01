@@ -335,6 +335,8 @@ impl PythonFrameProgramFrame {
         index_count = None,
         first_index = None,
         vertex_offset = None,
+        first_range = None,
+        range_count = None,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -350,6 +352,8 @@ impl PythonFrameProgramFrame {
         index_count: Option<u32>,
         first_index: Option<u32>,
         vertex_offset: Option<i32>,
+        first_range: Option<u32>,
+        range_count: Option<u32>,
     ) -> PyResult<()> {
         let value = value.get();
         self.setting(|declared, pending| {
@@ -371,6 +375,8 @@ impl PythonFrameProgramFrame {
                     vertex_offset: vertex_offset.unwrap_or(held.vertex_offset),
                     instance_count: instance_count.unwrap_or(held.instance_count),
                     first_instance: first_instance.unwrap_or(held.first_instance),
+                    first_range: first_range.unwrap_or(held.first_range),
+                    range_count: range_count.unwrap_or(held.range_count),
                 }
                 .write_into_the_arena(&mut pending.held.arena, offset);
             }
@@ -557,10 +563,10 @@ impl PythonFrameProgramFrame {
             tick_of_the_run_in_progress(),
         );
         let descriptor = exchange_client
-            .descriptor_of_the_pooled_gpu_frame_named(&surface_id)
+            .descriptor_for_an_import_of_the_pooled_gpu_frame_named(frame.py(), &surface_id)
             .ok_or_else(|| {
                 PyValueError::new_err(format!(
-                    "{surface_id} is not a pooled frame this helper read or acquired, so no \
+                    "{surface_id} is not a frame of a pool whose claim table covers it, so no \
                      imported slot can name it"
                 ))
             })?;
@@ -791,7 +797,7 @@ pub(super) fn is_of_another_rate(
             WhatTheTickCounts::TheProjectsBeat
             | WhatTheTickCounts::TheProjectsBeatFollowedFromItsInputs
             | WhatTheTickCounts::TheProjectsBeatDrivenByDeviceFrames
-            | WhatTheTickCounts::TheProjectsBeatOnItsTimerWhileItNamesASource => {
+            | WhatTheTickCounts::TheProjectsBeatOnItsTimerReadUpToTheTick => {
                 written.tick != Some(run.index) && !written.follows_the_tick_before
             }
         },

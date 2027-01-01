@@ -243,6 +243,14 @@ fn a_helper_placed_destinations_node_renders_the_counts_its_helper_wrote_on_its_
             "written_bags_by_output_port": { "out1": 61 }
         })),
     );
+
+    out1_mirror.mirror_given_up_groups(3);
+    assert_eq!(
+        rendered_metrics_in(&mut graph, &source_id)
+            .map(|metrics| metrics["given_up_groups_by_output_port"].clone()),
+        Some(serde_json::json!({ "out1": 3 })),
+        "groups the source's helper gave up upstream show on its node"
+    );
 }
 
 /// A link disconnected and connected again takes the slot it had with a new

@@ -68,7 +68,7 @@ pub struct RuntimeUnitPlatform {
 }
 
 /// Every platform the runtime unit ships for.
-pub const RUNTIME_UNIT_PLATFORMS: [RuntimeUnitPlatform; 2] = [
+pub const RUNTIME_UNIT_PLATFORMS: [RuntimeUnitPlatform; 3] = [
     RuntimeUnitPlatform {
         target_triple: "aarch64-apple-darwin",
         uv_python_platform: "aarch64-apple-darwin",
@@ -84,6 +84,14 @@ pub const RUNTIME_UNIT_PLATFORMS: [RuntimeUnitPlatform; 2] = [
         uv_python_download_operating_system: "linux",
         uv_python_download_architecture_family: "x86_64",
         uv_python_download_libc: "gnu",
+    },
+    RuntimeUnitPlatform {
+        target_triple: "x86_64-pc-windows-msvc",
+        uv_python_platform: "x86_64-pc-windows-msvc",
+        uv_python_download_key_platform: "windows-x86_64-none",
+        uv_python_download_operating_system: "windows",
+        uv_python_download_architecture_family: "x86_64",
+        uv_python_download_libc: "none",
     },
 ];
 

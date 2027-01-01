@@ -8,8 +8,8 @@
 //! browser host, whose paints, audio and published objects this module's
 //! threads publish through the table with no Python attached.
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-compile_error!("tatolab-browser runs on Linux and macOS");
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+compile_error!("tatolab-browser runs on Linux, macOS and Windows");
 
 pub mod browser_host_tab_client;
 #[cfg(test)]

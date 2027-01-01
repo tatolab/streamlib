@@ -5,6 +5,7 @@
 //! overrunning function node calls are noticed.
 
 use super::*;
+use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 
 /// A helper that forks a worker and leaves at once. The worker outlives it
 /// holding whatever it inherited, which is the survivor the descriptor
@@ -151,11 +152,8 @@ fn a_helper_exit_reclaims_the_iceoryx2_nodes_it_left_whatever_ended_it() {
     // socket paths leave a domain root.
     let domain = Path::new("/tmp").join(format!("streamlib-host-sweep-{}", std::process::id()));
     let domain_root = domain.join("iox2");
-    streamlib_runtime_client_contract::directory_at_an_explicit_mode::create_directory_and_its_missing_parents_at_mode(
-        &domain_root,
-        streamlib_runtime_client_contract::directory_at_an_explicit_mode::OWNER_ONLY_DIRECTORY_MODE,
-    )
-    .expect("a private domain root");
+    create_an_owner_only_directory_and_its_missing_parents(&domain_root)
+        .expect("a private domain root");
     let dead_node_owner = Command::new(std::env::current_exe().unwrap())
         .args([
             "core::compiler::compiler_ops::node_interpreter_spawn_host::tests::helper_process_lifetime_tests::\
@@ -266,7 +264,7 @@ fn a_dead_helper_is_noticed_by_its_process_while_a_survivor_still_holds_its_sock
 
     let child = command.spawn().expect("the stub helper to start");
     let helper_process_id = child.id();
-    escalate_transport.release_child_end();
+    escalate_transport.release_child_end(&child);
     let parent_end_of_the_escalate_socket = escalate_transport.into_parent_ends().bridge;
 
     assert!(
@@ -313,7 +311,7 @@ sys.exit(0)
         EscalateTransport::attach(&mut command).expect("an escalate socketpair");
 
     let mut child = command.spawn().expect("the stub helper to start");
-    escalate_transport.release_child_end();
+    escalate_transport.release_child_end(&child);
     let exit_status = child.wait().expect("the stub helper to exit");
 
     assert!(
@@ -388,13 +386,23 @@ fn a_helper_that_died_on_its_own_is_noticed_with_its_exit_and_its_standard_error
     let helper_process_id = child.id();
     host.child = Some(child);
     host.give_up_on_the_helper_process();
+    let (board, _writer, _helper_node) =
+        crate::iceoryx2::a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
+    let loss_counts = host.link_wiring.helper_placed_node_loss_counts();
+    loss_counts.hold_the_board_of_this_spawn(board);
+    let board = loss_counts.board_of_the_latest_spawn().unwrap();
     assert!(
         a_helper_process_becomes_collectable_within(helper_process_id, Duration::from_secs(5)),
         "the stand-in helper never exited"
     );
+    assert_eq!(board.its_helper_ended_at_ns(), None);
 
     host.detect_and_clean_up_after_an_out_of_process_helper_that_died();
 
+    assert!(
+        board.its_helper_ended_at_ns().is_some(),
+        "a recording is told the helper's last blocks are on its board"
+    );
     assert!(host.child.is_none(), "the dead helper was not reaped");
     assert!(host.has_failed_unrecoverably());
     let why = host

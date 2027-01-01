@@ -10,6 +10,7 @@ use super::{
     escalate_round_trip_answered_whenever_the_parent_gets_to_it, escalate_round_trip_to_parent,
     hand_a_release_handle_to_the_release_worker, pooled_frame_an_acquire_answered, response_field,
 };
+use crate::python_helper_scheduling_loop::{AFrameAnswered, note_the_answer_to_a_frame};
 use crate::python_node_context::{
     Exchanged, PassListTimesTheParentReplied, PythonPassListGpuTimes, ReflectedKernelBinding,
     SubmissionSplit, fixed_extent_rule_wire_entry, gpu_times_of_completed_batches_in,
@@ -57,7 +58,7 @@ pub(crate) struct HelperProcessGraphicsKernelRegistration<'a, 'py> {
 
 /// The most times one graphics kernel is drawn in one pass list: a draw binds
 /// through a descriptor set of its own.
-pub(crate) const DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH: u32 = 8;
+pub(crate) const DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH: u32 = 16;
 
 /// The batches drawing one graphics kernel that can be on the GPU at once
 /// before another waits for one of them to finish.
@@ -121,6 +122,15 @@ pub(crate) struct HelperProcessGraphicsDrawIndices<'a> {
     pub(crate) index_count: u32,
     pub(crate) first_index: u32,
     pub(crate) vertex_offset: i32,
+    pub(crate) ranges: Option<HelperProcessIndexRanges<'a>>,
+}
+
+/// The ranges of its indices a draw reads: `range_count` from `first_range`
+/// of those the buffer holds.
+pub(crate) struct HelperProcessIndexRanges<'a> {
+    pub(crate) index_ranges_surface_id: &'a str,
+    pub(crate) first_range: u32,
+    pub(crate) range_count: u32,
 }
 
 /// Everything a `register_ray_tracing_kernel` carries beyond the op name.
@@ -195,14 +205,20 @@ pub(crate) fn mip_chain_fill_pass_wire_entry<'py>(
 /// The fields of a pass entry that name a surface until the list's resources
 /// are numbered: the pass's own, and those of each binding, target and
 /// geometry buffer it names.
-const PASS_FIELDS_NAMING_A_RESOURCE: [&str; 3] = ["resource", "source", "destination"];
+const PASS_FIELDS_NAMING_A_RESOURCE: [&str; 5] =
+    ["resource", "source", "destination", "scene", "corners"];
 
 /// The fields of a pass holding a list of entries that each may name a
 /// resource: its bindings, color targets and vertex buffers.
 const PASS_FIELDS_HOLDING_ENTRIES: [&str; 3] = ["bindings", "color_targets", "vertex_buffers"];
 /// The fields of a pass holding one entry that may name a resource: its
-/// depth target and index buffer.
-const PASS_FIELDS_HOLDING_ONE_ENTRY: [&str; 2] = ["depth_target", "index_buffer"];
+/// depth target, shading rates, index buffer and index ranges.
+const PASS_FIELDS_HOLDING_ONE_ENTRY: [&str; 4] = [
+    "depth_target",
+    "shading_rates",
+    "index_buffer",
+    "index_ranges",
+];
 
 /// A copy of `pass` with each of its entries that may name a resource, the
 /// pass itself and each of its bindings, targets and geometry buffers,
@@ -473,6 +489,9 @@ pub(crate) fn draw_pass_wire_entry<'py>(
             None
         }
     };
+    let ranges = draw.indices.as_ref().and_then(|read| read.ranges.as_ref());
+    draw_call.set_item("first_range", ranges.map_or(0, |read| read.first_range))?;
+    draw_call.set_item("range_count", ranges.map_or(0, |read| read.range_count))?;
     let vertex_buffers = PyList::empty(python);
     for (binding, surface_id) in draw.vertex_buffer_surface_ids.iter().enumerate() {
         let vertex_buffer = PyDict::new(python);
@@ -535,6 +554,11 @@ pub(crate) fn draw_pass_wire_entry<'py>(
     entry.set_item("vertex_buffers", vertex_buffers)?;
     if let Some(index_buffer) = index_buffer {
         entry.set_item("index_buffer", index_buffer)?;
+    }
+    if let Some(ranges) = ranges {
+        let index_ranges = PyDict::new(python);
+        index_ranges.set_item("resource", ranges.index_ranges_surface_id)?;
+        entry.set_item("index_ranges", index_ranges)?;
     }
     // `viewport` / `scissor` are omitted: the host fills them with the
     // render area, which is the whole target this op ever draws into.
@@ -714,8 +738,14 @@ impl HelperProcessGpuExchangeClient {
             .and_then(|dropped| dropped.extract::<bool>().ok())
             == Some(true)
         {
+            note_the_answer_to_a_frame(AFrameAnswered::DroppedForWantOfRoom);
             return Err(raised_for_a_dropped_batch(batch_number));
         }
+        note_the_answer_to_a_frame(AFrameAnswered::WithFramesInFlight(
+            field("frames_in_flight")
+                .and_then(|frames| frames.extract::<u32>().ok())
+                .unwrap_or(0),
+        ));
         // Each exported frame is noted before the run's layouts are applied,
         // so the layout and completion value the run names for it land on the
         // descriptor its writes carry downstream.

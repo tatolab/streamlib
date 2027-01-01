@@ -31,6 +31,7 @@ fn a_graph_renders_no_extensions_key_and_its_schema_declares_none() {
             "condition",
             "display_name",
             "function_node_pool",
+            "function_node_pool_handing_messages_on",
             "graphics_frames_in_flight",
             "groups",
             "links",

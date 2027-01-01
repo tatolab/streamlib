@@ -11,6 +11,10 @@
 //! `bin/` beside `tatolabd`, and `tsc` with its library files, its `LICENSE`
 //! and its `NOTICE.txt` in `bin/typescript/`.
 
+use crate::directories_the_build_writes::replace_with_an_empty_directory;
+use crate::programs_the_build_runs::{
+    a_target_triple_is_windows, release_archive_extension_for, tar_reading_any_archive,
+};
 use crate::stage_runtime_unit_carried_packages::the_kept_download_pinned_by;
 use anyhow::{Context, Result, bail};
 use std::ffi::OsStr;
@@ -33,7 +37,7 @@ const RUNTIME_UNIT_CODE_CHECKERS_STAGING_DIRECTORY_RELATIVE_TO_WORKSPACE: &str =
 const TYPESCRIPT_PACKAGE_COMPILER_DIRECTORY_IN_THE_ARCHIVE: &str = "package/lib";
 
 /// The compiler's file name in its folder.
-const TYPESCRIPT_COMPILER_FILE_NAME: &str = "tsc";
+const TYPESCRIPT_COMPILER_FILE_NAME: &str = if cfg!(windows) { "tsc.exe" } else { "tsc" };
 
 /// The terms TypeScript's platform package carries at its root, which travel
 /// with the compiler into its folder.
@@ -74,6 +78,15 @@ pub const PINNED_CODE_CHECKER_ARCHIVES_FOR_MACOS_AARCH64: PinnedCodeCheckerArchi
         oxlint_archive_sha256_hex: "d1f6037780a4d5e14a32d810083859ae691a5032f789381a5ff9b75f901f90e9",
     };
 
+/// Windows' archives. Neither program needs a DLL but Windows' own.
+pub const PINNED_CODE_CHECKER_ARCHIVES_FOR_WINDOWS_X86_64: PinnedCodeCheckerArchives =
+    PinnedCodeCheckerArchives {
+        target_triple: "x86_64-pc-windows-msvc",
+        typescript_platform_package: "typescript-win32-x64",
+        typescript_archive_sha256_hex: "61fc4e141d2bc687db580e71bbfa63b9c209f0310645d82ca1b457eb3a24fd19",
+        oxlint_archive_sha256_hex: "4efaa69fb5e453a587d9b4ba21d87a525a353362dfd787bccb3e6ed754f4e0e8",
+    };
+
 impl PinnedCodeCheckerArchives {
     /// The npm archive's file name, as the registry publishes it.
     pub fn typescript_archive_file_name(&self) -> String {
@@ -94,7 +107,11 @@ impl PinnedCodeCheckerArchives {
 
     /// oxlint's archive file name, as its release publishes it.
     pub fn oxlint_archive_file_name(&self) -> String {
-        format!("oxlint-{}.tar.gz", self.target_triple)
+        format!(
+            "oxlint-{}.{}",
+            self.target_triple,
+            release_archive_extension_for(self.target_triple)
+        )
     }
 
     /// oxlint's archive download URL on oxc's GitHub release.
@@ -107,7 +124,12 @@ impl PinnedCodeCheckerArchives {
 
     /// The `oxlint` executable's path inside its archive.
     pub fn oxlint_executable_path_in_the_archive(&self) -> String {
-        format!("oxlint-{}", self.target_triple)
+        let executable_suffix = if a_target_triple_is_windows(self.target_triple) {
+            ".exe"
+        } else {
+            ""
+        };
+        format!("oxlint-{}{executable_suffix}", self.target_triple)
     }
 }
 
@@ -118,10 +140,12 @@ pub fn pinned_code_checker_archives_for_this_host() -> Result<PinnedCodeCheckerA
         Ok(PINNED_CODE_CHECKER_ARCHIVES_FOR_LINUX_X86_64)
     } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         Ok(PINNED_CODE_CHECKER_ARCHIVES_FOR_MACOS_AARCH64)
+    } else if cfg!(all(windows, target_arch = "x86_64")) {
+        Ok(PINNED_CODE_CHECKER_ARCHIVES_FOR_WINDOWS_X86_64)
     } else {
         bail!(
-            "the runtime unit carries tsc and oxlint for x86_64 Linux and Apple-silicon macOS \
-             only; this host is neither"
+            "the runtime unit carries tsc and oxlint for x86_64 Linux, x86_64 Windows and \
+             Apple-silicon macOS only; this host is none of them"
         )
     }
 }
@@ -182,14 +206,9 @@ fn unpack_into_an_empty_directory(
     directory: &Path,
     members: &[&str],
 ) -> Result<()> {
-    if directory.exists() {
-        std::fs::remove_dir_all(directory)
-            .with_context(|| format!("removing {}", directory.display()))?;
-    }
-    std::fs::create_dir_all(directory)
-        .with_context(|| format!("creating {}", directory.display()))?;
-    let status = std::process::Command::new("tar")
-        .arg("-xzf")
+    replace_with_an_empty_directory(directory)?;
+    let status = tar_reading_any_archive()
+        .arg("-xf")
         .arg(archive)
         .arg("-C")
         .arg(directory)

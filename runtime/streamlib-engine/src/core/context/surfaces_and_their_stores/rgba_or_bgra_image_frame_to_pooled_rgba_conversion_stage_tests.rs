@@ -12,10 +12,7 @@ use crate::core::context::{
     GpuContext, GpuContextLimitedAccess, GpuPoolClaimTableRowLease, GpuPoolClaimTablesOfOnePool,
     NodeOutputPixelBufferPoolOfOneNativeNode,
 };
-use crate::core::rhi::{
-    TextureDescriptor, TextureFormat, TextureUsages, VulkanLayout,
-    texture_format_the_image_to_image_kernel_samples,
-};
+use crate::core::rhi::{TextureDescriptor, TextureFormat, TextureUsages, VulkanLayout};
 use crate::core::test_support::LiveSurfaceShareServiceForATest;
 use crate::vulkan::rhi::ImageCopyRegion;
 
@@ -28,32 +25,6 @@ const FRAME_COLOR: ImageFrameH273Color = ImageFrameH273Color {
     matrix: 0,
     range: 1,
 };
-
-/// A frame of a format the kernel would not sample as it is stored, or no format at all, is
-/// refused naming it and the two it takes.
-#[test]
-fn a_frame_of_a_format_the_kernel_does_not_sample_as_stored_is_refused_naming_it() {
-    for (format_wire_value, named) in [
-        (TextureFormat::Rgba16Float as u32, "rgba16_float"),
-        (TextureFormat::Bgra8UnormSrgb as u32, "bgra8_unorm_srgb"),
-        (TextureFormat::Nv12 as u32, "nv12"),
-        (9_999, "an unknown texture format (9999)"),
-    ] {
-        let refusal = texture_format_the_image_to_image_kernel_samples(format_wire_value)
-            .expect_err("the kernel does not sample it as stored");
-        assert!(matches!(refusal, Error::NotSupported(_)), "{refusal}");
-        let refusal = refusal.to_string();
-        assert!(refusal.contains(named), "{refusal}");
-        assert!(refusal.contains("rgba8_unorm and bgra8_unorm"), "{refusal}");
-    }
-    for format in [TextureFormat::Rgba8Unorm, TextureFormat::Bgra8Unorm] {
-        assert_eq!(
-            texture_format_the_image_to_image_kernel_samples(format as u32)
-                .expect("the kernel samples it"),
-            format
-        );
-    }
-}
 
 /// A GPU, a live surface-share service as its store, and a stage built under full access.
 struct ConversionUnderTest {
@@ -346,16 +317,16 @@ impl ConversionUnderTest {
 fn a_surface_share_registration_of(
     pool_slot_key: &str,
     layout: VulkanLayout,
-) -> crate::linux::surface_share::SurfaceRegistration<'_> {
+) -> crate::linux_and_windows_surface_share::SurfaceRegistration<'_> {
     use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::{
         VK_IMAGE_ALLOCATION_SIZE_DEFAULT, VK_IMAGE_ARRAY_LAYERS_DEFAULT,
         VK_IMAGE_MIP_LEVELS_DEFAULT, VK_IMAGE_SAMPLES_DEFAULT, VK_IMAGE_TILING_DEFAULT,
         VK_IMAGE_TYPE_DEFAULT, VK_IMAGE_USAGE_DEFAULT,
     };
-    crate::linux::surface_share::SurfaceRegistration {
+    crate::linux_and_windows_surface_share::SurfaceRegistration {
         surface_id: pool_slot_key,
         runtime_id: "a-producer",
-        dma_buf_fds: Vec::new(),
+        plane_handles: Vec::new(),
         plane_sizes: Vec::new(),
         plane_offsets: Vec::new(),
         plane_strides: Vec::new(),
@@ -365,8 +336,8 @@ fn a_surface_share_registration_of(
         resource_type: "texture",
         handle_type: "opaque_fd",
         drm_format_modifier: 0,
-        produce_done_fd: None,
-        consume_done_fd: None,
+        produce_done_handle: None,
+        consume_done_handle: None,
         current_image_layout: layout.0,
         vk_image_type: VK_IMAGE_TYPE_DEFAULT,
         vk_image_mip_levels: VK_IMAGE_MIP_LEVELS_DEFAULT,

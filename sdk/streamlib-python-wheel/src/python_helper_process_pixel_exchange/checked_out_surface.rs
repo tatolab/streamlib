@@ -10,6 +10,8 @@ use std::sync::Arc;
 use pyo3::prelude::*;
 use streamlib::sdk::rhi::PixelFormat;
 
+#[cfg(target_os = "linux")]
+use super::HelperForeignSurfaceUnregisterDebt;
 use super::tensor_steps_taken::{THE_RELEASE_HANDED_TO_THE_PARENT, note_a_step_taken};
 use super::{
     GpuPoolSlotFrameClaimOfThisImporter, GpuSurfaceGeometry, HelperCheckedOutStorageBuffer,
@@ -17,16 +19,14 @@ use super::{
     HelperProcessGpuExchangeClient, PixelSurfaceGeometry,
     hand_a_release_handle_to_the_release_worker,
 };
-#[cfg(target_os = "linux")]
-use super::{
-    HelperAcquiredTexture, HelperForeignSurfaceUnregisterDebt, HelperPixelBufferPoolSlotImport,
-};
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use super::{HelperAcquiredTexture, HelperPixelBufferPoolSlotImport};
 #[cfg(target_os = "macos")]
 use super::{
     HelperIOSurfaceCpuLock, HelperIOSurfacePixelBufferPoolSlotImport, HelperIOSurfaceUseCountClaim,
     HelperParentOnlyTexture,
 };
-use crate::python_attached_from_any_thread::attached_from_any_thread;
+use crate::python_attached_from_any_thread::{attached_from_any_thread, detached_from_any_thread};
 
 /// The refusal every pixel-shaped door gives a tensor surface.
 pub(crate) fn a_tensor_surface_is_not_a_pixel_surface() -> PyErr {
@@ -43,7 +43,7 @@ pub(crate) struct HelperCheckedOutPixelSurface {
     pub(crate) surface_id: String,
     /// The pool slot's import, shared with this helper's per-slot cache and
     /// every other frame checked out over the slot.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) pixel_buffer_pool_slot_import: Arc<HelperPixelBufferPoolSlotImport>,
     /// The pool slot's IOSurface and its import, shared with this helper's
     /// per-slot cache and every other frame checked out over the slot.
@@ -84,7 +84,7 @@ pub(crate) struct HelperCheckedOutPixelSurface {
     pub(crate) held_against_producer_reuse: HelperSurfaceHeldAgainstProducerReuse,
     /// The client this surface was checked out through, and the one its
     /// device export goes back to.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) exchange_client: Arc<HelperProcessGpuExchangeClient>,
 }
 
@@ -131,7 +131,7 @@ impl HelperCheckedOutPixelSurface {
 pub(crate) enum HelperCheckedOutSurface {
     PixelBuffer(HelperCheckedOutPixelSurface),
     Texture(HelperCheckedOutTextureSurface),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     AcquiredDeviceTexture(HelperAcquiredTexture),
     #[cfg(target_os = "macos")]
     ParentOnlyTexture(HelperParentOnlyTexture),
@@ -143,7 +143,7 @@ impl HelperCheckedOutSurface {
         match self {
             Self::PixelBuffer(pixel_surface) => &pixel_surface.surface_id,
             Self::Texture(texture_surface) => &texture_surface.surface_id,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             Self::AcquiredDeviceTexture(acquired_texture) => &acquired_texture.surface_id,
             #[cfg(target_os = "macos")]
             Self::ParentOnlyTexture(parent_only_texture) => &parent_only_texture.surface_id,
@@ -171,7 +171,7 @@ impl HelperCheckedOutSurface {
                 texture_surface.height,
                 texture_surface.format.wire_name(),
             ),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             Self::AcquiredDeviceTexture(acquired_texture) => pixels(
                 acquired_texture.width,
                 acquired_texture.height,
@@ -200,21 +200,22 @@ impl HelperCheckedOutSurface {
 
 /// The release an acquired surface owes its parent: one `release_handle`
 /// escalate op, which drops the parent registry's strong reference and the
-/// surface-share service entry together.
+/// surface-share service entry together. This helper's own mapping of the
+/// surface's CPU-readback staging goes with it.
 pub(crate) struct HelperSurfaceReleaseDebt {
-    pub(super) release_to_parent_without_waiting: Py<PyAny>,
+    pub(super) exchange_client: Arc<HelperProcessGpuExchangeClient>,
     pub(super) handle_id: String,
 }
 
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 impl HelperSurfaceReleaseDebt {
-    /// The release of `handle_id` owed through `release_to_parent_without_waiting`.
+    /// The release of `handle_id` owed through `exchange_client`.
     pub(crate) fn owed_through(
-        release_to_parent_without_waiting: Py<PyAny>,
+        exchange_client: Arc<HelperProcessGpuExchangeClient>,
         handle_id: &str,
     ) -> Self {
         Self {
-            release_to_parent_without_waiting,
+            exchange_client,
             handle_id: handle_id.to_string(),
         }
     }
@@ -226,11 +227,15 @@ impl Drop for HelperSurfaceReleaseDebt {
     /// the interpreter is gone, as in a capsule deleter run past it, so is
     /// the channel to the parent, and nothing is handed over.
     fn drop(&mut self) {
+        detached_from_any_thread(|| {
+            self.exchange_client
+                .let_go_of_the_cpu_readback_staging_of_a_released_surface(&self.handle_id)
+        });
         attached_from_any_thread(|python| {
             note_a_step_taken(&self.handle_id, THE_RELEASE_HANDED_TO_THE_PARENT);
             if let Err(release_failure) = hand_a_release_handle_to_the_release_worker(
                 python,
-                &self.release_to_parent_without_waiting,
+                &self.exchange_client.release_to_parent_without_waiting,
                 &self.handle_id,
             ) {
                 tracing::warn!(

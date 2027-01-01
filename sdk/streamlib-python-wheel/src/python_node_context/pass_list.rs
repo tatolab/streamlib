@@ -9,13 +9,11 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use pyo3::exceptions::PyRuntimeError;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::{
     DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH, copy_pass_wire_entry, dispatch_pass_wire_entry,
     mip_chain_fill_pass_wire_entry,
@@ -24,8 +22,9 @@ use crate::python_helper_process_pixel_exchange::{
 use super::geometry_buffer::PythonGeometryBuffer;
 use super::gpu_surface_handle::PythonGpuSurfaceHandle;
 use super::graphics_draws::GraphicsDrawCall;
-use super::kernels::{PythonComputeKernel, PythonGraphicsKernel};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+use super::kernels::{
+    PythonAccelerationStructureHandle, PythonComputeKernel, PythonGraphicsKernel,
+};
 use super::kernels::{
     bound_surface_handles, bound_surface_id, order_tensor_device_writes_ahead_of_the_kernel,
 };
@@ -34,35 +33,28 @@ use super::pass_list_textures::{
     DeclaredTextureOfAList, ExportedThroughAPool, PassListIdentity, PythonPassListTexture,
     TemporalHistoryView, TextureTheEngineHoldsForAList,
 };
+use super::scene_of_triangle_meshes::meshes_built_again_pass;
 use super::submission_split::SubmissionSplit;
 use super::{gpu_unreachable_from_a_helper_process_error, left_by_a_propagating_exception};
 
 /// What one recorded pass is: a draw of a graphics kernel, counted against
 /// the most one list draws a kernel; a dispatch of a compute kernel, which
-/// must still be held when the list runs; or a copy or a mip-chain fill.
-#[cfg_attr(
-    not(any(target_os = "linux", target_os = "macos")),
-    expect(dead_code, reason = "only the Linux and macOS builds record passes")
-)]
+/// must still be held when the list runs; or a pass that runs no kernel.
 pub(super) enum RecordedPassKind {
     Draw(Py<PythonGraphicsKernel>),
     Dispatch(Py<PythonComputeKernel>),
-    CopyOrMipChainFill,
+    WithoutAKernel,
 }
 
 /// One recorded pass: the wire entry to send, what it runs, and what it holds
 /// until the list runs.
-#[cfg_attr(
-    not(any(target_os = "linux", target_os = "macos")),
-    expect(dead_code, reason = "only the Linux and macOS builds record passes")
-)]
 pub(super) struct RecordedPass {
     pub(super) kind: RecordedPassKind,
     pub(super) wire_entry: Py<PyDict>,
     /// Ordered when the list runs, not when it records: torch can write
     /// between the two.
     pub(super) bound_surface_handles: Vec<Py<PythonGpuSurfaceHandle>>,
-    /// The targets, geometry buffers and copy sides the entry names by id,
+    /// The targets, buffers, scenes and copy sides the entry names by id,
     /// held until the list runs or is discarded: a buffer whose last
     /// reference went would otherwise be released in the parent before the
     /// list names it.
@@ -114,8 +106,8 @@ pub(super) struct PassListRecording {
     exported_frames: Vec<(String, Py<PythonGpuSurfaceHandle>)>,
 }
 
-/// A frame's GPU work recorded as one list: draws, dispatches, copies and
-/// mip-chain fills in the order they are added, declared to the engine as a
+/// A frame's GPU work recorded as one list: draws, dispatches, copies,
+/// mip-chain fills and builds of a scene's meshes in the order they are added, declared to the engine as a
 /// one-shot frame program, which it runs once and keeps nothing of: one
 /// request and one submission. A later pass reads what an earlier one wrote.
 ///
@@ -133,10 +125,6 @@ pub(super) struct PassListRecording {
 #[pyclass(name = "PassList", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonPassList {
     /// `None` means this helper was started without its GPU channels.
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(dead_code, reason = "only the Linux and macOS builds use it")
-    )]
     pub(super) helper_process_exchange_client: Option<Arc<HelperProcessGpuExchangeClient>>,
     pub(super) recording: Mutex<PassListRecording>,
     /// What tells the textures this list declares from another list's.
@@ -161,13 +149,11 @@ const THIS_LIST_HAS_ALREADY_RUN: &str =
     "this pass list has already run; open a new `pass_list()` scope for the next frame";
 
 /// Why a pass added to a list nobody entered is refused.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 const THIS_LIST_WAS_NEVER_ENTERED: &str = "this pass list was never entered, so nothing would \
      ever run it; use it as `with ctx.gpu_limited_access.pass_list() as frame:`";
 
 impl PassListRecording {
     /// Refuse adding to a list that has run, or that nobody entered.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn refuse_unless_open(&self) -> PyResult<()> {
         if self.closed {
             return Err(PyRuntimeError::new_err(THIS_LIST_HAS_ALREADY_RUN));
@@ -474,27 +460,16 @@ impl PythonPassList {
         destination: &Bound<'_, PyAny>,
         name: Option<&str>,
     ) -> PyResult<()> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            let source_surface_id = bound_surface_id("the copy's source", source)?;
-            let destination_surface_id = bound_surface_id("the copy's destination", destination)?;
-            let wire_entry =
-                copy_pass_wire_entry(python, &source_surface_id, &destination_surface_id, name)?;
-            self.record(RecordedPass {
-                kind: RecordedPassKind::CopyOrMipChainFill,
-                wire_entry: wire_entry.unbind(),
-                bound_surface_handles: Vec::new(),
-                held_until_the_list_runs: vec![
-                    source.clone().unbind(),
-                    destination.clone().unbind(),
-                ],
-            })
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            let _ = (python, source, destination, name);
-            Err(gpu_unreachable_from_a_helper_process_error())
-        }
+        let source_surface_id = bound_surface_id("the copy's source", source)?;
+        let destination_surface_id = bound_surface_id("the copy's destination", destination)?;
+        let wire_entry =
+            copy_pass_wire_entry(python, &source_surface_id, &destination_surface_id, name)?;
+        self.record(RecordedPass {
+            kind: RecordedPassKind::WithoutAKernel,
+            wire_entry: wire_entry.unbind(),
+            bound_surface_handles: Vec::new(),
+            held_until_the_list_runs: vec![source.clone().unbind(), destination.clone().unbind()],
+        })
     }
 
     /// Add the fill of `texture`'s mip chain to this list: every level below
@@ -508,22 +483,60 @@ impl PythonPassList {
         texture: &Bound<'_, PythonGpuSurfaceHandle>,
         name: Option<&str>,
     ) -> PyResult<()> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            let surface_id = texture.get().surface_id()?;
-            let wire_entry = mip_chain_fill_pass_wire_entry(python, &surface_id, name)?;
-            self.record(RecordedPass {
-                kind: RecordedPassKind::CopyOrMipChainFill,
-                wire_entry: wire_entry.unbind(),
-                bound_surface_handles: Vec::new(),
-                held_until_the_list_runs: vec![texture.clone().into_any().unbind()],
-            })
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            let _ = (python, texture, name);
-            Err(gpu_unreachable_from_a_helper_process_error())
-        }
+        let surface_id = texture.get().surface_id()?;
+        let wire_entry = mip_chain_fill_pass_wire_entry(python, &surface_id, name)?;
+        self.record(RecordedPass {
+            kind: RecordedPassKind::WithoutAKernel,
+            wire_entry: wire_entry.unbind(),
+            bound_surface_handles: Vec::new(),
+            held_until_the_list_runs: vec![texture.clone().into_any().unbind()],
+        })
+    }
+
+    /// Add the build of meshes of a scene again to this list, over corners a
+    /// pass before it may have written: the rays every pass after it traces
+    /// find them as they now are, placed where `place` left them.
+    ///
+    /// `structure` is what `build_scene_of_triangle_meshes` returned, and each
+    /// of `meshes` a `(mesh, first corner)`: one of those its `built_again`
+    /// named, and where in `corners` it now starts, with as many corners as
+    /// the scene was built with. `corners` was created with
+    /// `"acceleration_structure_input"` among its usages, and holds corners of
+    /// `stride` bytes, each with its position, three `float32`s,
+    /// `position_offset` bytes in. `name` is what the build reports its GPU
+    /// time under.
+    #[pyo3(signature = (structure, corners, meshes, stride = 12, position_offset = 0, name = None))]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the Python signature, one argument each"
+    )]
+    fn build_meshes_again(
+        &self,
+        python: Python<'_>,
+        structure: &Bound<'_, PythonAccelerationStructureHandle>,
+        corners: &Bound<'_, PythonGeometryBuffer>,
+        meshes: Vec<(u32, u32)>,
+        stride: u32,
+        position_offset: u32,
+        name: Option<&str>,
+    ) -> PyResult<()> {
+        let wire_entry = meshes_built_again_pass(
+            python,
+            structure.get(),
+            corners.get(),
+            &meshes,
+            (stride, position_offset),
+            name,
+        )?;
+        self.record(RecordedPass {
+            kind: RecordedPassKind::WithoutAKernel,
+            wire_entry: wire_entry.unbind(),
+            bound_surface_handles: Vec::new(),
+            held_until_the_list_runs: vec![
+                structure.clone().into_any().unbind(),
+                corners.clone().into_any().unbind(),
+            ],
+        })
     }
 
     /// Add a dispatch of `kernel` to this list; it takes what
@@ -541,36 +554,29 @@ impl PythonPassList {
         push_constants: Option<&[u8]>,
         name: Option<&str>,
     ) -> PyResult<()> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            // Scope state first, and the lock dropped before validation, which
-            // calls back into the interpreter over caller-supplied objects.
-            self.recording.lock().refuse_unless_open()?;
-            kernel.get().refuse_if_released()?;
-            let (wire_bindings, push_constants_hex) =
-                kernel
-                    .get()
-                    .validated_wire_dispatch(python, bindings, push_constants)?;
-            let wire_entry = dispatch_pass_wire_entry(
-                python,
-                &kernel.get().kernel_id,
-                wire_bindings.as_any(),
-                &push_constants_hex,
-                group_count,
-                name,
-            )?;
-            self.record(RecordedPass {
-                kind: RecordedPassKind::Dispatch(kernel.clone().unbind()),
-                wire_entry: wire_entry.unbind(),
-                bound_surface_handles: bound_surface_handles(bindings),
-                held_until_the_list_runs: Vec::new(),
-            })
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            let _ = (python, kernel, bindings, group_count, push_constants, name);
-            Err(gpu_unreachable_from_a_helper_process_error())
-        }
+        // Scope state first, and the lock dropped before validation, which
+        // calls back into the interpreter over caller-supplied objects.
+        self.recording.lock().refuse_unless_open()?;
+        kernel.get().refuse_if_released()?;
+        let (wire_bindings, push_constants_hex) =
+            kernel
+                .get()
+                .validated_wire_dispatch(python, bindings, push_constants)?;
+        let wire_entry = dispatch_pass_wire_entry(
+            python,
+            &kernel.get().kernel_id,
+            wire_bindings.as_any(),
+            &push_constants_hex,
+            group_count,
+            name,
+        )?;
+        self.record(RecordedPass {
+            kind: RecordedPassKind::Dispatch(kernel.clone().unbind()),
+            wire_entry: wire_entry.unbind(),
+            bound_surface_handles: bound_surface_handles(bindings)?,
+            // A list of its own: the caller may change the dict they passed.
+            held_until_the_list_runs: vec![bindings.values().into_any().unbind()],
+        })
     }
 
     /// Add a draw of `kernel` to this list; it takes what `kernel.draw()`
@@ -578,8 +584,8 @@ impl PythonPassList {
     /// than when the scope closes. `name` is what the draw reports its GPU
     /// time under.
     ///
-    /// One kernel may be drawn up to eight times in one list, each draw
-    /// through a descriptor set of its own; a ninth draw of it raises.
+    /// One kernel may be drawn up to sixteen times in one list, each draw
+    /// through a descriptor set of its own; a seventeenth draw of it raises.
     #[pyo3(signature = (
         kernel,
         bindings,
@@ -600,6 +606,10 @@ impl PythonPassList {
         keep = None,
         color_target_mip_levels = None,
         color_target_array_layers = None,
+        index_ranges = None,
+        range_count = None,
+        first_range = 0,
+        shading_rates = None,
         name = None,
     ))]
     #[expect(
@@ -628,6 +638,10 @@ impl PythonPassList {
         keep: Option<&Bound<'_, PyAny>>,
         color_target_mip_levels: Option<Vec<u32>>,
         color_target_array_layers: Option<Vec<u32>>,
+        index_ranges: Option<Bound<'_, PythonGeometryBuffer>>,
+        range_count: Option<u32>,
+        first_range: u32,
+        shading_rates: Option<&Bound<'_, PyAny>>,
         name: Option<&str>,
     ) -> PyResult<()> {
         // Taken into a list once, so the targets validated are the targets
@@ -639,12 +653,15 @@ impl PythonPassList {
         let held_until_the_list_runs: Vec<Py<PyAny>> = color_targets
             .iter()
             .chain(depth_target.cloned())
+            .chain(shading_rates.cloned())
             .chain(
                 vertex_buffers
                     .iter()
                     .map(|buffer| buffer.clone().into_any()),
             )
             .chain(index_buffer.iter().map(|buffer| buffer.clone().into_any()))
+            .chain(index_ranges.iter().map(|buffer| buffer.clone().into_any()))
+            .chain([bindings.values().into_any()])
             .map(Bound::unbind)
             .collect();
         let call = GraphicsDrawCall {
@@ -662,51 +679,48 @@ impl PythonPassList {
             index_count,
             first_index,
             vertex_offset,
+            index_ranges: index_ranges.as_ref().map(Bound::borrow),
+            range_count,
+            first_range,
             depth_target,
             keep,
             color_target_mip_levels,
             color_target_array_layers,
+            shading_rates,
         };
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            // Scope state first, and the lock dropped before validation, which
-            // calls back into the interpreter over caller-supplied objects.
-            self.recording.lock().refuse_unless_open()?;
-            let wire_entry = kernel.get().validated_wire_draw(python, &call)?;
-            if let Some(name) = name {
-                wire_entry.set_item("name", name)?;
-            }
-            let draws_of_this_kernel = self
-                .recording
-                .lock()
-                .passes
-                .iter()
-                .filter(|already| {
-                    matches!(
-                        &already.kind,
-                        RecordedPassKind::Draw(drawn)
-                            if drawn.get().kernel_id == kernel.get().kernel_id
-                    )
-                })
-                .count();
-            if draws_of_this_kernel >= DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH as usize {
-                return Err(PyValueError::new_err(format!(
-                    "this kernel is already drawn {draws_of_this_kernel} times in this pass \
-                     list, the most one list draws a kernel. Draw it again in a second list"
-                )));
-            }
-            self.record(RecordedPass {
-                kind: RecordedPassKind::Draw(kernel.clone().unbind()),
-                wire_entry: wire_entry.unbind(),
-                bound_surface_handles: bound_surface_handles(bindings),
-                held_until_the_list_runs,
+        // Scope state first, and the lock dropped before validation, which
+        // calls back into the interpreter over caller-supplied objects.
+        self.recording.lock().refuse_unless_open()?;
+        let wire_entry = kernel.get().validated_wire_draw(python, &call)?;
+        if let Some(name) = name {
+            wire_entry.set_item("name", name)?;
+        }
+        let draws_of_this_kernel = self
+            .recording
+            .lock()
+            .passes
+            .iter()
+            .filter(|already| {
+                matches!(
+                    &already.kind,
+                    RecordedPassKind::Draw(drawn)
+                        if drawn.get().kernel_id == kernel.get().kernel_id
+                )
             })
+            .count();
+        if draws_of_this_kernel >= DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH as usize {
+            return Err(PyValueError::new_err(format!(
+                "this kernel is already drawn {draws_of_this_kernel} times in this pass \
+                 list, the most one list draws a kernel. Draw it again in a second list, \
+                 or with a second kernel created under another label"
+            )));
         }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            let _ = (python, kernel, call, name, held_until_the_list_runs);
-            Err(gpu_unreachable_from_a_helper_process_error())
-        }
+        self.record(RecordedPass {
+            kind: RecordedPassKind::Draw(kernel.clone().unbind()),
+            wire_entry: wire_entry.unbind(),
+            bound_surface_handles: bound_surface_handles(bindings)?,
+            held_until_the_list_runs,
+        })
     }
 }
 
@@ -834,7 +848,6 @@ impl PythonPassList {
     /// Add `pass`, refused when the list has run or was never entered:
     /// checked again here, since validating it ran user code, and another
     /// thread may have left the scope meanwhile.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn record(&self, pass: RecordedPass) -> PyResult<()> {
         let mut recording = self.recording.lock();
         recording.refuse_unless_open()?;
@@ -848,7 +861,6 @@ impl PythonPassList {
         python: Python<'_>,
         recorded: Vec<RecordedPass>,
     ) -> PyResult<PassListTimesTheParentReplied> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             refuse_any_released_kernel(&recorded)?;
             order_every_tensor_write_ahead_of_the_passes(python, &recorded)?;
@@ -910,7 +922,6 @@ pub(super) fn refuse_any_released_kernel(passes: &[RecordedPass]) -> PyResult<()
 /// Order every write a tensor library made to a surface `passes` bind ahead
 /// of the passes reading it, as each run of them does: a library can write
 /// between the recording and every run.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn order_every_tensor_write_ahead_of_the_passes(
     python: Python<'_>,
     passes: &[RecordedPass],

@@ -5,6 +5,7 @@
 import dataclasses
 import os
 import time
+import types
 from collections.abc import Buffer, Callable, Iterator
 from typing import Any
 
@@ -26,7 +27,7 @@ from tatolab.sdk import (
 )
 from tatolab.sdk._node_declaration import NODE_DECLARATION_INPUT_PORTS_STAMP
 from tatolab.sdk.stream_facts import PacketsStreamFacts
-from tatolab.webrtc import WhepPlayer, WhipPublisher, WhipSessionPublishing
+from tatolab.webrtc import WhepPlayer, WhipPublisher, WhipSessionPublishing, nodes
 from tatolab.webrtc.nodes import (
     ENCODED_AUDIO_OUTPUT_PORT,
     ENCODED_VIDEO_OUTPUT_PORT,
@@ -349,8 +350,14 @@ class RecordingWhipSession:
 
     constructed: "list[RecordingWhipSession]" = []
 
-    def __init__(self, endpoint_url: str, bearer_token: "str | None" = None) -> None:
+    def __init__(
+        self,
+        endpoint_url: str,
+        bearer_token: "str | None" = None,
+        figures: "_webrtc_native.WhipFigures | None" = None,
+    ) -> None:
         del bearer_token
+        self.figures = figures
         self.endpoint_url = endpoint_url
         self.is_connected = False
         self.closed = False
@@ -520,6 +527,8 @@ def test_a_new_endpoint_opens_beside_the_publishing_session_with_no_stop_and_tak
     (_, second) = recording_whip_session.constructed
     assert second.endpoint_url == A_SECOND_ENDPOINT
     assert second.offered == (True, False, None)
+    assert isinstance(second.figures, _webrtc_native.WhipFigures)
+    assert second.figures is first.figures, "one node's figures go on across its sessions"
 
     wired.publish("encoded_video", b"\x02delta", timestamp_ns=2, starts_group=False)
     wired.publish("encoded_video", b"\x03keyframe", timestamp_ns=3)
@@ -592,6 +601,43 @@ def video_message(
         lost_since_last_read=lost_since_last_read,
         inbound_link="encoder/encoded_video",
     )
+
+
+def test_a_refused_session_is_offered_again_only_after_a_pause_and_entered_at_a_group_start(
+    recording_whip_session, monkeypatch
+):
+    seconds_now = 100.0
+    monkeypatch.setattr(nodes, "time", types.SimpleNamespace(monotonic=lambda: seconds_now))
+    keyframe = video_message(b"keyframe", starts_group=True)
+    delta = video_message(b"delta", starts_group=False)
+    tracks: Any = TracksPinReplayingMessages(
+        ["encoder/encoded_video"],
+        H264_VIDEO_STREAM_FACTS,
+        [keyframe, keyframe, delta, keyframe, keyframe, delta, keyframe],
+    )
+    publishing = WhipSessionPublishing(A_REFUSING_ENDPOINT, None)
+    publishing.set_up(tracks.inbound_link_names())
+    (session,) = recording_whip_session.constructed
+
+    def publish_the_next_message_and_count_offers() -> int:
+        session.offered = None
+        with pytest.raises(_webrtc_native.WhipSessionNotOpened):
+            publishing.publish_the_next_message(tracks)
+        return 0 if session.offered is None else 1
+
+    assert publish_the_next_message_and_count_offers() == 1
+    assert publish_the_next_message_and_count_offers() == 0
+    assert publish_the_next_message_and_count_offers() == 0
+    seconds_now += 0.5
+    assert publish_the_next_message_and_count_offers() == 1
+    seconds_now += 0.5
+    assert publish_the_next_message_and_count_offers() == 0, "the second pause is longer"
+
+    seconds_now += 0.5
+    session.endpoint_url = AN_ENDPOINT["url"]
+    assert publish_the_next_message_and_count_offers() == 0, "a delta frame opens no session"
+    publishing.publish_the_next_message(tracks)
+    assert session.video_access_units == [(b"keyframe", 0)]
 
 
 def test_a_reported_loss_discards_to_the_next_group_start(recording_whip_session):

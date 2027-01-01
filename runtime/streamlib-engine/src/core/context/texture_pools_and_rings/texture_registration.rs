@@ -6,18 +6,13 @@ use std::sync::Arc;
 
 use crate::core::rhi::Texture;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use streamlib_consumer_rhi::VulkanLayout;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::surface_completion_timeline::SurfaceCompletionTimeline;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::texture_access_left::TextureAccessLeft;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::gpu_context::render_graph_compile::{
     SubresourceState, SubresourcesWritten,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::host_rhi::HostTextureExt as _;
 
 /// Rich data backing a [`TextureRegistration`], reached through the
@@ -29,11 +24,9 @@ pub(crate) struct TextureRegistrationInner {
     /// which of its levels and layers anything has written. Noted
     /// once the submission is made, under the lock pass lists submit under
     /// where the writer takes it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     access_left: parking_lot::Mutex<(TextureAccessLeft, SubresourcesWritten)>,
     /// The timeline the texture's writes signal as they complete, for a
     /// texture another process imports with one; `None` for every other.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) completion_timeline: Option<Arc<SurfaceCompletionTimeline>>,
     /// Whether the texture was allocated to stay in this process, as
     /// [`crate::core::context::TextureCrossProcessImportability::StaysInTheAllocatingProcess`]
@@ -60,7 +53,6 @@ unsafe impl Sync for TextureRegistration {}
 
 impl TextureRegistration {
     /// Construct a registration of a texture left as `access_left` names.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn new(texture: Texture, access_left: TextureAccessLeft) -> Self {
         Self::with_completion_timeline(texture, access_left, None)
     }
@@ -68,7 +60,6 @@ impl TextureRegistration {
     /// Construct a registration of a texture left as `access_left` names,
     /// whose writes signal `completion_timeline`, where it has one, as they
     /// complete.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn with_completion_timeline(
         texture: Texture,
         access_left: TextureAccessLeft,
@@ -86,7 +77,6 @@ impl TextureRegistration {
     /// Construct a registration, left as `access_left` names, of a texture
     /// allocated to stay in this process, which no other process imports and whose
     /// writes signal no completion timeline.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn of_a_texture_staying_in_the_allocating_process(
         texture: Texture,
         access_left: TextureAccessLeft,
@@ -96,16 +86,6 @@ impl TextureRegistration {
             access_left: parking_lot::Mutex::new((access_left, SubresourcesWritten::default())),
             completion_timeline: None,
             stays_in_the_allocating_process: true,
-        };
-        Self::from_arc_into_raw(Arc::new(inner))
-    }
-
-    /// Construct a registration on platforms without Vulkan layout tracking.
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub fn new(texture: Texture) -> Self {
-        let inner = TextureRegistrationInner {
-            texture,
-            stays_in_the_allocating_process: false,
         };
         Self::from_arc_into_raw(Arc::new(inner))
     }
@@ -162,7 +142,6 @@ impl TextureRegistration {
 
     /// The timeline the texture's writes signal as they complete; `None` for
     /// a texture no other process imports with one.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn completion_timeline(&self) -> Option<&Arc<SurfaceCompletionTimeline>> {
         if self.handle.is_null() {
             return None;
@@ -171,13 +150,11 @@ impl TextureRegistration {
     }
 
     /// Last-known `VkImageLayout` the texture is in.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn current_layout(&self) -> VulkanLayout {
         self.access_left().layout()
     }
 
     /// What the latest submission touching the texture left it in.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn access_left(&self) -> TextureAccessLeft {
         if self.handle.is_null() {
             return TextureAccessLeft::never_written();
@@ -187,7 +164,6 @@ impl TextureRegistration {
 
     /// The state the latest submission touching the texture left it in, with
     /// which of its levels and layers anything has written.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn state_left_and_subresources_written(
         &self,
     ) -> (SubresourceState, SubresourcesWritten) {
@@ -210,7 +186,6 @@ impl TextureRegistration {
     /// IOSurface's memory has no layout of its own, and MoltenVK keeps what it
     /// holds across the barrier. On Linux every write goes through Vulkan, so
     /// UNDEFINED still means the texture was never written.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn layout_a_reader_barriers_from(&self) -> VulkanLayout {
         let last_known_layout = self.current_layout();
         if cfg!(target_os = "macos") && last_known_layout == VulkanLayout::UNDEFINED {
@@ -223,7 +198,6 @@ impl TextureRegistration {
     /// Note what a submission writing the texture outside a pass list left it
     /// in, the texture whole: every level and layer counts as written from
     /// here on, or none where nothing wrote the texture.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn note_the_access_a_write_left(&self, access_left: TextureAccessLeft) {
         if self.handle.is_null() {
             return;
@@ -233,7 +207,6 @@ impl TextureRegistration {
 
     /// Note what a submission that only read the texture outside a pass list
     /// left it in: each level and layer counts as written where it did.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn note_the_access_a_read_left(&self, access_left: TextureAccessLeft) {
         self.note_the_access_of_its_first_level_left(access_left, false);
     }
@@ -241,7 +214,6 @@ impl TextureRegistration {
     /// Note that an upload into level 0 of layer 0, outside a pass list, left
     /// the texture as `access_left` names, having discarded every other level
     /// and layer.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn note_the_access_an_upload_of_its_first_level_left(
         &self,
         access_left: TextureAccessLeft,
@@ -255,7 +227,6 @@ impl TextureRegistration {
     }
 
     /// How many levels its layers have between them.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn subresource_count(&self) -> usize {
         let texture = self.texture().vulkan_inner();
         (texture.mip_level_count() * texture.array_layer_count()) as usize
@@ -264,7 +235,6 @@ impl TextureRegistration {
     /// Whether `state`, the one it was left in, says no pixels were written to
     /// it. A macOS texture another process may hold is filled without Vulkan,
     /// so there none says so.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn holds_nothing_left_in(&self, state: SubresourceState) -> bool {
         state.was_never_written() && !(cfg!(target_os = "macos") && self.may_cross_a_process())
     }
@@ -272,7 +242,6 @@ impl TextureRegistration {
     /// Note that a submission touching level 0 of layer 0 alone, outside a pass
     /// list, left the texture as `access_left` names: that one counts as
     /// written, where the submission `wrote` it, and every other as it did.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn note_the_access_of_its_first_level_left(
         &self,
         access_left: TextureAccessLeft,
@@ -294,7 +263,6 @@ impl TextureRegistration {
 
     /// Note the state a pass list left the texture in, and which of its
     /// levels and layers anything has written.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn note_the_state_left(
         &self,
         state: SubresourceState,
@@ -329,7 +297,6 @@ impl Clone for TextureRegistration {
 /// recording it earlier would let a failed submit leave the cell naming
 /// a layout the image never reached — and the next copy's barrier would
 /// name a wrong source.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) struct TextureLayoutSettledByThisCopy {
     pub(crate) registration: TextureRegistration,
     pub(crate) settled_layout: VulkanLayout,
@@ -361,7 +328,6 @@ mod layout_tests {
 }
 
 #[cfg(test)]
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod tests {
     use super::*;
     use crate::core::context::GpuContext;

@@ -55,7 +55,6 @@
       "id": "aa6f944e-3885-5ba0-bc5e-504a58f0fedc",
       "input_values": {
         "height": 1080,
-        "record_each_frame": true,
         "width": 1920
       },
       "name": "scene_render",
@@ -86,9 +85,7 @@
     },
     {
       "id": "1d9f49b4-d81e-5d77-8ac9-7ceee0e70441",
-      "input_values": {
-        "record_each_inference": true
-      },
+      "input_values": {},
       "name": "segment_body_parts",
       "studio": {
         "contract": 1,
@@ -103,7 +100,6 @@
       "id": "f354372b-98e3-5e68-8e4b-5f6a59888938",
       "input_values": {
         "model_input_size": 518,
-        "record_each_inference": true,
         "size": "small"
       },
       "name": "estimate_depth",

@@ -1,0 +1,96 @@
+<?xml version="1.0"?>
+<materialx version="1.39" fileprefix="../textures/">
+  <texcoord name="color_st" type="vector2">
+  </texcoord>
+  <multiply name="color_at" type="vector2">
+    <input name="in1" type="vector2" nodename="color_st" />
+    <input name="in2" type="vector2" value="1, 1" />
+  </multiply>
+  <image name="color" type="color3">
+    <input name="file" type="filename" value="tiled.jpg" colorspace="srgb_texture" />
+    <input name="texcoord" type="vector2" nodename="color_at" />
+  </image>
+  <constant name="tint" type="color3">
+    <input name="value" type="color3" value="1, 1, 1" />
+  </constant>
+  <multiply name="tinted" type="color3">
+    <input name="in1" type="color3" nodename="color" />
+    <input name="in2" type="color3" nodename="tint" />
+  </multiply>
+  <texcoord name="held_st" type="vector2">
+  </texcoord>
+  <multiply name="held_at" type="vector2">
+    <input name="in1" type="vector2" nodename="held_st" />
+    <input name="in2" type="vector2" value="1, 1" />
+  </multiply>
+  <image name="held" type="vector3">
+    <input name="file" type="filename" value="tiled_rough.jpg" />
+    <input name="texcoord" type="vector2" nodename="held_at" />
+  </image>
+  <dotproduct name="rough_of" type="float">
+    <input name="in1" type="vector3" nodename="held" />
+    <input name="in2" type="vector3" value="1, 0, 0" />
+  </dotproduct>
+  <dotproduct name="metal_of" type="float">
+    <input name="in1" type="vector3" nodename="held" />
+    <input name="in2" type="vector3" value="0, 0, 0" />
+  </dotproduct>
+  <texcoord name="normals_st" type="vector2">
+  </texcoord>
+  <multiply name="normals_at" type="vector2">
+    <input name="in1" type="vector2" nodename="normals_st" />
+    <input name="in2" type="vector2" value="1, 1" />
+  </multiply>
+  <image name="normals" type="vector3">
+    <input name="file" type="filename" value="tiled_normal.jpg" />
+    <input name="texcoord" type="vector2" nodename="normals_at" />
+  </image>
+  <texcoord name="streaks_st" type="vector2">
+  </texcoord>
+  <multiply name="streaks_at" type="vector2">
+    <input name="in1" type="vector2" nodename="streaks_st" />
+    <input name="in2" type="vector2" value="1, 1" />
+  </multiply>
+  <image name="streaks" type="color3">
+    <input name="file" type="filename" value="rain_streaks.jpg" />
+    <input name="texcoord" type="vector2" nodename="streaks_at" />
+  </image>
+  <extract name="ran" type="float">
+    <input name="in" type="color3" nodename="streaks" />
+    <input name="index" type="integer" value="0" />
+  </extract>
+  <multiply name="wet" type="float">
+    <input name="in1" type="float" nodename="ran" />
+    <input name="in2" type="float" value="0.8" />
+  </multiply>
+  <multiply name="dark" type="color3">
+    <input name="in1" type="color3" nodename="tinted" />
+    <input name="in2" type="float" value="0.72" />
+  </multiply>
+  <mix name="soaked" type="color3">
+    <input name="fg" type="color3" nodename="dark" />
+    <input name="bg" type="color3" nodename="tinted" />
+    <input name="mix" type="float" nodename="wet" />
+  </mix>
+  <normalmap name="way" type="vector3">
+    <input name="in" type="vector3" nodename="normals" />
+  </normalmap>
+  <multiply name="film" type="float">
+    <input name="in1" type="float" nodename="wet" />
+    <input name="in2" type="float" value="0.8" />
+  </multiply>
+  <open_pbr_surface name="surface" type="surfaceshader">
+    <input name="base_color" type="color3" nodename="soaked" />
+    <input name="base_metalness" type="float" nodename="metal_of" />
+    <input name="base_diffuse_roughness" type="float" value="0.6" />
+    <input name="specular_roughness" type="float" nodename="rough_of" />
+    <input name="geometry_normal" type="vector3" nodename="way" />
+    <input name="coat_weight" type="float" nodename="film" />
+    <input name="coat_ior" type="float" value="1.33" />
+    <input name="coat_darkening" type="float" value="0" />
+    <input name="coat_roughness" type="float" value="0.12" />
+  </open_pbr_surface>
+  <surfacematerial name="look" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="surface" />
+  </surfacematerial>
+</materialx>

@@ -4,9 +4,6 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-#[cfg(unix)]
-use std::os::fd::OwnedFd;
-
 use parking_lot::Mutex;
 
 use crate::core::RuntimeContext;
@@ -18,9 +15,14 @@ use crate::core::context::{
     FullAccessGrant, IsolationTier, RuntimeContextFullAccess, RuntimeContextLimitedAccess,
 };
 use crate::core::execution::node_scheduling_loop::{
-    NodeSchedulingLoopControl, NodeSchedulingLoopHost,
+    NodeSchedulingLoopControl, NodeSchedulingLoopHost, RawWaitedDescriptor,
     run_continuous_scheduling_loop_on_its_project_clock,
     run_continuous_scheduling_loop_on_real_time, run_reactive_scheduling_loop,
+};
+#[cfg(windows)]
+use crate::core::execution::readable_descriptor_wait::wait_until_any_is_readable;
+use crate::core::execution::readable_wake_descriptor::{
+    OwnedWaitedDescriptor, raw_waited_descriptor_of,
 };
 use crate::core::execution::{ExecutionConfig, ProcessExecution};
 use crate::core::graph::{
@@ -38,7 +40,7 @@ pub fn run_node_loop(
     id: NodeRunId,
     node: Arc<Mutex<NodeInstance>>,
     shutdown_rx: crossbeam_channel::Receiver<()>,
-    #[cfg(unix)] shutdown_wake_fd: Option<OwnedFd>,
+    shutdown_wake_fd: Option<OwnedWaitedDescriptor>,
     state: Arc<ObservableNodeState>,
     step_progress: Arc<StepProgressOfOneNode>,
     exec_config: ExecutionConfig,
@@ -57,8 +59,7 @@ pub fn run_node_loop(
                 &id,
                 &node,
                 &shutdown_rx,
-                #[cfg(unix)]
-                None,
+                shutdown_wake_fd,
                 &runtime_ctx,
                 &state,
                 &step_progress,
@@ -79,7 +80,6 @@ pub fn run_node_loop(
                 &id,
                 &node,
                 &shutdown_rx,
-                #[cfg(unix)]
                 shutdown_wake_fd,
                 &runtime_ctx,
                 &state,
@@ -136,8 +136,7 @@ struct NodeSchedulingLoopHostOnAnEngineThread<'a, Process> {
     node: &'a Arc<Mutex<NodeInstance>>,
     shutdown_rx: &'a crossbeam_channel::Receiver<()>,
     /// Owned for as long as the loop runs, which registers it by its raw fd.
-    #[cfg(unix)]
-    shutdown_wake_fd: Option<OwnedFd>,
+    shutdown_wake_fd: Option<OwnedWaitedDescriptor>,
     project_clock: &'a ProjectClock,
     step_progress: &'a StepProgressOfOneNode,
     process: Process,
@@ -164,10 +163,8 @@ where
         self.node.lock().iceoryx2_output_writer_inner()
     }
 
-    #[cfg(unix)]
-    fn control_arrival_fd(&self) -> Option<std::os::fd::RawFd> {
-        use std::os::fd::AsRawFd;
-        self.shutdown_wake_fd.as_ref().map(AsRawFd::as_raw_fd)
+    fn control_arrival_fd(&self) -> Option<RawWaitedDescriptor> {
+        self.shutdown_wake_fd.as_ref().map(raw_waited_descriptor_of)
     }
 
     fn take_arrived_control(&mut self) -> NodeSchedulingLoopControl {
@@ -191,6 +188,17 @@ where
         &mut self,
         machine_wait: Duration,
     ) -> NodeSchedulingLoopControl {
+        // Windows ends a channel's wait on its system tick, late by up to that.
+        #[cfg(windows)]
+        if let Some(shutdown_wake) = self.control_arrival_fd()
+            && let Ok(found) = wait_until_any_is_readable(&[shutdown_wake], machine_wait)
+        {
+            return if found.is_empty() {
+                NodeSchedulingLoopControl::KeepRunning
+            } else {
+                self.take_the_control_its_fd_announced()
+            };
+        }
         match self.shutdown_rx.recv_timeout(machine_wait) {
             Ok(()) => NodeSchedulingLoopControl::Stop,
             Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
@@ -257,7 +265,7 @@ fn scheduling_loop_host_on_this_thread<'a>(
     id: &'a NodeRunId,
     node: &'a Arc<Mutex<NodeInstance>>,
     shutdown_rx: &'a crossbeam_channel::Receiver<()>,
-    #[cfg(unix)] shutdown_wake_fd: Option<OwnedFd>,
+    shutdown_wake_fd: Option<OwnedWaitedDescriptor>,
     runtime_ctx: &'a RuntimeContext,
     state: &'a ObservableNodeState,
     step_progress: &'a StepProgressOfOneNode,
@@ -265,7 +273,6 @@ fn scheduling_loop_host_on_this_thread<'a>(
     NodeSchedulingLoopHostOnAnEngineThread {
         node,
         shutdown_rx,
-        #[cfg(unix)]
         shutdown_wake_fd,
         project_clock: &runtime_ctx.project_clock,
         step_progress,
@@ -391,6 +398,7 @@ fn run_manual_mode(
                 why_process_is_raising_as_its_helper_reports,
                 why_the_node_is_not_ready_as_its_helper_reports,
                 node_contents_as_its_helper_reports,
+                node_background_work_as_its_helper_reports,
                 its_helper_reports_whether_the_node_is_ready,
                 its_far_side_holds_a_link_it_refused,
             ) = {
@@ -404,6 +412,7 @@ fn run_manual_mode(
                     node.why_process_is_raising_as_its_helper_reports(),
                     node.why_the_node_is_not_ready_as_its_helper_reports(),
                     node.node_contents_as_its_helper_reports(),
+                    node.node_background_work_as_its_helper_reports(),
                     link_wiring.is_some(),
                     link_wiring
                         .is_some_and(|link_wiring| link_wiring.holds_a_link_its_far_side_refused()),
@@ -415,6 +424,9 @@ fn run_manual_mode(
                     why_the_node_is_not_ready_as_its_helper_reports,
                 );
                 state.note_the_contents_of_the_node(node_contents_as_its_helper_reports);
+                state.keep_the_background_work_its_helper_reports(
+                    node_background_work_as_its_helper_reports,
+                );
             }
             match (
                 failure_the_node_reported_of_itself,
@@ -613,7 +625,7 @@ fn dispatch_process(
 ) {
     let limited_ctx = RuntimeContextLimitedAccess::new(runtime_ctx);
     let mut guard = node.lock();
-    match guard.process(&limited_ctx) {
+    match runtime_ctx.record_a_run_of_its_node(|| guard.process(&limited_ctx)) {
         Ok(()) => state.note_that_process_ran_cleanly(),
         Err(e) => {
             tracing::warn!("[{}] process() failed: {}", id, e);
@@ -622,5 +634,5 @@ fn dispatch_process(
     }
 }
 
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 mod tests;

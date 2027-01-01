@@ -24,13 +24,29 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   subscribe_project_changes(params: ControlOperations["subscribe_project_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_project_changes"]["result"]>;
   /**
-   * Send this connection a `graph_changed` notification for each change in the named open projects' live graphs.
+   * Send this connection a `graph_changed` notification for each change in the named open projects' live graphs; a client that reads a graph once this answers misses none.
    */
   subscribe_graph_changes(params: ControlOperations["subscribe_graph_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_graph_changes"]["result"]>;
   /**
    * Send this connection an `input_value_changed` notification for each change of the value an input of the named open projects reads.
    */
   subscribe_input_value_changes(params: ControlOperations["subscribe_input_value_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_input_value_changes"]["result"]>;
+  /**
+   * Send this connection what the named open projects do in each second, the last minute at once and then as each second ends.
+   */
+  subscribe_live_performance(params: ControlOperations["subscribe_live_performance"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_live_performance"]["result"]>;
+  /**
+   * Send this connection when a node of an open project finished each picture, those of the last minute at once and then as they come.
+   */
+  subscribe_finished_pictures(params: ControlOperations["subscribe_finished_pictures"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_finished_pictures"]["result"]>;
+  /**
+   * Read what every node of an open project did in one tick of the last minute.
+   */
+  read_project_tick(params: ControlOperations["read_project_tick"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_project_tick"]["result"]>;
+  /**
+   * Read what nodes and wires of an open project did over the past hour, a point every ten seconds.
+   */
+  read_past_hour(params: ControlOperations["read_past_hour"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_past_hour"]["result"]>;
   /**
    * Send this connection a `project_action_changed` notification each time a project action changes.
    */
@@ -51,6 +67,90 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    * List the machine's cameras, each by the id a Camera Source's `device_id` takes and its name.
    */
   list_video_capture_devices(params?: ControlOperations["list_video_capture_devices"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_video_capture_devices"]["result"]>;
+  /**
+   * Record when each node of an open project runs, into a file Perfetto opens.
+   */
+  start_recording(params: ControlOperations["start_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["start_recording"]["result"]>;
+  /**
+   * Add a named marker to a recording under way, as of now.
+   */
+  add_recording_marker(params: ControlOperations["add_recording_marker"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["add_recording_marker"]["result"]>;
+  /**
+   * Stop a recording and answer its saved file.
+   */
+  stop_recording(params: ControlOperations["stop_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["stop_recording"]["result"]>;
+  /**
+   * List every performance recording and the limits they are held to.
+   */
+  list_recordings(params?: ControlOperations["list_recordings"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_recordings"]["result"]>;
+  /**
+   * Rename a recording, or keep it from being deleted to make room.
+   */
+  change_recording(params: ControlOperations["change_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["change_recording"]["result"]>;
+  /**
+   * Copy a recording into a new file.
+   */
+  export_recording(params: ControlOperations["export_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["export_recording"]["result"]>;
+  /**
+   * Delete a recording.
+   */
+  delete_recording(params: ControlOperations["delete_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["delete_recording"]["result"]>;
+  /**
+   * List the runs of a recording, the longest first, or those of one tick in order.
+   */
+  list_recorded_runs(params: ControlOperations["list_recorded_runs"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_recorded_runs"]["result"]>;
+  /**
+   * Total each node's runs in a recording, the node that ran longest in all first.
+   */
+  total_recorded_runs_by_node(params: ControlOperations["total_recorded_runs_by_node"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["total_recorded_runs_by_node"]["result"]>;
+  /**
+   * Total what a recording's time went to: each node's runs, steps, passes on the graphics card and waits.
+   */
+  total_recorded_blocks(params: ControlOperations["total_recorded_blocks"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["total_recorded_blocks"]["result"]>;
+  /**
+   * Total the triangles and the pixel shader runs of each mesh in each pass of a recording, the most triangles for the fewest pixels first.
+   */
+  total_recorded_meshes(params: ControlOperations["total_recorded_meshes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["total_recorded_meshes"]["result"]>;
+  /**
+   * Compare two recordings: their pictures a second, how long each node, step and pass took in both, and the inputs and packages that differed.
+   */
+  compare_recordings(params: ControlOperations["compare_recordings"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["compare_recordings"]["result"]>;
+  /**
+   * Count the blocks of a recording whose name holds some words, and answer one of them.
+   */
+  find_recorded_block(params: ControlOperations["find_recorded_block"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["find_recorded_block"]["result"]>;
+  /**
+   * List the lines of the project's log written while a recording was made, or on a stretch of it.
+   */
+  list_recorded_log_lines(params: ControlOperations["list_recorded_log_lines"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_recorded_log_lines"]["result"]>;
+  /**
+   * Answer an SQL query that only reads over a recording.
+   */
+  query_recording(params: ControlOperations["query_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["query_recording"]["result"]>;
+  /**
+   * Read what is on a stretch of a recording, at the detail a window draws it.
+   */
+  read_recording_stretch(params: ControlOperations["read_recording_stretch"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_recording_stretch"]["result"]>;
+  /**
+   * Read when a node of a recording finished each picture, and when each tick began.
+   */
+  read_recording_pictures(params: ControlOperations["read_recording_pictures"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_recording_pictures"]["result"]>;
+  /**
+   * List the pictures of a recording that came late, each with what was running and for how long.
+   */
+  list_late_pictures(params: ControlOperations["list_late_pictures"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_late_pictures"]["result"]>;
+  /**
+   * Read one block of a recording, its time beside its usual time, and what ran at the same time.
+   */
+  read_recorded_block(params: ControlOperations["read_recorded_block"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_recorded_block"]["result"]>;
+  /**
+   * Change what every recording is held to.
+   */
+  change_recording_limits(params?: ControlOperations["change_recording_limits"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["change_recording_limits"]["result"]>;
+  /**
+   * Send this connection a `recordings_changed` notification each time a performance recording or their limits change.
+   */
+  subscribe_recording_changes(params?: ControlOperations["subscribe_recording_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_recording_changes"]["result"]>;
   /**
    * List every project the runtime holds, by project id, with its location and state.
    */
@@ -268,7 +368,7 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   read_project_file(params: ControlOperations["read_project_file"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_project_file"]["result"]>;
   /**
-   * Create a node file in a project from the template, as one transaction.
+   * Create a node file in a project from a template, as one transaction.
    */
   create_node_file(params: ControlOperations["create_node_file"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["create_node_file"]["result"]>;
   /**
@@ -356,17 +456,45 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   redo(params: ControlOperations["redo"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["redo"]["result"]>;
   /**
+   * Answer each change of a project that is neither accepted nor undone, as what its edits come to together.
+   */
+  list_pending_changes(params: ControlOperations["list_pending_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_pending_changes"]["result"]>;
+  /**
+   * Accept a pending change of a project: its edits stay, and it is pending no more.
+   */
+  accept_change(params: ControlOperations["accept_change"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["accept_change"]["result"]>;
+  /**
+   * Undo every edit of a pending change of a project at once, as one new transaction.
+   */
+  undo_change(params: ControlOperations["undo_change"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["undo_change"]["result"]>;
+  /**
+   * Put single input values of a pending change back to what they were before it, as one transaction.
+   */
+  put_back_change_values(params: ControlOperations["put_back_change_values"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["put_back_change_values"]["result"]>;
+  /**
+   * Duplicate a project as it was before a pending change, to run it beside the project for a before and an after.
+   */
+  duplicate_project_before_change(params: ControlOperations["duplicate_project_before_change"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["duplicate_project_before_change"]["result"]>;
+  /**
    * Hear each `project_changed` the connection is sent, checked against the contract; the returned function stops it. A change on the feed of a project the connection subscribed to: a transaction applied, an action refused, media facts read, its venv made current, node types it offers added, removed or updated, or files in its folder changed.
    */
   on_project_changed(listener: (params: ControlNotifications["project_changed"]) => void): () => void;
   /**
-   * Hear each `graph_changed` the connection is sent, checked against the contract; the returned function stops it. A change in the live graph of an open project the connection subscribed to: an edit, a node's new state, a start or end of the project, new drops, raises or link states, or `missed`.
+   * Hear each `graph_changed` the connection is sent, checked against the contract; the returned function stops it. A change in the live graph of an open project the connection subscribed to: an edit, a node's new state, a start or end of the project, new raises, contents or link states, or `missed`.
    */
   on_graph_changed(listener: (params: ControlNotifications["graph_changed"]) => void): () => void;
   /**
    * Hear each `input_value_changed` the connection is sent, checked against the contract; the returned function stops it. The value an input of an open project the connection subscribed to reads changed, set live or saved, with the `value` and `value_comes_from` `graph` renders for it; sent at most once each 33 ms for one input, ending on the last value.
    */
   on_input_value_changed(listener: (params: ControlNotifications["input_value_changed"]) => void): () => void;
+  /**
+   * Hear each `live_performance_measured` the connection is sent, checked against the contract; the returned function stops it. What an open project the connection subscribed to did in each second not sent before: the last minute at once, then one second as each ends.
+   */
+  on_live_performance_measured(listener: (params: ControlNotifications["live_performance_measured"]) => void): () => void;
+  /**
+   * Hear each `pictures_finished` the connection is sent, checked against the contract; the returned function stops it. When a node of an open project the connection subscribed to finished each picture not sent before: those of the last minute at once, then up to four times a second.
+   */
+  on_pictures_finished(listener: (params: ControlNotifications["pictures_finished"]) => void): () => void;
   /**
    * Hear each `project_action_changed` the connection is sent, checked against the contract; the returned function stops it. A project action changed, which `describe_project_action` describes, or `missed`.
    */
@@ -375,4 +503,8 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    * Hear each `project_log_records_written` the connection is sent, checked against the contract; the returned function stops it. The new records of a project's log the connection subscribed to, with the cursors they follow and end at.
    */
   on_project_log_records_written(listener: (params: ControlNotifications["project_log_records_written"]) => void): () => void;
+  /**
+   * Hear each `recordings_changed` the connection is sent, checked against the contract; the returned function stops it. A performance recording began, ended, changed or was deleted, or the limits they are held to changed, which `list_recordings` lists, or `missed`.
+   */
+  on_recordings_changed(listener: (params: ControlNotifications["recordings_changed"]) => void): () => void;
 }

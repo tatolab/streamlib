@@ -8,7 +8,7 @@ use crate::vulkan::rhi::HostVulkanBuffer;
 
 use super::pipeline_creation::pipeline_cache_file_path;
 use super::spirv_validation::validate_against_spirv;
-use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanSubgroupOperationSupport;
+use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanShaderCapabilitySupport;
 use std::path::PathBuf;
 
 /// The device every dispatch test below runs on.
@@ -70,7 +70,7 @@ fn blend_spv(input_count: u32) -> &'static [u8] {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod a_kernel_released_while_another_streams_work_runs;
 mod binding_validation_and_subgroup_operations;
 mod concurrent_dispatches;

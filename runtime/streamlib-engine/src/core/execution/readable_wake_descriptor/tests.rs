@@ -1,18 +1,14 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use super::ReadableWakeDescriptor;
+use super::{ReadableWakeDescriptor, raw_waited_descriptor_of};
+use crate::core::test_support::is_readable_within;
 
 fn is_readable(wake: &ReadableWakeDescriptor) -> bool {
-    use std::os::fd::AsRawFd;
-    let mut poll = libc::pollfd {
-        fd: wake.readable_end().as_raw_fd(),
-        events: libc::POLLIN,
-        revents: 0,
-    };
-    // SAFETY: one valid pollfd, no wait.
-    let ready = unsafe { libc::poll(&mut poll, 1, 0) };
-    ready == 1 && poll.revents & libc::POLLIN != 0
+    is_readable_within(
+        raw_waited_descriptor_of(&wake.readable_end()),
+        std::time::Duration::ZERO,
+    )
 }
 
 #[test]

@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::resolved_path::resolve_every_link_in;
 use crate::test_support::{
-    assert_the_child_process_ran_the_test, rerun_this_test_in_a_child_process,
+    assert_the_child_process_ran_the_test, rerun_this_test_in_a_child_process_with_its_environment,
     spawn_this_test_from_a_test_binary,
 };
 use std::ffi::OsString;
@@ -20,7 +21,11 @@ const HOLDING_CHILD_READY_FILE_ENVIRONMENT_VARIABLE: &str =
 const PROBE_THE_PARENTS_LOCK_CHILD_ENVIRONMENT_VARIABLE: &str =
     "STREAMLIB_TEST_MACHINE_RUNTIME_LOCK_HELD_BY_THE_PARENT";
 
-const HOLDING_CHILD_TEST_PATH: &str = "machine_runtime_lock::tests::taken_and_probed_on_this_floor::a_take_while_another_executable_holds_the_lock_is_refused_naming_its_uid_pid_and_executable";
+/// The pid of the parent that holds the lock its child probes.
+const PID_OF_THE_PARENT_ENVIRONMENT_VARIABLE: &str =
+    "STREAMLIB_TEST_MACHINE_RUNTIME_LOCK_PARENT_PID";
+
+const HOLDING_CHILD_TEST_PATH: &str = "machine_runtime_lock::tests::taken_and_probed_on_this_floor::a_take_while_another_executable_holds_the_lock_is_refused_naming_its_user_pid_and_executable";
 
 const PROBING_CHILD_TEST_PATH: &str = "machine_runtime_lock::tests::taken_and_probed_on_this_floor::probes_and_refused_takes_by_the_holder_leave_the_lock_held";
 
@@ -81,6 +86,22 @@ impl LockLocationOnlyThisTestUses {
         }
     }
 
+    /// A named pipe no real runtime and no other test creates.
+    #[cfg(windows)]
+    fn new() -> Self {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT_TEST_LOCK_NUMBER: AtomicUsize = AtomicUsize::new(0);
+        Self {
+            location: MachineRuntimeLockLocation {
+                named_pipe_path: PathBuf::from(format!(
+                    "{MACHINE_RUNTIME_LOCK_NAMED_PIPE_PATH}-test-{}-{}",
+                    std::process::id(),
+                    NEXT_TEST_LOCK_NUMBER.fetch_add(1, Ordering::SeqCst)
+                )),
+            },
+        }
+    }
+
     /// What a child process is handed to find this location again.
     fn handed_to_a_child(&self) -> OsString {
         #[cfg(target_os = "linux")]
@@ -95,6 +116,10 @@ impl LockLocationOnlyThisTestUses {
                     .port()
                     .to_string(),
             )
+        }
+        #[cfg(windows)]
+        {
+            OsString::from(&self.location.named_pipe_path)
         }
     }
 }
@@ -113,6 +138,12 @@ fn the_location_a_parent_handed_this_child(handed: OsString) -> MachineRuntimeLo
                 Ipv4Addr::LOCALHOST,
                 handed.into_string().unwrap().parse().unwrap(),
             ),
+        }
+    }
+    #[cfg(windows)]
+    {
+        MachineRuntimeLockLocation {
+            named_pipe_path: PathBuf::from(handed),
         }
     }
 }
@@ -151,33 +182,43 @@ fn with_its_executable_canonicalized(holder: MachineRuntimeLockHolder) -> Machin
     MachineRuntimeLockHolder {
         executable: holder
             .executable
-            .map(|executable| std::fs::canonicalize(executable).unwrap()),
+            .map(|executable| resolve_every_link_in(executable).unwrap()),
         ..holder
     }
 }
 
-fn a_holder_running_as_this_uid(pid: i32, executable: &Path) -> MachineRuntimeLockHolder {
-    let uid = crate::streamlib_runtime_directory::current_process_uid();
-    MachineRuntimeLockHolder {
-        user_name: user_name_of_uid(uid),
-        uid,
-        pid,
-        executable: Some(std::fs::canonicalize(executable).unwrap()),
+fn a_holder_running_as_this_user(pid: i32, executable: &Path) -> MachineRuntimeLockHolder {
+    let executable = Some(resolve_every_link_in(executable).unwrap());
+    #[cfg(unix)]
+    {
+        let uid = crate::streamlib_runtime_directory::current_process_uid();
+        MachineRuntimeLockHolder {
+            user_name: user_name_of_uid(uid),
+            uid,
+            pid,
+            executable,
+        }
+    }
+    #[cfg(windows)]
+    {
+        MachineRuntimeLockHolder {
+            user_name: std::env::var("USERNAME").ok(),
+            user_security_identifier: crate::windows_user::this_users_security_identifier()
+                .unwrap()
+                .to_owned(),
+            pid,
+            executable,
+        }
     }
 }
 
 fn this_process_as_the_holder() -> MachineRuntimeLockHolder {
-    a_holder_running_as_this_uid(std::process::id() as i32, &std::env::current_exe().unwrap())
-}
-
-fn parent_process_id() -> i32 {
-    // SAFETY: getppid takes no arguments and cannot fail.
-    unsafe { libc::getppid() }
+    a_holder_running_as_this_user(std::process::id() as i32, &std::env::current_exe().unwrap())
 }
 
 #[test]
 #[serial_test::serial(machine_runtime_lock_taken_in_this_process)]
-fn a_take_while_another_executable_holds_the_lock_is_refused_naming_its_uid_pid_and_executable() {
+fn a_take_while_another_executable_holds_the_lock_is_refused_naming_its_user_pid_and_executable() {
     if let Some(handed) = std::env::var_os(HOLD_THE_LOCK_CHILD_ENVIRONMENT_VARIABLE) {
         let location = the_location_a_parent_handed_this_child(handed);
         let _held_lock = take_and_answer_as_its_holder(&location);
@@ -196,11 +237,11 @@ fn a_take_while_another_executable_holds_the_lock_is_refused_naming_its_uid_pid_
     let lock = LockLocationOnlyThisTestUses::new();
     // A copy of this test binary under another name holds the lock, so
     // the executable named is the holder's, never the prober's own.
-    let holder_binary_directory =
-        crate::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let holder_binary_directory = tempfile::tempdir().unwrap();
     let holder_binary = holder_binary_directory
         .path()
-        .join("machine-runtime-lock-holder");
+        .join("machine-runtime-lock-holder")
+        .with_extension(std::env::consts::EXE_EXTENSION);
     std::fs::copy(std::env::current_exe().unwrap(), &holder_binary).unwrap();
     let ready_file = holder_binary_directory.path().join("holding-the-lock");
     let mut holding_child = spawn_the_holding_child(&holder_binary, |child_command| {
@@ -212,7 +253,7 @@ fn a_take_while_another_executable_holds_the_lock_is_refused_naming_its_uid_pid_
             .env(HOLDING_CHILD_READY_FILE_ENVIRONMENT_VARIABLE, &ready_file);
     });
     wait_until_the_holding_child_holds_the_lock(&mut holding_child, &ready_file);
-    let expected_holder = a_holder_running_as_this_uid(holding_child.id() as i32, &holder_binary);
+    let expected_holder = a_holder_running_as_this_user(holding_child.id() as i32, &holder_binary);
 
     let refusal = take_the_machine_runtime_lock_at(&lock.location).unwrap_err();
     let probed_holder = holder_of_the_machine_runtime_lock_at(&lock.location).unwrap();
@@ -244,7 +285,7 @@ fn a_take_while_another_executable_holds_the_lock_is_refused_naming_its_uid_pid_
         "{refusal_text}"
     );
     assert!(
-        refusal_text.contains(&format!("uid {}", expected_holder.uid)),
+        refusal_text.contains(&expected_holder.account_identifier()),
         "{refusal_text}"
     );
     assert!(
@@ -272,7 +313,8 @@ fn spawn_the_holding_child(
         ) {
             Ok(holding_child) => return holding_child,
             Err(failure)
-                if failure.raw_os_error() == Some(libc::ETXTBSY) && Instant::now() < deadline =>
+                if failure.kind() == std::io::ErrorKind::ExecutableFileBusy
+                    && Instant::now() < deadline =>
             {
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -331,7 +373,10 @@ fn a_second_take_in_this_process_is_refused_naming_this_process() {
 fn probes_and_refused_takes_by_the_holder_leave_the_lock_held() {
     if let Some(handed) = std::env::var_os(PROBE_THE_PARENTS_LOCK_CHILD_ENVIRONMENT_VARIABLE) {
         let location = the_location_a_parent_handed_this_child(handed);
-        let parent_pid = parent_process_id();
+        let parent_pid: i32 = std::env::var(PID_OF_THE_PARENT_ENVIRONMENT_VARIABLE)
+            .unwrap()
+            .parse()
+            .unwrap();
         assert_eq!(
             holder_of_the_machine_runtime_lock_at(&location)
                 .unwrap()
@@ -362,10 +407,19 @@ fn probes_and_refused_takes_by_the_holder_leave_the_lock_held() {
         ));
     }
 
-    let child = rerun_this_test_in_a_child_process(
+    let child = rerun_this_test_in_a_child_process_with_its_environment(
         PROBING_CHILD_TEST_PATH,
-        PROBE_THE_PARENTS_LOCK_CHILD_ENVIRONMENT_VARIABLE,
-        &lock.handed_to_a_child(),
+        |child_command| {
+            child_command
+                .env(
+                    PROBE_THE_PARENTS_LOCK_CHILD_ENVIRONMENT_VARIABLE,
+                    lock.handed_to_a_child(),
+                )
+                .env(
+                    PID_OF_THE_PARENT_ENVIRONMENT_VARIABLE,
+                    std::process::id().to_string(),
+                );
+        },
     );
     assert!(
         child.status.success(),

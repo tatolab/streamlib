@@ -2,10 +2,35 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A descriptor one thread makes readable to end another's wait in an epoll set or a kqueue:
-//! an eventfd on Linux, a close-on-exec pipe on macOS, which has no eventfd. It stays readable
-//! until drained, so a wake that lands before the wait begins is never missed.
+//! an eventfd on Linux, a close-on-exec pipe on macOS, which has no eventfd, and an event object
+//! on Windows. It stays readable until drained, so a wake that lands before the wait begins is
+//! never missed.
 
+#[cfg(unix)]
 use std::os::fd::{BorrowedFd, OwnedFd};
+
+/// What a scheduling loop waits on, owned: a file descriptor, or on Windows the handle of an
+/// object a thread can wait for.
+#[cfg(unix)]
+pub(crate) type OwnedWaitedDescriptor = OwnedFd;
+/// What a scheduling loop waits on, by the number the system names it by.
+#[cfg(unix)]
+pub type RawWaitedDescriptor = std::os::fd::RawFd;
+
+/// The number the system names `waited` by, valid for as long as its owner lives.
+#[cfg(unix)]
+pub(crate) fn raw_waited_descriptor_of(waited: &impl std::os::fd::AsRawFd) -> RawWaitedDescriptor {
+    waited.as_raw_fd()
+}
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub(crate) use windows::OwnedWaitedDescriptor;
+#[cfg(windows)]
+pub use windows::RawWaitedDescriptor;
+#[cfg(windows)]
+pub(crate) use windows::{ReadableWakeDescriptor, raw_waited_descriptor_of};
 
 /// An eventfd on Linux: one descriptor both written and waited on.
 #[cfg(target_os = "linux")]

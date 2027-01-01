@@ -28,7 +28,7 @@ pub const SURFACE_SHARE_VIEWED_FRAME_READ_BY_FIELD: &str = "viewed_frame_read_by
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViewedFrameReadBy {
     /// Its display imports the memory: a DMA-BUF image with a tiled DRM
-    /// format modifier.
+    /// format modifier, or on Windows a Direct3D 11 texture.
     DisplayImport,
     /// The CPU reads the memory's rows: a tightly packed OPAQUE_FD buffer the
     /// viewer imports on its own Vulkan device and maps. For a display that

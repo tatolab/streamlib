@@ -3,13 +3,17 @@
 
 //! `tatolab.scene._native`: the Scene node's USD stage, in Rust, for its Python node.
 
+mod bytes_handed_to_python;
 pub mod drawing_textures;
 pub mod gltf_scene_layer;
 mod preview_surface_rows;
+mod python_values;
 pub mod scene_drawing;
 pub mod scene_refusal;
 pub mod scene_stage;
 pub mod scene_stage_layers;
+pub mod sound_files;
+mod sounds_for_python;
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -17,13 +21,19 @@ use std::path::PathBuf;
 use openusd::gf;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBytes, PyDict};
 
+use crate::bytes_handed_to_python::{
+    float_bytes, meshes_shown_bytes, texels_as_bytes, vertices_of_all_corners,
+};
 use crate::drawing_textures::{
     DATA_TEXTURE_WIDTH, DrawingTextures, DrawingView, EarlierLayout, ViewCamera,
 };
-
-use crate::scene_drawing::TextureTexels;
+use crate::python_values::{
+    PyBounds, PyCameraRow, PyDrawingView, PyMaterialInput, PyPivotAndAxes, PyPose, PyTriple,
+    camera_row, named_numbers, py_bounds, py_drawing_view, range_of, triple, tuple_of,
+};
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage::{MaterialInputValue, MaterialValue};
 
@@ -92,6 +102,39 @@ impl PySceneStage {
         Ok(self.stage.transform_time_span_of(prim_path)?)
     }
 
+    /// When the scene file's own animation starts and ends, as `(start, end)` in seconds on its
+    /// time line, or `None` for a file that animates nothing a renderer draws.
+    fn animation_span(&self) -> PyResult<Option<(f64, f64)>> {
+        Ok(self
+            .stage
+            .animation_span()?
+            .map(|span| (span.start, span.end)))
+    }
+
+    /// Set each attribute the animation under the prim `under` moves to its value at `seconds`
+    /// on its file's time line, but not those of prims under `but_not_under` or in `driven`,
+    /// each `(prim, attribute)`, which a wire drives. `/` plays the scene file's own.
+    fn play(
+        &self,
+        under: &str,
+        but_not_under: Vec<String>,
+        driven: Vec<(String, String)>,
+        seconds: f64,
+    ) -> PyResult<()> {
+        Ok(self.stage.play(under, &but_not_under, &driven, seconds)?)
+    }
+
+    /// Each `(prim, attribute)` the animation played under the prim `under` moves; empty while
+    /// none is.
+    fn attributes_played_under(&self, under: &str) -> Vec<(String, String)> {
+        self.stage.attributes_played_under(under)
+    }
+
+    /// Stop playing every animation, so what each moves composes from its file again.
+    fn stop_playing(&self) -> PyResult<()> {
+        Ok(self.stage.stop_playing()?)
+    }
+
     /// The prim at `prim_path`'s own transform as `(translate, rotate, scale)`, the rotation in
     /// degrees about X, then Y, then Z, or `None` for a prim with no transform of its own.
     fn pose_of(&self, prim_path: &str) -> PyResult<Option<PyPose>> {
@@ -121,12 +164,6 @@ impl PySceneStage {
     /// `inputs:` attributes its material inputs are, or `None` for a prim bound to none.
     fn bound_surface_of(&self, prim_path: &str) -> PyResult<Option<String>> {
         Ok(self.stage.bound_surface_of(prim_path)?)
-    }
-
-    /// The part of the prim at `prim_path`'s pose, `"translate"`, `"rotate"` or `"scale"`, that
-    /// its `attribute` sets, or `None` where it sets none.
-    fn pose_part_set_by(&self, prim_path: &str, attribute: &str) -> PyResult<Option<&'static str>> {
-        Ok(self.stage.pose_part_set_by(prim_path, attribute)?)
     }
 
     /// Where the prim at `prim_path` has its own origin in the stage's space, and where its own
@@ -211,6 +248,46 @@ impl PySceneStage {
         Ok(self.stage.set_material_input(prim_path, input, value)?)
     }
 
+    /// The MaterialX document the material prim at `material_path` draws through, as `(document,
+    /// material name or None)`, or `None` for a prim that names none.
+    fn materialx_source_of(
+        &self,
+        material_path: &str,
+    ) -> PyResult<Option<(String, Option<String>)>> {
+        Ok(self
+            .stage
+            .materialx_source_of(material_path)?
+            .map(|source| (source.document, source.material)))
+    }
+
+    /// The path of the material the prim at `prim_path` is drawn with, or `None` for a prim bound
+    /// to none the stage holds.
+    fn bound_material_of(&self, prim_path: &str) -> PyResult<Option<String>> {
+        Ok(self.stage.bound_material_of(prim_path)?)
+    }
+
+    /// Each value the material prim at `material_path` gives an input of its document, as
+    /// `(input, numbers)`, the input named by its node and its own name with `:` between them.
+    fn given_materialx_values_of(&self, material_path: &str) -> PyResult<Vec<(String, Vec<f64>)>> {
+        Ok(named_numbers(
+            self.stage.given_materialx_values_of(material_path)?,
+        ))
+    }
+
+    /// Give `input` of the document the material prim at `material_path` draws through the value
+    /// `numbers`, one to four of them, in the override layer. Raises `ValueError` for a prim that
+    /// draws through no document.
+    fn give_a_materialx_value(
+        &self,
+        material_path: &str,
+        input: &str,
+        numbers: Vec<f64>,
+    ) -> PyResult<()> {
+        Ok(self
+            .stage
+            .give_a_materialx_value(material_path, input, &numbers)?)
+    }
+
     /// Drive the prim at `prim_path`'s `attribute` to `value` in the wired layer, which is never
     /// saved: a number, or a transform's 16 numbers, row by row, which drive a `matrix4d`.
     /// Raises `ValueError` for a prim the stage does not hold or an attribute of a type the
@@ -239,7 +316,7 @@ impl PySceneStage {
     }
 
     /// The composed value of the prim at `prim_path`'s `attribute` as a wire drives it: a
-    /// number, `(r, g, b)`-like for a three-component attribute, or `None`.
+    /// number, a tuple for an attribute of several components, or `None`.
     fn driven_value_of<'py>(
         &self,
         python: Python<'py>,
@@ -253,6 +330,12 @@ impl PySceneStage {
             }
             Some(scene_stage::DrivenValue::Triple([x, y, z])) => {
                 Some((x, y, z).into_pyobject(python)?.into_any())
+            }
+            Some(scene_stage::DrivenValue::Pair([x, y])) => {
+                Some((x, y).into_pyobject(python)?.into_any())
+            }
+            Some(scene_stage::DrivenValue::Quadruple([x, y, z, w])) => {
+                Some((x, y, z, w).into_pyobject(python)?.into_any())
             }
             Some(scene_stage::DrivenValue::Transform(numbers)) => {
                 Some(numbers.into_pyobject(python)?.into_any())
@@ -278,13 +361,11 @@ impl PySceneStage {
     /// placement, and each naming a part the object already in the scene it drives instead,
     /// stronger than an edit, its placement kept with none. Raises `ValueError` for a shape
     /// that does not open, or a part the scene defines no prim at or that an added object is.
-    fn replace_added(&self, objects: Vec<PackedAddedObject>) -> PyResult<()> {
-        let rows = |numbers: [f64; 16]| -> [[f64; 4]; 4] {
-            let numbers = scene_stage_layers::transposed(numbers);
-            std::array::from_fn(|row| std::array::from_fn(|column| numbers[row * 4 + column]))
-        };
+    /// Hands back the path of the prim of each object with no part, in order.
+    fn replace_added(&self, objects: Vec<PackedAddedObject>) -> PyResult<Vec<String>> {
+        let rows = scene_stage_layers::rows_of;
         let (mut added, mut parts) = (Vec::new(), Vec::new());
-        for (name, shape, placement, visible, part, instanced) in objects {
+        for (name, shape, placement, visible, part, instanced, material) in objects {
             match part {
                 None => added.push(scene_stage_layers::AddedObject {
                     name,
@@ -292,22 +373,58 @@ impl PySceneStage {
                     placement: rows(placement.unwrap_or(IDENTITY_NUMBERS)),
                     visible,
                     instanced,
+                    material,
                 }),
                 Some(path) => parts.push(scene_stage_layers::DrivenPart {
                     path,
                     placement: placement.map(rows),
                     visible,
+                    material,
                 }),
             }
         }
         Ok(self.stage.replace_added(&added, &parts)?)
     }
 
-    /// What a renderer draws of the stage, laid out as the vertices and textures the Scene
-    /// Render node's shaders read. Raises `ValueError` for a scene with more to draw than a
-    /// Scene Render draws.
-    fn drawing_textures(&self) -> PyResult<PyDrawingTextures> {
+    /// Replace the lights Light nodes down the scene wire added with `lights`, each an
+    /// `AddedLight` and a prim under `/AddedLights`. Raises `ValueError` for a kind that is not a
+    /// light's or a number that is not finite, and the stage keeps the lights it had.
+    /// Hands back the path of each light's prim, in order.
+    fn replace_added_lights(
+        &self,
+        lights: Vec<scene_stage_layers::AddedLight>,
+    ) -> PyResult<Vec<String>> {
+        Ok(self.stage.replace_added_lights(&lights)?)
+    }
+
+    /// Replace the cameras Scene Camera nodes down the scene wire added with `cameras`, each an
+    /// `AddedCamera` and a prim under `/AddedCameras`. Raises `ValueError` for a number that is
+    /// not finite or a field of view past 180 degrees, and the stage keeps the cameras it had.
+    /// Hands back the path of each camera's prim, in order.
+    fn replace_added_cameras(
+        &self,
+        cameras: Vec<scene_stage_layers::AddedCamera>,
+    ) -> PyResult<Vec<String>> {
+        Ok(self.stage.replace_added_cameras(&cameras)?)
+    }
+
+    /// Replace the materials Material nodes down the scene wire handed on with `materials`, each a
+    /// `MaterialState` and a prim under `/AddedMaterials`. Raises `ValueError` for a file that is
+    /// not there or does not read, or a value no input takes, and the stage keeps the ones it had.
+    /// Hands back the path of each one's prim, in order.
+    fn replace_added_materials(
+        &self,
+        materials: Vec<scene_stage_layers::AddedMaterial>,
+    ) -> PyResult<Vec<String>> {
+        Ok(self.stage.replace_added_materials(&materials)?)
+    }
+
+    /// What a renderer draws of the stage, laid out as Scene Render's shaders read it, the materials
+    /// drawn alike as one but those at `told_apart`. Raises `ValueError` for more than it draws.
+    #[pyo3(signature = (told_apart = Vec::new()))]
+    fn drawing_textures(&self, told_apart: Vec<String>) -> PyResult<PyDrawingTextures> {
         let mut drawing = self.stage.drawing()?;
+        drawing.take_the_materials_drawn_alike_as_one(&told_apart);
         DrawingTextures::check_it_fits(
             &drawing,
             drawing_textures::MOST_TRIANGLES,
@@ -317,16 +434,19 @@ impl PySceneStage {
         self.last_layout.replace(textures.earlier_layout());
         Ok(PyDrawingTextures {
             textures,
+            records_read: PyOnceLock::new(),
             unreadable_textures: std::mem::take(&mut drawing.unreadable_textures),
+            left_out_of_instances: drawing.left_out_of_instances,
             stage_number: self.number,
         })
     }
 
-    /// `earlier`, this stage's last drawing, with each mesh at or under a prim whose transform
-    /// operation `driven` names, as `(prim, attribute)`, placed where it stands now, without
-    /// laying the stage out again. `None` where one of those attributes is not a transform
-    /// operation, or one of those prims holds something else a drawing reads, a skeleton, or a
-    /// mesh a move does not place alone, which only `drawing_textures` draws.
+    /// `earlier`, this stage's last drawing, with each mesh, light and camera at or under a prim
+    /// whose transform operation `driven` names, as `(prim, attribute)`, placed where it stands
+    /// now, and each mesh posed and weighed by the joints, the skeletons' animations and the blend
+    /// shapes it names, without laying the stage out again. `None` where one of those attributes
+    /// does something else, or one of those prims holds something else a drawing reads or a mesh a
+    /// move does not place alone, which only `drawing_textures` draws.
     fn drawing_textures_with_moved_prims(
         &self,
         earlier: &PyDrawingTextures,
@@ -335,24 +455,33 @@ impl PySceneStage {
         if earlier.stage_number != self.number {
             return Ok(None);
         }
-        let Some(worlds) = self.stage.worlds_of_the_moved_meshes(&driven)? else {
+        let Some(prims) = self.stage.prims_moved(&driven)? else {
             return Ok(None);
         };
-        let Some(textures) = earlier.textures.with_meshes_moved(&worlds) else {
+        let Some(textures) = earlier.textures.with_prims_moved(&prims) else {
             return Ok(None);
         };
         self.last_layout.replace(textures.earlier_layout());
         Ok(Some(PyDrawingTextures {
             textures,
+            records_read: PyOnceLock::new(),
             unreadable_textures: earlier.unreadable_textures.clone(),
+            left_out_of_instances: earlier.left_out_of_instances,
             stage_number: self.number,
         }))
     }
 }
 
+/// How long the first animation of the glTF or GLB file at `path` is, in seconds, or `None` for a
+/// file with none. Raises `ValueError` for a file that does not read.
+#[pyfunction]
+fn gltf_animation_length(path: PathBuf) -> PyResult<Option<f64>> {
+    Ok(gltf_scene_layer::animation_length_of_the_gltf_scene(&path)?)
+}
+
 /// An object a node down the scene wire adds, as `SceneState` packs it: its name, its file, its
-/// placement as a `Transform`'s 16 numbers, whether it is drawn, the part it drives, and whether
-/// it is drawn as many copies.
+/// placement as a `Transform`'s 16 numbers, whether it is drawn, the part it drives, whether it
+/// is drawn as many copies, and the path of the material it is drawn with in place of its own.
 type PackedAddedObject = (
     String,
     PathBuf,
@@ -360,6 +489,7 @@ type PackedAddedObject = (
     bool,
     Option<String>,
     bool,
+    Option<String>,
 );
 
 /// A `Transform`'s 16 numbers when it moves nothing.
@@ -367,34 +497,15 @@ const IDENTITY_NUMBERS: [f64; 16] = [
     1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
 ];
 
-/// Little-endian bytes of `floats`, as vertices and a float texture's texels are uploaded.
-fn float_bytes(floats: &[f32]) -> Vec<u8> {
-    floats
-        .iter()
-        .flat_map(|value| value.to_le_bytes())
-        .collect()
-}
-
-/// `texels` as the bytes they are uploaded as, a float's little-endian.
-fn texels_as_bytes<'py>(python: Python<'py>, texels: &TextureTexels) -> Bound<'py, PyBytes> {
-    match texels {
-        TextureTexels::Rgba8(rgba) => PyBytes::new(python, rgba),
-        TextureTexels::Rgba16Float(halves) => PyBytes::new(
-            python,
-            &halves
-                .iter()
-                .flat_map(|half| half.to_le_bytes())
-                .collect::<Vec<u8>>(),
-        ),
-    }
-}
-
 /// A stage's drawing as the vertices and textures the Scene Render node's shaders read: the
 /// vertices, the records and the images.
 #[pyclass(name = "DrawingTextures", module = "tatolab.scene._native", frozen)]
 struct PyDrawingTextures {
     textures: DrawingTextures,
+    /// The records texture's texels, once they were read.
+    records_read: PyOnceLock<Py<PyBytes>>,
     unreadable_textures: Vec<scene_drawing::UnreadableTexture>,
+    left_out_of_instances: scene_drawing::LeftOutOfInstances,
     stage_number: u64,
 }
 
@@ -439,6 +550,10 @@ impl PyDrawingTextures {
     #[classattr]
     const TEXELS_PER_MATERIAL_INPUT: usize = drawing_textures::TEXELS_PER_MATERIAL_INPUT;
     #[classattr]
+    const READ_AT_THE_FIRST_SET: f32 = drawing_textures::READ_AT_THE_FIRST_SET;
+    #[classattr]
+    const READ_AT_THE_SECOND_SET: f32 = drawing_textures::READ_AT_THE_SECOND_SET;
+    #[classattr]
     const TEXELS_PER_MATERIAL: usize = drawing_textures::TEXELS_PER_MATERIAL;
     #[classattr]
     const TEXELS_PER_LIGHT: usize = drawing_textures::TEXELS_PER_LIGHT;
@@ -448,6 +563,9 @@ impl PyDrawingTextures {
     const TEXELS_PER_SKINNED_POINT: usize = drawing_textures::TEXELS_PER_SKINNED_POINT;
     #[classattr]
     const TEXELS_PER_JOINT: usize = drawing_textures::TEXELS_PER_JOINT;
+    /// The most triangles a Scene Render draws.
+    #[classattr]
+    const MOST_TRIANGLES: usize = drawing_textures::MOST_TRIANGLES;
     /// The most images the shaders read: the length of the array of textures they declare.
     #[classattr]
     const MOST_IMAGES: usize = drawing_textures::MOST_IMAGES;
@@ -455,8 +573,15 @@ impl PyDrawingTextures {
     /// Every corner's `FLOATS_PER_CORNER` little-endian floats, corner by corner, as the
     /// vertex buffer holds them.
     #[getter]
-    fn vertices<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
-        PyBytes::new(python, &float_bytes(&self.textures.vertices.floats))
+    fn vertices<'py>(&self, python: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        float_bytes(python, &self.textures.vertices.floats)
+    }
+
+    /// The vertex each corner is drawn as, a `uint32` each by the corner's index: the first corner
+    /// that holds all a draw reads of it. After them those of the simpler meshes.
+    #[getter]
+    fn vertex_of_each_corner<'py>(&self, python: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        vertices_of_all_corners(python, &self.textures)
     }
 
     /// A number no other vertices have, the same as the drawing before's when this drawing kept
@@ -490,11 +615,32 @@ impl PyDrawingTextures {
     /// meshes' corners laid out together, in the order `replace_added` named them.
     #[getter]
     fn instanced(&self) -> Vec<(String, usize, usize)> {
-        self.textures
-            .instanced
-            .iter()
-            .map(|(path, corners)| (path.clone(), corners.start, corners.len()))
-            .collect()
+        self.textures.instanced_corners()
+    }
+
+    /// The box each of `instanced` fills, as `bounds` gives one, or `None` for one of no corners.
+    #[getter]
+    fn instanced_boxes(&self) -> Vec<Option<PyBounds>> {
+        let boxes = self.textures.instanced_boxes().into_iter();
+        boxes.map(|filled| filled.map(py_bounds)).collect()
+    }
+
+    /// Each part of a mesh that glows, as `floats_of_the_glowing_parts` lays it out.
+    #[getter]
+    fn glowing_parts<'py>(&self, python: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        float_bytes(python, &self.textures.floats_of_the_glowing_parts())
+    }
+
+    /// Each mesh laid out, in order, as four arrays: its first corner, a `uint32`; whether a
+    /// draw of the scene shows it in its box alone, 0, anywhere, 1, or nowhere, 2, a byte; the
+    /// box's middle and half its widths, six `float64`; and the number of the pose its skin and
+    /// blend shapes hold it in, a `uint64`, 0 for a mesh with neither. Then each simpler mesh, four
+    /// `float64`: the first corner of the mesh it stands for, where its own corners are in
+    /// `vertex_of_each_corner` and how many, and how far off it lies, as a share of half the
+    /// diagonal of its box; those of one mesh after each other, the finest first.
+    #[getter]
+    fn meshes_shown<'py>(&self, python: Python<'py>) -> [Bound<'py, PyBytes>; 5] {
+        meshes_shown_bytes(python, &self.textures)
     }
 
     /// Each see-through mesh's corners and where it stands, in the order they are laid out:
@@ -511,43 +657,15 @@ impl PyDrawingTextures {
             .collect()
     }
 
-    /// Each material drawn through MaterialX, as `(material index, material path, document,
-    /// material name or None, [(image file as the document names it, image index)], [(first
-    /// corner, corner count)])`, the corners those of every mesh bound to it.
+    /// Each material drawn through a MaterialX document of its own, as a dictionary of its index,
+    /// path, document, images, the values the stage gives it and the corners of the meshes bound to
+    /// it, as `preview_surface_rows::materialx_row` lays it out.
     #[getter]
-    #[allow(clippy::type_complexity)]
-    fn materialx_materials(
-        &self,
-    ) -> Vec<(
-        usize,
-        String,
-        String,
-        Option<String>,
-        Vec<(String, usize)>,
-        Vec<(usize, usize)>,
-    )> {
+    fn materialx_materials<'py>(&self, python: Python<'py>) -> PyResult<Vec<Bound<'py, PyDict>>> {
         self.textures
             .materialx_corners
             .iter()
-            .map(|drawn| {
-                (
-                    drawn.material,
-                    drawn.path.clone(),
-                    drawn.materialx.document.clone(),
-                    drawn.materialx.material.clone(),
-                    drawn
-                        .materialx
-                        .images
-                        .iter()
-                        .map(|image| (image.file.clone(), image.texture))
-                        .collect(),
-                    drawn
-                        .corners
-                        .iter()
-                        .map(|corners| (corners.start, corners.len()))
-                        .collect(),
-                )
-            })
+            .map(|corners| preview_surface_rows::materialx_row(python, corners))
             .collect()
     }
 
@@ -568,8 +686,14 @@ impl PyDrawingTextures {
 
     /// The records texture's texels, four little-endian floats each, row by row.
     #[getter]
-    fn records<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
-        PyBytes::new(python, &float_bytes(&self.textures.records.texels))
+    fn records<'py>(&self, python: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        // Several readers take them for each picture of a scene that moves.
+        let read = || float_bytes(python, &self.textures.records.texels).map(Bound::unbind);
+        Ok(self
+            .records_read
+            .get_or_try_init(python, read)?
+            .bind(python)
+            .clone())
     }
 
     #[getter]
@@ -581,11 +705,8 @@ impl PyDrawingTextures {
     /// blend shape's offset of each point and of its normal, then every skinned point's joints and
     /// their weights.
     #[getter]
-    fn deformations<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
-        PyBytes::new(
-            python,
-            &float_bytes(&self.textures.deformations.texture.texels),
-        )
+    fn deformations<'py>(&self, python: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        float_bytes(python, &self.textures.deformations.texture.texels)
     }
 
     #[getter]
@@ -611,9 +732,10 @@ impl PyDrawingTextures {
         self.textures.first_light_texel
     }
 
+    /// The path and kind of each light the records texture holds, by its index.
     #[getter]
-    fn light_count(&self) -> usize {
-        self.textures.light_count
+    fn lights(&self) -> Vec<(String, &'static str)> {
+        self.textures.lights.clone()
     }
 
     /// A number no other opened stage has, the same for every drawing of one stage: an image
@@ -632,6 +754,18 @@ impl PyDrawingTextures {
             .iter()
             .map(|image| image.path.clone())
             .collect()
+    }
+
+    /// The images each material's record names, by its index, then those the lights' name.
+    #[getter]
+    fn images_read(&self) -> (Vec<Vec<usize>>, Vec<usize>) {
+        self.textures.images_read.indices()
+    }
+
+    /// The images saying what shape the surfaces are, all that a draw of their shadows reads.
+    #[getter]
+    fn images_of_the_shapes(&self) -> Vec<usize> {
+        self.textures.images_read.by_shapes.clone()
     }
 
     /// Image `index` of `image_paths` as `(width, height, format)`, its format `rgba8_unorm`
@@ -708,13 +842,30 @@ impl PyDrawingTextures {
             .collect()
     }
 
+    /// The meshes inside the stage's instances that are not drawn, as the scene has more than
+    /// `MOST_TRIANGLES`, as `(meshes, triangles)`.
+    #[getter]
+    fn left_out_of_instances(&self) -> (usize, usize) {
+        let left_out = self.left_out_of_instances;
+        (left_out.meshes, left_out.triangles)
+    }
+
     /// The box the stage's meshes fill, as `(lowest, highest)`, or `None` for a stage with
     /// nothing to draw.
     #[getter]
     fn bounds(&self) -> Option<PyBounds> {
-        self.textures
-            .bounds
-            .map(|bounds| (tuple_of(bounds.min()), tuple_of(bounds.max())))
+        self.textures.bounds.map(py_bounds)
+    }
+
+    /// Where each mesh the bounds take in stands, as four little-endian float32s: the middle of
+    /// its box in the stage's space, and half the box's diagonal.
+    #[getter]
+    fn mesh_spheres<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
+        let spheres: Vec<u8> = (self.textures.mesh_spheres())
+            .flatten()
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        PyBytes::new(python, &spheres)
     }
 
     /// What a picture `width` by `height` pixels looks through, as `(clip_columns, eye,
@@ -723,41 +874,40 @@ impl PyDrawingTextures {
     /// draws between and whether it is orthographic. A stage without a camera is framed around
     /// `framed`, a `bounds` of an earlier drawing, or around its own bounds without one.
     ///
-    /// `camera_world`, a Transform's sixteen numbers row by row, places the stage's camera
-    /// there in place of where the drawing found it, with the same lens: the stage's camera at
-    /// another time code. A stage without a camera ignores it.
-    #[pyo3(signature = (width, height, framed=None, camera_world=None))]
+    /// `camera` is the path of the camera to look through, the stage's first for `None` and for
+    /// one the stage does not have. `camera_world`, a Transform's sixteen numbers row by row,
+    /// places it there in place of where the drawing found it, with the same lens: the camera
+    /// at another time code. A stage without a camera ignores it. `copies`, the box the copies of
+    /// its instanced objects fill together, is drawn whole too, as `bounds` leaves them out.
+    #[pyo3(signature = (width, height, framed=None, camera_world=None, camera=None, copies=None))]
     fn view(
         &self,
         width: u32,
         height: u32,
         framed: Option<PyBounds>,
         camera_world: Option<[f64; 16]>,
+        camera: Option<&str>,
+        copies: Option<PyBounds>,
     ) -> PyDrawingView {
-        let framed = framed.map(|(lowest, highest)| {
-            gf::Range3d::new(
-                <[f64; 3]>::from(lowest).into(),
-                <[f64; 3]>::from(highest).into(),
-            )
-        });
         // A Transform multiplies a column; a `Mat4d` takes a row vector on its left.
         let camera_world = camera_world.map(|numbers| gf::Mat4d(numbers).transpose());
         py_drawing_view(&drawing_textures::drawing_view(
             &self.textures,
             width,
             height,
-            framed,
+            framed.map(range_of),
             camera_world,
+            camera,
+            copies.map(range_of),
         ))
     }
 
-    /// The path of the camera the drawing looks through, or `None` for a stage without one.
-    #[getter]
-    fn camera_path(&self) -> Option<String> {
-        self.textures
-            .camera
-            .as_ref()
-            .map(|camera| camera.path.clone())
+    /// Every camera of the stage, in prim order, as `(path, half_width, half_height, orthographic,
+    /// opening, focus_distance)`: half of what a picture `width` by `height` pixels shows through it,
+    /// at a distance of one from a perspective camera and at any from an orthographic one, and its lens.
+    fn cameras(&self, width: u32, height: u32) -> Vec<PyCameraRow> {
+        let seen_through = self.textures.cameras_seen_through(width, height);
+        seen_through.into_iter().map(camera_row).collect()
     }
 
     /// What an editor view `width` by `height` pixels looks through: the view camera whose world
@@ -766,14 +916,16 @@ impl PyDrawingTextures {
     /// projection_matrix)`: `view` as `view` hands it back, and the two matrices as sixteen
     /// numbers row by row, each multiplying a column, that take a point from the stage's space
     /// to the camera's and from there to Vulkan's clip space.
+    #[pyo3(signature = (width, height, camera, field_of_view, copies=None))]
     fn editor_view(
         &self,
         width: u32,
         height: u32,
         camera: [f64; 16],
         field_of_view: f64,
+        copies: Option<PyBounds>,
     ) -> (PyDrawingView, Vec<f64>, Vec<f64>) {
-        let view = self.editor_drawing_view(width, height, camera, field_of_view);
+        let view = self.editor_drawing_view(width, height, camera, field_of_view, copies);
         (
             py_drawing_view(&view),
             view.view.transpose().0.to_vec(),
@@ -781,10 +933,13 @@ impl PyDrawingTextures {
         )
     }
 
-    /// The path of the mesh whose corners name `index`, as the pick pass draws `index + 1`;
-    /// `None` for an index no mesh has.
+    /// The path of the mesh whose corners name `index`, as the pick pass draws `index + 1`, or
+    /// of the instance that places it for a mesh inside one, which is what an edit moves; `None`
+    /// for an index no mesh has.
     fn path_of_mesh(&self, index: usize) -> Option<String> {
-        self.textures.mesh_paths.get(index).cloned()
+        let path = self.textures.mesh_paths.get(index)?;
+        let instances = &self.textures.instance_of_mesh;
+        Some(instances.get(path).unwrap_or(path).clone())
     }
 }
 
@@ -795,6 +950,7 @@ impl PyDrawingTextures {
         height: u32,
         camera: [f64; 16],
         field_of_view: f64,
+        copies: Option<PyBounds>,
     ) -> DrawingView {
         // A Transform multiplies a column; a `Mat4d` takes a row vector on its left.
         let world = gf::Mat4d(camera).transpose();
@@ -806,53 +962,12 @@ impl PyDrawingTextures {
                 world,
                 vertical_field_of_view_degrees: field_of_view,
             },
+            copies.map(range_of),
         )
     }
 }
 
-/// `view` as `DrawingTextures.view` hands it back.
-fn py_drawing_view(view: &DrawingView) -> PyDrawingView {
-    (
-        view.clip_columns.concat(),
-        view.eye.into(),
-        view.forward.into(),
-        view.near,
-        view.far,
-        view.orthographic,
-    )
-}
-
-/// A box as `DrawingTextures.bounds` hands it over and `view` takes it back: its lowest and
-/// highest corners.
-type PyBounds = ((f64, f64, f64), (f64, f64, f64));
-
-/// `point` as the tuple Python takes.
-fn tuple_of(point: gf::Vec3d) -> (f64, f64, f64) {
-    (point.x, point.y, point.z)
-}
-
-/// Three numbers, as Python passes a position, rotation, scale or color.
-type PyTriple = (f64, f64, f64);
-
-/// A pose as `SceneStage.pose_of` hands it over: its translate, rotate and scale.
-type PyPose = (PyTriple, PyTriple, PyTriple);
-
-/// A prim's pivot and its X, Y and Z axes, as `(pivot, (x, y, z))`.
-type PyPivotAndAxes = (PyTriple, (PyTriple, PyTriple, PyTriple));
-
-/// One material input as `SceneStage.material_inputs_of` hands it over.
-type PyMaterialInput<'py> = (&'static str, Option<Bound<'py, PyAny>>, Option<String>);
-
-/// `[x, y, z]` as the tuple Python takes.
-fn triple<T: Into<f64>>([x, y, z]: [T; 3]) -> PyTriple {
-    (x.into(), y.into(), z.into())
-}
-
-/// What `DrawingTextures.view` hands back.
-type PyDrawingView = (Vec<f32>, (f32, f32, f32), (f32, f32, f32), f32, f32, bool);
-
-/// Each Preview Surface input a Scene reports and edits on a prim bound to the material, as
-/// `(name, how many numbers its value is)`.
+/// Each Preview Surface input a Scene edits by a prim bound to it, as `(name, how many numbers)`.
 #[pyfunction]
 fn editable_material_inputs() -> Vec<(&'static str, usize)> {
     scene_drawing::EDITABLE_INPUTS
@@ -871,11 +986,14 @@ fn default_prim_of(path: PathBuf) -> PyResult<Option<String>> {
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(editable_material_inputs, module)?)?;
     module.add_function(wrap_pyfunction!(default_prim_of, module)?)?;
+    module.add_function(wrap_pyfunction!(gltf_animation_length, module)?)?;
     module.add(
         "BLEND_SHAPE_WEIGHT_NAMESPACE",
         gltf_scene_layer::BLEND_SHAPE_WEIGHT_NAMESPACE,
     )?;
     module.add("JOINT_POSE_NAMESPACE", scene_drawing::JOINT_POSE_NAMESPACE)?;
+    bytes_handed_to_python::add_to(module)?;
+    sounds_for_python::add_to(module)?;
     module.add_class::<PySceneStage>()?;
     module.add_class::<PyDrawingTextures>()?;
     Ok(())

@@ -21,6 +21,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestTemporalHistoryView, EscalateRequestTextureHeldByTheEngine,
     EscalateRequestTextureShapeDeclared,
 };
+use crate::core::context::texture_pools_and_rings::one_off_acquisitions_held_for_one_node::ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE;
 
 /// `request` with each resource named by a stand-in of `held` named instead as
 /// the resource the stand-in stands for.
@@ -184,6 +185,9 @@ fn a_list_draws_into_the_frame_the_engine_picks_for_its_export_and_names_it() {
         println!("a_list_draws_into_the_frame_the_engine_picks_for_its_export: no GPU — skipping");
         return;
     };
+    if crate::core::test_support::skipped_for_want_of_memory_export(set_up.sandbox.host_inner()) {
+        return;
+    }
     let export = |request| {
         with_the_engine_holding(request, &[("exported", an_export_through("export-pool"))])
     };
@@ -277,6 +281,44 @@ fn a_transient_is_written_and_read_within_a_list_and_held_across_lists() {
             .held_count(),
         1,
         "one texture for every list naming the transient"
+    );
+}
+
+/// A node's lists hold more transients of one shape than it may hold one-off
+/// acquisitions, each drawn into and read, and none counts among its one-offs.
+///
+/// Red with a transient counted as any one-off: the seventeenth is refused at
+/// the limit of 16.
+#[test]
+fn a_node_s_lists_hold_more_transients_of_one_shape_than_it_may_hold_one_offs() {
+    let set_up = inverting_set_up("layers")
+        .expect("a GPU for a_node_s_lists_hold_more_transients_of_one_shape");
+    let layers = ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE + 4;
+    for layer in 0..layers {
+        let name = format!("layer {layer}");
+        run_ok(
+            &set_up.sandbox,
+            &set_up.registry,
+            with_the_engine_holding(
+                set_up.the_seed_inverted_twice_through(&name),
+                &[(
+                    &name,
+                    EscalateRequestFrameProgramResource::Transient(a_drawn_and_sampled_texture(
+                        &name,
+                    )),
+                )],
+            ),
+        );
+        set_up.assert_the_target_holds_the_seed(&name);
+    }
+    assert_eq!(
+        set_up
+            .registry
+            .one_off_acquisitions_held_or_reserved_of_shape(
+                &the_shape_of_a_drawn_and_sampled_texture(SIDE_OF_A_DRAWN_AND_SAMPLED_TEXTURE)
+            ),
+        layers,
+        "every layer is held"
     );
 }
 
@@ -479,7 +521,7 @@ fn the_shape_of_a_drawn_and_sampled_texture(
         PublishedThroughAPool::NeverPublished,
     )
     .expect("a format and usage the wire names");
-    crate::core::context::OneOffAcquisitionShape::Texture {
+    crate::core::context::OneOffAcquisitionShape::TextureHeldForThePassLists {
         width,
         height: width,
         format,

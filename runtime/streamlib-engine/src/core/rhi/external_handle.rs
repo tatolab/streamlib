@@ -9,7 +9,7 @@ use crate::core::Result;
 ///
 /// This enum represents a handle that can be sent to another process,
 /// which can then import the GPU resource without copying data.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug)]
 pub enum RhiExternalHandle {
     /// macOS: a send right naming an IOSurface, from
     /// `IOSurfaceCreateMachPort()`. Must travel as a Mach port descriptor;
@@ -21,53 +21,44 @@ pub enum RhiExternalHandle {
     /// Must be passed via SCM_RIGHTS ancillary data.
     #[cfg(target_os = "linux")]
     DmaBuf {
-        fd: std::os::unix::io::RawFd,
+        fd: std::os::fd::OwnedFd,
         size: usize,
     },
 
-    /// Linux: OPAQUE_FD file descriptor for Vulkan-aware importers.
+    /// Linux and Windows: an opaque handle for Vulkan-aware importers.
     ///
     /// Used for cross-process Vulkan memory sharing where the importer is
     /// also Vulkan-aware (CUDA via UUID-matched device, OpenCL, another
     /// VkInstance) and tile-aware DRM-modifier negotiation isn't needed.
-    /// Must be passed via SCM_RIGHTS ancillary data.
+    /// Crosses as SCM_RIGHTS ancillary data on Linux, duplicated into the
+    /// other process on Windows.
     ///
     /// Source-side allocation is via
-    /// [`crate::vulkan::rhi::HostVulkanBuffer::new_opaque_fd_export`].
+    /// [`crate::vulkan::rhi::HostVulkanBuffer::new_exported_as_an_opaque_handle`].
     /// Import is at the exporter's memory type index, via
-    /// [`crate::vulkan::rhi::HostVulkanBuffer::from_opaque_fd_at_stated_memory_type_index`]
-    /// or `streamlib_consumer_rhi::ConsumerVulkanBuffer::from_opaque_fd_at_stated_memory_type_index`,
+    /// [`crate::vulkan::rhi::HostVulkanBuffer::from_opaque_handle_at_stated_memory_type_index`]
+    /// or `streamlib_consumer_rhi::ConsumerVulkanBuffer::from_opaque_handle_at_stated_memory_type_index`,
     /// or, in CUDA's case, `cudaImportExternalMemory` with
     /// `cudaExternalMemoryHandleTypeOpaqueFd` directly.
-    #[cfg(target_os = "linux")]
-    OpaqueFd {
-        fd: std::os::unix::io::RawFd,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    OpaqueHandle {
+        opaque_handle: streamlib_consumer_rhi::opaque_handle::OwnedOpaqueHandle,
         size: usize,
-        /// `vmaGetAllocationInfo().memoryType` of the exporting allocation —
-        /// OPAQUE_FD has no fd-properties query, so a conforming import must
-        /// be told it.
+        /// `vmaGetAllocationInfo().memoryType` of the exporting allocation:
+        /// an opaque handle has no properties query, so a conforming import
+        /// must be told it.
         exporting_allocation_memory_type_index: u32,
     },
-
-    /// Windows: DXGI shared handle.
-    /// Can be opened in another process via OpenSharedHandle().
-    #[cfg(target_os = "windows")]
-    DxgiShared { handle: *mut std::ffi::c_void },
 }
 
-// SAFETY: RhiExternalHandle is Send because it contains only handles/IDs
-// that can be safely sent between threads.
-unsafe impl Send for RhiExternalHandle {}
-unsafe impl Sync for RhiExternalHandle {}
-
 impl RhiExternalHandle {
-    /// The plane size the exporter stated for this fd (Linux only).
-    #[cfg(target_os = "linux")]
+    /// The plane size the exporter stated for this handle.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn stated_size(&self) -> usize {
         match self {
-            RhiExternalHandle::DmaBuf { size, .. } | RhiExternalHandle::OpaqueFd { size, .. } => {
-                *size
-            }
+            #[cfg(target_os = "linux")]
+            RhiExternalHandle::DmaBuf { size, .. } => *size,
+            RhiExternalHandle::OpaqueHandle { size, .. } => *size,
         }
     }
 }
@@ -102,10 +93,9 @@ pub trait RhiPixelBufferImport {
 
     /// Import a multi-plane GPU buffer from one external handle per plane.
     ///
-    /// Takes the handles by value because on Linux the fd inside each one
-    /// is consumed: handed to the driver at its import or closed before
-    /// that, so the caller holds nothing after the call whatever its
-    /// outcome.
+    /// Takes the handles by value: each is handed to the driver at its
+    /// import or closed before that, so the caller holds nothing after the
+    /// call whatever its outcome.
     ///
     /// The default implementation only accepts a single-plane input —
     /// backends that can't natively represent multiple planes still
@@ -134,13 +124,13 @@ pub trait RhiPixelBufferImport {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 impl RhiPixelBufferExport for super::PixelBuffer {
     /// Returns the natural handle type for the underlying allocation —
-    /// `RhiExternalHandle::OpaqueFd` for OPAQUE_FD-flavored buffers
-    /// (see [`crate::vulkan::rhi::HostVulkanBuffer::new_opaque_fd_export`]),
-    /// `RhiExternalHandle::DmaBuf` otherwise. Callers dispatch on the
-    /// returned variant.
+    /// `RhiExternalHandle::OpaqueHandle` for OPAQUE_FD-flavored buffers
+    /// (see [`crate::vulkan::rhi::HostVulkanBuffer::new_exported_as_an_opaque_handle`]),
+    /// `RhiExternalHandle::DmaBuf` otherwise on Linux. Callers dispatch on
+    /// the returned variant.
     fn export_handle(&self) -> Result<RhiExternalHandle> {
         self.buffer_ref().inner.export_external_handle()
     }
@@ -227,7 +217,72 @@ impl RhiPixelBufferImport for super::PixelBuffer {
     }
 }
 
-#[cfg(target_os = "linux")]
+/// The planes one pixel buffer imports from, each with the size its exporter
+/// stated.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+enum PlanesToImport {
+    OneOpaqueHandle {
+        opaque_handle: streamlib_consumer_rhi::opaque_handle::OwnedOpaqueHandle,
+        stated_size: usize,
+        exporting_allocation_memory_type_index: u32,
+    },
+    #[cfg(target_os = "linux")]
+    DmaBufs(Vec<(std::os::fd::OwnedFd, usize)>),
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+impl PlanesToImport {
+    /// Refused where there is no plane, or an opaque handle is one of several.
+    fn from_plane_handles(handles: Vec<RhiExternalHandle>) -> Result<Self> {
+        if handles.is_empty() {
+            return Err(crate::core::Error::Configuration(
+                "pixel buffer import: empty plane vec".into(),
+            ));
+        }
+        let handles = match <[RhiExternalHandle; 1]>::try_from(handles) {
+            Ok(
+                [
+                    RhiExternalHandle::OpaqueHandle {
+                        opaque_handle,
+                        size,
+                        exporting_allocation_memory_type_index,
+                    },
+                ],
+            ) => {
+                return Ok(Self::OneOpaqueHandle {
+                    opaque_handle,
+                    stated_size: size,
+                    exporting_allocation_memory_type_index,
+                });
+            }
+            #[cfg(target_os = "linux")]
+            Ok([RhiExternalHandle::DmaBuf { fd, size }]) => {
+                return Ok(Self::DmaBufs(vec![(fd, size)]));
+            }
+            Err(handles) => handles,
+        };
+        let plane_count = handles.len();
+        let one_is_an_opaque_handle = || {
+            crate::core::Error::NotSupported(format!(
+                "pixel buffer import: an opaque-handle pixel buffer imports as one plane, and \
+                 this one has {plane_count} planes"
+            ))
+        };
+        #[cfg(target_os = "windows")]
+        return Err(one_is_an_opaque_handle());
+        #[cfg(target_os = "linux")]
+        handles
+            .into_iter()
+            .map(|handle| match handle {
+                RhiExternalHandle::DmaBuf { fd, size } => Ok((fd, size)),
+                RhiExternalHandle::OpaqueHandle { .. } => Err(one_is_an_opaque_handle()),
+            })
+            .collect::<Result<_>>()
+            .map(Self::DmaBufs)
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 impl RhiPixelBufferImport for super::PixelBuffer {
     fn from_external_handle(
         handle: RhiExternalHandle,
@@ -238,50 +293,18 @@ impl RhiPixelBufferImport for super::PixelBuffer {
         Self::from_external_plane_handles(vec![handle], width, height, format)
     }
 
-    /// Import one DMA-BUF fd per plane, or one single-plane OPAQUE_FD at the
-    /// exporter's memory type index; see the trait for the fd contract.
+    /// Import one DMA-BUF fd per plane, or one single-plane opaque handle at
+    /// the exporter's memory type index.
     fn from_external_plane_handles(
         handles: Vec<RhiExternalHandle>,
         width: u32,
         height: u32,
         format: super::PixelFormat,
     ) -> Result<Self> {
-        use std::os::fd::{FromRawFd as _, OwnedFd};
-
-        // Adopted before anything is validated, so a refusal closes every
-        // fd rather than only the ones a loop reached.
-        let mut plane_fds: Vec<OwnedFd> = Vec::with_capacity(handles.len());
-        let mut opaque_fd_plane_count = 0usize;
-        for handle in &handles {
-            let fd = match *handle {
-                RhiExternalHandle::DmaBuf { fd, .. } => fd,
-                RhiExternalHandle::OpaqueFd { fd, .. } => {
-                    opaque_fd_plane_count += 1;
-                    fd
-                }
-            };
-            // SAFETY: the caller surrendered this fd to the import and holds
-            // no other owner of it.
-            plane_fds.push(unsafe { OwnedFd::from_raw_fd(fd) });
-        }
-
-        if plane_fds.is_empty() {
-            return Err(crate::core::Error::Configuration(
-                "pixel buffer import: empty plane vec".into(),
-            ));
-        }
-
         // Refused before the global Vulkan device or the pixel-format
         // machinery is touched, so the contract is unit-testable without a
         // live `HostVulkanDevice`.
-        if opaque_fd_plane_count > 0 && plane_fds.len() > 1 {
-            return Err(crate::core::Error::NotSupported(format!(
-                "RhiPixelBufferImport::from_external_plane_handles: an OPAQUE_FD pixel buffer \
-                 imports as one plane, and this one has {} planes ({opaque_fd_plane_count} \
-                 OPAQUE_FD)",
-                plane_fds.len()
-            )));
-        }
+        let planes = PlanesToImport::from_plane_handles(handles)?;
 
         let vulkan_device =
             crate::vulkan::rhi::memory_and_buffers::vulkan_buffer::VULKAN_DEVICE_FOR_IMPORT
@@ -300,48 +323,42 @@ impl RhiPixelBufferImport for super::PixelBuffer {
             ));
         }
 
-        let mut plane_sizes: Vec<u64> = Vec::with_capacity(handles.len());
-        for (idx, handle) in handles.iter().enumerate() {
-            let size = handle.stated_size();
-            let effective = if size > 0 {
-                size as u64
-            } else if idx == 0 && width > 0 && height > 0 {
-                // Plane 0 falls back to width*height*bpp (back-compat with
-                // legacy single-plane callers that don't pass a size).
-                (width as u64) * (height as u64) * (bytes_per_pixel as u64)
-            } else {
-                return Err(crate::core::Error::Configuration(format!(
-                    "pixel buffer import: plane {} has size=0 and cannot be derived",
-                    idx
-                )));
-            };
-            plane_sizes.push(effective);
-        }
-
-        let vulkan_buffer = match handles.first() {
-            Some(RhiExternalHandle::OpaqueFd {
+        // A first plane that states no size is the whole packed picture.
+        let packed_size = u64::from(width) * u64::from(height) * u64::from(bytes_per_pixel);
+        let size_of_plane = |plane_index: usize, stated_size: usize| match stated_size {
+            0 if plane_index == 0 && packed_size > 0 => Ok(packed_size),
+            0 => Err(crate::core::Error::Configuration(format!(
+                "pixel buffer import: plane {plane_index} has size=0 and cannot be derived"
+            ))),
+            stated_size => Ok(stated_size as u64),
+        };
+        let vulkan_buffer = match planes {
+            PlanesToImport::OneOpaqueHandle {
+                opaque_handle,
+                stated_size,
                 exporting_allocation_memory_type_index,
-                ..
-            }) => {
-                let (Some(only_plane_fd), Some(only_plane_size)) =
-                    (plane_fds.pop(), plane_sizes.first().copied())
-                else {
-                    return Err(crate::core::Error::Configuration(
-                        "pixel buffer import: an OPAQUE_FD plane without its fd or its size".into(),
-                    ));
-                };
-                crate::vulkan::rhi::HostVulkanBuffer::from_opaque_fd_at_stated_memory_type_index(
+            } => {
+                crate::vulkan::rhi::HostVulkanBuffer::from_opaque_handle_at_stated_memory_type_index(
                     vulkan_device,
-                    only_plane_fd,
-                    only_plane_size,
-                    *exporting_allocation_memory_type_index,
+                    opaque_handle,
+                    size_of_plane(0, stated_size)?,
+                    exporting_allocation_memory_type_index,
                 )?
             }
-            _ => crate::vulkan::rhi::HostVulkanBuffer::from_dma_buf_fds(
-                vulkan_device,
-                plane_fds,
-                &plane_sizes,
-            )?,
+            #[cfg(target_os = "linux")]
+            PlanesToImport::DmaBufs(planes) => {
+                let (plane_fds, stated_sizes): (Vec<_>, Vec<_>) = planes.into_iter().unzip();
+                let plane_sizes = stated_sizes
+                    .into_iter()
+                    .enumerate()
+                    .map(|(plane_index, stated_size)| size_of_plane(plane_index, stated_size))
+                    .collect::<Result<Vec<_>>>()?;
+                crate::vulkan::rhi::HostVulkanBuffer::from_dma_buf_fds(
+                    vulkan_device,
+                    plane_fds,
+                    &plane_sizes,
+                )?
+            }
         };
 
         let pixel_buffer_ref = super::PixelBufferRef {
@@ -361,64 +378,32 @@ mod tests {
     use super::*;
     use crate::core::rhi::plane_fd_under_test::PlaneFdUnderTest;
 
-    #[test]
-    fn opaque_fd_and_dma_buf_with_same_fields_are_not_equal() {
-        // Variant discriminant must distinguish OPAQUE_FD vs DMA-BUF even
-        // when fd + size are byte-identical — the consumer side dispatches
-        // on the variant, not the fields.
-        let dma = RhiExternalHandle::DmaBuf { fd: 42, size: 4096 };
-        let opaque = RhiExternalHandle::OpaqueFd {
-            fd: 42,
-            size: 4096,
-            exporting_allocation_memory_type_index: 0,
-        };
-        assert_ne!(dma, opaque);
-    }
-
-    #[test]
-    fn opaque_fd_debug_includes_variant_name() {
-        // Tracing relies on Debug to disambiguate handle types in logs.
-        let opaque = RhiExternalHandle::OpaqueFd {
-            fd: 7,
-            size: 128,
-            exporting_allocation_memory_type_index: 3,
-        };
-        let s = format!("{opaque:?}");
-        assert!(s.contains("OpaqueFd"), "got: {s}");
-        assert!(s.contains("fd: 7"), "got: {s}");
-        assert!(s.contains("size: 128"), "got: {s}");
-        assert!(
-            s.contains("exporting_allocation_memory_type_index: 3"),
-            "got: {s}"
-        );
-    }
-
     /// An OPAQUE_FD pixel buffer imports as one plane; a handle set with an
     /// OPAQUE_FD plane among several is refused by name before any device is
     /// reached, and the refusal owns what it was handed: every plane fd, the
     /// DMA-BUF one included, is closed rather than left to no one.
     #[test]
-    fn a_multi_plane_opaque_fd_import_is_refused_by_name_and_closes_every_plane_fd() {
-        for second_plane_is_opaque_fd in [false, true] {
+    fn a_multi_plane_opaque_handle_import_is_refused_by_name_and_closes_every_plane_fd() {
+        for second_plane_is_opaque_handle in [false, true] {
             let first_plane = PlaneFdUnderTest::mint();
             let second_plane = PlaneFdUnderTest::mint();
-            let second_handle = if second_plane_is_opaque_fd {
-                RhiExternalHandle::OpaqueFd {
-                    fd: second_plane.plane_fd,
+            let second_handle = if second_plane_is_opaque_handle {
+                RhiExternalHandle::OpaqueHandle {
+                    opaque_handle: second_plane.handed_over(),
                     size: 4096,
                     exporting_allocation_memory_type_index: 0,
                 }
             } else {
                 RhiExternalHandle::DmaBuf {
-                    fd: second_plane.plane_fd,
+                    fd: second_plane.handed_over(),
                     size: 4096,
                 }
             };
             let result =
                 <super::super::PixelBuffer as RhiPixelBufferImport>::from_external_plane_handles(
                     vec![
-                        RhiExternalHandle::OpaqueFd {
-                            fd: first_plane.plane_fd,
+                        RhiExternalHandle::OpaqueHandle {
+                            opaque_handle: first_plane.handed_over(),
                             size: 4096,
                             exporting_allocation_memory_type_index: 0,
                         },
@@ -431,7 +416,7 @@ mod tests {
             match result {
                 Err(crate::core::Error::NotSupported(msg)) => {
                     assert!(
-                        msg.contains("OPAQUE_FD pixel buffer imports as one plane"),
+                        msg.contains("opaque-handle pixel buffer imports as one plane"),
                         "the refusal must name the rule: {msg}"
                     );
                     assert!(

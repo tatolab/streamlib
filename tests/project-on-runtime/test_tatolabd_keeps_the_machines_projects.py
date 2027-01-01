@@ -19,9 +19,6 @@ runs without one.
 from __future__ import annotations
 
 import json
-import os
-import signal
-import stat
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -36,6 +33,12 @@ from conftest import (
     TatolabRunOrDevOnTheRuntime,
 )
 from local_api_client import LocalApiClient
+from platform_the_suite_runs_on import (
+    assert_only_its_owner_can_open,
+    EXIT_STATUS_OF_A_PROCESS_KILLED_AT_ONCE,
+    VENV_INTERPRETER_RELATIVE_TO_THE_VENV,
+    kill_process_at_once,
+)
 from project_runs_on_tatolabd import (
     TatolabRunOfAProject,
     project_id_of_the_project_in,
@@ -111,7 +114,7 @@ def project_ids_in_the_machine_graph(local_api: LocalApiClient) -> "list[str]":
 def read_project_record(tatolabd: TatolabdUnderTest, project_id: str) -> "dict[str, Any]":
     """The project record the runtime wrote, after checking it is its owner's alone."""
     record_path = project_record_path(tatolabd.machine_directories, project_id)
-    assert stat.S_IMODE(os.stat(record_path).st_mode) == PROJECT_RECORD_FILE_MODE, record_path
+    assert_only_its_owner_can_open(record_path, PROJECT_RECORD_FILE_MODE)
     return json.loads(record_path.read_text(encoding="utf-8"))
 
 
@@ -150,7 +153,7 @@ def write_the_record_run_leaves(
             **location_of_the_pattern_project(project_directory.resolve(), comp_name),
             "comp_asset": write_the_project_file_unless_there(project_directory)["project"],
         },
-        "interpreter": str(project_directory / ".venv" / "bin" / "python"),
+        "interpreter": str(project_directory / ".venv" / VENV_INTERPRETER_RELATIVE_TO_THE_VENV),
         "closed": closed,
         "failed_because": None,
         "runtime_crashes_in_a_row_implicating_it": 0,
@@ -397,8 +400,8 @@ def test_a_project_dev_loaded_runs_on_past_a_ctrl_c_and_a_killed_cli(
     }, "a Ctrl-C to `dev` ends the following, never the project"
 
     dev_ended_by_sigkill = dev_alpha()
-    os.kill(dev_ended_by_sigkill.pid, signal.SIGKILL)
-    assert dev_ended_by_sigkill.await_exit() == -signal.SIGKILL
+    kill_process_at_once(dev_ended_by_sigkill.pid)
+    assert dev_ended_by_sigkill.await_exit() == EXIT_STATUS_OF_A_PROCESS_KILLED_AT_ONCE
     local_api.await_every_node_running(project=alpha_project_id, timeout=PROJECT_RUNNING_TIMEOUT_SECONDS)
     local_api.await_every_node_running(project=bravo_project_id, timeout=PROJECT_RUNNING_TIMEOUT_SECONDS)
     assert listed_projects_by_id(local_api) == {
@@ -483,6 +486,11 @@ def test_a_close_or_rm_made_while_tatolabd_re_loads_its_recorded_projects_holds(
             tatolabd, verb_standard_output, timeout=RE_LOAD_OF_SEVEN_PROJECTS_TIMEOUT_SECONDS
         )
 
+    # A re-load is done once the project's graph is loaded, its nodes' first values still building.
+    for comp_function_name in PROJECT_FUNCTIONS_RE_LOADED_AHEAD:
+        local_api.await_every_node_running(
+            project=project_id_of[comp_function_name], timeout=PROJECT_RUNNING_TIMEOUT_SECONDS
+        )
     assert read_project_record(tatolabd, closed_project_id)["closed"] is True
     assert not project_record_path(tatolabd.machine_directories, removed_project_id).exists()
 

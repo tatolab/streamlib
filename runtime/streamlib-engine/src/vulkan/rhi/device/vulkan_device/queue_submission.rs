@@ -3,11 +3,13 @@
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
 use crate::core::{Error, Result};
+use crate::vulkan::rhi::WorkKnownWhileRecording;
 use crate::vulkan::rhi::command_recording_and_sync::vulkan_queue_submission_completion::{
     HostVulkanQueueSubmissionCompletionTimelines, HostVulkanQueueSubmissionsSnapshot,
     HostVulkanSubmissionQueue,
@@ -17,9 +19,10 @@ use crate::vulkan::rhi::device::device_loss;
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::{
     HostWaitsOnGpuWorkTimed, timed_as_a_host_wait,
 };
-use crate::vulkan::rhi::device::whose_work_a_queue_submission_carries::log_a_queue_submission;
+use crate::vulkan::rhi::device::whose_work_a_queue_submission_carries::note_a_queue_submission;
 
-use super::{HostVulkanDevice, WhatASubmissionUses};
+use super::queue_submissions_timed_for_a_recording::has_work;
+use super::{HostVulkanDevice, HowARecordingTimesASubmission, WhatASubmissionUses};
 
 /// What a holder of a timeline answers once it was asked for the signal it
 /// owes.
@@ -79,14 +82,36 @@ impl HostVulkanDevice {
         submits: &[vk::SubmitInfo2],
         fence: vk::Fence,
     ) -> Result<()> {
-        unsafe { self.submit_to_queue_naming_its_completion(queue, submits, fence) }.map(|_| ())
+        unsafe { self.submit_to_queue_as("other graphics work", queue, submits, fence) }.map(|_| ())
     }
 
-    /// [`Self::submit_to_queue`], answering the snapshot that names this
+    /// [`Self::submit_to_queue`] of what a recording of the project it is for
+    /// calls `named`, answering the snapshot that names this
     /// submission alone, for a caller that waits on its own work rather than
     /// on a fence.
-    pub(crate) unsafe fn submit_to_queue_naming_its_completion(
+    pub(crate) unsafe fn submit_to_queue_as(
         &self,
+        named: &str,
+        queue: vk::Queue,
+        submits: &[vk::SubmitInfo2],
+        fence: vk::Fence,
+    ) -> Result<HostVulkanQueueSubmissionsSnapshot> {
+        unsafe {
+            self.submit_known_work_to_queue_as(
+                named,
+                WorkKnownWhileRecording::default(),
+                queue,
+                submits,
+                fence,
+            )
+        }
+    }
+
+    /// [`Self::submit_to_queue_as`] of work a recording of a project says `work_known` of.
+    pub(crate) unsafe fn submit_known_work_to_queue_as(
+        &self,
+        named: &str,
+        work_known: WorkKnownWhileRecording,
         queue: vk::Queue,
         submits: &[vk::SubmitInfo2],
         fence: vk::Fence,
@@ -102,18 +127,21 @@ impl HostVulkanDevice {
                 submits,
                 fence,
                 WhatASubmissionUses::Unsaid,
+                HowARecordingTimesASubmission::AsOneSlice { named, work_known },
             )
         }
     }
 
-    /// [`Self::submit_to_queue_naming_its_completion`] of a submission saying
-    /// `what_it_uses`, which the first batch waits for on the other queues.
+    /// [`Self::submit_to_queue_as`] of a submission saying `what_it_uses`,
+    /// which the first batch waits for on the other queues, and
+    /// `how_a_recording_times_it`.
     pub(crate) unsafe fn submit_to_queue_beside_the_other_queues(
         &self,
         submission_queue: HostVulkanSubmissionQueue,
         submits: &[vk::SubmitInfo2],
         fence: vk::Fence,
         what_it_uses: WhatASubmissionUses<'_>,
+        how_a_recording_times_it: HowARecordingTimesASubmission<'_>,
     ) -> Result<HostVulkanQueueSubmissionsSnapshot> {
         let queue = match submission_queue {
             HostVulkanSubmissionQueue::Graphics => self.queue,
@@ -132,6 +160,11 @@ impl HostVulkanDevice {
                  destroyed"
                     .into(),
             ));
+        };
+        let timed = if submits.iter().any(has_work) {
+            self.time_a_submission_for_a_recording(submission_queue, how_a_recording_times_it)
+        } else {
+            None
         };
         let _lock = self
             .mutex_for_queue(queue)
@@ -159,14 +192,43 @@ impl HostVulkanDevice {
                 &submits_waiting
             }
         };
-        let this_submission = unsafe {
+        // SAFETY: the caller answers for `submits` being valid.
+        let with_timestamps_around = timed
+            .as_ref()
+            .map(|timed| unsafe { timed.command_buffers_with_the_timestamps_around(submits) });
+        let submits_timed;
+        let submits = match &with_timestamps_around {
+            None => submits,
+            Some(command_buffers) => {
+                submits_timed = submits
+                    .iter()
+                    .zip(command_buffers)
+                    .map(|(submit, command_buffers)| vk::SubmitInfo2 {
+                        command_buffer_info_count: command_buffers.len() as u32,
+                        command_buffer_infos: command_buffers.as_ptr(),
+                        ..*submit
+                    })
+                    .collect::<Vec<_>>();
+                &submits_timed
+            }
+        };
+        let submitted_at = Instant::now();
+        let submitted = unsafe {
             completion_timelines.submit_signaling_completion_timeline(
                 submission_queue,
                 queue,
                 submits,
                 fence,
             )
-        }?;
+        };
+        match (timed, &submitted) {
+            (Some(timed), Ok(submission)) => {
+                self.read_once_it_completes(timed, *submission, submitted_at);
+            }
+            (Some(timed), Err(_)) => self.time_it_no_longer(timed),
+            (None, _) => {}
+        }
+        let this_submission = submitted?;
         if !submits.is_empty() {
             self.note_what_the_other_queues_wait_for(
                 submission_queue,
@@ -176,7 +238,7 @@ impl HostVulkanDevice {
             );
         }
         let made_before = self.queue_submission_count.fetch_add(1, Ordering::Relaxed);
-        log_a_queue_submission(made_before + 1);
+        note_a_queue_submission(made_before + 1, submitted_at.elapsed());
         Ok(this_submission)
     }
 
@@ -208,7 +270,7 @@ impl HostVulkanDevice {
         // SAFETY: the infos `submit` points at outlive the call, and it names
         // no command buffer.
         unsafe {
-            self.submit_to_queue_naming_its_completion(self.queue, &[submit], vk::Fence::null())
+            self.submit_to_queue_as("timeline signal", self.queue, &[submit], vk::Fence::null())
         }
     }
 

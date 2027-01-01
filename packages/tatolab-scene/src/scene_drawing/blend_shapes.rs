@@ -87,20 +87,74 @@ pub fn weigh_blend_shapes(
     prim: &usd::Prim,
     shapes: &mut DrawnBlendShapes,
 ) -> Result<(), SceneRefusal> {
-    let holders = ancestors_and_self(prim.path())
-        .map(|at| stage.prim(at).map_err(SceneRefusal::stage))
-        .collect::<Result<Vec<_>, _>>()?;
-    let animation = animation_of(stage, &holders)?;
-    let animated = animation
-        .as_ref()
-        .map(animation_weights)
+    let said = WeightsSaid::of(stage, prim, &shapes.names)?;
+    let animated: Vec<f32> = (said.animation.as_ref())
+        .map(|animation| array_of(animation, ANIMATED_WEIGHTS))
         .unwrap_or_default();
-    shapes.weights = shapes
-        .names
-        .iter()
-        .map(|name| weight_of(&holders, animation.as_ref(), &animated, name) as f32)
+    shapes.weights = (said.of_each.iter())
+        .map(|weight| match weight {
+            WeightSaid::ByAttribute(holder, name) => {
+                number_of(&holder.attribute(name.as_str())).unwrap_or(0.0) as f32
+            }
+            WeightSaid::ByTheAnimation(at) => animated.get(*at).copied().unwrap_or(0.0),
+            WeightSaid::Nowhere => 0.0,
+        })
         .collect();
     Ok(())
+}
+
+/// The attribute of a `SkelAnimation` that weighs the blend shapes its `blendShapes` names.
+pub(crate) const ANIMATED_WEIGHTS: &str = "blendShapeWeights";
+
+/// What says the weight a blend shape of a mesh is drawn at.
+pub(crate) enum WeightSaid {
+    /// This attribute of this prim.
+    ByAttribute(usd::Prim, String),
+    /// The mesh's animation's `blendShapeWeights`, at this index.
+    ByTheAnimation(usize),
+    Nowhere,
+}
+
+/// What says the weight of each of a mesh's blend shapes, and the `SkelAnimation` its skeleton is
+/// animated by, if any.
+pub(crate) struct WeightsSaid {
+    pub(crate) of_each: Vec<WeightSaid>,
+    pub(crate) animation: Option<usd::Prim>,
+}
+
+impl WeightsSaid {
+    /// What says those of the blend shapes `names` of the mesh `prim`.
+    pub(crate) fn of(
+        stage: &usd::Stage,
+        prim: &usd::Prim,
+        names: &[String],
+    ) -> Result<Self, SceneRefusal> {
+        // The mesh and each prim above it, nearest first.
+        let holders = ancestors_and_self(prim.path())
+            .map(|at| stage.prim(at).map_err(SceneRefusal::stage))
+            .collect::<Result<Vec<_>, _>>()?;
+        let animation = animation_of(stage, &holders)?;
+        let animated: Vec<tf::Token> = (animation.as_ref())
+            .map(|animation| array_of(animation, "blendShapes"))
+            .unwrap_or_default();
+        let of_each = (names.iter())
+            .map(|name| {
+                let attribute = format!("{BLEND_SHAPE_WEIGHT_NAMESPACE}:{name}");
+                let holds_it = |holder: &&usd::Prim| {
+                    number_of(&holder.attribute(attribute.as_str())).is_some()
+                };
+                let holder = holders.iter().chain(&animation).find(holds_it).cloned();
+                let in_the_animation = || animated.iter().position(|shape| shape == name.as_str());
+                match holder {
+                    Some(holder) => WeightSaid::ByAttribute(holder, attribute),
+                    None => {
+                        in_the_animation().map_or(WeightSaid::Nowhere, WeightSaid::ByTheAnimation)
+                    }
+                }
+            })
+            .collect();
+        Ok(Self { of_each, animation })
+    }
 }
 
 /// `offsets`, one for each of `point_count` points: the point `point_indices` names for each
@@ -128,7 +182,7 @@ fn per_point(
 /// The `SkelAnimation` prim animating the skeleton a mesh is bound to, `holders` being the
 /// mesh and each prim above it, nearest first: the `skel:animationSource` of that skeleton, or
 /// of the mesh or a prim above it.
-fn animation_of(
+pub(super) fn animation_of(
     stage: &usd::Stage,
     holders: &[usd::Prim],
 ) -> Result<Option<usd::Prim>, SceneRefusal> {
@@ -144,27 +198,6 @@ fn animation_of(
         }
     }
     Ok(None)
-}
-
-/// The weight the blend shape `name` of a mesh is drawn at, `holders` being the mesh and each
-/// prim above it, nearest first, and `animated` the weights its `animation` gives by name.
-fn weight_of(
-    holders: &[usd::Prim],
-    animation: Option<&usd::Prim>,
-    animated: &[(String, f32)],
-    name: &str,
-) -> f64 {
-    let attribute = format!("{BLEND_SHAPE_WEIGHT_NAMESPACE}:{name}");
-    holders
-        .iter()
-        .chain(animation)
-        .find_map(|holder| number_of(&holder.attribute(attribute.as_str())))
-        .or_else(|| {
-            animated
-                .iter()
-                .find_map(|(shape, weight)| (shape == name).then_some(f64::from(*weight)))
-        })
-        .unwrap_or(0.0)
 }
 
 /// The blend shape weights `prim` holds, by name: each its `blendShape:<name>` attributes give,
@@ -196,7 +229,7 @@ pub fn blend_shape_weights_of(prim: &usd::Prim) -> Result<Vec<(String, f64)>, Sc
 /// The weight `animation`'s `blendShapeWeights` gives each blend shape its `blendShapes` names.
 fn animation_weights(animation: &usd::Prim) -> Vec<(String, f32)> {
     let names: Vec<tf::Token> = array_of(animation, "blendShapes");
-    let weights: Vec<f32> = array_of(animation, "blendShapeWeights");
+    let weights: Vec<f32> = array_of(animation, ANIMATED_WEIGHTS);
     names
         .iter()
         .zip(weights)

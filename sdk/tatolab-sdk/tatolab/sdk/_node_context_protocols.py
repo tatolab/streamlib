@@ -464,12 +464,29 @@ class StoreScopedToThisNode(Protocol):
 
 class WiredProperty(TypedDict):
     """Where the wire driving a property of a `NodeContentsRow` comes in: an element of one of
-    the node's pin groups, such as a Scene's `prim_inputs`."""
+    the node's pin groups, such as a Material's `inputs`."""
 
-    #: The node's input the wire comes in on, by name, such as `prim_inputs`.
+    #: The node's input the wire comes in on, by name, such as `inputs`.
     input: str
     #: Which element of that input, from 0.
     element: int
+
+
+class PropertyDescription(TypedDict):
+    """What a client shows a property of a `NodeContentsRow` as."""
+
+    #: What a person reads it as, such as `Specular Roughness`.
+    label: str
+    #: What kind of value it takes: one number, a whole one, `True` or `False`, three linear
+    #: Rec. 709 components or four with an alpha, two to four numbers, or a picture, `{"texture": <file>}`.
+    kind: Literal["number", "integer", "toggle", "color", "vector", "image"]
+    #: What it is shown among, such as `Specular`.
+    group: NotRequired[str]
+    #: The value it has until one is set, in the shape its value takes.
+    default: NotRequired[Any]
+    #: The least and the most a control for it goes to, for each of its numbers.
+    minimum: NotRequired[float]
+    maximum: NotRequired[float]
 
 
 class NodeContentsRow(TypedDict):
@@ -484,6 +501,11 @@ class NodeContentsRow(TypedDict):
     properties: NotRequired["dict[str, Any]"]
     #: Its properties a wire into the node drives, by name, each with the element that drives it.
     wired: NotRequired["dict[str, WiredProperty]"]
+    #: What a client shows each of its properties as, by name; one left out is shown by its value.
+    described: NotRequired["dict[str, PropertyDescription]"]
+    #: The path of another row whose properties a client shows with this one's, such as the
+    #: material an object of a scene is drawn with.
+    also_shows: NotRequired[str]
 
 
 class _RuntimeContextMembersBothCapabilitiesShare(Protocol):
@@ -536,12 +558,19 @@ class _RuntimeContextMembersBothCapabilitiesShare(Protocol):
 
     @property
     def node_id(self) -> str:
-        """This node's id, the one `graph` renders on the node."""
+        """This node's id on this run of its project, another on the next."""
+        ...
+
+    @property
+    def node_uuid(self) -> str:
+        """This node's UUID, the `id` `graph` renders on the node, the same on every run."""
         ...
 
     @property
     def node_name(self) -> str:
-        """This node's name in its comp's graph, the same on every run of the project."""
+        """The name this node runs under, unique in its project and the same on every run: its
+        name in its comp's graph after each comp's it is placed through, `main-camera` for the
+        node `camera` of the comp `main`."""
         ...
 
     @property
@@ -589,9 +618,32 @@ class _RuntimeContextMembersBothCapabilitiesShare(Protocol):
 
         The graph shows each name's average over the last second in the node's `metrics`, under
         `timings`, in the order the node first reported each. Raises `ValueError` for an empty
-        name, a name over 32 bytes of UTF-8, a 25th name, or a time that is negative or not a
-        number.
+        name, a name over 64 bytes of UTF-8, or a time that is negative or not a number. A block
+        `performance.timed_block` times under the same name is averaged with them.
         """
+        ...
+
+    def report_background_work(self, name: str, *, share_done: float | None = None) -> None:
+        """Report work the node does in the background while it keeps running, such as a download
+        or a file conversion, `name` saying what in the node's own words.
+
+        `share_done` is how much of it is done, from 0 to 1, or `None` where the node can't tell;
+        report the same `name` again as it moves on, then `report_background_work_done` or
+        `report_background_work_failed`. The graph shows it on the node. The node's outputs, pace
+        and readiness stay as they are, and work still under way when the node stops or crashes
+        is no longer shown. Any thread of the node may call this, and it never waits. Raises
+        `ValueError` for an empty `name` or one over 200 bytes of UTF-8, a share outside 0 to 1,
+        or a 33rd piece of work under way at once.
+        """
+        ...
+
+    def report_background_work_done(self, name: str) -> None:
+        """Report the background work `name` names done."""
+        ...
+
+    def report_background_work_failed(self, name: str, reason: str) -> None:
+        """Report the background work `name` names failed, in `reason`'s words. The node keeps
+        running. Raises `ValueError` for an empty `reason`."""
         ...
 
     def report_contents(self, rows: list[NodeContentsRow] | None) -> None:
@@ -602,7 +654,7 @@ class _RuntimeContextMembersBothCapabilitiesShare(Protocol):
         `/`-separated from the top, `kind` in the node's own words, `properties` (optional)
         what a client shows and edits, by name, as JSON values, and `wired` (optional) which of
         those properties a wire into the node drives, by name, each as
-        `{"input": "prim_inputs", "element": 0}`. The graph shows the rows on the node until
+        `{"input": "inputs", "element": 0}`. The graph shows the rows on the node until
         the next report, and `None` takes them away. Raises `ValueError` for a row of any other
         shape.
         """
@@ -772,8 +824,8 @@ class LinkOutputDataWriter(Protocol):
         tensor surface, its tensors where `residency` (`"gpu"` or `"cpu"`) says;
         a Channels write a `[channel][sample]` array of `sample_type` (`"f32"`
         or `"f64"`) from `start_sample` at `sample_rate`; a Packets write the
-        unit's bytes as `codec`; and a Records write a `dict` of at most 64 KiB
-        carrying every one of `names`.
+        unit's bytes as `codec`; and a Records write a `dict` of just
+        under 16 MiB at most, carrying every one of `names`.
 
         Naming no kind, `payload` is any contiguous buffer — `bytes`, a
         `memoryview`, a numpy array. A keyword the named kind does not take,

@@ -7,41 +7,25 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
-use serde::Serialize;
 use serde_json::Value;
 use streamlib::sdk::runtime::{OperationsOnTheProjectsLoadedInThisRuntime, ProjectActionQueued};
 use streamlib_control_contract::{
     ControlContractVersionMismatch, ControlOperationCall, DescribeRuntimeRequest, DiscoverRequest,
-    DiscoverResult, GraphEditMode, GraphRequest, ListAudioCaptureDevicesRequest,
-    ListOpenProjectsRequest, ListVideoCaptureDevicesRequest, OneProjectByItsDirectoryRequest,
-    ProjectTransactionAuthorArgument, ProjectTransactionAuthorKindArgument,
-    SubscribeGraphChangesRequest, SubscribeGraphChangesResult, SubscribeInputValueChangesRequest,
-    SubscribeInputValueChangesResult, SubscribeProjectActionChangesRequest,
-    SubscribeProjectActionChangesResult, SubscribeProjectChangesRequest,
-    SubscribeProjectChangesResult, SubscribeProjectLogRecordsRequest,
-    SubscribeProjectLogRecordsResult,
+    GraphEditMode, GraphRequest, ListAudioCaptureDevicesRequest, ListOpenProjectsRequest,
+    ListVideoCaptureDevicesRequest, ProjectTransactionAuthorArgument,
+    ProjectTransactionAuthorKindArgument, ProjectTransactionRequestArgument,
+    SubscribeFinishedPicturesRequest, SubscribeGraphChangesRequest,
+    SubscribeInputValueChangesRequest, SubscribeLivePerformanceRequest,
+    SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
+    SubscribeProjectLogRecordsRequest,
 };
 use streamlib_project_repository::{
     CompGraphAction, GraphEditComp, ProjectRepositoriesOpenInThisRuntime, ProjectRepository,
     ProjectRepositoryRefusal, ProjectTransactionAuthor, ProjectTransactionAuthorKind,
+    ProjectTransactionRequest,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    AssetTransactionToolResult, CancelProjectActionToolResult, CloseViewerToolResult,
-    ControlOperationRefusalCode, ControlOperationRefusalOnTheWire, CreateNodeFileToolResult,
-    CreateNodeUiElementToolResult, CreateProjectToolResult, DeleteProjectToolResult,
-    DependencyTransactionToolResult, DescribeAssetToolResult, DescribeNodeTypesToolResult,
-    DescribeProjectActionToolResult, DescribeRuntimeToolResult, DuplicateProjectToolResult,
-    GraphTransactionToolResult, ImportProjectToolResult, LinkCandidatesCheckResult,
-    LinkCheckResult, ListAssetsToolResult, ListAudioCaptureDevicesToolResult,
-    ListColorSpacesToolResult, ListCompsToolResult, ListDependenciesToolResult,
-    ListNodeTypesToolResult, ListOpenProjectsToolResult, ListPinTypesToolResult,
-    ListProjectFilesToolResult, ListProjectNodeUiElementsToolResult, ListProjectViewsToolResult,
-    ListSamplesToolResult, ListVideoCaptureDevicesToolResult, LogsToolResult, OpenViewerToolResult,
-    ProjectActionQueuedToolResult, ProjectCodeCheckResult, ProjectFileTransactionToolResult,
-    ProjectSettingsTransactionToolResult, ProjectTransactionOnTheWire,
-    ProjectTransactionsResourceContents, ReadAssetPreviewToolResult, ReadProjectFileToolResult,
-    RemoveProjectToolResult, ReportPresentationToolResult, SetNodeTypeGroupToolResult,
-    SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult, UpdateDependencyToolResult,
+    ControlOperationRefusalCode, ControlOperationRefusalOnTheWire, GraphTransactionToolResult,
 };
 
 use crate::asset_media_facts_reads::AssetMediaFactsReadsInThisRuntime;
@@ -58,6 +42,7 @@ use crate::project_node_types_followed_for_changes::ProjectNodeTypesLastListed;
 use crate::refusal_code_and_place::RefusalCodeAndPlace;
 
 mod contract_a_client_names;
+mod control_operation_answer;
 mod discovery_and_subscription_operation_answers;
 mod graph_edit_operation_answers;
 mod project_action_operation_answers;
@@ -70,8 +55,10 @@ pub(crate) use project_listing_on_the_wire::{
 };
 
 pub(crate) use contract_a_client_names::ContractAClientNames;
+pub(crate) use control_operation_answer::ControlOperationAnswer;
 
 use discovery_and_subscription_operation_answers::subscribe_to_project_log_records;
+pub(crate) use discovery_and_subscription_operation_answers::the_subscriptions_of_the_connection_a_subscription_arrived_on;
 
 /// The author a change by an unnamed client is recorded under.
 const AUTHOR_NAME_OF_AN_UNNAMED_CLIENT: &str = "an MCP client";
@@ -86,119 +73,6 @@ pub(crate) struct ControlRequestOrigin {
     pub(crate) subscriptions: Option<Arc<ControlSubscriptionsOfOneConnection>>,
     /// The viewers the connection it arrived on holds open, when that connection stays open.
     pub(crate) viewers_held_open: Option<Arc<ViewersOneConnectionHoldsOpen>>,
-}
-
-/// What a registered operation answers when it is not refused; it serializes as the result it
-/// holds.
-#[derive(Debug, Serialize)]
-#[serde(untagged)]
-pub(crate) enum ControlOperationAnswer {
-    /// `discover`'s.
-    Discover(DiscoverResult),
-    /// `subscribe_project_changes`'.
-    SubscribeProjectChanges(SubscribeProjectChangesResult),
-    /// `subscribe_project_log_records`'.
-    SubscribeProjectLogRecords(SubscribeProjectLogRecordsResult),
-    /// `subscribe_graph_changes`'.
-    SubscribeGraphChanges(SubscribeGraphChangesResult),
-    /// `subscribe_input_value_changes`'.
-    SubscribeInputValueChanges(SubscribeInputValueChangesResult),
-    /// `subscribe_project_action_changes`'.
-    SubscribeProjectActionChanges(SubscribeProjectActionChangesResult),
-    /// `describe_runtime`'s.
-    DescribeRuntime(DescribeRuntimeToolResult),
-    /// `list_audio_capture_devices`'.
-    ListAudioCaptureDevices(ListAudioCaptureDevicesToolResult),
-    /// `list_video_capture_devices`'.
-    ListVideoCaptureDevices(ListVideoCaptureDevicesToolResult),
-    /// `list_open_projects`'s.
-    ListOpenProjects(ListOpenProjectsToolResult),
-    /// `graph`'s: one comp's graph, or every loaded comp's.
-    Graph(Value),
-    /// A graph edit's: the transaction it applied.
-    GraphTransaction(GraphTransactionToolResult),
-    /// `check_link`'s: what `connect` would answer.
-    CheckLink(LinkCheckResult),
-    /// `check_link_candidates`': what `check_link` would answer for each candidate.
-    CheckLinkCandidates(LinkCandidatesCheckResult),
-    /// A queued project project action's: its id and its project.
-    ProjectProjectActionQueued(ProjectActionQueuedToolResult),
-    /// `remove_project`'s.
-    RemoveProject(RemoveProjectToolResult),
-    /// `describe_project_action`'s.
-    DescribeProjectAction(DescribeProjectActionToolResult),
-    /// `cancel_project_action`'s.
-    CancelProjectAction(CancelProjectActionToolResult),
-    /// A project settings change's: the transaction it applied and how people see the project.
-    ProjectSettingsTransaction(ProjectSettingsTransactionToolResult),
-    /// `duplicate_project`'s.
-    DuplicateProject(DuplicateProjectToolResult),
-    /// `delete_project`'s.
-    DeleteProject(DeleteProjectToolResult),
-    /// `list_assets`'s.
-    ListAssets(ListAssetsToolResult),
-    /// `list_comps`'.
-    ListComps(ListCompsToolResult),
-    /// `read_project_changes`'.
-    ReadProjectChanges(ProjectTransactionsResourceContents),
-    /// `describe_asset`'s.
-    DescribeAsset(DescribeAssetToolResult),
-    /// `read_asset_preview`'s.
-    ReadAssetPreview(ReadAssetPreviewToolResult),
-    /// `import_asset`'s.
-    AssetTransaction(AssetTransactionToolResult),
-    /// `add_dependency`'s.
-    DependencyTransaction(DependencyTransactionToolResult),
-    /// `update_dependency`'s.
-    UpdateDependency(UpdateDependencyToolResult),
-    /// `list_dependencies`'s.
-    ListDependencies(ListDependenciesToolResult),
-    /// `list_project_files`'s.
-    ListProjectFiles(ListProjectFilesToolResult),
-    /// `read_project_file`'s.
-    ReadProjectFile(ReadProjectFileToolResult),
-    /// `create_node_file`'s.
-    CreateNodeFile(CreateNodeFileToolResult),
-    /// `create_node_ui_element`'s.
-    CreateNodeUiElement(CreateNodeUiElementToolResult),
-    /// `write_project_file`'s.
-    ProjectFileTransaction(ProjectFileTransactionToolResult),
-    /// `check_project_code`'s.
-    CheckProjectCode(ProjectCodeCheckResult),
-    /// `list_pin_types`'.
-    ListPinTypes(ListPinTypesToolResult),
-    /// `list_node_types`'.
-    ListNodeTypes(ListNodeTypesToolResult),
-    /// `describe_node_types`'.
-    DescribeNodeTypes(DescribeNodeTypesToolResult),
-    /// `set_node_type_group`'s.
-    SetNodeTypeGroup(SetNodeTypeGroupToolResult),
-    /// `list_project_views`'s.
-    ListProjectViews(ListProjectViewsToolResult),
-    /// `list_project_node_ui_elements`'.
-    ListProjectNodeUiElements(ListProjectNodeUiElementsToolResult),
-    /// `import_project`'s.
-    ImportProject(ImportProjectToolResult),
-    /// `logs`'s.
-    Logs(LogsToolResult),
-    /// `open_viewer`'s.
-    OpenViewer(OpenViewerToolResult),
-    /// `close_viewer`'s.
-    CloseViewer(CloseViewerToolResult),
-    /// `set_project_clock_scale`'s.
-    SetProjectClockScale(SetProjectClockScaleToolResult),
-    /// `set_project_time_held`'s.
-    SetProjectTimeHeld(SetProjectTimeHeldToolResult),
-    /// `report_presentation`'s.
-    ReportPresentation(ReportPresentationToolResult),
-    /// `list_color_spaces`'s.
-    ListColorSpaces(ListColorSpacesToolResult),
-    /// `create_project`'s.
-    CreateProject(CreateProjectToolResult),
-    /// `list_samples`'s.
-    ListSamples(ListSamplesToolResult),
-    /// `undo`'s.
-    ProjectTransaction(ProjectTransactionOnTheWire),
 }
 
 /// Why a registered operation answered no result.
@@ -436,6 +310,27 @@ impl ControlOperationDispatcher {
                 .subscribe_to_input_value_changes(loaded_projects, request_origin)
                 .await
                 .map(ControlOperationAnswer::SubscribeInputValueChanges),
+            ControlOperationCall::SubscribeLivePerformance(SubscribeLivePerformanceRequest {
+                projects,
+            }) => self
+                .subscribe_to_live_performance(projects, request_origin)
+                .await
+                .map(ControlOperationAnswer::SubscribeLivePerformance),
+            ControlOperationCall::SubscribeFinishedPictures(SubscribeFinishedPicturesRequest {
+                project_id,
+                node,
+            }) => self
+                .subscribe_to_finished_pictures(project_id, node, request_origin)
+                .await
+                .map(ControlOperationAnswer::SubscribeFinishedPictures),
+            ControlOperationCall::ReadProjectTick(request) => self
+                .read_project_tick(request)
+                .await
+                .map(ControlOperationAnswer::ReadProjectTick),
+            ControlOperationCall::ReadPastHour(request) => self
+                .read_past_hour(request)
+                .await
+                .map(ControlOperationAnswer::ReadPastHour),
             ControlOperationCall::SubscribeProjectActionChanges(
                 SubscribeProjectActionChangesRequest {},
             ) => self
@@ -458,6 +353,89 @@ impl ControlOperationDispatcher {
                     .await
                     .map(ControlOperationAnswer::ListVideoCaptureDevices)
             }
+            ControlOperationCall::StartRecording(request) => self
+                .start_recording(request)
+                .await
+                .map(ControlOperationAnswer::StartRecording),
+            ControlOperationCall::AddRecordingMarker(request) => self
+                .add_recording_marker(request, request_origin)
+                .await
+                .map(ControlOperationAnswer::AddRecordingMarker),
+            ControlOperationCall::StopRecording(request) => self
+                .stop_recording(request)
+                .await
+                .map(ControlOperationAnswer::StopRecording),
+            ControlOperationCall::ListRecordings(request) => self
+                .list_recordings(request)
+                .await
+                .map(ControlOperationAnswer::ListRecordings),
+            ControlOperationCall::ChangeRecording(request) => self
+                .change_recording(request)
+                .await
+                .map(ControlOperationAnswer::ChangeRecording),
+            ControlOperationCall::ExportRecording(request) => self
+                .export_recording(request)
+                .await
+                .map(ControlOperationAnswer::ExportRecording),
+            ControlOperationCall::DeleteRecording(request) => self
+                .delete_recording(request)
+                .await
+                .map(ControlOperationAnswer::DeleteRecording),
+            ControlOperationCall::ListRecordedRuns(request) => self
+                .list_recorded_runs(request)
+                .await
+                .map(ControlOperationAnswer::ListRecordedRuns),
+            ControlOperationCall::TotalRecordedRunsByNode(request) => self
+                .total_recorded_runs_by_node(request)
+                .await
+                .map(ControlOperationAnswer::TotalRecordedRunsByNode),
+            ControlOperationCall::TotalRecordedBlocks(request) => self
+                .total_recorded_blocks(request)
+                .await
+                .map(ControlOperationAnswer::TotalRecordedBlocks),
+            ControlOperationCall::TotalRecordedMeshes(request) => self
+                .total_recorded_meshes(request)
+                .await
+                .map(ControlOperationAnswer::TotalRecordedMeshes),
+            ControlOperationCall::CompareRecordings(request) => self
+                .compare_recordings(request)
+                .await
+                .map(|compared| ControlOperationAnswer::CompareRecordings(Box::new(compared))),
+            ControlOperationCall::FindRecordedBlock(request) => self
+                .find_recorded_block(request)
+                .await
+                .map(ControlOperationAnswer::FindRecordedBlock),
+            ControlOperationCall::ListRecordedLogLines(request) => self
+                .list_recorded_log_lines(request)
+                .await
+                .map(ControlOperationAnswer::ListRecordedLogLines),
+            ControlOperationCall::QueryRecording(request) => self
+                .query_recording(request)
+                .await
+                .map(ControlOperationAnswer::QueryRecording),
+            ControlOperationCall::ReadRecordingPictures(request) => self
+                .read_recording_pictures(request)
+                .await
+                .map(ControlOperationAnswer::ReadRecordingPictures),
+            ControlOperationCall::ListLatePictures(request) => self
+                .list_late_pictures(request)
+                .await
+                .map(ControlOperationAnswer::ListLatePictures),
+            ControlOperationCall::ReadRecordedBlock(request) => self
+                .read_recorded_block(request)
+                .await
+                .map(ControlOperationAnswer::ReadRecordedBlock),
+            ControlOperationCall::ReadRecordingStretch(request) => self
+                .read_recording_stretch(request)
+                .await
+                .map(ControlOperationAnswer::ReadRecordingStretch),
+            ControlOperationCall::ChangeRecordingLimits(request) => self
+                .change_recording_limits(request)
+                .await
+                .map(ControlOperationAnswer::ChangeRecordingLimits),
+            ControlOperationCall::SubscribeRecordingChanges(request) => self
+                .subscribe_to_recording_changes(request, request_origin)
+                .map(ControlOperationAnswer::SubscribeRecordingChanges),
             ControlOperationCall::ListOpenProjects(ListOpenProjectsRequest {}) => self
                 .list_open_projects()
                 .await
@@ -580,10 +558,8 @@ impl ControlOperationDispatcher {
                 .list_comps(request)
                 .await
                 .map(ControlOperationAnswer::ListComps),
-            ControlOperationCall::ReadProjectChanges(OneProjectByItsDirectoryRequest {
-                project_directory,
-            }) => self
-                .read_project_changes(project_directory)
+            ControlOperationCall::ReadProjectChanges(request) => self
+                .read_project_changes(request)
                 .await
                 .map(ControlOperationAnswer::ReadProjectChanges),
             ControlOperationCall::DescribeAsset(request) => self
@@ -741,6 +717,26 @@ impl ControlOperationDispatcher {
                 .redo(request, request_origin)
                 .await
                 .map(ControlOperationAnswer::ProjectTransaction),
+            ControlOperationCall::ListPendingChanges(request) => self
+                .list_pending_changes(request)
+                .await
+                .map(ControlOperationAnswer::ListPendingChanges),
+            ControlOperationCall::AcceptChange(request) => self
+                .accept_change(request, request_origin)
+                .await
+                .map(ControlOperationAnswer::ProjectTransaction),
+            ControlOperationCall::UndoChange(request) => self
+                .undo_change(request, request_origin)
+                .await
+                .map(ControlOperationAnswer::ProjectTransaction),
+            ControlOperationCall::PutBackChangeValues(request) => self
+                .put_back_change_values(request, request_origin)
+                .await
+                .map(ControlOperationAnswer::ProjectTransaction),
+            ControlOperationCall::DuplicateProjectBeforeChange(request) => self
+                .duplicate_project_before_change(request, request_origin)
+                .await
+                .map(ControlOperationAnswer::DuplicateProject),
         }
     }
 
@@ -916,24 +912,29 @@ pub(crate) fn the_author_of_a_change(
     author: Option<ProjectTransactionAuthorArgument>,
     request_origin: &ControlRequestOrigin,
 ) -> ProjectTransactionAuthor {
-    match author {
-        Some(ProjectTransactionAuthorArgument { kind, name }) => ProjectTransactionAuthor {
-            kind: match kind {
-                ProjectTransactionAuthorKindArgument::Person => {
-                    ProjectTransactionAuthorKind::Person
-                }
-                ProjectTransactionAuthorKindArgument::Agent => ProjectTransactionAuthorKind::Agent,
-            },
+    let (kind, name, request) = match author {
+        Some(ProjectTransactionAuthorArgument {
+            kind,
             name,
+            request,
+        }) => (kind, name, request),
+        None => (ProjectTransactionAuthorKindArgument::Agent, None, None),
+    };
+    ProjectTransactionAuthor {
+        kind: match kind {
+            ProjectTransactionAuthorKindArgument::Person => ProjectTransactionAuthorKind::Person,
+            ProjectTransactionAuthorKindArgument::Agent => ProjectTransactionAuthorKind::Agent,
         },
-        None => ProjectTransactionAuthor {
-            kind: ProjectTransactionAuthorKind::Agent,
-            name: request_origin
+        name: name.unwrap_or_else(|| {
+            request_origin
                 .client_name
                 .clone()
                 .filter(|name| !name.trim().is_empty())
-                .unwrap_or_else(|| AUTHOR_NAME_OF_AN_UNNAMED_CLIENT.to_owned()),
-        },
+                .unwrap_or_else(|| AUTHOR_NAME_OF_AN_UNNAMED_CLIENT.to_owned())
+        }),
+        request: request.map(|ProjectTransactionRequestArgument { id, text }| {
+            ProjectTransactionRequest { id, text }
+        }),
     }
 }
 

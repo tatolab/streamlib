@@ -17,18 +17,30 @@ import pytest
 
 from scene_render_frame_program_stand_in import ARENA_OVERFLOW
 from scene_render_stand_ins import GpuStandIn, RecordingKernel, ValueInput, a_scene_render, kernel_labeled, the_room
+from materialx_stand_ins import (
+    StandInGpu,
+    StandInTextures,
+    a_scene_render_s_materials,
+    copies_what_is_behind, draws_far_sides,
+    drawn_by,
+    ready_passes,
+    values_of_the_draw,
+    view_from,
+)
+from test_materialx_shaders import the_parquet
+from test_preview_surfaces_through_materialx import the_surfaces
 from tatolab.sdk import NodeOutputTextureRing
-from tatolab.scene import SceneState
+from tatolab.scene import SceneState, scene_render_frame_program
 from tatolab.scene.scene_render_frame_passes import TONE_MAP_PUSH_CONSTANT_FORMAT, FramePass
 from tatolab.scene.scene_render_frame_program import (
     ARENA_BYTES_FOR_VALUES,
     DECLARATION_RETRIED_AFTER_FRAMES,
     FRAME_PROGRAM_DELTA_ARENA_BYTES,
-    EYE_BYTES,
     WARNING_INTERVAL_SECONDS,
-    BytesSeenFromTheEye,
+    Choice,
     Counts,
     FramePlan,
+    ListsWalked,
     PerFrame,
     PerFrameAt,
     ProgramTextureRefused,
@@ -79,7 +91,7 @@ def test_a_new_size_follows_the_program_s_extent_without_declaring_again(tmp_pat
     # Anti-aliased, as Scene Render draws unless told otherwise: the reflections read the
     # anti-aliasing's history, which the program holds, rather than a light the node keeps.
     each_frame, ctx, states, render, _ = a_scene_render(
-        width=width, anti_aliasing=ValueInput(True), bloom=ValueInput(True), light_wrap=ValueInput(0.5)
+        width=width, anti_aliasing=ValueInput(True), light_wrap=ValueInput(0.5)
     )
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
@@ -87,7 +99,6 @@ def test_a_new_size_follows_the_program_s_extent_without_declaring_again(tmp_pat
     each_frame(ctx)
 
     assert declarations(ctx) == 1
-    assert kernel_labeled(ctx, "scene-render-bloom-down-0").draws[-1]["extent"] == (48, 16)
     assert kernel_labeled(ctx, "scene-render-light-wrap-0").draws[-1]["extent"] == (48, 16)
     color = ctx.gpu_full_access.kernels[0].draws[-1]
     assert color["extent"] == (96, 32)
@@ -119,7 +130,7 @@ def test_values_past_the_arena_are_declared_as_they_are_and_the_rest_taken_per_f
     structure, marked = structure_of(plan)
 
     assert marked.values == [small], "the largest value is left out of the arena"
-    ((_, _, _, _, arguments),) = structure
+    ((*_, arguments),) = structure
     assert dict(arguments)["push_constants"] == ("per frame", 0, 64)
     assert dict(dict(arguments)["bindings"])["pixelCB"] == large.data, "declared as it is"
 
@@ -133,7 +144,7 @@ def test_a_value_within_a_tuple_past_the_arena_is_declared_as_it_is():
     structure, marked = structure_of(plan)
 
     assert marked.values == [small], "the largest value is left out of the arena"
-    ((_, _, _, _, arguments),) = structure
+    ((*_, arguments),) = structure
     assert dict(dict(arguments)["bindings"])["pixelCB"] == (large.data,), "declared as it is"
 
 
@@ -209,60 +220,6 @@ def test_a_part_refused_again_once_left_out_raises_rather_than_laying_the_frame_
         each_frame(ctx)
     assert len(tries) == 2, "laid out once with the occlusion, once without"
     assert render.writes == []
-
-
-def test_bloom_once_turned_on_keeps_its_chain_held_and_turns_on_and_off_with_no_declaration(tmp_path: Path):
-    bloom = ValueInput(True)
-    each_frame, ctx, states, _, _ = a_scene_render(bloom=bloom)
-    states.waiting.append(SceneState(str(the_room(tmp_path))))
-    each_frame(ctx)
-    first_level = kernel_labeled(ctx, "scene-render-bloom-down-0")
-    (chain,) = first_level.draws[-1]["color_targets"]
-    bloom.value = False
-    each_frame(ctx)
-    bloom.value = True
-    each_frame(ctx)
-
-    assert declarations(ctx) == 1, "the chain is turned on and off by its flag"
-    assert len(first_level.draws) == 2, "the chain is skipped while bloom is off"
-    assert not chain.closed, "its memory is kept while bloom is off"
-    tone_maps = kernel_labeled(ctx, "scene-render-tone-map").draws
-    color = ctx.gpu_full_access.kernels[0].draws[1]
-    light, _, _ = color["color_targets"]
-    assert tone_maps[1]["bindings"]["bloom"] is light, "off, the glow is read from the light, adding nothing"
-    assert tone_maps[2]["bindings"]["bloom"] is not light
-
-
-def test_a_bloom_chain_refused_while_bloom_is_off_is_not_tried_again_each_frame(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    import tatolab.scene.scene_render_finish as finish_module
-
-    monkeypatch.setattr(finish_module.log, "warning", lambda message, **attrs: None)
-    ran = SceneFrameProgram.run
-    refusing: "list[bool]" = [False]
-    runs: "list[bool]" = []
-
-    def refusing_the_bloom_chain_once_asked_to(self: Any, gpu: Any, plan: Any) -> Any:
-        holds_the_chain = any(each.enabled_by == "bloom" for each in plan.passes)
-        runs.append(holds_the_chain)
-        if refusing[0] and holds_the_chain:
-            raise ProgramTextureRefused("bloom", "bloom: down 0", "the GPU refused it")
-        return ran(self, gpu, plan)
-
-    monkeypatch.setattr(SceneFrameProgram, "run", refusing_the_bloom_chain_once_asked_to)
-    bloom = ValueInput(True)
-    each_frame, ctx, states, _, _ = a_scene_render(bloom=bloom)
-    states.waiting.append(SceneState(str(the_room(tmp_path))))
-    each_frame(ctx)
-    bloom.value = False
-    refusing[0] = True
-    each_frame(ctx)
-    runs.clear()
-    each_frame(ctx)
-    each_frame(ctx)
-
-    assert runs == [False, False], "each later frame is laid out once, without the chain"
 
 
 def test_the_stand_in_program_answers_no_frame_exported_by_a_declaration_no_frame_of_has_run():
@@ -461,32 +418,29 @@ def test_values_that_fit_the_arena_changing_each_frame_never_warn(monkeypatch: p
     assert warned == []
 
 
-def test_each_frame_s_record_carries_the_epoch_of_the_program_it_ran(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    import tatolab.scene.scene_render_timings as timings_module
-
-    records: "list[dict[str, Any]]" = []
-    monkeypatch.setattr(
-        timings_module.log, "debug", lambda message, **attrs: records.append(attrs) if message == "Scene Render drew a frame" else None
-    )
+def test_each_frame_reports_the_program_it_ran_and_what_the_engine_answered_of_it(tmp_path: Path):
     anti_aliasing = ValueInput(False)
-    each_frame, ctx, states, _, _ = a_scene_render(anti_aliasing=anti_aliasing, record_each_frame=ValueInput(True))
+    each_frame, ctx, states, _, _ = a_scene_render(anti_aliasing=anti_aliasing)
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
     each_frame(ctx)
     anti_aliasing.value = True
     each_frame(ctx)
 
-    assert [record.get("frame_program_epoch") for record in records] == [1, 1, 2]
     for name, as_the_frames_answered in (
-        ("host_waits_on_gpu_work_ms", [0.25] * 3),
-        ("host_waits_on_gpu_work_in_the_submission_ms", [0.125] * 3),
-        ("frames_in_flight", [2] * 3),
-        ("frame_program_tick", [1, 2, 3]),
+        ("frame program declarations", [1, 1, 2]),
+        ("frame program ticks", [1, 2, 3]),
+        ("bytes of requests to the engine", [1, 1, 2]),
+        ("blocked on the GPU since the last frame ms", [0.25] * 3),
+        ("submission, blocked on the GPU ms", [0.125] * 3),
+        ("frames on the GPU", [2] * 3),
+        ("face points", [0] * 3),
     ):
-        assert [record.get(name) for record in records] == as_the_frames_answered, name
-    value_bytes = [record.get("frame_program_value_bytes") for record in records]
-    assert all(isinstance(count, int) and 0 < count <= ARENA_BYTES_FOR_VALUES for count in value_bytes), (
-        f"each record names the bytes of the per-frame values its program lays out: {value_bytes}"
+        assert ctx.values[name] == as_the_frames_answered, name
+    value_bytes = ctx.values["frame program value bytes"]
+    assert len(value_bytes) == 3
+    assert all(0 < count <= ARENA_BYTES_FOR_VALUES for count in value_bytes), (
+        f"each frame names the bytes of the per-frame values its program lays out: {value_bytes}"
     )
 
 
@@ -564,66 +518,131 @@ def test_bytes_whose_written_value_is_declared_as_it_is_are_declared_whole_with_
     assert declared == bytes(32) + large.data + bytes(16), "the bytes with the value written in, as they are"
 
 
-def the_eye_s_bytes_lie_only_where_marked(first: bytes, second: bytes, eye: "tuple[float, float, float]") -> None:
-    """`second`, drawn from `eye`, marks where the eye lies, holds `eye` there, and every byte
-    that differs from `first`, the same buffer drawn from another eye, lies there."""
-    assert isinstance(second, BytesSeenFromTheEye), "the uniform buffer says where the eye lies"
-    assert second.eye_at, "it lies somewhere"
-    for offset in second.eye_at:
-        assert second[offset : offset + EYE_BYTES] == struct.pack("<3f", *eye), offset
-    changed = [at for at, (one, other) in enumerate(zip(first, second)) if one != other]
-    assert changed, "the eyes differ"
-    assert all(any(offset <= at < offset + EYE_BYTES for offset in second.eye_at) for at in changed), (
-        "every byte the eye changes lies where the uniform buffer says the eye lies"
-    )
-
-
-def test_a_preview_surface_s_uniform_buffer_says_where_its_layout_holds_the_eye(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    import tatolab.scene.scene_render_materialx as materialx_module
-    import test_preview_surfaces_through_materialx as preview_surfaces
-
-    monkeypatch.setattr(materialx_module.log, "info", lambda message, **attrs: None)
-
-    textures = preview_surfaces.the_surfaces(tmp_path).drawing_textures()
-    gpu, materials = preview_surfaces.StandInGpu(), preview_surfaces.a_scene_render_s_materials()
-    preview_surfaces.ready_passes(materials, gpu, textures)
+def the_eye_is_marked_in_the_values_of(textures: Any) -> None:
+    """Each draw of the surfaces of `textures` marks where its uniform buffer holds the eye, which
+    alone changes with it."""
+    gpu = StandInGpu()
+    materials = a_scene_render_s_materials(gpu)
+    ready_passes(materials, gpu, textures)
     near, far = (0.25, 0.5, 4.75), (-3.5, 1.75, 2.125)
 
-    def drawn_from(eye: "tuple[float, float, float]") -> "list[Any]":
-        view = ((), eye, (0.0, 0.0, -1.0), 0.1, 100.0, False)
-        under, over = materials.passes(
-            gpu, textures, preview_surfaces.DRAW_ARGUMENTS, preview_surfaces.TARGETS, (64, 32), b"constants",
-            preview_surfaces.LIT_BY, view,
-        )
-        return [each.arguments["bindings"]["pixelCB"] for each in under + over]
+    def drawn_from(eye: "tuple[float, float, float]") -> "list[tuple[PerFrameAt, bytes]]":
+        return [
+            (each.arguments["bindings"]["pixelCB"], values_of_the_draw(each))
+            for each in drawn_by(materials, gpu, textures, view_from(eye))
+            if not copies_what_is_behind(each) and not draws_far_sides(each)
+        ]
 
-    for first, second in zip(drawn_from(near), drawn_from(far), strict=True):
-        the_eye_s_bytes_lie_only_where_marked(first, second, far)
+    for (_, first), (marked, second) in zip(drawn_from(near), drawn_from(far), strict=True):
+        assert isinstance(marked, PerFrameAt) and marked.at, "the uniform buffer says where the eye lies"
+        assert marked.value.data == struct.pack("<3f", *far)
+        for offset in marked.at:
+            assert second[offset : offset + 12] == marked.value.data, offset
+        changed = [at for at, (one, other) in enumerate(zip(first, second)) if one != other]
+        assert changed, "the eyes differ"
+        assert all(any(offset <= at < offset + 12 for offset in marked.at) for at in changed)
 
 
-def test_a_materialx_document_s_uniform_buffer_says_where_its_layout_holds_the_eye(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    import tatolab.scene.scene_render_materialx as materialx_module
-    import test_scene_render_materialx as documents
-    from test_materialx_shaders import PARQUET
+def test_a_preview_surface_s_uniform_buffer_says_where_its_layout_holds_the_eye(tmp_path: Path):
+    the_eye_is_marked_in_the_values_of(the_surfaces(tmp_path).drawing_textures())
 
-    monkeypatch.setattr(materialx_module.log, "info", lambda message, **attrs: None)
-    document = tmp_path / "parquet.mtlx"
-    document.write_text(PARQUET)
-    gpu, textures, materials = documents.StandInGpu(), documents.StandInTextures(document), documents.a_scene_render_s_materials()
-    documents.passes_until(materials, gpu, textures, lambda drawn: bool(gpu.requests))
-    gpu.requests[0].state = "ready"
-    documents.passes_until(materials, gpu, textures, bool)
-    near, far = (0.25, 0.5, 4.75), (-3.5, 1.75, 2.125)
 
-    def drawn_from(eye: "tuple[float, float, float]") -> bytes:
-        view = ((), eye, (0.0, 0.0, -1.0), 0.1, 100.0, False)
-        (drawn,) = documents.drawn_by(
-            materials, gpu, textures, documents.DRAW_ARGUMENTS, documents.TARGETS, (64, 32), b"constants",
-            documents.LIT_BY, view,
-        )
-        return drawn.arguments["bindings"]["pixelCB"]
+def test_a_materialx_document_s_uniform_buffer_says_where_its_layout_holds_the_eye(tmp_path: Path):
+    the_eye_is_marked_in_the_values_of(StandInTextures(the_parquet(tmp_path)))
 
-    the_eye_s_bytes_lie_only_where_marked(drawn_from(near), drawn_from(far), far)
+
+class CountedReads(dict):
+    """A pass's arguments, counting how often they are walked."""
+
+    walked = 0
+
+    def items(self) -> Any:
+        self.walked += 1
+        return super().items()
+
+
+def test_a_program_is_declared_with_what_each_pass_draws_and_again_where_that_changes():
+    program, gpu, kernel = SceneFrameProgram("what it draws"), GpuStandIn(), RecordingKernel({"fragment_source": ""})
+    for draws in (("Chrome", "Brass"), ("Chrome", "Brass"), ("Chrome", "Paint"), ()):
+        program.run(gpu, FramePlan([FramePass("material: Chrome and 1 more", kernel, {"bindings": {}}, draws=draws)]))
+    declared = [declaration.entries[0][2].get("draws") for declaration in gpu.frame_programs["what it draws"].declarations]
+    assert declared == [("Chrome", "Brass"), ("Chrome", "Paint"), None]
+
+
+def test_a_pass_handed_on_from_frame_to_frame_is_walked_once_and_its_values_still_set():
+    kernel = RecordingKernel({"fragment_source": "[[vk::binding(0, 0)]] cbuffer pixelCB"})
+    program, gpu = SceneFrameProgram("the same pass"), GpuStandIn()
+    constants, counts = PerFrame(bytes(4)), Counts({"instance_count": 1})
+    held = FramePass("materialx", kernel, CountedReads(bindings={}, push_constants=constants, draw_counts=counts))
+    program.run(gpu, FramePlan([held]))
+    walked = held.arguments.walked
+
+    for frame in range(1, 5):
+        constants.data, counts.counts = struct.pack("<I", frame), {"instance_count": frame}
+        program.run(gpu, FramePlan([held]))
+
+    assert held.arguments.walked == walked, "only when it was declared"
+    assert len(gpu.frame_programs["the same pass"].declarations) == 1
+    assert kernel.draws[-1]["push_constants"] == struct.pack("<I", 4)
+    assert kernel.draws[-1]["instance_count"] == 4
+
+
+@pytest.mark.parametrize(
+    ("changed", "walked_again"),
+    [
+        ({}, False),
+        ({"push_constants": PerFrame(b"longer than before")}, True),
+        ({"color_targets": ["another"]}, True),
+        ({"index_count": 6}, True),
+        ({"vertex_count": 3}, True),
+        ({"bindings": {"lights": PerFrameAt(bytes(8), PerFrame(b"four"), (4,)), "atlas": "atlas", "images": []}}, True),
+        ({"depth_target": Choice(("one", "two"), 1)}, False),
+        ({"depth_target": Choice(("one", "three"), 1)}, True),
+        ({"draw_counts": Counts({"instance_count": 9})}, False),
+        ({"draw_counts": Counts({"index_count": 9})}, True),
+    ],
+)
+def test_a_pass_made_anew_is_walked_only_where_it_differs_by_more_than_its_markers(
+    changed: "dict[str, Any]", walked_again: bool, monkeypatch: pytest.MonkeyPatch
+):
+    kernel, images, lists = object(), [object() for _ in range(40)], ListsWalked()
+
+    def a_plan(frame: int, **changed: Any) -> FramePlan:
+        shared = PerFrame(struct.pack("<I", frame))
+        arguments = {
+            "bindings": {"lights": PerFrameAt(bytes(8), shared, (4,)), "atlas": "atlas", "images": images},
+            "push_constants": PerFrame(struct.pack("<I", frame)),
+            "color_targets": [kernel],
+            "index_count": 3,
+            "depth_target": Choice(("one", "two")),
+            "draw_counts": Counts({"instance_count": frame}),
+        }
+        return FramePlan([FramePass("first", kernel, {"push_constants": shared}), FramePass("second", kernel, {**arguments, **changed})])
+
+    structure_of(a_plan(0), lists)
+    plan, walks = a_plan(1, **changed), []
+    alone, marked_alone = structure_of(plan)
+    walked = scene_render_frame_program._walked
+    monkeypatch.setattr(scene_render_frame_program, "_walked", lambda value, *rest: walks.append(value) or walked(value, *rest))
+    structure, marked = structure_of(plan, lists)
+
+    assert bool(walks) == walked_again
+    assert structure == alone
+    assert (marked.values, marked.choices, marked.counts) == (marked_alone.values, marked_alone.choices, marked_alone.counts)
+    assert marked.bytes_needed == marked_alone.bytes_needed
+
+
+def test_a_pass_handed_on_behind_another_value_s_place_is_declared_with_its_own():
+    kernel = RecordingKernel({"fragment_source": "[[vk::binding(0, 0)]] cbuffer pixelCB"})
+    program, gpu = SceneFrameProgram("moved along"), GpuStandIn()
+    held = FramePass("materialx", kernel, {"bindings": {}, "push_constants": PerFrame(b"held")})
+    ahead = FramePass("depth", kernel, {"bindings": {}, "push_constants": PerFrame(b"next")})
+
+    program.run(gpu, FramePlan([held]))
+    program.run(gpu, FramePlan([ahead, held]))
+
+    assert len(gpu.frame_programs["moved along"].declarations) == 2
+    assert [draw["push_constants"] for draw in kernel.draws[-2:]] == [b"next", b"held"]
 
 
 @pytest.mark.parametrize("raised_in", ["the declaration", "the frame"])
@@ -631,7 +650,7 @@ def test_an_error_that_only_looks_like_a_refusal_is_raised_as_it_is(
     raised_in: str, monkeypatch: pytest.MonkeyPatch
 ):
     lookalike = RuntimeError("a bug")
-    lookalike.reason, lookalike.refused_resource = "a bug", "bloom: down 0"  # type: ignore[attr-defined]
+    lookalike.reason, lookalike.refused_resource = "a bug", "anti-aliasing light"  # type: ignore[attr-defined]
 
     def raises(*_: object) -> None:
         raise lookalike
@@ -644,3 +663,37 @@ def test_an_error_that_only_looks_like_a_refusal_is_raised_as_it_is(
         scene_program.run(GpuStandIn(), FramePlan(passes=[], extent=(8, 4)))
 
     assert raised.value is lookalike
+
+
+def test_a_scene_s_textures_are_walked_once_however_many_draws_and_frames_take_them():
+    # A scene binds its hundreds of textures in every draw: walked for each, they took most of the
+    # processor time of a frame.
+    textures = [object() for _ in range(448)]
+    kernel, lists = object(), ListsWalked()
+
+    def a_plan(bound: "list[object]") -> FramePlan:
+        return FramePlan([FramePass(f"draw {n}", kernel, {"bindings": {"textures": bound}}) for n in range(3)])
+
+    def walked(plan: FramePlan) -> "list[object]":
+        structure, _ = structure_of(plan, lists)
+        return [dict(dict(arguments)["bindings"])["textures"] for *_, arguments in structure]
+
+    first = walked(a_plan(textures))
+    later = [*walked(a_plan(textures)), *walked(a_plan(list(textures)))]
+    assert all(each is first[0] for each in [*first, *later])
+
+    textures[447] = object()
+    changed = walked(a_plan(textures))
+    assert changed[0] != first[0], "a list written into is another structure"
+    assert changed[0] == walked(a_plan(textures))[0]
+
+
+def test_a_long_list_holding_a_value_a_frame_changes_has_it_taken_per_frame():
+    value = PerFrame(bytes(64))
+    held = [*(object() for _ in range(40)), value]
+    lists = ListsWalked()
+    plan = FramePlan([FramePass("materialx", object(), {"bindings": {"held": held}})])
+
+    for _ in range(2):
+        _, marked = structure_of(plan, lists)
+        assert marked.values == [value]

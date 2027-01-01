@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What one open control connection subscribed to: projects' change feeds, loaded comps' live
-//! graphs and input values, read from `PUBSUB` on each comp's topic, and the project actions.
+//! graphs, input values and live performance, heard of from `PUBSUB` on each comp's topic, the project actions and the
+//! performance recordings.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -32,6 +33,7 @@ pub(crate) struct ControlSubscriptionsOfOneConnection {
     followed_projects: Mutex<BTreeMap<String, ProjectFollowed>>,
     heard_of_the_followed_projects: mpsc::Sender<HeardOfAFollowedProject>,
     subscribed_to_project_actions: AtomicBool,
+    subscribed_to_recordings: AtomicBool,
 }
 
 impl std::fmt::Debug for ControlSubscriptionsOfOneConnection {
@@ -55,6 +57,10 @@ impl std::fmt::Debug for ControlSubscriptionsOfOneConnection {
             .field(
                 "subscribed_to_project_actions",
                 &self.subscribed_to_project_actions.load(Ordering::Relaxed),
+            )
+            .field(
+                "subscribed_to_recordings",
+                &self.subscribed_to_recordings.load(Ordering::Relaxed),
             )
             .finish()
     }
@@ -91,6 +97,8 @@ pub(crate) enum WhatAConnectionFollowsOfAProject {
     Graph,
     /// Its input values' changes, sent as `input_value_changed`.
     InputValues,
+    /// What it does in each second, sent as `live_performance_measured`.
+    LivePerformance,
 }
 
 /// What a connection heard on the topic of a project it follows.
@@ -100,14 +108,23 @@ pub(crate) enum HeardOfAFollowedProject {
     GraphChanged(GraphChangedNotificationParams),
     /// A change of the value one of its inputs reads.
     InputValueChanged(InputValueChangedNotificationParams),
+    /// What the project, by project id, did in another second was measured.
+    LivePerformanceMeasured(String),
+    /// The connection asked to be sent what the project, by project id, does from the first second
+    /// kept.
+    LivePerformanceAskedFor(String),
+    /// The connection asked to be sent the pictures `node` of the project `project_id` finishes, in
+    /// place of those of any other node of it.
+    PicturesAskedFor { project_id: String, node: Uuid },
 }
 
-/// One comp the connection follows: whether it follows its graph and its input values, and
-/// the project as it is loaded now, `None` while it is not loaded.
+/// One comp the connection follows: whether it follows its graph, its input values and its live
+/// performance, and the project as it is loaded now, `None` while it is not loaded.
 #[derive(Default)]
 struct ProjectFollowed {
     follows_its_graph: bool,
     follows_its_input_values: bool,
+    follows_its_live_performance: bool,
     load: Option<ProjectFollowedOnOneLoad>,
 }
 
@@ -116,6 +133,7 @@ impl ProjectFollowed {
         match what {
             WhatAConnectionFollowsOfAProject::Graph => self.follows_its_graph,
             WhatAConnectionFollowsOfAProject::InputValues => self.follows_its_input_values,
+            WhatAConnectionFollowsOfAProject::LivePerformance => self.follows_its_live_performance,
         }
     }
 
@@ -124,6 +142,9 @@ impl ProjectFollowed {
         match what {
             WhatAConnectionFollowsOfAProject::Graph => self.follows_its_graph = true,
             WhatAConnectionFollowsOfAProject::InputValues => self.follows_its_input_values = true,
+            WhatAConnectionFollowsOfAProject::LivePerformance => {
+                self.follows_its_live_performance = true;
+            }
         }
     }
 
@@ -154,6 +175,7 @@ impl ControlSubscriptionsOfOneConnection {
             followed_projects: Mutex::new(BTreeMap::new()),
             heard_of_the_followed_projects,
             subscribed_to_project_actions: AtomicBool::new(false),
+            subscribed_to_recordings: AtomicBool::new(false),
         }
     }
 
@@ -303,6 +325,36 @@ impl ControlSubscriptionsOfOneConnection {
             .collect())
     }
 
+    /// Have the connection sent every second measured so far of each of `projects`.
+    pub(crate) async fn send_the_live_performance_measured_so_far_of(&self, projects: &[String]) {
+        for project in projects {
+            if self
+                .heard_of_the_followed_projects
+                .send(HeardOfAFollowedProject::LivePerformanceAskedFor(
+                    project.clone(),
+                ))
+                .await
+                .is_err()
+            {
+                tracing::debug!("a control connection ended as it subscribed");
+                return;
+            }
+        }
+    }
+
+    /// Have the connection sent the pictures `node` of the project `project_id` finishes, in place of
+    /// those of any other node of it.
+    pub(crate) async fn send_the_pictures_finished_by(&self, project_id: String, node: Uuid) {
+        if self
+            .heard_of_the_followed_projects
+            .send(HeardOfAFollowedProject::PicturesAskedFor { project_id, node })
+            .await
+            .is_err()
+        {
+            tracing::debug!("a control connection ended as it subscribed");
+        }
+    }
+
     /// Whether the connection is sent `change`, a change of the live graph of a comp it
     /// follows.
     pub(crate) fn is_sent_the_graph_change(&self, change: &GraphChangedNotificationParams) -> bool {
@@ -318,16 +370,6 @@ impl ControlSubscriptionsOfOneConnection {
             .lock()
             .get(project_id)
             .is_some_and(|followed| followed.follows(what))
-    }
-
-    /// Every project whose graph the connection follows that is loaded now, by project id.
-    pub(crate) fn every_followed_comp_graph_loaded_now(&self) -> Vec<String> {
-        self.followed_projects
-            .lock()
-            .iter()
-            .filter(|(_, followed)| followed.follows_its_graph && followed.load.is_some())
-            .map(|(project_id, _)| project_id.clone())
-            .collect()
     }
 
     /// Move each followed project's subscription to the load it has now, answering each project
@@ -374,6 +416,16 @@ impl ControlSubscriptionsOfOneConnection {
     /// Whether the connection subscribed to the project actions' changes.
     pub(crate) fn is_subscribed_to_project_actions(&self) -> bool {
         self.subscribed_to_project_actions.load(Ordering::Relaxed)
+    }
+
+    /// Subscribe to the performance recordings' changes.
+    pub(crate) fn subscribe_to_recordings(&self) {
+        self.subscribed_to_recordings.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether the connection subscribed to the performance recordings' changes.
+    pub(crate) fn is_subscribed_to_recordings(&self) -> bool {
+        self.subscribed_to_recordings.load(Ordering::Relaxed)
     }
 
     fn follow_one_load(
@@ -463,6 +515,17 @@ impl EventListener for ProjectChangesForwardedToOneConnection {
                         value: value.filter(|value| !value.is_null()).cloned(),
                         value_comes_from,
                     },
+                ));
+            }
+            RuntimeEvent::NodeReportsOrLinkStatesDidChange => {
+                self.forward(
+                    GraphChangeKindOnTheWire::DropsRaisesOrLinkStatesChanged,
+                    None,
+                );
+            }
+            RuntimeEvent::LivePerformanceDidGetMeasured => {
+                self.send(HeardOfAFollowedProject::LivePerformanceMeasured(
+                    self.project_id.clone(),
                 ));
             }
             RuntimeEvent::NodeStateDidChange {

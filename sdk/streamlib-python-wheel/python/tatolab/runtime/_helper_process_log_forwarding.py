@@ -16,6 +16,7 @@ from tatolab.runtime._engine import (
     drain_the_engine_log_records_this_helper_captured,
 )
 from tatolab.runtime._parent_process_bridge import ParentProcessBridge
+from tatolab.sdk import monotonic_now_ns
 
 
 # How long the engine-log forwarder parks waiting for a record before it looks
@@ -59,6 +60,7 @@ class ParentProcessLogSink:
             # Advisory only — the parent's receipt stamp is what orders the
             # merged project. Wall clock is what a human reads.
             source_ts=datetime.now(timezone.utc).isoformat(),
+            emitted_at_monotonic_ns=monotonic_now_ns(),
             pipeline_id=None,
             node_run_id=self._node_run_id,
         )
@@ -79,6 +81,7 @@ class ParentProcessLogSink:
             source_ts=_wall_clock_nanoseconds_as_iso8601(
                 record["emitted_at_wall_clock_nanoseconds"]
             ),
+            emitted_at_monotonic_ns=record["emitted_at_monotonic_nanoseconds"],
             pipeline_id=record["pipeline_id"],
             node_run_id=record["node_run_id"] or self._node_run_id,
             target=record["target"],
@@ -93,6 +96,7 @@ class ParentProcessLogSink:
         message: str,
         attrs: "dict[str, Any]",
         source_ts: str,
+        emitted_at_monotonic_ns: int,
         pipeline_id: "Optional[str]",
         node_run_id: "Optional[str]",
         target: "Optional[str]" = None,
@@ -106,6 +110,7 @@ class ParentProcessLogSink:
                 "source": source,
                 "source_seq": str(self._next_sequence_number),
                 "source_ts": source_ts,
+                "emitted_at_monotonic_ns": str(emitted_at_monotonic_ns),
                 "level": level,
                 "message": message,
                 "intercepted": False,

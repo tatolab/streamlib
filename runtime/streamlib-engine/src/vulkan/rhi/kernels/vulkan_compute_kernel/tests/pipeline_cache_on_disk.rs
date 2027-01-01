@@ -19,9 +19,7 @@ use serial_test::serial;
 use crate::core::rhi::{
     ShaderSpecializationConstant, ShaderSpecializationData, ShaderSpecializationValue,
 };
-use streamlib_runtime_client_contract::directory_at_an_explicit_mode::{
-    OWNER_ONLY_DIRECTORY_MODE, create_directory_and_its_missing_parents_at_mode,
-};
+use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 
 use crate::core::machine_global_unique_name::mint_machine_global_unique_name_suffix;
 use crate::vulkan::rhi::kernels::vulkan_pipeline_cache_on_disk::{
@@ -313,8 +311,7 @@ fn corrupt_cache_blob_falls_back_to_recompile_and_overwrites() {
     let device = vulkan_device_for_dispatch_tests();
     let dir = unique_cache_dir("corrupt-blob");
     with_pipeline_cache_dir(&dir, || {
-        create_directory_and_its_missing_parents_at_mode(&dir, OWNER_ONLY_DIRECTORY_MODE)
-            .expect("mkdir");
+        create_an_owner_only_directory_and_its_missing_parents(&dir).expect("mkdir");
         let cache_path = pipeline_cache_file_path(blend_spv(1), c"main", &unspecialized(), None);
         // Plant a header-invalid blob that the driver will reject.
         // 32 bytes of zeros has header_version=0 ≠ 1 — driver ignores
@@ -346,6 +343,7 @@ fn corrupt_cache_blob_falls_back_to_recompile_and_overwrites() {
     });
 }
 
+#[cfg(unix)]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -353,19 +351,14 @@ fn corrupt_cache_blob_falls_back_to_recompile_and_overwrites() {
 #[test]
 #[serial(streamlib_pipeline_cache_env)]
 fn read_only_cache_dir_does_not_break_kernel_construction() {
+    use std::fs::{Permissions, set_permissions};
+    use std::os::unix::fs::PermissionsExt;
+
     let device = vulkan_device_for_dispatch_tests();
     let dir = unique_cache_dir("readonly-dir");
     with_pipeline_cache_dir(&dir, || {
-        create_directory_and_its_missing_parents_at_mode(&dir, OWNER_ONLY_DIRECTORY_MODE)
-            .expect("mkdir");
-        let mut perms = std::fs::metadata(&dir).unwrap().permissions();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            // r-x for owner only — write attempts fail with EACCES.
-            perms.set_mode(0o555);
-        }
-        std::fs::set_permissions(&dir, perms).expect("set readonly");
+        create_an_owner_only_directory_and_its_missing_parents(&dir).expect("mkdir");
+        set_permissions(&dir, Permissions::from_mode(0o555)).expect("set readonly");
 
         let bindings = blend_descriptor(1);
         let result = VulkanComputeKernel::new(
@@ -381,13 +374,7 @@ fn read_only_cache_dir_does_not_break_kernel_construction() {
         );
 
         // Restore so the cleanup can rmdir.
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut p = std::fs::metadata(&dir).unwrap().permissions();
-            p.set_mode(0o755);
-            let _ = std::fs::set_permissions(&dir, p);
-        }
+        let _ = set_permissions(&dir, Permissions::from_mode(0o755));
 
         assert!(
             result.is_ok(),

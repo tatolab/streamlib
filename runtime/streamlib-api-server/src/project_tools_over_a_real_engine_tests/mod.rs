@@ -19,6 +19,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use rmcp::RoleClient;
 use rmcp::service::RunningService;
@@ -26,7 +27,7 @@ use serde_json::{Value, json};
 use streamlib::sdk::context::RuntimeContextFullAccess;
 use streamlib::sdk::descriptors::{
     FunctionNodeLanguage, NodeClassImportPath, NodeClassShortName, NodeDescriptor, NodeKind,
-    PinDeclaration, PinType, PortDescriptor,
+    PinDeclaration, PinGroupDescriptor, PinType, PortDescriptor,
 };
 use streamlib::sdk::error::Result;
 use streamlib::sdk::graph_snapshot::GraphSnapshot;
@@ -37,6 +38,7 @@ use streamlib::sdk::runtime::{
     ProjectRecord, ProjectRecordAsRead, ProjectRecordsInTheStateDirectory, Runner,
     RuntimeOperations,
 };
+#[cfg(unix)]
 use streamlib_control_contract::PROJECT_LOG_RECORDS_PER_NOTIFICATION;
 use streamlib_project_repository::{COMP_NODE_TYPE, GRAPH_OUTPUT_NODE_TYPE};
 use uuid::Uuid;
@@ -47,6 +49,7 @@ use crate::mcp_stdio_upgrade::tests::rmcp_client_over_the_upgraded_stream;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 mod a_project_outliving_its_connection_tests;
+mod an_agents_edits_held_as_one_change_tests;
 mod an_edit_a_placement_refuses_tests;
 mod an_edit_applied_or_refused_whole_tests;
 mod an_edit_recorded_before_the_update_tests;
@@ -81,6 +84,7 @@ mod input_value_test_node;
 mod link_candidates_checked_before_one_is_made_tests;
 mod link_checked_before_it_is_made_tests;
 mod live_input_change_restarting_nothing_tests;
+mod live_performance_tests;
 mod loop_closing_link_judged_before_commit_tests;
 mod node_counting_its_builds;
 mod node_handed_its_settings_live_tests;
@@ -88,6 +92,7 @@ mod node_holding_the_stub_device_as_a_computed_value;
 mod node_type_group_tests;
 mod node_type_reads_tests;
 mod node_types_of_the_graph_itself_tests;
+mod performance_recording_tests;
 mod pin_group_count_set_as_an_input_value_tests;
 mod pin_group_edit_tests;
 mod pin_retyped_by_its_input_tests;
@@ -105,6 +110,7 @@ mod stub_exclusive_device;
 mod tensor_to_texture_input_set_while_playing_tests;
 mod texture_format_convert_inserted_on_a_link_tests;
 mod trigger_fire_tests;
+mod two_open_copies_of_a_project_tests;
 mod typed_pin_link_tests;
 mod value_input_linked_after_a_live_add_tests;
 mod venv_sync_project_action_resource_tests;
@@ -176,6 +182,7 @@ impl ProjectWithGraphDocuments {
             project.interpreter().parent().expect("the venv's bin"),
         )
         .expect("the venv's bin directory");
+        std::fs::write(project.path().join(".venv/pyvenv.cfg"), "").expect("the venv's config");
         write_an_executable_script_from_a_child_process(
             &project.interpreter(),
             STUB_VENV_INTERPRETER_ANSWERING_THE_PROBE,
@@ -188,7 +195,7 @@ impl ProjectWithGraphDocuments {
     fn with_no_venv() -> Self {
         let project_directory =
             a_temporary_directory_at_owner_only_mode().expect("a project directory");
-        let resolved_project_directory = std::fs::canonicalize(project_directory.path())
+        let resolved_project_directory = resolve_every_link_in(project_directory.path())
             .expect("the project directory resolves");
         let project = Self {
             _project_directory_removed_on_drop: project_directory,
@@ -322,6 +329,12 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
         engine
             .record_projects_in_the_state_directory(&projects_directory)
             .expect("the engine records its projects there");
+        engine
+            .set_performance_recordings_directory(
+                state_directory.path().join("recordings"),
+                Err("this engine was handed no program".to_owned()),
+            )
+            .expect("the engine saves its recordings there");
         Self {
             engine,
             projects_directory,

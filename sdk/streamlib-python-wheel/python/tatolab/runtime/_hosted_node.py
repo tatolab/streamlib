@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import inspect
 import os
+import time
 import traceback
 from collections.abc import Collection
 from typing import TYPE_CHECKING, Any, Optional
@@ -15,6 +16,7 @@ from tatolab.sdk import (
     NodeLinkDataAccess,
     RuntimeContextFullAccess,
     log,
+    performance,
 )
 
 from tatolab.runtime._engine import (
@@ -38,6 +40,10 @@ from tatolab.runtime._parent_process_bridge import ParentProcessBridge
 if TYPE_CHECKING:
     from tatolab.sdk._class_node_declaration import ClassNodeMember
     from tatolab.runtime._class_node_fields import ClassNodeFields
+
+
+# Spelled here since a project's `tatolab-sdk` can be older than the stamp.
+_NODE_DECLARATION_REMOVED_INPUTS_STAMP = "__tatolab_node_removed_inputs__"
 
 
 def wire_link_data_access(
@@ -168,6 +174,7 @@ class HostedNode:
         self.frames_dropped_at_the_frames_in_flight_budget = 0
         """How many calls of a hook the engine dropped a frame of, past its project's budget of
         frames on the GPU."""
+        self._processor_ms_spent_on_dropped_frames = 0.0
         self._the_last_call_was_dropped = False
 
     def take_each_new_value_a_wire_gives(
@@ -257,10 +264,11 @@ class HostedNode:
         """
         if hook_name not in self._declared_hooks:
             return None
+        began_ns = time.thread_time_ns()
         try:
             getattr(self.instance, hook_name)(context)
         except FrameDroppedAtTheFramesInFlightBudget as dropped:
-            self.frames_dropped_at_the_frames_in_flight_budget += 1
+            self._count_a_dropped_frame((time.thread_time_ns() - began_ns) / 1e6)
             if not self._the_last_call_was_dropped:
                 log.warn(
                     f"{hook_name}() dropped a frame: the node already has its project's budget "
@@ -289,6 +297,19 @@ class HostedNode:
             return raising_because
         self._the_last_call_was_dropped = False
         return None
+
+    def _count_a_dropped_frame(self, processor_ms: float) -> None:
+        """Count a frame the engine dropped, which took this thread `processor_ms` to prepare. Both
+        are reported in all since the node started, so any stretch of a recording has its own."""
+        self.frames_dropped_at_the_frames_in_flight_budget += 1
+        self._processor_ms_spent_on_dropped_frames += processor_ms
+        performance.report_value(
+            "frames dropped", self.frames_dropped_at_the_frames_in_flight_budget
+        )
+        performance.report_value(
+            "processor time of frames dropped ms",
+            self._processor_ms_spent_on_dropped_frames,
+        )
 
     def call_hook_letting_failure_propagate(self, hook_name: str, context: Any) -> None:
         """Call `hook_name`, leaving what it raised to the caller.
@@ -351,6 +372,29 @@ def construct_hosted_node(
         full_access_context,
         limited_access_context,
     )
+
+
+def warn_of_each_value_stored_on_a_removed_input(
+    node_function: Any, stored_input_values: "dict[str, Any]", *, node_run_id: str
+) -> None:
+    """Say, for each value the project holds on an input the node had and has no more, that it is
+    ignored and what its `removed_inputs` says to do instead. `stored_input_values` is every
+    value stored on the node, not only those of the inputs it still declares, one of a pin group
+    under the group's name, its element and its pin, such as `drives.0.value`."""
+    removed_inputs: "dict[str, str]" = getattr(
+        node_function, _NODE_DECLARATION_REMOVED_INPUTS_STAMP, {}
+    )
+    for name, instead in removed_inputs.items():
+        if any(
+            value is not None and (stored == name or stored.startswith(f"{name}."))
+            for stored, value in stored_input_values.items()
+        ):
+            log.warn(
+                f"the value set on `{name}` is ignored: `{node_function.__name__}` has no such "
+                f"input any more. {instead}",
+                node=node_run_id,
+                input_port=name,
+            )
 
 
 def _host_a_node_function(

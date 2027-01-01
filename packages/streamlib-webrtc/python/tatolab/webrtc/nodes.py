@@ -19,6 +19,7 @@ data path.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Mapping
 from typing import Annotated, Literal, NamedTuple
 
@@ -53,6 +54,11 @@ HIGHEST_TRACKS_IN_ONE_SESSION = 2
 #: How often the publisher says it is still working, on the cadence the player's
 #: reading thread reports on too.
 MEDIA_FRAMES_BETWEEN_PROGRESS_REPORTS = 300
+
+#: How long a refused session is left before it is offered again, doubled with each refusal: the
+#: pace the player redials at.
+SECONDS_BEFORE_A_REFUSED_SESSION_IS_OFFERED_AGAIN = 0.5
+MOST_SECONDS_BEFORE_A_REFUSED_SESSION_IS_OFFERED_AGAIN = 10.0
 
 #: The WebCodecs codec-string prefixes of H.264: `avc1` with parameter sets out
 #: of band, `avc3` inline. RTP carries the access unit either way.
@@ -187,18 +193,28 @@ class WhipSessionPublishing:
     """One WHIP session, publishing what the `tracks` pin of the node running it reads.
 
     `WhipPublisher` builds one at the endpoint its `url` names each time that changes, and a
-    node naming its endpoint another way builds one of its own.
+    node naming its endpoint another way builds one of its own. The node shows what the session
+    sends in `figures`, one for every session it builds, so a new one starts no count again.
     """
 
-    def __init__(self, url: str, bearer_token: "str | None") -> None:
+    def __init__(
+        self,
+        url: str,
+        bearer_token: "str | None",
+        figures: "_webrtc_native.WhipFigures | None" = None,
+    ) -> None:
         self._url = url
         self._bearer_token = bearer_token
+        self._figures = figures
         self._session: "_webrtc_native.WhipSession | None" = None
         self._inbound_links: "list[str]" = []
         self._track_by_inbound_link: "dict[str, PublishedTrack]" = {}
         self._inbound_links_awaiting_a_group_start: "set[str]" = set()
         self._media_frames_published = 0
         self._media_frames_discarded_awaiting_a_group_start = 0
+        self._last_refusal: "_webrtc_native.WhipSessionNotOpened | None" = None
+        self._seconds_before_the_next_offer = SECONDS_BEFORE_A_REFUSED_SESSION_IS_OFFERED_AGAIN
+        self._next_offer_at_monotonic_seconds = 0.0
 
     def set_up(
         self,
@@ -230,7 +246,9 @@ class WhipSessionPublishing:
             )
         self._inbound_links_awaiting_a_group_start = set(self._inbound_links)
 
-        self._session = _webrtc_native.WhipSession(self._url, self._bearer_token)
+        self._session = _webrtc_native.WhipSession(
+            self._url, self._bearer_token, self._figures
+        )
         if tracks_of_a_connected_session is not None and all(
             inbound_link in tracks_of_a_connected_session for inbound_link in self._inbound_links
         ):
@@ -250,10 +268,19 @@ class WhipSessionPublishing:
         return dict(self._track_by_inbound_link)
 
     def publish_the_next_message(self, tracks: PublishedTracks) -> None:
-        """Send the next message `tracks` holds, if any, on its link's track."""
+        """Send the next message `tracks` holds, if any, on its link's track.
+
+        After a refusal, each message dropped until the session is offered again, at a group start
+        past the pause, raises the refusal again, so the node goes on showing it.
+        """
         message = tracks.read_message()
         if message is None:
             return
+        if (
+            self._last_refusal is not None
+            and time.monotonic() < self._next_offer_at_monotonic_seconds
+        ):
+            raise self._last_refusal.with_traceback(None)
 
         track = self._track_of(tracks, message.inbound_link)
         if track.kind == "audio":
@@ -262,8 +289,15 @@ class WhipSessionPublishing:
             # the relay, permanently silent — that refusing exists to prevent.
             refuse_audio_rtp_cannot_carry(track.channels, message.inbound_link)
         if not self._enters_or_continues_a_group(message):
+            if self._last_refusal is not None:
+                raise self._last_refusal.with_traceback(None)
             return
-        self._connect(track, when="on the first media frame")
+        try:
+            self._connect(track, when="on the first media frame")
+        except _webrtc_native.WhipSessionNotOpened as refusal:
+            self._pause_before_the_next_offer(refusal)
+            raise
+        self._last_refusal = None
 
         session = self._connected_session()
         try:
@@ -336,6 +370,18 @@ class WhipSessionPublishing:
         self._inbound_links_awaiting_a_group_start.discard(inbound_link)
         return True
 
+    def _pause_before_the_next_offer(self, refusal: "_webrtc_native.WhipSessionNotOpened") -> None:
+        """Drop what arrives until the pause has passed, then until each link's next group start."""
+        self._last_refusal = refusal
+        self._inbound_links_awaiting_a_group_start = set(self._inbound_links)
+        self._next_offer_at_monotonic_seconds = (
+            time.monotonic() + self._seconds_before_the_next_offer
+        )
+        self._seconds_before_the_next_offer = min(
+            2 * self._seconds_before_the_next_offer,
+            MOST_SECONDS_BEFORE_A_REFUSED_SESSION_IS_OFFERED_AGAIN,
+        )
+
     def _connect(self, track: PublishedTrack, *, when: str) -> None:
         """Open the session, unless it is open, offering the media the wiring settled.
 
@@ -395,6 +441,7 @@ def WhipPublisher(
         ]
     ] = Input(None),
     tracks: PublishedTracks,
+    ctx: RuntimeContextFullAccess,
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Media frames in, one WHIP session out.
 
@@ -408,7 +455,8 @@ def WhipPublisher(
     `url` and `bearer_token` are live. The first session opens on the first
     media frame rather than as the node is set up, because a relay round trip
     there spends the helper's start-up budget and a relay outage there takes
-    the whole graph down with it. A new value opens its session off the frame
+    the whole graph down with it. One the endpoint refuses is offered again after a pause that
+    grows to ten seconds. A new value opens its session off the frame
     thread while the old one keeps publishing; once it has opened the old one
     closes and each link enters the new one at its next group start, so video
     pauses until the next keyframe. A session the endpoint refuses raises
@@ -425,12 +473,15 @@ def WhipPublisher(
 
     # Read once, as the node is set up: the links are wired before it is.
     inbound_links = tracks.inbound_link_names()
+    figures = _webrtc_native.WhipFigures(ctx.open_module_host_table())
     last_built: "WhipSessionPublishing | None" = None
 
     def publishing_at_the_endpoint() -> WhipSessionPublishing:
         nonlocal last_built
         publishing = WhipSessionPublishing(
-            _required_url(url.get(), "WhipPublisher"), _optional_bearer_token(bearer_token.get())
+            _required_url(url.get(), "WhipPublisher"),
+            _optional_bearer_token(bearer_token.get()),
+            figures,
         )
         try:
             # The first session connects on its first media frame, and so does one replacing a

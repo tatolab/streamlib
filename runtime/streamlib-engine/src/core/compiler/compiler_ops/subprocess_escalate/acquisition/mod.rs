@@ -6,31 +6,29 @@
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod linux_and_windows;
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-mod neither_linux_nor_macos;
 #[cfg(test)]
 mod tests;
+#[cfg(target_os = "windows")]
+mod windows;
 
 use std::sync::Arc;
 
 #[cfg(target_os = "linux")]
-use linux::allocate_registered_texture_for_helper;
-#[cfg(target_os = "linux")]
 pub(super) use linux::handle_acquire_image;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use linux_and_windows::allocate_registered_texture_for_helper;
 #[cfg(all(test, target_os = "linux"))]
-pub(super) use linux::with_the_device_exporting_nothing;
+pub(super) use linux_and_windows::with_the_device_exporting_nothing;
 #[cfg(target_os = "macos")]
 use macos::allocate_registered_texture_for_helper;
 #[cfg(target_os = "macos")]
 pub(super) use macos::handle_acquire_image;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub(super) use neither_linux_nor_macos::handle_acquire_image;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-use neither_linux_nor_macos::{
-    allocate_registered_storage_buffer_for_helper, allocate_registered_texture_for_helper,
-};
+#[cfg(target_os = "windows")]
+pub(super) use windows::handle_acquire_image;
 
 use super::handle_lifecycle::{
     EscalateHandleRegistry, NodeOutputFrameHandOff, NodeOutputFramePublished,
@@ -48,7 +46,6 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateResponseErr, EscalateResponseGpuPoolSlotFrame, EscalateResponseOk,
 };
 use crate::core::context::{GpuContextLimitedAccess, OneOffAcquisitionShape};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::{TextureCrossProcessImportability, TexturePoolDescriptor};
 use crate::core::rhi::{
     PixelBuffer, PixelFormat, TensorStorageBufferLayout, TextureFormat, TextureShape,
@@ -257,7 +254,6 @@ pub(super) fn handle_acquire_texture(
             }),
         ),
     };
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if let Ok(published) = &acquired {
         note_the_helper_may_signal_the_texture(
             sandbox,
@@ -292,7 +288,6 @@ pub(super) fn handle_acquire_texture(
 /// itself: a renderer in its process draws into a texture it acquired. A frame
 /// program exporting that slot of its pool later takes the slot's completion
 /// value as it is submitted, reserving none.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn note_the_helper_may_signal_the_texture(
     sandbox: &GpuContextLimitedAccess,
     helper_process_id: u32,
@@ -370,7 +365,6 @@ pub(super) fn handle_acquire_storage_buffer(
 /// parent-wide buffer map with its tensor layout — answering the id it is
 /// registered under and what holds it alive. On Linux it carries a completion
 /// timeline where the device exports one, which crosses with it.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn allocate_registered_storage_buffer_for_helper(
     full: &crate::core::context::GpuContextFullAccess,
     tensor_layout: &TensorStorageBufferLayout,
@@ -382,8 +376,10 @@ fn allocate_registered_storage_buffer_for_helper(
         tensor_layout,
         crate::core::context::StorageBufferAllocationFlavor::CrossesToAHelperProcess,
     )?;
-    #[cfg(target_os = "linux")]
-    linux::give_a_tensor_its_completion_timeline_where_the_device_exports_one(full, &buffer)?;
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    linux_and_windows::give_a_tensor_its_completion_timeline_where_the_device_exports_one(
+        full, &buffer,
+    )?;
     let handle_id = uuid::Uuid::new_v4().to_string();
     if let Some(store) = full.surface_store() {
         store.register_storage_buffer(&handle_id, &buffer, tensor_layout)?;
@@ -429,7 +425,6 @@ fn allocate_registered_node_output_slot(
 /// parent's texture cache, which resolves the lists' passes, under the id it
 /// answers, as a texture no other process imports, so a list writing it is
 /// answered at its submit as far as this texture goes.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn allocate_a_flat_texture_no_other_process_imports(
     full: &crate::core::context::GpuContextFullAccess,
     width: u32,
@@ -449,7 +444,6 @@ pub(super) fn allocate_a_flat_texture_no_other_process_imports(
 /// holding those under `held_by_the_node`: one another node of the project
 /// holds, or one allocated as
 /// [`allocate_a_flat_texture_no_other_process_imports`] allocates it.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn hold_a_transient_texture_of_the_project(
     full: &crate::core::context::GpuContextFullAccess,
     held_by_the_node: &[String],
@@ -477,7 +471,6 @@ pub(super) fn hold_a_transient_texture_of_the_project(
 
 /// Acquire a flat texture of one level no other process imports and register
 /// it in the parent's texture cache, answering the id it is registered under.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn register_a_flat_texture_no_other_process_imports(
     full: &crate::core::context::GpuContextFullAccess,
     width: u32,
@@ -540,7 +533,6 @@ pub(super) fn hand_off_node_output_frame(
     descriptor: &NodeOutputSlotDescriptor,
 ) -> crate::core::error::Result<NodeOutputFramePublished> {
     let host = sandbox.host_inner();
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     host.let_go_of_pass_list_holds_whose_submission_completed();
     host.slots_outliving_their_producers()
         .release_each_slot_nobody_holds(sandbox);
@@ -590,7 +582,7 @@ pub(super) fn assign_buffer_handle_id(
     published_frame_id: &crate::core::rhi::PublishedPixelBufferFrameId,
     buffer: &PixelBuffer,
 ) -> crate::core::error::Result<String> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     {
         if let Some(store) = full.surface_store() {
             return store.check_in(buffer);
@@ -601,7 +593,6 @@ pub(super) fn assign_buffer_handle_id(
 
 /// A fresh exportable timeline for one edge of a cross-process pair, on the
 /// host device; `caller` and `edge` name it in a refusal.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn new_exportable_timeline_edge(
     host_device: &crate::vulkan::rhi::HostVulkanDevice,
     caller: &str,
@@ -647,6 +638,16 @@ pub(super) fn texture_format_and_usage_of_the_wire(
     let format = parse_texture_format(format)?;
     let usage = parse_texture_usages(usage)?;
     refuse_a_depth_mismatch(format, usage, published)?;
+    if usage.contains(TextureUsages::SHADING_RATE)
+        && (format != TextureFormat::R8Unorm || published == PublishedThroughAPool::Published)
+    {
+        return Err(format!(
+            "a texture of shading rates is {} and never published, and a {} texture was asked for; \
+             acquire it from acquire_texture, or as a pass list's transient",
+            TextureFormat::R8Unorm.wire_name(),
+            format.wire_name()
+        ));
+    }
     Ok((format, usage))
 }
 
@@ -778,6 +779,7 @@ pub(super) fn parse_texture_usages(
             "storage_binding" => TextureUsages::STORAGE_BINDING,
             "render_attachment" => TextureUsages::RENDER_ATTACHMENT,
             "depth_attachment" => TextureUsages::DEPTH_ATTACHMENT,
+            "shading_rate" => TextureUsages::SHADING_RATE,
             other => return Err(format!("unknown texture usage '{other}'")),
         };
         out |= flag;

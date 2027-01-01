@@ -10,7 +10,6 @@ mod barrier_batch_tests;
 pub(super) mod timeline_submit_infos;
 pub(super) mod vulkan_command_buffer;
 pub(super) mod vulkan_command_queue;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) mod vulkan_command_recorder;
 pub(super) mod vulkan_pipeline_flags;
 pub(super) mod vulkan_queue_submission_completion;

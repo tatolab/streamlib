@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Opening a surface's export staging, sharing it with another process, exporting its OPAQUE_FD, and evicting it with its surface.
+//! Opening a surface's export staging, sharing it with another process, exporting its opaque handle, and evicting it with its surface.
 
 use super::*;
 
@@ -100,38 +100,30 @@ impl GpuContext {
         };
 
         let vulkan_device = self.device().vulkan_device();
-        // The one line the residency decides. Both buffers are OPAQUE_FD so
+        // The one line the residency decides. Both buffers export an opaque handle so
         // their check-out and import path is identical; only the memory
         // properties differ, and with them who can read it.
         let staging_memory = match residency {
             SurfaceExportStagingResidency::DeviceLocal => {
-                SurfaceExportStagingMemory::OpaqueFdBuffer(Arc::new(
-                    HostVulkanBuffer::new_opaque_fd_export_device_local(
+                SurfaceExportStagingMemory::OpaqueHandleBuffer(Arc::new(
+                    HostVulkanBuffer::new_exported_as_an_opaque_handle_device_local(
                         vulkan_device,
                         shape.staging_byte_size,
                     )?,
                 ))
             }
             SurfaceExportStagingResidency::HostVisible => {
-                SurfaceExportStagingMemory::OpaqueFdBuffer(Arc::new(
-                    HostVulkanBuffer::new_opaque_fd_export_host_cached(
+                SurfaceExportStagingMemory::OpaqueHandleBuffer(Arc::new(
+                    HostVulkanBuffer::new_exported_as_an_opaque_handle_host_cached(
                         vulkan_device,
                         shape.staging_byte_size,
                     )?,
                 ))
             }
-            #[cfg(target_os = "linux")]
             SurfaceExportStagingResidency::DisplayImportable => {
                 SurfaceExportStagingMemory::DisplayImportableImage(
                     self.acquire_a_display_importable_staging_image(surface_id, &shape)?,
                 )
-            }
-            #[cfg(not(target_os = "linux"))]
-            SurfaceExportStagingResidency::DisplayImportable => {
-                return Err(Error::NotSupported(format!(
-                    "surface {surface_id}: a display's staging is a DMA-BUF image, which only \
-                     Linux allocates; an IOSurface frame crosses to a display as it is"
-                )));
             }
         };
         // A device that exports no timeline (the software device) refuses an
@@ -162,7 +154,7 @@ impl GpuContext {
             pixel_extent: shape.pixel_extent,
             backing_kind_at_mint: shape.backing_kind_at_mint,
             frame_last_read_into_this_staging: Mutex::new(None),
-            #[cfg(target_os = "linux")]
+            one_viewer_asks_at_a_time: Mutex::new(()),
             surface_share_registration_id: Mutex::new(None),
         });
         // Double-check under the insert lock: a concurrent asker for the
@@ -179,10 +171,8 @@ impl GpuContext {
         Ok(staging)
     }
 
-    /// A DMA-BUF image at the source's extent, in the color format of its
-    /// byte order, allocated through the render-target probe — refused where
-    /// the probe settles on LINEAR, which a display on NVIDIA shows as black.
-    #[cfg(target_os = "linux")]
+    /// An image at the source's extent, in the color format of its byte order,
+    /// in memory a window opens.
     fn acquire_a_display_importable_staging_image(
         &self,
         surface_id: &str,
@@ -201,6 +191,44 @@ impl GpuContext {
                 pixel_extent.pixel_format
             ))
         })?;
+        #[cfg(target_os = "windows")]
+        return self.acquire_a_d3d11_staging_image(pixel_extent, image_format);
+        #[cfg(target_os = "linux")]
+        self.acquire_a_tiled_dma_buf_staging_image(surface_id, pixel_extent, image_format)
+    }
+
+    /// A Direct3D 11 texture, in the format without the sRGB encoding: a window
+    /// opens no encoded one, and reads the texels as stored.
+    #[cfg(target_os = "windows")]
+    fn acquire_a_d3d11_staging_image(
+        &self,
+        pixel_extent: StagedPixelExtent,
+        image_format: TextureFormat,
+    ) -> Result<Texture> {
+        self.device().create_texture_over_a_d3d11_texture(
+            &TextureDescriptor::new(
+                pixel_extent.width,
+                pixel_extent.height,
+                image_format.without_its_srgb_encoding(),
+            )
+            .with_usage(
+                TextureUsages::COPY_SRC
+                    | TextureUsages::COPY_DST
+                    | TextureUsages::TEXTURE_BINDING
+                    | TextureUsages::RENDER_ATTACHMENT,
+            ),
+        )
+    }
+
+    /// A DMA-BUF allocated through the render-target probe, refused where the
+    /// probe settles on LINEAR, which a display on NVIDIA shows as black.
+    #[cfg(target_os = "linux")]
+    fn acquire_a_tiled_dma_buf_staging_image(
+        &self,
+        surface_id: &str,
+        pixel_extent: StagedPixelExtent,
+        image_format: TextureFormat,
+    ) -> Result<Texture> {
         let staging_image = self.acquire_render_target_dma_buf_image(
             pixel_extent.width,
             pixel_extent.height,
@@ -232,7 +260,6 @@ impl GpuContext {
     ///
     /// `layout_the_producer_left_the_frame_in` is the layout the frame's
     /// message states, read in place of the registration's when present.
-    #[cfg(target_os = "linux")]
     pub(crate) fn surface_share_id_a_viewer_reads_the_frame_through(
         &self,
         frame_id: &str,
@@ -242,6 +269,7 @@ impl GpuContext {
         self.refuse_a_retired_frame_id(frame_id)?;
         let residency = match read_by {
             streamlib_surface_client::ViewedFrameReadBy::DisplayImport => {
+                #[cfg(target_os = "linux")]
                 if let ResolvedSurfaceBacking::RegisteredTexture(registration) =
                     self.resolve_device_export_source(frame_id)?
                     && registration
@@ -259,9 +287,8 @@ impl GpuContext {
             }
         };
         let staging = self.surface_export_staging(frame_id, residency)?;
-        let staging_already_holds_the_frame =
-            staging.frame_last_read_into_this_staging.lock().as_deref() == Some(frame_id);
-        if !staging_already_holds_the_frame {
+        let _the_one_viewer_asking = staging.one_viewer_asks_at_a_time.lock();
+        if !staging.holds_the_frame_once_its_last_copy_completes(frame_id)? {
             self.refill_a_staging_a_viewer_reads(
                 &staging,
                 frame_id,
@@ -276,8 +303,8 @@ impl GpuContext {
     /// service, and answer with the id they are registered under.
     ///
     /// This is how a consumer one process away reaches the export: it
-    /// checks the id out, receives the staging's OPAQUE_FD — and the
-    /// timeline's fd where the device exports one — over SCM_RIGHTS,
+    /// checks the id out, receives the staging's opaque handle — and the
+    /// timeline's where the device exports one —
     /// imports or maps the memory, and waits on the timeline for the value
     /// each refill returns. The
     /// published id is derived from the source surface's *and* the
@@ -287,7 +314,6 @@ impl GpuContext {
     ///
     /// Registers at most once per staging; later calls answer with the
     /// same id.
-    #[cfg(target_os = "linux")]
     pub fn share_surface_export_staging(&self, staging: &SurfaceExportStaging) -> Result<String> {
         let mut registration_id = staging.surface_share_registration_id.lock();
         if let Some(already_registered) = registration_id.as_ref() {
@@ -308,7 +334,7 @@ impl GpuContext {
         // `host_inner`-direct: the plugin ABI is not grown a vtable slot for
         // this surface. A cdylib caller panics at the guard.
         match &staging.staging_memory {
-            SurfaceExportStagingMemory::OpaqueFdBuffer(staging_buffer) => {
+            SurfaceExportStagingMemory::OpaqueHandleBuffer(staging_buffer) => {
                 surface_store.host_inner().register_surface_export_staging(
                     &shared_id,
                     staging_buffer,
@@ -339,7 +365,7 @@ impl GpuContext {
     /// from it here too: the service refuses duplicate ids, so leaving the
     /// dead entry behind would permanently block a later staging for a reused
     /// surface id from ever being shared — and the service would keep holding
-    /// dups of an fd pair nothing refills.
+    /// duplicates of a handle pair nothing refills.
     pub(crate) fn evict_surface_export_stagings(&self, surface_id: &str) {
         // One removal takes every residency: they are the surface's inner
         // map, and the surface they stage is going away.
@@ -365,15 +391,23 @@ impl GpuContext {
         }
     }
 
-    /// Export the staging buffer's OPAQUE_FD plus byte size and the
+    /// Export the staging buffer's opaque handle plus byte size and the
     /// exporting device's UUID — what an importer needs at either
-    /// residency, and the CUDA import triple at `DeviceLocal`. The fd
-    /// transfers to the caller.
-    pub fn export_surface_export_staging_opaque_fd(
+    /// residency, and the CUDA import triple at `DeviceLocal`. The
+    /// caller owns the handle.
+    pub fn export_surface_export_staging_opaque_handle(
         &self,
         staging: &SurfaceExportStaging,
-    ) -> Result<(std::os::unix::io::RawFd, u64, [u8; 16])> {
-        let fd = staging.staging_buffer()?.export_opaque_fd_memory()?;
-        Ok((fd, staging.staging_byte_size, staging.exporting_device_uuid))
+    ) -> Result<(
+        streamlib_consumer_rhi::opaque_handle::OwnedOpaqueHandle,
+        u64,
+        [u8; 16],
+    )> {
+        let opaque_handle = staging.staging_buffer()?.export_opaque_handle_to_memory()?;
+        Ok((
+            opaque_handle,
+            staging.staging_byte_size,
+            staging.exporting_device_uuid,
+        ))
     }
 }

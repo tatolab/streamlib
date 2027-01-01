@@ -4,27 +4,22 @@
 //! A graphics kernel's draw as the wire carries it: one draw pass of a pass
 //! list.
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use pyo3::types::PyList;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::{
-    HelperProcessGraphicsDraw, HelperProcessGraphicsDrawIndices, draw_pass_wire_entry,
+    HelperProcessGraphicsDraw, HelperProcessGraphicsDrawIndices, HelperProcessIndexRanges,
+    draw_pass_wire_entry,
 };
 
 use super::geometry_buffer::PythonGeometryBuffer;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::kernel_wire_encoding::{
     WireBindingsOf, encode_lowercase_hex, index_type_to_wire, require_declared_push_constant_size,
     supplied_kernel_bindings_to_wire, uniform_buffer_fills_to_wire,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::kernels::PythonGraphicsKernel;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::kernels::bound_surface_id;
 
 /// The arguments of one draw, as `GraphicsKernel.draw` and `PassList.draw`
@@ -44,16 +39,53 @@ pub(super) struct GraphicsDrawCall<'call, 'py> {
     pub(super) index_count: Option<u32>,
     pub(super) first_index: u32,
     pub(super) vertex_offset: i32,
+    pub(super) index_ranges: Option<PyRef<'py, PythonGeometryBuffer>>,
+    pub(super) range_count: Option<u32>,
+    pub(super) first_range: u32,
     pub(super) depth_target: Option<&'call Bound<'py, PyAny>>,
     pub(super) keep: Option<&'call Bound<'py, PyAny>>,
     pub(super) color_target_mip_levels: Option<Vec<u32>>,
     pub(super) color_target_array_layers: Option<Vec<u32>>,
+    pub(super) shading_rates: Option<&'call Bound<'py, PyAny>>,
 }
 
 /// The index type a draw's signature defaults to; a draw with no index buffer
 /// refuses any other, since it would name indices it never reads.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 const DEFAULT_INDEX_TYPE: &str = "uint32";
+
+/// The bytes one range takes in a buffer of index ranges: its first index and
+/// how many, each a `uint32`.
+const INDEX_RANGE_BYTES: u64 = 8;
+
+/// The index ranges `call` reads: those its buffer of them holds past
+/// `first_range` unless it names how many.
+fn index_ranges_read_by<'call>(
+    call: &'call GraphicsDrawCall<'_, '_>,
+) -> PyResult<Option<HelperProcessIndexRanges<'call>>> {
+    let Some(index_ranges) = &call.index_ranges else {
+        if call.range_count.is_some() || call.first_range != 0 {
+            return Err(PyValueError::new_err(
+                "range_count and first_range say which of `index_ranges` a draw reads, and this \
+                 draw names no index_ranges",
+            ));
+        }
+        return Ok(None);
+    };
+    let held = index_ranges.byte_size / INDEX_RANGE_BYTES;
+    let range_count = match call.range_count {
+        Some(range_count) => range_count,
+        None => u32::try_from(held.saturating_sub(call.first_range.into())).map_err(|_| {
+            PyValueError::new_err(format!(
+                "index_ranges holds {held} ranges, more than one draw reads; pass `range_count`"
+            ))
+        })?,
+    };
+    Ok(Some(HelperProcessIndexRanges {
+        index_ranges_surface_id: &index_ranges.surface_id,
+        first_range: call.first_range,
+        range_count,
+    }))
+}
 
 impl PythonGraphicsKernel {
     /// One draw of this kernel as the wire carries it.
@@ -61,7 +93,6 @@ impl PythonGraphicsKernel {
     /// Shared by a draw on its own and a draw inside a batch, so a mistake is
     /// refused identically either way, in the caller's own stack rather than a
     /// round trip later.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn validated_wire_draw<'py>(
         &self,
         python: Python<'py>,
@@ -98,6 +129,7 @@ impl PythonGraphicsKernel {
                         index_count,
                         first_index: call.first_index,
                         vertex_offset: call.vertex_offset,
+                        ranges: index_ranges_read_by(call)?,
                     }),
                 )
             }
@@ -106,10 +138,14 @@ impl PythonGraphicsKernel {
                     || call.first_index != 0
                     || call.vertex_offset != 0
                     || call.index_type != DEFAULT_INDEX_TYPE
+                    || call.index_ranges.is_some()
+                    || call.range_count.is_some()
+                    || call.first_range != 0
                 {
                     return Err(PyValueError::new_err(
-                        "index_type, index_count, first_index and vertex_offset describe the \
-                         indices of an indexed draw, and this draw names no index_buffer",
+                        "index_type, index_count, first_index, vertex_offset, index_ranges, \
+                         range_count and first_range describe the indices of an indexed draw, and \
+                         this draw names no index_buffer",
                     ));
                 }
                 let vertex_count = call.vertex_count.ok_or_else(|| {
@@ -191,7 +227,7 @@ impl PythonGraphicsKernel {
                 )));
             }
         }
-        draw_pass_wire_entry(
+        let entry = draw_pass_wire_entry(
             python,
             &HelperProcessGraphicsDraw {
                 kernel_id: &self.kernel_id,
@@ -213,14 +249,22 @@ impl PythonGraphicsKernel {
                 vertex_buffer_surface_ids: &vertex_buffer_surface_ids,
                 indices,
             },
-        )
+        )?;
+        if let Some(shading_rates) = call.shading_rates {
+            let rates = PyDict::new(python);
+            rates.set_item(
+                "resource",
+                bound_surface_id("shading rates", shading_rates)?,
+            )?;
+            entry.set_item("shading_rates", rates)?;
+        }
+        Ok(entry)
     }
 }
 
 /// The surface ids `keep` names, each one of this draw's color targets or its
 /// depth target: a kept surface the draw does not render into would keep
 /// nothing, which is a mistake to name rather than ignore.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn kept_target_surface_ids(
     keep: &Bound<'_, PyAny>,
     color_target_surface_ids: &[String],
@@ -250,7 +294,6 @@ fn kept_target_surface_ids(
 
 /// How many indices an indexed draw reads when it names no `index_count`:
 /// every one the buffer holds from `first_index` on.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn indices_held_past(indices_held: u64, first_index: u32, index_type: &str) -> PyResult<u32> {
     let remaining = indices_held
         .checked_sub(u64::from(first_index))

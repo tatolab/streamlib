@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "GPL-3.0-only" }
 # PEP 639: `LICENSE` for our own terms, `THIRD-PARTY-NOTICES.md` for every
-# dependency's. `LICENSE` is a symlink to the repo root, which maturin follows;
+# dependency's. `LICENSE` is a copy of the repo root's;
 # the notices are generated over this project's own closure by
 # `scripts/generate-third-party-notices.sh packages/tatolab-scene`.
 license-files = ["LICENSE", "THIRD-PARTY-NOTICES.md"]
@@ -36,6 +36,13 @@ dependencies = [
 Scene = "tatolab.scene:Scene"
 Model = "tatolab.scene.model:Model"
 Instances = "tatolab.scene.instances:Instances"
+Light = "tatolab.scene.light:Light"
+Particles = "tatolab.scene.particles:Particles"
+SceneSound = "tatolab.scene.scene_sound:SceneSound"
+SceneCamera = "tatolab.scene.scene_camera:SceneCamera"
+Material = "tatolab.scene.material:Material"
+DetectionsToBoxes = "tatolab.scene.detections_to_boxes:DetectionsToBoxes"
+FacePointsTo3D = "tatolab.scene.face_points_to_3d:FacePointsTo3D"
 SceneRender = "tatolab.scene.scene_render:SceneRender"
 
 [project.urls]
@@ -63,6 +70,7 @@ venv = ".venv"
 # it describes. `mypy.stubtest` is what checks the stub against the real binary.
 reportMissingModuleSource = "none"
 
-# What the Marketplace files this module under.
+# What the Marketplace files this module under, and the platforms a release publishes it for.
 [tool.tatolab.catalog]
 category = "Sources"
+platforms = ["linux-x86_64", "macos-arm64", "windows-x86_64"]

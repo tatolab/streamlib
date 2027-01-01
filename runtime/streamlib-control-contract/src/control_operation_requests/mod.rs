@@ -13,6 +13,8 @@ mod dependency_requests;
 mod discovery_and_subscription_requests;
 mod graph_edit_requests;
 mod node_type_requests;
+mod pending_change_requests;
+mod performance_recording_requests;
 mod project_action_requests;
 mod project_file_and_view_requests;
 mod project_lifecycle_requests;
@@ -33,7 +35,9 @@ pub use dependency_requests::{
 pub use discovery_and_subscription_requests::{
     DescribeRuntimeRequest, DiscoverRequest, GRAPH_COMP_ARGUMENT_DESCRIPTION, GraphRequest,
     ListAudioCaptureDevicesRequest, ListOpenProjectsRequest, ListVideoCaptureDevicesRequest,
-    LogsRequest, SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
+    LogsRequest, ReadPastHourRequest, ReadProjectChangesRequest, ReadProjectTickRequest,
+    SubscribeFinishedPicturesRequest, SubscribeGraphChangesRequest,
+    SubscribeInputValueChangesRequest, SubscribeLivePerformanceRequest,
     SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
     SubscribeProjectLogRecordsRequest,
 };
@@ -48,6 +52,19 @@ pub use graph_edit_requests::{
 pub use node_type_requests::{
     DescribeNodeTypesRequest, ListNodeTypesRequest, ListPinTypesRequest, SetNodeTypeGroupRequest,
 };
+pub use pending_change_requests::{
+    AcceptOrUndoChangeRequest, ChangeValueArgument, DuplicateProjectBeforeChangeRequest,
+    PutBackChangeValuesRequest,
+};
+pub use performance_recording_requests::{
+    AddRecordingMarkerRequest, ChangeRecordingLimitsRequest, ChangeRecordingRequest,
+    CompareRecordingsRequest, DeleteRecordingRequest, ExportRecordingRequest,
+    FindRecordedBlockRequest, ListLatePicturesRequest, ListRecordedLogLinesRequest,
+    ListRecordedRunsRequest, ListRecordingsRequest, QueryRecordingRequest,
+    ReadRecordedBlockRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
+    StartRecordingRequest, StopRecordingRequest, SubscribeRecordingChangesRequest,
+    TotalRecordedBlocksRequest, TotalRecordedMeshesRequest, TotalRecordedRunsByNodeRequest,
+};
 pub use project_action_requests::{
     OneProjectActionRequest, PROJECT_ACTION_ARGUMENT_DESCRIPTION,
     PROJECT_ACTION_PROJECT_ARGUMENT_DESCRIPTION, ReportPresentationRequest,
@@ -56,8 +73,9 @@ pub use project_action_requests::{
 pub use project_file_and_view_requests::{
     CheckProjectCodeRequest, CloseViewerRequest, CreateNodeFileRequest, CreateNodeUiElementRequest,
     DisplayViewAViewerAsksFor, ListProjectFilesRequest, ListProjectNodeUiElementsRequest,
-    ListProjectViewsRequest, OpenViewerRequest, PROJECT_FILE_PATH_ARGUMENT_DESCRIPTION,
-    PROJECT_ID_ARGUMENT_DESCRIPTION, ReadProjectFileRequest, WriteProjectFileRequest,
+    ListProjectViewsRequest, NewNodeFileStartingPoint, OpenViewerRequest,
+    PROJECT_FILE_PATH_ARGUMENT_DESCRIPTION, PROJECT_ID_ARGUMENT_DESCRIPTION,
+    ReadProjectFileRequest, WriteProjectFileRequest,
 };
 pub use project_lifecycle_requests::{
     CreateProjectRequest, DuplicateProjectRequest, ImportProjectRequest, ListSamplesRequest,
@@ -69,7 +87,7 @@ pub use project_lifecycle_requests::{
 pub const GRAPH_EDIT_MODE_ARGUMENT_DESCRIPTION: &str = "`commit`, the default: the edit is applied to the running project, written to the comp's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running project alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the project is opened anew. Send a continuous gesture as one transaction when it ends.";
 
 /// What a change's `author` argument says.
-pub const AUTHOR_ARGUMENT_DESCRIPTION: &str = "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.";
+pub const AUTHOR_ARGUMENT_DESCRIPTION: &str = "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.";
 
 /// What a change's `idempotency_key` argument says.
 pub const IDEMPOTENCY_KEY_ARGUMENT_DESCRIPTION: &str = "A key the caller mints once per user gesture, such as a slider drag committed on release. Sent again under a key the project's history holds, the action applies nothing and answers the transaction the key first applied. Omit it to apply the action each time it is sent. A `live` edit is never recorded, so its key is not kept.";
@@ -120,8 +138,29 @@ pub struct ProjectTransactionAuthorArgument {
     #[schemars(description = "`person` or `agent`.")]
     pub kind: ProjectTransactionAuthorKindArgument,
     /// The author's name.
-    #[schemars(description = "The author's name as history shows it.")]
-    pub name: String,
+    #[schemars(
+        description = "The author's name as history shows it. Omit it for the name the client gave itself."
+    )]
+    pub name: Option<String>,
+    /// The request the change is made for.
+    #[schemars(
+        description = "What the person asked for, when the change is one of several made for it. Every change naming the same `id` is held as one pending change, whichever operation made it: `list_pending_changes` answers what they come to, and a person accepts it, undoes it in one step, or puts single values back."
+    )]
+    pub request: Option<ProjectTransactionRequestArgument>,
+}
+
+/// The request a change is made for, as a caller names it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectTransactionRequestArgument {
+    /// The request's id.
+    #[schemars(
+        description = "An id the caller mints once per request, such as a UUID, and sends with every change it makes for it."
+    )]
+    pub id: String,
+    /// The request.
+    #[schemars(description = "The request, in the person's own words.")]
+    pub text: String,
 }
 
 /// The params of an operation on one project, named by its directory.

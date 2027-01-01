@@ -1,4 +1,4 @@
-==> AUTHORS.txt (macOS and Linux) <==
+==> AUTHORS.txt (macOS, Linux and Windows) <==
 
 @Switch01
 A_Rog
@@ -889,7 +889,7 @@ Zvezdan Petkovic
 Роман Донченко
 Семён Марьясин
 
-==> LICENSE.txt (macOS and Linux) <==
+==> LICENSE.txt (macOS, Linux and Windows) <==
 
 Copyright (c) 2008-present The pip developers (see AUTHORS.txt file)
 
@@ -912,7 +912,7 @@ LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-==> src/pip/_vendor/cachecontrol/LICENSE.txt (macOS and Linux) <==
+==> src/pip/_vendor/cachecontrol/LICENSE.txt (macOS, Linux and Windows) <==
 
 Copyright 2012-2021  Eric Larson
 
@@ -928,7 +928,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-==> src/pip/_vendor/certifi/LICENSE (macOS and Linux) <==
+==> src/pip/_vendor/certifi/LICENSE (macOS, Linux and Windows) <==
 
 This package contains a modified version of ca-bundle.crt:
 
@@ -951,7 +951,7 @@ one at http://mozilla.org/MPL/2.0/.
 ***** END LICENSE BLOCK *****
 @(#) $RCSfile: certdata.txt,v $ $Revision: 1.80 $ $Date: 2011/11/03 15:11:58 $
 
-==> src/pip/_vendor/distlib/LICENSE.txt (macOS and Linux) <==
+==> src/pip/_vendor/distlib/LICENSE.txt (macOS, Linux and Windows) <==
 
 A. HISTORY OF THE SOFTWARE
 ==========================
@@ -1238,7 +1238,7 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
 OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-==> src/pip/_vendor/distro/LICENSE (macOS and Linux) <==
+==> src/pip/_vendor/distro/LICENSE (macOS, Linux and Windows) <==
 
 Apache License
                            Version 2.0, January 2004
@@ -1442,7 +1442,7 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 
-==> src/pip/_vendor/idna/LICENSE.md (macOS and Linux) <==
+==> src/pip/_vendor/idna/LICENSE.md (macOS, Linux and Windows) <==
 
 BSD 3-Clause License
 
@@ -1476,7 +1476,7 @@ LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-==> src/pip/_vendor/msgpack/COPYING (macOS and Linux) <==
+==> src/pip/_vendor/msgpack/COPYING (macOS, Linux and Windows) <==
 
 Copyright (C) 2008-2011 INADA Naoki <songofacandy@gmail.com>
 
@@ -1492,13 +1492,13 @@ Copyright (C) 2008-2011 INADA Naoki <songofacandy@gmail.com>
    See the License for the specific language governing permissions and
    limitations under the License.
 
-==> src/pip/_vendor/packaging/LICENSE (macOS and Linux) <==
+==> src/pip/_vendor/packaging/LICENSE (macOS, Linux and Windows) <==
 
 This software is made available under the terms of *either* of the licenses
 found in LICENSE.APACHE or LICENSE.BSD. Contributions to this software is made
 under the terms of *both* these licenses.
 
-==> src/pip/_vendor/packaging/LICENSE.APACHE (macOS and Linux) <==
+==> src/pip/_vendor/packaging/LICENSE.APACHE (macOS, Linux and Windows) <==
 
 
                                  Apache License
@@ -1678,7 +1678,7 @@ under the terms of *both* these licenses.
 
    END OF TERMS AND CONDITIONS
 
-==> src/pip/_vendor/packaging/LICENSE.BSD (macOS and Linux) <==
+==> src/pip/_vendor/packaging/LICENSE.BSD (macOS, Linux and Windows) <==
 
 Copyright (c) Donald Stufft and individual contributors.
 All rights reserved.
@@ -1704,7 +1704,7 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-==> src/pip/_vendor/pkg_resources/LICENSE (macOS and Linux) <==
+==> src/pip/_vendor/pkg_resources/LICENSE (macOS, Linux and Windows) <==
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to
@@ -1724,7 +1724,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 IN THE SOFTWARE.
 
-==> src/pip/_vendor/platformdirs/LICENSE (macOS and Linux) <==
+==> src/pip/_vendor/platformdirs/LICENSE (macOS, Linux and Windows) <==
 
 MIT License
 
@@ -1748,7 +1748,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-==> src/pip/_vendor/pygments/LICENSE (macOS and Linux) <==
+==> src/pip/_vendor/pygments/LICENSE (macOS, Linux and Windows) <==
 
 Copyright (c) 2006-2022 by the respective authors (see AUTHORS file).
 All rights reserved.
@@ -1776,7 +1776,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-==> src/pip/_vendor/pyproject_hooks/LICENSE (macOS and Linux) <==
+==> src/pip/_vendor/pyproject_hooks/LICENSE (macOS, Linux and Windows) <==
 
 The MIT License (MIT)
 
@@ -1800,7 +1800,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-==> src/pip/_vendor/requests/LICENSE (macOS and Linux) <==
+==> src/pip/_vendor/requests/LICENSE (macOS, Linux and Windows) <==
 
 
                                  Apache License
@@ -1978,7 +1978,7 @@ THE SOFTWARE.
       incurred by, or claims asserted against, such Contributor by reason
       of your accepting any such warranty or additional liability.
 
-==> src/pip/_vendor/resolvelib/LICENSE (macOS and Linux) <==
+==> src/pip/_vendor/resolvelib/LICENSE (macOS, Linux and Windows) <==
 
 Copyright (c) 2018, Tzu-ping Chung <uranusjr@gmail.com>
 
@@ -1994,7 +1994,7 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-==> src/pip/_vendor/rich/LICENSE (macOS and Linux) <==
+==> src/pip/_vendor/rich/LICENSE (macOS, Linux and Windows) <==
 
 Copyright (c) 2020 Will McGugan
 
@@ -2016,7 +2016,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-==> src/pip/_vendor/tomli/LICENSE (macOS and Linux) <==
+==> src/pip/_vendor/tomli/LICENSE (macOS, Linux and Windows) <==
 
 MIT License
 
@@ -2040,7 +2040,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-==> src/pip/_vendor/tomli_w/LICENSE (macOS and Linux) <==
+==> src/pip/_vendor/tomli_w/LICENSE (macOS, Linux and Windows) <==
 
 MIT License
 
@@ -2064,7 +2064,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-==> src/pip/_vendor/truststore/LICENSE (macOS and Linux) <==
+==> src/pip/_vendor/truststore/LICENSE (macOS, Linux and Windows) <==
 
 The MIT License (MIT)
 
@@ -2088,7 +2088,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-==> src/pip/_vendor/urllib3/LICENSE.txt (macOS and Linux) <==
+==> src/pip/_vendor/urllib3/LICENSE.txt (macOS, Linux and Windows) <==
 
 MIT License
 

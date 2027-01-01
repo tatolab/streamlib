@@ -6,6 +6,7 @@ use crate::NodeClassImportPath;
 
 mod bundle_tests;
 mod connection_tests;
+mod plain_words_tests;
 
 fn boolean() -> PinType {
     PinType::Boolean {}
@@ -98,8 +99,11 @@ fn a_conversion(node_type: NodeClassImportPath, from: PinType, to: PinType) -> P
         node_type,
         input_port_name: "in".to_owned(),
         input_pin_type: from,
+        input_meaning: None,
         output_port_name: "out".to_owned(),
         output_pin_type: to,
+        output_meaning: None,
+        names_its_pins: false,
         output_picked_for_the_input: None,
         saved_value_cast: None,
     }
@@ -110,11 +114,15 @@ fn the_conversions_named_by(refusal: &PinLinkRefusal) -> Vec<NodeClassImportPath
         PinLinkRefusal::PinTypesDoNotConnect {
             conversions_that_bridge,
             ..
+        }
+        | PinLinkRefusal::MeaningsNeedAConversion {
+            conversions_that_bridge,
+            ..
         } => conversions_that_bridge
             .iter()
             .map(|conversion| conversion.node_type.clone())
             .collect(),
-        other => panic!("a refusal by types, not {other:?}"),
+        other => panic!("a refusal by types or meanings, not {other:?}"),
     }
 }
 
@@ -631,7 +639,7 @@ fn a_link_one_built_in_conversion_bridges_goes_through_its_node() {
     assert!(
         refusal
             .to_string()
-            .contains("place a `tatolab.sdk:TextureToTensor` node between them"),
+            .contains("place a TextureToTensor node (`tatolab.sdk:TextureToTensor`) between them"),
         "{refusal}"
     );
 }
@@ -906,6 +914,8 @@ fn the_format_picked_for(input: &PinType) -> Option<PinConversionOutputPicked> {
 
 fn a_tensor_to_texture_conversion_picking_its_format() -> PinConversion {
     PinConversion {
+        output_meaning: None,
+        names_its_pins: false,
         output_picked_for_the_input: Some(PinConversionOutputPick {
             picked_for: the_format_picked_for,
             given_under: |_| None,

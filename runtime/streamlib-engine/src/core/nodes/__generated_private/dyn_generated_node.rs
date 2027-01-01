@@ -8,6 +8,8 @@ use super::generated_node::land_the_unlinked_input_values_in_the_input_mailboxes
 use super::generated_node_impl::{
     FunctionNodePromotionAwaitedBeforeTheReaderRestarts, OutOfProcessLinkWiringEnvelope,
 };
+use streamlib_runtime_client_contract::local_api_wire_contract::BackgroundWorkOfOneNode;
+
 use crate::core::NodeDescriptor;
 use crate::core::Result;
 use crate::core::context::{RuntimeContextFullAccess, RuntimeContextLimitedAccess};
@@ -69,6 +71,12 @@ pub trait DynGeneratedNode: Send + 'static {
 
     fn why_the_node_is_not_ready_as_its_helper_reports(&self) -> Option<String> {
         None
+    }
+
+    /// The work the node does in the background, as its helper process last reported; none for a
+    /// node in the runtime's own process, which reports through its context.
+    fn node_background_work_as_its_helper_reports(&self) -> BackgroundWorkOfOneNode {
+        BackgroundWorkOfOneNode::default()
     }
 
     /// What the node holds inside it, as its helper process last reported; `None` for a node

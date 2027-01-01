@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::path::Path;
+use streamlib_runtime_client_contract::once_no_program_holds_it::read_a_file_once_no_program_holds_it;
 
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -13,6 +14,12 @@ use crate::project_asset::{
     GRAPH_DOCUMENT_FILE_SUFFIX, ProjectRelativeAssetPath, project_files_ending_with,
 };
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
+
+#[cfg(feature = "history")]
+mod comps_under_uuids_of_their_own;
+
+#[cfg(feature = "history")]
+pub(crate) use comps_under_uuids_of_their_own::give_each_comp_a_uuid_of_its_own;
 
 /// The top-level key of a graph document that holds its comp asset's UUID.
 pub const COMP_DOCUMENT_ASSET_KEY: &str = "asset";
@@ -303,7 +310,7 @@ pub fn project_comp_documents(
     let mut comp_documents = Vec::new();
     for relative_path in project_files_ending_with(project_directory, GRAPH_DOCUMENT_FILE_SUFFIX)? {
         let path = ProjectRelativeAssetPath::parse(&relative_path)?;
-        let bytes = std::fs::read(path.on_disk_under(project_directory))
+        let bytes = read_a_file_once_no_program_holds_it(path.on_disk_under(project_directory))
             .map_err(|not_read| not_read.to_string());
         comp_documents.push(ProjectCompDocument { path, bytes });
     }

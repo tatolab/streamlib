@@ -18,6 +18,8 @@ def Xform "World"
         float opacity = 1
         bool castShadow = 1
         int sides = 6
+        float2 tiling = (2, 3)
+        float4 window = (0, 0, 1, 2)
         color3f[] primvars:displayColor = [(0.2, 0.2, 0.2), (0.4, 0.4, 0.4), (0.6, 0.6, 0.6)]
         string label = "lens"
     }
@@ -65,6 +67,22 @@ fn a_wired_number_drives_a_color_over_the_override_layer_and_letting_go_restores
         Some(DrivenValue::Triple([0.0, 1.0, 0.0])),
         "the prim keeps its own value, the override layer's"
     );
+}
+
+#[test]
+fn a_two_or_four_component_attribute_reads_back_what_drives_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage =
+        SceneStage::open(&a_lens(folder.path()), "", &folder.path().join("scratch")).unwrap();
+    let reads = |attribute: &str| stage.driven_value_of("/World/Lens", attribute).unwrap();
+
+    assert_eq!(reads("tiling"), Some(DrivenValue::Pair([2.0, 3.0])));
+    assert_eq!(
+        reads("window"),
+        Some(DrivenValue::Quadruple([0.0, 0.0, 1.0, 2.0]))
+    );
+    stage.drive("/World/Lens", "tiling", 0.5).unwrap();
+    assert_eq!(reads("tiling"), Some(DrivenValue::Pair([0.5; 2])));
 }
 
 #[test]
@@ -228,4 +246,56 @@ fn a_wire_into_a_prim_the_scene_lacks_is_refused_and_letting_it_go_is_no_failure
         "{refusal}"
     );
     stage.stop_driving("/World/Sofa", "tint").unwrap();
+}
+
+#[test]
+fn a_light_casts_the_shadow_its_attributes_say_authored_or_wired() {
+    let folder = tempfile::tempdir().unwrap();
+    let lit = folder.path().join("lit.usda");
+    std::fs::write(
+        &lit,
+        r#"#usda 1.0
+def SphereLight "Plain"
+{
+}
+
+def SphereLight "Unshadowed"
+{
+    bool inputs:shadow:enable = 0
+    float inputs:shadow:softness = 2.5
+}
+"#,
+    )
+    .unwrap();
+    let stage = SceneStage::open(&lit, "", &folder.path().join("scratch")).unwrap();
+    let shadow_of = |light: usize| {
+        let light = &stage.drawing().unwrap().lights[light];
+        (light.casts_shadow, light.shadow_softness)
+    };
+
+    assert_eq!(shadow_of(0), (true, 1.0), "a light that authors nothing");
+    assert_eq!(shadow_of(1), (false, 2.5));
+
+    stage.drive("/Plain", "inputs:shadow:enable", 0.0).unwrap();
+    stage
+        .drive("/Plain", "inputs:shadow:softness", -4.0)
+        .unwrap();
+    assert_eq!(
+        shadow_of(0),
+        (false, 0.0),
+        "wired off, and no edge is harder than hard"
+    );
+
+    stage
+        .drive("/Unshadowed", "inputs:shadow:enable", 1.0)
+        .unwrap();
+    assert_eq!(shadow_of(1), (true, 2.5));
+
+    stage
+        .stop_driving("/Plain", "inputs:shadow:enable")
+        .unwrap();
+    stage
+        .stop_driving("/Plain", "inputs:shadow:softness")
+        .unwrap();
+    assert_eq!(shadow_of(0), (true, 1.0), "let go of, as it was");
 }

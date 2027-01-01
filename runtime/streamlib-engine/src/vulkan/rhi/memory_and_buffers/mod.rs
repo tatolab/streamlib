@@ -13,5 +13,4 @@ pub(super) mod vulkan_imported_iosurface_storage_buffer;
 #[cfg(target_os = "macos")]
 pub(super) mod vulkan_metal_working_set_budget;
 pub(super) mod vulkan_pixel_buffer_pool;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) mod vulkan_upload_resources;

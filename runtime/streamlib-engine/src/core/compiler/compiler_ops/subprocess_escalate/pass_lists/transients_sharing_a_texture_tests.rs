@@ -36,6 +36,7 @@ fn a_transient(name: &str) -> EscalateRequestFrameProgramResource {
 /// the one at `source`.
 fn a_draw(target: u32, source: Option<u32>) -> EscalateRequestDrawPass {
     EscalateRequestDrawPass {
+        draws: Vec::new(),
         name: Some(format!("draw into {target}")),
         kernel_id: "a kernel no test resolves".to_string(),
         bindings: source
@@ -56,8 +57,10 @@ fn a_draw(target: u32, source: Option<u32>) -> EscalateRequestDrawPass {
             store: EscalateRequestTargetStoreOp::Store,
         }],
         depth_target: None,
+        shading_rates: None,
         vertex_buffers: Vec::new(),
         index_buffer: None,
+        index_ranges: None,
         draw: EscalateRequestDrawPassDraw {
             first_index: 0,
             first_instance: 0,
@@ -67,6 +70,8 @@ fn a_draw(target: u32, source: Option<u32>) -> EscalateRequestDrawPass {
             kind: EscalateRequestDrawPassDrawKind::Draw,
             vertex_count: 3,
             vertex_offset: 0,
+            first_range: 0,
+            range_count: 0,
         },
         render_area: fixed(64, 32),
         push_constants_hex: String::new(),

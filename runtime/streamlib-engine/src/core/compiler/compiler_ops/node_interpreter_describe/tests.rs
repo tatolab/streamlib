@@ -15,6 +15,7 @@ fn a_project_whose_shutdown_is_not_requested() -> LoadedProjectAHelperProcessBel
         project_tag: crate::core::runtime::LoadedProjectTag::next_in_this_process()
             .expect("a fresh project tag"),
         shutdown_escalation: crate::core::runtime::ShutdownEscalationOfOneProject::default(),
+        kernel_builds_left_running: Default::default(),
     }
 }
 
@@ -135,10 +136,12 @@ fn a_type_the_interpreter_describes_is_read_into_its_declaration() {
 
 /// A process a stub started in a session of its own, which the describe's
 /// group kill cannot reach; killed when the test ends, however it ends.
+#[cfg(unix)]
 struct ProcessThatLeftTheDescribesProcessGroup {
     process_id_file: PathBuf,
 }
 
+#[cfg(unix)]
 impl Drop for ProcessThatLeftTheDescribesProcessGroup {
     fn drop(&mut self) {
         let gives_up_at = Instant::now() + Duration::from_secs(5);
@@ -162,6 +165,7 @@ impl Drop for ProcessThatLeftTheDescribesProcessGroup {
 /// A module that daemonizes at import leaves a process outside the
 /// describe's group holding its standard output open, so the pipe never
 /// closes; the document the interpreter printed before exiting is still read.
+#[cfg(unix)]
 #[test]
 #[serial]
 fn a_document_printed_before_exiting_is_read_while_an_escaped_descendant_holds_standard_output() {
@@ -392,6 +396,13 @@ fn a_describe_past_its_bound_is_killed_with_its_group_and_refuses_every_type_nam
         "the bound was not kept"
     );
     assert!(refusal.contains("within 0.3s"), "{refusal}");
+    #[cfg(unix)]
+    assert_the_describes_worker_is_gone(&stub);
+}
+
+/// The process id in `worker-pid`, as the shell knows it, is no longer a process.
+#[cfg(unix)]
+fn assert_the_describes_worker_is_gone(stub: &StubNodeInterpreter) {
     let worker_pid: libc::pid_t =
         std::fs::read_to_string(stub.project_directory.path().join("worker-pid"))
             .expect("the stub recorded its worker")
@@ -488,11 +499,16 @@ fn a_describe_its_host_interrupts_is_killed_and_refuses_every_type_saying_so() {
 
 #[test]
 fn a_project_directory_holding_the_path_list_separator_refuses_every_type_naming_it() {
+    let project_directory = if cfg!(windows) {
+        "/home/someone/my;app"
+    } else {
+        "/home/someone/my:app"
+    };
     let refusal = describe_node_types_in_a_node_interpreter_within(
         &[import_path(GOOD_TYPE), import_path("my_app.nodes:Sharpen")],
         &ProjectEnvironment {
-            project_directory: PathBuf::from("/home/someone/my:app"),
-            interpreter: PathBuf::from("/home/someone/my:app/.venv/bin/python"),
+            project_directory: PathBuf::from(project_directory),
+            interpreter: Path::new(project_directory).join(".venv/bin/python"),
         },
         Path::new("/opt/tatolab/lib/tatolab/lend"),
         NODE_INTERPRETER_DESCRIBE_BOUND,
@@ -509,7 +525,10 @@ fn a_project_directory_holding_the_path_list_separator_refuses_every_type_naming
                 node_types,
                 [import_path(GOOD_TYPE), import_path("my_app.nodes:Sharpen")]
             );
-            assert!(refusal.contains("`/home/someone/my:app`"), "{refusal}");
+            assert!(
+                refusal.contains(&format!("`{project_directory}`")),
+                "{refusal}"
+            );
         }
         Err(other) => panic!("expected NodeTypesNotDescribed, got {other:?}"),
         Ok(_) => panic!("a project directory holding `:` was described from"),
@@ -533,15 +552,18 @@ fn the_describe_command_carries_the_project_environment_and_no_nodes_variables()
         command.get_program(),
         OsStr::new("/home/someone/my_app/.venv/bin/python")
     );
-    let arguments: Vec<_> = command.get_args().collect();
+    let arguments: Vec<_> = command.get_args().map(Path::new).collect();
     assert_eq!(
         arguments,
         [
+            "-X",
+            "utf8",
             "/opt/tatolab/lib/tatolab/lend/tatolab/runtime/_node_interpreter_bootstrap.py",
             "--describe",
             GOOD_TYPE,
             "my_app.nodes:Sharpen",
         ]
+        .map(Path::new)
     );
     assert_eq!(
         command.get_current_dir(),
@@ -556,9 +578,11 @@ fn the_describe_command_carries_the_project_environment_and_no_nodes_variables()
     };
     assert_eq!(
         value_of("PYTHONPATH"),
-        Some(Some(OsStr::new(
-            "/opt/tatolab/lib/tatolab/lend:/home/someone/my_app"
-        )))
+        Some(Some(
+            std::env::join_paths(["/opt/tatolab/lib/tatolab/lend", "/home/someone/my_app"])
+                .expect("the test directories hold no path-list separator")
+                .as_os_str()
+        ))
     );
     assert_eq!(
         value_of(super::super::subprocess_bridge::ENGINE_BUILD_ID_ENVIRONMENT_VARIABLE),
@@ -595,14 +619,17 @@ fn a_started_describe_receives_its_arguments_working_directory_and_python_path()
     assert_eq!(
         std::fs::read_to_string(project_directory.join("arguments")).unwrap(),
         format!(
-            "/opt/tatolab/lib/tatolab/lend/tatolab/runtime/_node_interpreter_bootstrap.py\n\
-                 --describe\n{GOOD_TYPE}\n"
+            "-X\nutf8\n{}\n--describe\n{GOOD_TYPE}\n",
+            Path::new("/opt/tatolab/lib/tatolab/lend")
+                .join("tatolab/runtime/_node_interpreter_bootstrap.py")
+                .display()
         )
     );
     assert_eq!(
         std::fs::read_to_string(project_directory.join("python-path")).unwrap(),
         format!(
-            "/opt/tatolab/lib/tatolab/lend:{}",
+            "/opt/tatolab/lib/tatolab/lend{}{}",
+            if cfg!(windows) { ";" } else { ":" },
             project_directory.display()
         )
     );

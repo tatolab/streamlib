@@ -3,7 +3,6 @@
 
 mod asset_media_facts_reads;
 mod axum_router_served_until_stopped;
-mod comp_graph_drops_raises_and_link_states;
 mod comp_graph_transaction_executor;
 mod control_json_rpc_adapter;
 mod control_operation_dispatcher;
@@ -13,6 +12,8 @@ mod control_operations_on_new_projects;
 mod control_operations_on_node_type_groups;
 mod control_operations_on_node_types;
 mod control_operations_on_one_project;
+mod control_operations_on_pending_changes;
+mod control_operations_on_performance_recordings;
 mod control_operations_on_project_archives;
 mod control_operations_on_project_assets;
 mod control_operations_on_project_code;
@@ -37,6 +38,8 @@ mod mcp_agent_tools;
 mod mcp_project_action_resources;
 mod mcp_project_change_feed;
 mod mcp_resources;
+#[cfg(any(windows, test))]
+mod mcp_stdio_stream_ended_by_a_byte;
 mod mcp_stdio_upgrade;
 mod module_archive_releases_up_to_this_runtime;
 mod module_archives_fetched_over_https;

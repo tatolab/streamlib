@@ -5,7 +5,6 @@
 
 use std::sync::Arc;
 
-use vma::Alloc as _;
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 use vulkanalia::vk::KhrRayTracingPipelineExtensionDeviceCommands as _;
@@ -17,7 +16,7 @@ use crate::core::rhi::{
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
-use crate::vulkan::rhi::HostVulkanDevice;
+use crate::vulkan::rhi::{HostVulkanDevice, WorkKnownWhileRecording};
 
 use super::{Sbt, allocate_command_buffer, create_command_pool};
 
@@ -376,8 +375,16 @@ fn upload_bytes_to_buffer(
         .command_buffer_infos(&cmd_infos)
         .build();
 
-    let submit_result =
-        unsafe { HostVulkanDevice::submit_to_queue(vulkan_device, queue, &[submit], fence) };
+    let submit_result = unsafe {
+        HostVulkanDevice::submit_known_work_to_queue_as(
+            vulkan_device,
+            "shader table upload",
+            WorkKnownWhileRecording::upload_of(size),
+            queue,
+            &[submit],
+            fence,
+        )
+    };
     let wait_result: Result<()> = if submit_result.is_ok() {
         unsafe { device.wait_for_every_fence_timed(&[fence], u64::MAX) }
             .map(|_| ())

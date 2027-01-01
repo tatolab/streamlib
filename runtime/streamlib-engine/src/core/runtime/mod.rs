@@ -53,6 +53,7 @@ mod runtime;
 pub use crate::core::compiler::compiler_ops::project_ocio_listed_in_the_projects_interpreter::{
     PROJECT_COLOR_CONFIG_LISTING_ENTRY_MODULE, list_a_projects_color_config,
 };
+pub use crate::core::live_performance::LivePerformanceLastSent;
 pub use crate::core::compiler::compiler_ops::project_node_types_listed_from_source::{
     ImportedProjectPythonSources, PROJECT_NODE_TYPE_LISTING_ENTRY_MODULE,
     list_a_projects_node_types_and_graph_generators_from_source,
@@ -108,16 +109,16 @@ pub use node_interpreters::helper_process_group_registry::{
     deregister_a_helper_process_group, register_a_helper_process_group,
 };
 pub(crate) use node_interpreters::helper_process_group_registry::{
+    a_helper_process_group_is_registered,
     kill_every_registered_helper_process_group,
     kill_every_registered_helper_process_group_of_one_project,
 };
 pub use node_interpreters::open_descriptor_soft_limit::{
     OpenDescriptorSoftLimitRaise, raise_the_open_descriptor_soft_limit_to_its_ceiling,
 };
-pub(crate) use node_interpreters::open_descriptor_soft_limit::{
-    start_the_interpreter_at_the_open_descriptor_soft_limit_the_runtime_started_with,
-    the_open_descriptor_limit,
-};
+pub(crate) use node_interpreters::open_descriptor_soft_limit::start_the_interpreter_at_the_open_descriptor_soft_limit_the_runtime_started_with;
+#[cfg(unix)]
+pub(crate) use node_interpreters::open_descriptor_soft_limit::the_open_descriptor_limit;
 pub use operations::{
     ANodeNotBuilt, ANodeTypesPort, BoxFuture, GraphEditBatch, GraphEditBatchRefused,
     HowFarARefusedBatchWasTakenBack, NodeInTheGraph, PortOfANodeOfAType, RuntimeOperations,
@@ -138,12 +139,15 @@ pub use projects_loaded_in_this_runtime::function_node_states_carried_across_loa
     FunctionNodeStatesCarriedForOneProject, TheStoreOfEachNodeOfAProject,
 };
 pub use projects_loaded_in_this_runtime::loaded_project::{
-    HowALoadedProjectEnded, LoadedProjectInThisRuntime, LoadedProjectTag,
+    FinishedPicturesLastSent, HowALoadedProjectEnded, LoadedProjectInThisRuntime, LoadedProjectTag,
 };
 pub use projects_loaded_in_this_runtime::machine_state_directory::{
     PendingProjectActionKind, PendingProjectActionOnTheRecord, PROJECT_RECORD_SCHEMA_VERSION,
     ProjectFailureKind, ProjectRecord, ProjectRecordAsRead, ProjectRecordOfAnEarlierRuntime,
     ProjectRecordReadFailure, ProjectRecordsInTheStateDirectory,
+};
+pub use crate::core::performance_recording::{
+    BlockOfARecording, BlockOfARecordingAskedFor, ChangeOfTheSavedRecordings, GraphicsWorkToCount, PicturesOfARecording, SavedPerformanceRecordings, StretchAskedFor, StretchOfARecording, WhichBlockFound,
 };
 pub use projects_loaded_in_this_runtime::operations_on_the_projects_loaded_in_this_runtime::OperationsOnTheProjectsLoadedInThisRuntime;
 pub use projects_loaded_in_this_runtime::output_port_viewer::{

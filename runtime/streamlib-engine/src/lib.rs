@@ -5,6 +5,14 @@
     clippy::too_many_arguments,
     reason = "some engine APIs take many independent parameters, such as a video encoding config"
 )]
+#![cfg_attr(
+    windows,
+    allow(
+        dead_code,
+        unused_imports,
+        reason = "what DMA-BUF frames and the engine's own camera streams use, which have no Windows arm"
+    )
+)]
 #![allow(
     clippy::type_complexity,
     reason = "the engine's nested generic types read clearly where they are used"
@@ -99,6 +107,7 @@ pub use core::{
     TexturePool,
     TexturePoolDescriptor,
     TextureUsages,
+    TimedBlock,
     // Port marker traits and helpers for compile-time safe connections
     input,
     media_clock::MediaClock,
@@ -107,28 +116,27 @@ pub use core::{
 
 // The one RHI, on every supported platform. MoltenVK is the macOS driver;
 // there is no second backend and no per-platform RHI.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) mod vulkan;
 
 // Linux platform services
 #[cfg(target_os = "linux")]
 pub(crate) mod linux;
 
+// Windows platform services
+#[cfg(target_os = "windows")]
+pub(crate) mod windows;
+
+/// The surface-share service of Linux and Windows. Public for adapter integration tests and
+/// tooling that drives it in isolation; production callers go through [`Runner`].
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub mod linux_and_windows_surface_share;
+
 // Platform services (Apple)
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub(crate) mod apple;
 
-/// Per-runtime surface-share service primitives. Exposed for adapter
-/// integration tests and 3rd-party tooling that needs to drive the
-/// service in isolation; production callers go through [`Runner`].
-#[cfg(target_os = "linux")]
-pub mod linux_surface_share {
-    pub use crate::linux::surface_share::UnixSocketSurfaceService;
-    pub use crate::linux::surface_share::state::SurfaceShareState;
-}
-
 /// Per-runtime surface-share service primitives over raw Mach, the macOS
-/// peer of `linux_surface_share`. Exposed for the service's multi-process
+/// peer of `linux_and_windows_surface_share`. Exposed for the service's multi-process
 /// tests and tooling that drives it in isolation; production callers go
 /// through [`Runner`].
 #[cfg(target_os = "macos")]
@@ -203,6 +211,15 @@ pub mod apple_coremediaio_camera {
     };
 }
 
+/// The virtual camera's Windows door: the shared memory Tato Studio Camera's DLL reads in the
+/// program that opened the camera, fed YUY2 frames.
+#[cfg(target_os = "windows")]
+pub mod windows_directshow_camera {
+    pub use crate::windows::directshow_virtual_camera::{
+        DirectShowCameraRefusal, DirectShowCameraSender,
+    };
+}
+
 /// Waiting on the main thread while its run loop runs, for a process whose
 /// main thread otherwise only polls or sleeps and must still see a camera that
 /// appears later.
@@ -213,13 +230,10 @@ pub mod apple_main_run_loop {
     };
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod host_rhi;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use host_rhi::{HostGpuDeviceExt, HostPixelBufferRefExt, HostTextureExt};
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use host_rhi::HostSurfaceStoreExt;
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -309,12 +323,11 @@ pub mod sdk {
 
     /// Engine-bridge surface mirror — same shape the SDK exposes via
     /// [`streamlib::sdk::engine`](../../streamlib-sdk/src/lib.rs).
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub mod engine {
         pub use crate::HostSurfaceStoreExt;
         pub use crate::host_rhi;
-        #[cfg(target_os = "linux")]
-        pub use crate::linux_surface_share;
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        pub use crate::linux_and_windows_surface_share;
         pub use crate::{HostGpuDeviceExt, HostPixelBufferRefExt, HostTextureExt};
     }
 }

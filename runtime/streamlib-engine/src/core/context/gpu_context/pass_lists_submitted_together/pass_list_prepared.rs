@@ -7,6 +7,8 @@
 
 use super::*;
 
+use crate::core::performance_recording::SubmissionForARun;
+
 use super::super::batch_descriptor_sets::writes_reserved_besides_on_one_of;
 use super::super::pass_list_planned::PassListRefusedAsItsImagesStood;
 use super::super::pass_list_submission::{PassListSubmitted, completion_timelines_touched_by};
@@ -26,6 +28,8 @@ pub(crate) struct PassListPrepared {
     /// The compiles the list's program keeps; `None` for a list run once.
     pub(super) compiles_kept: Option<RenderGraphCompilesKept>,
     pub(super) started: Instant,
+    /// The submission the list is to be, for the run of a node.
+    pub(super) submitted_for: Option<SubmissionForARun>,
     pub(super) prepared: HowAPassListWasPrepared,
     /// The values its submission signals, together with the rest or on its
     /// own; one it never makes gives them up.
@@ -309,12 +313,13 @@ impl PassListPrepared {
         reserved_by_the_compile: &[SurfaceCompletionSignaled],
     ) -> PassListSubmittedWithOthers {
         let passes = std::mem::take(&mut self.passes);
+        let submitted_for = self.submitted_for.take();
         let prepared = std::mem::replace(&mut self.prepared, HowAPassListWasPrepared::OfNothing);
         let in_flight = match prepared {
             HowAPassListWasPrepared::OfNothing => {
                 Ok(self
                     .prepared_on
-                    .pass_list_in_flight(&passes, self.started, None))
+                    .pass_list_in_flight(&passes, self.started, None, None))
             }
             HowAPassListWasPrepared::Refused(refusal) => Err(refusal),
             HowAPassListWasPrepared::RefusedAsItsImagesStood(to_plan_again) => {
@@ -332,6 +337,7 @@ impl PassListPrepared {
                     Some(writes) => Ok(self.prepared_on.pass_list_in_flight(
                         &passes,
                         self.started,
+                        submitted_for,
                         Some((
                             through.recorder,
                             PassListSubmitted {
@@ -355,6 +361,7 @@ impl PassListPrepared {
                 .submit_the_lowered_passes_past_what_is_reserved(
                     &passes,
                     self.compiles_kept.as_ref(),
+                    submitted_for,
                     ReservedAheadOfALoneSubmission {
                         by_its_compile: reserved_by_the_compile,
                         by_itself: Some(&self.values_reserved),

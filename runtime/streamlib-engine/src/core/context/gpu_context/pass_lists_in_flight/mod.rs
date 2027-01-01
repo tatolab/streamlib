@@ -11,8 +11,9 @@
 //! target resized, none is freed while the GPU still reads it.
 
 mod gpu_times_of_a_pass_list;
+mod passes_of_the_run_it_is_for;
 
-pub(crate) use gpu_times_of_a_pass_list::PassListGpuTimes;
+pub(crate) use gpu_times_of_a_pass_list::{GpuTimeOfAPass, PassListGpuTimes};
 
 use super::*;
 
@@ -30,8 +31,14 @@ use crate::core::context::held_until_queue_submissions_complete::{
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
     SurfaceCompletionSignaled, SurfaceCompletionTimeline, a_value_signaled_is_reached,
 };
+use crate::core::performance_recording::{
+    RunGraphicsWorkIsFor, SubmissionForARun, WhetherTheCardTimesASubmission,
+};
 use crate::core::rhi::GpuQueueSubmissionsSnapshot;
-use crate::vulkan::rhi::{RhiCommandRecorder, timing_this_threads_host_waits_on_gpu_work};
+use crate::vulkan::rhi::{
+    RhiCommandRecorder, the_one_run_this_thread_submits_for,
+    timing_this_threads_host_waits_on_gpu_work,
+};
 
 /// What one pass list holds, and the submission it waits on.
 pub(super) struct PassListHold {
@@ -139,13 +146,7 @@ impl SurfacesAPassListWrites {
                                     .iter()
                                     .map(|target| &target.registration),
                             )
-                            .chain(
-                                raster
-                                    .bound_textures
-                                    .iter()
-                                    .filter(|bound| bound.written)
-                                    .map(|bound| &bound.registration),
-                            ),
+                            .chain(&raster.storage_images_written),
                     );
                     for bound in &raster.bound_storage_buffers {
                         writes.note_a_bound_storage_buffer(
@@ -169,15 +170,17 @@ impl SurfacesAPassListWrites {
                                 written_textures.push(registration);
                             }
                             SurfaceBoundKernelBindingResource::StorageImage(_)
-                            | SurfaceBoundKernelBindingResource::SampledTexture(_) => {}
+                            | SurfaceBoundKernelBindingResource::SampledTexture(_)
+                            | SurfaceBoundKernelBindingResource::AccelerationStructure(_) => {}
                             // A written storage buffer carrying no completion
                             // timeline is read by the CPU or a tensor's
-                            // `__dlpack__` as soon as the batch returns.
+                            // `__dlpack__` as soon as the batch returns; a
+                            // geometry buffer only by what the queue runs later.
                             SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => writes
                                 .note_a_bound_storage_buffer(
                                     buffer,
                                     bound.written,
-                                    bound.written,
+                                    bound.written && !buffer.is_bound_as_geometry(),
                                     &mut timelines_of_the_storage_buffers_bound,
                                 ),
                         }
@@ -185,6 +188,8 @@ impl SurfacesAPassListWrites {
                 }
                 LoweredPass::MipChainFill(fill) => written_textures.push(&fill.registration),
                 LoweredPass::Clear(clear) => written_textures.push(&clear.registration),
+                // Read by nothing outside the engine's own queue.
+                LoweredPass::MeshesBuiltAgain(_) => {}
                 // A copy's destination that is no texture is a pixel buffer:
                 // a copy refuses a storage buffer on either side when it is
                 // resolved. A source pixel buffer is only read.
@@ -238,7 +243,7 @@ impl SurfacesAPassListWrites {
     /// for the read; any other is ordered against its rewrite only by the
     /// submission's wait, as nothing tracks the copy's read of it. Called under
     /// the lock every batch submits under.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(super) fn note_a_storage_buffer_a_copy_reads(
         &mut self,
         buffer: &crate::core::rhi::Buffer,
@@ -253,7 +258,7 @@ impl SurfacesAPassListWrites {
     /// Note a pixel buffer a copy reads or writes: its write through a
     /// helper's own mapping, and its readers, are ordered against the copy
     /// only by the submission's wait.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(super) fn note_a_pixel_buffer_a_copy_touches(&mut self) {
         self.touches_a_surface_ordered_against_others_only_by_its_wait = true;
     }
@@ -390,6 +395,10 @@ pub(crate) struct PassListInFlight {
     /// The name of each pass the list recorded timed on its own, in its
     /// order.
     names_of_the_timed_passes: Vec<String>,
+    /// What each of those draws, as its declaration states it.
+    what_the_timed_passes_draw: Vec<Option<Arc<str>>>,
+    /// The run the list was submitted for, by a node.
+    submitted_for: Option<Box<SubmissionForARun>>,
     holds: Arc<PassListHolds>,
 }
 
@@ -556,30 +565,40 @@ impl GpuContext {
         self.submit_the_lowered_passes_past_what_is_reserved(
             passes,
             compiles_kept,
+            the_one_run_this_thread_submits_for().map(RunGraphicsWorkIsFor::about_to_submit),
             ReservedAheadOfALoneSubmission::default(),
         )
     }
 
     /// [`Self::submit_the_lowered_passes`] of a list left out of its
-    /// compile's submission, whose compile and itself reserved `reserved`.
+    /// compile's submission, made for the run `submitted_for`, whose compile
+    /// and itself reserved `reserved`.
     pub(super) fn submit_the_lowered_passes_past_what_is_reserved(
         &self,
         passes: &[LoweredPassNamed],
         compiles_kept: Option<&RenderGraphCompilesKept>,
+        submitted_for: Option<SubmissionForARun>,
         reserved: ReservedAheadOfALoneSubmission<'_>,
     ) -> Result<PassListInFlight> {
         self.let_go_of_pass_list_holds_whose_submission_completed();
         let started = Instant::now();
         if passes.is_empty() {
-            return Ok(self.pass_list_in_flight(passes, started, None));
+            return Ok(self.pass_list_in_flight(passes, started, None, None));
         }
         Self::refuse_a_kernel_run_past_its_ring(passes)?;
 
-        let mut recorder = self.an_idle_recorder_for_a_pass_list_submitted_alone(passes)?;
+        let counts_their_work = submitted_for
+            .as_ref()
+            .is_some_and(SubmissionForARun::counts_the_work_of_passes);
+        let mut recorder =
+            self.an_idle_recorder_for_a_pass_list_submitted_alone(passes, counts_their_work)?;
         match self.record_and_submit_the_passes(&mut recorder, passes, compiles_kept, reserved) {
-            Ok(submitted) => {
-                Ok(self.pass_list_in_flight(passes, started, Some((recorder, submitted))))
-            }
+            Ok(submitted) => Ok(self.pass_list_in_flight(
+                passes,
+                started,
+                submitted_for,
+                Some((recorder, submitted)),
+            )),
             // Nothing was submitted, so the recorder is free for the next batch.
             Err(refusal) => {
                 self.hand_a_pass_list_recorder_that_submitted_nothing_back(recorder);
@@ -588,15 +607,31 @@ impl GpuContext {
         }
     }
 
-    /// The list of `passes`, started at `started`, in flight: submitted
+    /// The list of `passes`, started at `started` for the run `submitted_for`, in flight: submitted
     /// through `submitted_through`'s recorder, as it says, or a list of
     /// nothing where it is `None`.
     pub(super) fn pass_list_in_flight(
         &self,
         passes: &[LoweredPassNamed],
         started: Instant,
+        submitted_for: Option<SubmissionForARun>,
         submitted_through: Option<(RhiCommandRecorder, PassListSubmitted)>,
     ) -> PassListInFlight {
+        let the_card_times_it = match &submitted_through {
+            Some((recorder, submitted))
+                if !submitted.timed_passes_in_the_order_marked.is_empty() =>
+            {
+                if recorder
+                    .host_inner()
+                    .tells_when_its_submissions_ran_on_the_machines_clock()
+                {
+                    WhetherTheCardTimesASubmission::ItDoes
+                } else {
+                    WhetherTheCardTimesASubmission::ItCannot
+                }
+            }
+            _ => WhetherTheCardTimesASubmission::ThereIsNothingToTime,
+        };
         PassListInFlight {
             submitted_through: submitted_through.map(|(mut recorder, submitted)| {
                 let submission = GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(
@@ -614,6 +649,12 @@ impl GpuContext {
                 .filter(|named| named.pass.is_timed_on_its_own())
                 .map(|named| named.name.clone())
                 .collect(),
+            what_the_timed_passes_draw: passes
+                .iter()
+                .filter(|named| named.pass.is_timed_on_its_own())
+                .map(|named| named.draws.clone())
+                .collect(),
+            submitted_for: submitted_for.map(|run| Box::new(run.submitted(the_card_times_it))),
             holds: Arc::clone(&self.pass_list_holds),
         }
     }
@@ -666,11 +707,7 @@ impl GpuContext {
         // GPU clocks down, so a short batch's execution stretches with the
         // clock and not with what it draws; a wait close to its execution is
         // that, not a stall.
-        let gpu_times = PassListGpuTimes::read_off_the_recorder(
-            &mut recorder,
-            &in_flight.names_of_the_timed_passes,
-            &submitted.timed_passes_in_the_order_marked,
-        );
+        let gpu_times = in_flight.gpu_times_read_off(&mut recorder, &submitted);
         let times = PassListTimes {
             cpu_time_until_the_submit: submitted.submitting.duration_since(in_flight.started),
             gpu_wait: submitted.submitting.elapsed(),
@@ -784,11 +821,7 @@ impl GpuContext {
                 return Err(refusal);
             }
         };
-        let gpu_times = PassListGpuTimes::read_off_the_recorder(
-            &mut recorder,
-            &in_flight.names_of_the_timed_passes,
-            &submitted.timed_passes_in_the_order_marked,
-        );
+        let gpu_times = in_flight.gpu_times_read_off(&mut recorder, &submitted);
         self.hand_a_pass_list_recorder_whose_submission_completed_back(recorder);
         self.let_go_of_pass_list_holds_whose_submission_completed();
         Ok(PassListCompletionRead::Completed(gpu_times))
@@ -818,7 +851,7 @@ impl GpuContext {
     /// Run `run_once_submitted` on the submitting thread once the next batch
     /// of graphics draws is submitted, before it records its completion
     /// values and the layouts it leaves.
-    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+    #[cfg(test)]
     pub(crate) fn run_once_the_next_pass_list_is_submitted(
         &self,
         run_once_submitted: impl FnOnce() + Send + 'static,
@@ -829,7 +862,7 @@ impl GpuContext {
     /// Hold `held_until_it_completes`, what a submission reads or writes,
     /// until `submission` has completed, among the holds of batches of passes,
     /// so it is let go of as theirs are.
-    pub(super) fn hold_until_the_submission_completes(
+    pub(crate) fn hold_until_the_submission_completes(
         &self,
         submission: GpuQueueSubmissionsSnapshot,
         held_until_it_completes: Box<dyn Send>,
@@ -880,13 +913,25 @@ impl GpuContext {
             return;
         }
         let mut still_running = Vec::with_capacity(read_now.len());
-        for whose_reader_went_away in read_now {
+        for mut whose_reader_went_away in read_now {
             let Some(submitted_through) = &whose_reader_went_away.in_flight.submitted_through
             else {
                 continue;
             };
             match self.whether_a_pass_list_completed(submitted_through) {
-                Ok(true) => {}
+                Ok(true) => {
+                    if let Some(submitted_for) =
+                        whose_reader_went_away.in_flight.submitted_for.take()
+                    {
+                        passes_of_the_run_it_is_for::record_the_passes_of_a_list(
+                            *submitted_for,
+                            &whose_reader_went_away.in_flight.names_of_the_timed_passes,
+                            &whose_reader_went_away.in_flight.what_the_timed_passes_draw,
+                            &submitted_through.recorder,
+                            &submitted_through.submitted,
+                        );
+                    }
+                }
                 Ok(false) => still_running.push(whose_reader_went_away),
                 Err(failed_on_the_gpu) => {
                     (whose_reader_went_away.tell_its_node_it_failed)(format!(

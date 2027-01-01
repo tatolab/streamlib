@@ -12,23 +12,21 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use streamlib_scope::CallTooSlowForAFrame;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::HelperCheckedOutSurface;
 use crate::python_helper_process_pixel_exchange::{
     HelperProcessGpuExchangeClient, NodeOutputPoolRequest,
 };
 use crate::python_node_context::PythonGraphicsKernelRequest;
 use crate::python_node_context::format_vocabulary::parse_pixel_format_name;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_node_context::frame_program::PythonFrameProgram;
 use crate::python_node_context::gpu_surface_check_out_lease::PythonGpuSurfaceCheckOutLease;
 use crate::python_node_context::gpu_surface_handle::PythonGpuSurfaceHandle;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_node_context::kernel_wire_encoding::{
     declared_compute_bindings_to_wire, encode_lowercase_hex, kernel_samplers_to_wire,
 };
-use crate::python_node_context::kernels::PythonComputeKernel;
+use crate::python_node_context::kernels::{PythonAccelerationStructureHandle, PythonComputeKernel};
 use crate::python_node_context::pass_list::PythonPassList;
+use crate::python_node_context::scene_of_triangle_meshes::build_scene_of_triangle_meshes_through_the_helper_process_exchange;
 use crate::python_node_context::{
     PythonGeometryBuffer, create_geometry_buffer_through_the_helper_process_exchange,
     escalate_scope_cannot_cross_the_process_boundary_error,
@@ -44,15 +42,7 @@ use super::{
 
 /// The claim a read took on the pooled GPU frame it carried, which holds the
 /// frame's slot against a rehand for as long as the read's payload is held.
-#[cfg_attr(
-    not(any(target_os = "linux", target_os = "macos")),
-    allow(
-        dead_code,
-        reason = "only Linux and macOS read pooled frames through a claim table"
-    )
-)]
 pub(crate) struct PooledGpuFrameClaimHeldByARead(
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[expect(
         dead_code,
         reason = "the claim is released by its own Drop; nothing reads it, and that is the point"
@@ -65,10 +55,6 @@ pub(crate) struct PythonGpuContextLimitedAccess {
     helper_process_exchange_client: Option<Arc<HelperProcessGpuExchangeClient>>,
     /// Each graphics kernel asked for in a frame, by its registration, so asking again hands
     /// back the same request rather than building it again.
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(dead_code, reason = "only the Linux and macOS builds request kernels")
-    )]
     graphics_kernel_requests: Mutex<HashMap<String, PythonGraphicsKernelRequest>>,
 }
 
@@ -90,7 +76,6 @@ impl PythonGpuContextLimitedAccess {
         pooled_frame: streamlib::sdk::context::GpuPoolSlotFrameDescriptorBody,
         beat_tick: Option<i64>,
     ) -> PyResult<Option<PooledGpuFrameClaimHeldByARead>> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             return python
                 .detach(|| {
@@ -112,7 +97,6 @@ impl PythonGpuContextLimitedAccess {
         &self,
         pooled_frame: &streamlib::sdk::context::GpuPoolSlotFrameDescriptorBody,
     ) -> Option<String> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             return exchange_client.published_frame_id_of_the_pooled_gpu_frame(pooled_frame);
         }
@@ -126,7 +110,6 @@ impl PythonGpuContextLimitedAccess {
         &self,
         published_frame_id: &str,
     ) -> Option<streamlib::sdk::context::GpuPoolSlotFrameDescriptorBody> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             return exchange_client.descriptor_of_the_pooled_gpu_frame_named(published_frame_id);
         }
@@ -151,7 +134,6 @@ impl PythonGpuContextLimitedAccess {
         format: &str,
     ) -> PyResult<PythonGpuSurfaceHandle> {
         let pixel_format = parse_pixel_format_name(format)?;
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             let checked_out = exchange_client.acquire_pixel_buffer(
                 python,
@@ -191,7 +173,7 @@ impl PythonGpuContextLimitedAccess {
     /// counted apart from its other one-offs, and the 33rd is refused by name.
     ///
     /// `stays_in_the_node` marks a texture this node never publishes. The CPU
-    /// doors reach its pixels as any texture's. On Linux the engine allocates
+    /// doors reach its pixels as any texture's. On Linux and Windows the engine allocates
     /// it without sharing it, and no node in another process can open it; on
     /// macOS it stays over its IOSurface like any other texture.
     #[allow(
@@ -313,9 +295,13 @@ impl PythonGpuContextLimitedAccess {
     /// `byte_size` bytes, or of `data`'s length, with `data` written at its
     /// start and every other byte zero.
     ///
-    /// `usage` is some of `"vertex"` and `"index"`: a draw binds the buffer in
-    /// those roles and is refused in any other. Allowed while a frame runs; it
-    /// lives as long as the returned object does, and `write` fills it again.
+    /// `usage` is some of `"vertex"` and `"index"`, the roles a draw binds the
+    /// buffer in, `"acceleration_structure_input"`, which
+    /// `build_scene_of_triangle_meshes` reads, and `"storage"`, a storage
+    /// buffer binding a kernel reads or writes, named beside another and never
+    /// beside `"index"`; any other use is refused.
+    /// Allowed while a frame runs; it lives as long as the returned object
+    /// does, and `write` fills it again.
     #[pyo3(signature = (data, usage, byte_size = None))]
     fn create_geometry_buffer(
         &self,
@@ -330,6 +316,49 @@ impl PythonGpuContextLimitedAccess {
             data,
             &usage,
             byte_size,
+        )
+    }
+
+    /// Build the top-level acceleration structure a trace, or a dispatch
+    /// tracing rays inline, binds, over the meshes of a geometry buffer.
+    ///
+    /// `vertices` was created with `"acceleration_structure_input"` among its
+    /// usages, and holds corners of `stride` bytes, three to a triangle, each
+    /// with its position, three `float32`s, `position_offset` bytes in. Each
+    /// of `meshes` is a `(first corner, corner count)` of them. `placed` is a
+    /// record of 56 bytes for each mesh placed: its row-major 3×4 transform as
+    /// twelve `float32`s, then its place in `meshes` and its 8-bit mask, each a
+    /// `uint32`. Allowed while a frame runs, and waits for none: what runs
+    /// after it traces the scene built. The scene keeps nothing of `vertices`,
+    /// and its handle's `place` moves its meshes. Those whose places
+    /// `built_again` holds may be built again by a pass list's
+    /// `build_meshes_again` as their corners move.
+    #[pyo3(signature = (vertices, stride, meshes, placed, *, position_offset = 0, label = "", built_again = Vec::new()))]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the Python signature, one argument each"
+    )]
+    fn build_scene_of_triangle_meshes(
+        &self,
+        python: Python<'_>,
+        vertices: &PythonGeometryBuffer,
+        stride: u32,
+        meshes: Vec<(u32, u32)>,
+        placed: &[u8],
+        position_offset: u32,
+        label: &str,
+        built_again: Vec<u32>,
+    ) -> PyResult<PythonAccelerationStructureHandle> {
+        build_scene_of_triangle_meshes_through_the_helper_process_exchange(
+            self.helper_process_exchange_client.as_ref(),
+            python,
+            vertices,
+            stride,
+            &meshes,
+            placed,
+            position_offset,
+            label,
+            &built_again,
         )
     }
 
@@ -365,7 +394,6 @@ impl PythonGpuContextLimitedAccess {
             CallTooSlowForAFrame::CreatesAKernel,
             "create_compute_kernel",
         )?;
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             let declared = declared_compute_bindings_to_wire(python, bindings)?;
             let wire_samplers = kernel_samplers_to_wire(python, samplers)?;
@@ -492,7 +520,6 @@ impl PythonGpuContextLimitedAccess {
             depth_write,
             samplers,
         };
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             let registration = arguments.registration_op(python)?;
             let key = registration.repr()?.to_string();
@@ -533,7 +560,6 @@ impl PythonGpuContextLimitedAccess {
     /// the frame sets, through shared memory. A node keeps one program
     /// object per name: asking again answers the same one, on either
     /// capability.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn frame_program(&self, python: Python<'_>, name: &str) -> PyResult<Py<PythonFrameProgram>> {
         PythonFrameProgram::of_this_node(
             python,
@@ -566,7 +592,6 @@ impl PythonGpuContextLimitedAccess {
         python: Python<'_>,
         surface_id: &str,
     ) -> PyResult<PythonGpuSurfaceHandle> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             let checked_out = exchange_client.resolve_surface(python, surface_id)?;
             return Ok(PythonGpuSurfaceHandle::from_helper_checked_out_surface(
@@ -591,7 +616,6 @@ impl PythonGpuContextLimitedAccess {
         python: Python<'_>,
         surface_id: &str,
     ) -> PyResult<PythonGpuSurfaceCheckOutLease> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             let claimed = python
                 .detach(|| exchange_client.claim_surface_against_producer_reuse(surface_id))?;
@@ -612,7 +636,6 @@ impl PythonGpuContextLimitedAccess {
     /// `writable()` refuses on this answer; `cpu()` hands its array out
     /// read-only on it.
     fn surface_can_take_write_back(&self, python: Python<'_>, surface_id: &str) -> PyResult<bool> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             return exchange_client.surface_can_take_write_back(python, surface_id);
         }
@@ -636,7 +659,6 @@ impl PythonGpuContextLimitedAccess {
         destination_surface: &PythonGpuSurfaceHandle,
         color_info: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<()> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             return exchange_client.convert_surface_into(
                 python,
@@ -661,7 +683,6 @@ impl PythonGpuContextLimitedAccess {
     /// budget of frames on the GPU raises
     /// `FrameDroppedAtTheFramesInFlightBudget` and nothing of it is submitted.
     fn fill_mip_chain(&self, python: Python<'_>, texture: &PythonGpuSurfaceHandle) -> PyResult<()> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             return exchange_client.fill_mip_chain(python, &texture.surface_id()?);
         }
@@ -687,7 +708,6 @@ impl PythonGpuContextLimitedAccess {
         source_surface_id: &str,
         destination_surface: &PythonGpuSurfaceHandle,
     ) -> PyResult<()> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             return exchange_client.copy_surface_to_surface(
                 python,

@@ -17,6 +17,7 @@ use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_direc
 /// connection's filter the other project's write is sent, naming the project with symlinks
 /// resolved sends a directory the subscriber never named, and a push of every record to one
 /// notification sends one past 500.
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_project_log_subscriber_is_sent_each_new_record_in_order_and_logs_reads_the_same() {
     let project_directory =

@@ -3,6 +3,8 @@
 
 //! What a pass is refused for as it is pushed, before anything records it.
 
+use std::collections::HashMap;
+
 use super::{
     AccessUsage, ClearValue, DeclaredResource, DeclaredResourceKind, HistoryView,
     KernelBindingKind, LoadOp, PassDeclaration, PassDeclarationRefused, PassKind, PassNamed,
@@ -106,18 +108,24 @@ impl OneAccessUnderCheck<'_> {
         &self,
         resource: &DeclaredResource,
     ) -> Result<(), PassDeclarationRefused> {
-        use DeclaredResourceKind::{GeometryBuffer, PixelBuffer, StorageBuffer, Texture};
+        use DeclaredResourceKind::{
+            AccelerationStructure, GeometryBuffer, PixelBuffer, StorageBuffer, Texture,
+        };
         let kind = resource.kind();
         let takes_the_usage = match self.access.usage {
             AccessUsage::SampledRead { .. }
             | AccessUsage::StorageImage { .. }
             | AccessUsage::ColorTarget { .. }
             | AccessUsage::DepthTarget
-            | AccessUsage::DepthTargetOnlyTested => kind == Texture,
-            AccessUsage::StorageBuffer { .. } => kind == StorageBuffer,
-            AccessUsage::VertexBuffer { .. } | AccessUsage::IndexBuffer { .. } => {
-                kind == GeometryBuffer
-            }
+            | AccessUsage::DepthTargetOnlyTested
+            | AccessUsage::ShadingRates => kind == Texture,
+            // A geometry buffer made for it is bound as one too.
+            AccessUsage::StorageBuffer { .. } => matches!(kind, StorageBuffer | GeometryBuffer),
+            AccessUsage::VertexBuffer { .. }
+            | AccessUsage::IndexBuffer { .. }
+            | AccessUsage::AccelerationStructureBuildInput => kind == GeometryBuffer,
+            AccessUsage::AccelerationStructureTraced { .. }
+            | AccessUsage::AccelerationStructureBuilt => kind == AccelerationStructure,
             AccessUsage::TransferSource | AccessUsage::TransferDestination => {
                 matches!(kind, Texture | PixelBuffer)
             }
@@ -135,6 +143,7 @@ impl OneAccessUnderCheck<'_> {
                 StorageBuffer => "a storage buffer",
                 GeometryBuffer => "a geometry buffer",
                 PixelBuffer => "a pixel buffer",
+                AccelerationStructure => "an acceleration structure",
             },
         })
     }
@@ -198,6 +207,9 @@ impl OneAccessUnderCheck<'_> {
             ),
             AccessUsage::StorageImage { .. } => declared.kind == KernelBindingKind::StorageImage,
             AccessUsage::StorageBuffer { .. } => declared.kind == KernelBindingKind::StorageBuffer,
+            AccessUsage::AccelerationStructureTraced { .. } => {
+                declared.kind == KernelBindingKind::AccelerationStructure
+            }
             _ => true,
         };
         if !kind_matches {
@@ -381,35 +393,44 @@ pub(super) fn resource_named(resources: &ResourceTable, resource: super::Resourc
 }
 
 /// A place in a pass that holds one resource.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 enum PassSlot {
     KernelBindingElement { binding: u32, element: u32 },
+    VertexBuffer { binding: u32 },
+    IndexBuffer,
     ColorTarget { location: u32 },
     DepthTarget,
-    IndexBuffer,
-    VertexBuffer { binding: u32 },
+    ShadingRates,
 }
 
 impl PassSlot {
     /// The slot `usage` fills; `None` for a transfer source or destination,
-    /// which the transfer checks count.
+    /// which the transfer checks count, and for what a build of a scene's
+    /// meshes names, whose lowering counts it.
     fn filled_by(usage: AccessUsage) -> Option<Self> {
         match usage {
             AccessUsage::SampledRead { binding, element } => {
                 Some(Self::KernelBindingElement { binding, element })
             }
             AccessUsage::StorageImage { binding, .. }
-            | AccessUsage::StorageBuffer { binding, .. } => Some(Self::KernelBindingElement {
-                binding,
-                element: 0,
-            }),
+            | AccessUsage::StorageBuffer { binding, .. }
+            | AccessUsage::AccelerationStructureTraced { binding } => {
+                Some(Self::KernelBindingElement {
+                    binding,
+                    element: 0,
+                })
+            }
             AccessUsage::ColorTarget { location } => Some(Self::ColorTarget { location }),
             AccessUsage::DepthTarget | AccessUsage::DepthTargetOnlyTested => {
                 Some(Self::DepthTarget)
             }
+            AccessUsage::ShadingRates => Some(Self::ShadingRates),
             AccessUsage::IndexBuffer { .. } => Some(Self::IndexBuffer),
             AccessUsage::VertexBuffer { binding, .. } => Some(Self::VertexBuffer { binding }),
-            AccessUsage::TransferSource | AccessUsage::TransferDestination => None,
+            AccessUsage::TransferSource
+            | AccessUsage::TransferDestination
+            | AccessUsage::AccelerationStructureBuilt
+            | AccessUsage::AccelerationStructureBuildInput => None,
         }
     }
 
@@ -421,6 +442,7 @@ impl PassSlot {
             }
             Self::ColorTarget { location } => format!("color target {location}"),
             Self::DepthTarget => "the depth target".to_string(),
+            Self::ShadingRates => "the rates it shades at".to_string(),
             Self::IndexBuffer => "the index buffer".to_string(),
             Self::VertexBuffer { binding } => format!("vertex input binding {binding}"),
         }
@@ -428,21 +450,32 @@ impl PassSlot {
 }
 
 /// Refuse two accesses of `pass` filling one slot: a kernel binding's element
-/// given two resources, or two history views of one, and any target or
-/// geometry input named twice. One resource read through one binding element
+/// given two resources, or two history views of one, or two structures to trace
+/// rays through, and any target or geometry input named twice. One resource read through one binding element
 /// by two accesses is one read.
 fn refuse_one_slot_named_twice(
     named: &PassNamed,
     pass: &PassDeclaration,
 ) -> Result<(), PassDeclarationRefused> {
-    for (second_index, second) in pass.accesses.iter().enumerate() {
-        let Some(slot) = PassSlot::filled_by(second.usage) else {
+    let slots = pass
+        .accesses
+        .iter()
+        .map(|access| PassSlot::filled_by(access.usage));
+    // A draw naming hundreds of textures names its slots in order, each past
+    // the one before it, each frame it runs.
+    let each_is_past_the_one_before = slots
+        .clone()
+        .flatten()
+        .is_sorted_by(|slot, next| slot < next);
+    if each_is_past_the_one_before {
+        return Ok(());
+    }
+    let mut filled_by_access = HashMap::with_capacity(pass.accesses.len());
+    for (second_index, slot) in slots.enumerate() {
+        let Some(slot) = slot else {
             continue;
         };
-        for (first_index, first) in pass.accesses[..second_index].iter().enumerate() {
-            if PassSlot::filled_by(first.usage) != Some(slot) {
-                continue;
-            }
+        if let Some(first_index) = filled_by_access.insert(slot, second_index) {
             return Err(PassDeclarationRefused::OneSlotNamedTwice {
                 pass: named.clone(),
                 slot: slot.name(),
@@ -461,50 +494,61 @@ fn refuse_one_slot_named_twice(
 /// bindings of one subresource are one storage access: each reaches it in the
 /// one layout every storage binding takes, and the shader orders its own loads
 /// and stores across the bindings as it does across its invocations.
+///
+/// A read is compared only with the writes before it: a draw reads hundreds of
+/// textures and writes a few targets, each frame it runs.
 fn refuse_one_subresource_read_and_written(
     resources: &ResourceTable,
     named: &PassNamed,
     pass: &PassDeclaration,
 ) -> Result<(), PassDeclarationRefused> {
-    for (second_index, second) in pass.accesses.iter().enumerate() {
-        for (first_index, first) in pass.accesses[..second_index].iter().enumerate() {
-            let one_subresource = first.resource == second.resource
-                && first.history == second.history
-                && first.subresources.overlaps(&second.subresources);
-            if !one_subresource
-                || (first.usage.is_a_storage_binding() && second.usage.is_a_storage_binding())
-            {
-                continue;
-            }
-            let (first_writes, second_writes) = (
-                first.usage.writes_or_is_attachment(),
-                second.usage.writes_or_is_attachment(),
-            );
-            let subresources = format!("{}", overlap_of(&first.subresources, &second.subresources));
-            let resource = resource_named(resources, first.resource);
-            if first_writes && second_writes {
+    let refuse_the_overlap = |first_index: usize, second_index: usize| {
+        let (first, second) = (&pass.accesses[first_index], &pass.accesses[second_index]);
+        let one_subresource = first.resource == second.resource
+            && first.history == second.history
+            && first.subresources.overlaps(&second.subresources);
+        if !one_subresource
+            || (first.usage.is_a_storage_binding() && second.usage.is_a_storage_binding())
+        {
+            return Ok(());
+        }
+        let pass = named.clone();
+        let subresources = overlap_of(&first.subresources, &second.subresources).to_string();
+        let resource = resource_named(resources, first.resource);
+        let (reading, writing) = match (
+            first.usage.writes_or_is_attachment(),
+            second.usage.writes_or_is_attachment(),
+        ) {
+            (true, true) => {
                 return Err(PassDeclarationRefused::TwoWritesOfOneSubresource {
-                    pass: named.clone(),
+                    pass,
                     resource,
                     subresources,
                     first: first_index,
                     second: second_index,
                 });
             }
-            if first_writes || second_writes {
-                let (reading, writing) = if first_writes {
-                    (second_index, first_index)
-                } else {
-                    (first_index, second_index)
-                };
-                return Err(PassDeclarationRefused::ReadAndWriteOfOneSubresource {
-                    pass: named.clone(),
-                    resource,
-                    subresources,
-                    reading,
-                    writing,
-                });
-            }
+            (true, false) => (second_index, first_index),
+            (false, true) => (first_index, second_index),
+            (false, false) => return Ok(()),
+        };
+        Err(PassDeclarationRefused::ReadAndWriteOfOneSubresource {
+            pass,
+            resource,
+            subresources,
+            reading,
+            writing,
+        })
+    };
+    let mut writes_before = Vec::new();
+    for (index, access) in pass.accesses.iter().enumerate() {
+        if access.usage.writes_or_is_attachment() {
+            (0..index).try_for_each(|before| refuse_the_overlap(before, index))?;
+            writes_before.push(index);
+        } else {
+            writes_before
+                .iter()
+                .try_for_each(|&before| refuse_the_overlap(before, index))?;
         }
     }
     Ok(())
@@ -618,7 +662,10 @@ fn refuse_uniform_fills_the_kernel_does_not_declare(
     let (kernel, uniform_buffers) = match &pass.kind {
         PassKind::Raster(raster) => (&raster.kernel, &raster.uniform_buffers),
         PassKind::Compute(compute) => (&compute.kernel, &compute.uniform_buffers),
-        PassKind::Copy | PassKind::MipChainFill | PassKind::Clear(_) => return Ok(()),
+        PassKind::Copy
+        | PassKind::MipChainFill
+        | PassKind::Clear(_)
+        | PassKind::MeshesBuiltAgain(_) => return Ok(()),
     };
     for (index, fill) in uniform_buffers.iter().enumerate() {
         let Some(declared) = kernel.interface.binding(fill.binding) else {

@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
 
+from ._gpu_geometry_protocols import AccelerationStructureHandle, GeometryBuffer
 from ._gpu_surface_protocols import (
     GpuSurfaceCheckOutLease,
     GpuSurfaceHandle,
@@ -70,7 +71,7 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         The id is the whole handle: a kernel dispatch binds it, and a downstream
         node resolves it. `copy_src` and `copy_dst` ride every request, so
         the CPU doors reach the pixels — over the surface's host-visible staging
-        on Linux, through its own IOSurface on macOS — without the caller
+        on Linux and Windows, through its own IOSurface on macOS — without the caller
         spelling a transfer usage.
 
         Held until the handle closes. A node holds at most 16
@@ -111,7 +112,7 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
 
         `stays_in_the_node` marks a texture this node never publishes, such as
         one its own passes draw into and read. The CPU doors reach its pixels
-        as any texture's. On Linux the engine allocates it without sharing it,
+        as any texture's. On Linux and Windows the engine allocates it without sharing it,
         which spares the memory a GPU driver limits, and a node in another
         process given its id is refused; on macOS it stays over its IOSurface
         like any other texture.
@@ -131,9 +132,9 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
 
         Every call names a new frame, `<slot>#<generation>`, in a slot the pool
         owns; a slot any consumer still holds is skipped, never rewritten. The
-        pool rotates through `rotation_depth` slots plus each output link's
-        mailbox depth and borrow quota, grows while consumers hold frames, and
-        at its cap, or growing past the device's memory budget,
+        pool rotates through one slot more than the output links' mailbox depths and
+        borrow quotas together, or `rotation_depth` slots where that is more, grows while
+        consumers hold frames, and at its cap, or growing past the device's memory budget,
         raises by name — the producer drops its own frame rather than wait.
         `NodeOutputTextureRing` is the spelling a node reaches for.
         """
@@ -149,8 +150,8 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         Contiguous row-major, every dimension non-zero. The handle states
         `shape` and `dtype` and no pixel geometry; `torch.from_dlpack` writes it
         on the GPU in place, over the engine's own memory with no staging and
-        no copy — `kDLCUDA` on Linux, `kDLMetal` on macOS, which torch imports
-        as `mps` and MLX as an array. On Linux the writable tensor is handed
+        no copy — `kDLCUDA` on Linux and Windows, `kDLMetal` on macOS, which
+        torch imports as `mps` and MLX as an array. On Linux and Windows the writable tensor is handed
         out once every draw of this node still reading the buffer on the GPU
         has completed. Closing the handle (or leaving its `with`
         block) orders torch's writes ahead of every other holder's read, so
@@ -192,7 +193,7 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
 
         The destination is an `rgba8_unorm` texture of the source's extent,
         allocated with `"storage_binding"` usage; the conversion scales
-        nothing. On Linux the reverse also holds: an RGBA texture converts
+        nothing. On Linux and Windows the reverse also holds: an RGBA texture converts
         into a `yuyv` pixel buffer of its extent, tightly packed, which the
         CPU reads once the call returns; `color_info` then names the
         destination's matrix and range. `color_info` names the source's primaries, transfer, matrix
@@ -249,12 +250,39 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
     ) -> GeometryBuffer:
         """A buffer a graphics draw pulls vertices or indices from: `byte_size` bytes, or `data`'s length, with `data` at its start and every other byte zero.
 
-        `usage` is some of `vertex` and `index`: a draw binds the buffer in
-        those roles and is refused in any other. Allowed while a frame runs, so
-        a node can make one when what it draws changes; it lives as long as the
-        returned object does, `write` fills it again, and the engine frees it
-        once no draw still reads it. A draw binds only the buffers its own node
-        made.
+        `usage` is some of `vertex` and `index`, the roles a draw binds the buffer in,
+        `acceleration_structure_input`, which `build_scene_of_triangle_meshes` reads and a device
+        without ray tracing refuses, and `storage`, a storage buffer a kernel reads or writes, beside
+        another and never beside `index`; any other is refused. Allowed while a frame runs; it lives
+        as long as the returned object does, `write` fills it again, and the engine frees it once no
+        draw still reads it. A draw binds only the buffers its own node made.
+        """
+        ...
+
+    def build_scene_of_triangle_meshes(
+        self,
+        vertices: GeometryBuffer,
+        stride: int,
+        meshes: Sequence[tuple[int, int]],
+        placed: bytes,
+        *,
+        position_offset: int = 0,
+        label: str = "",
+        built_again: Sequence[int] = (),
+    ) -> AccelerationStructureHandle:
+        """Build the top-level acceleration structure a trace, or a dispatch
+        tracing rays inline, binds, over the meshes of a geometry buffer.
+
+        `vertices` was created with `acceleration_structure_input` among its
+        usages, and holds corners of `stride` bytes, three to a triangle, each
+        with its position, three `float32`s, `position_offset` bytes in. Each of
+        `meshes` is a `(first corner, corner count)` of them. `placed` is a
+        record of 56 bytes for each mesh placed: its row-major 3×4 transform as
+        twelve `float32`s, then its place in `meshes` and its 8-bit mask, each a
+        `uint32`. Allowed while a frame runs, and waits for none: what runs
+        after it traces the scene built. The scene keeps nothing of `vertices`,
+        and its handle's `place` moves its meshes. A pass list's `build_meshes_again`
+        builds those `built_again` names again as their corners move.
         """
         ...
 
@@ -315,8 +343,9 @@ class GpuContextLimitedAccess(_GpuContextMembersBothCapabilitiesShare, Protocol)
         `entry_point` names the shader's entry function in either.
 
         `bindings` optionally asserts `{name: kind}` against reflection; each
-        kind is one of `sampled_image`, `sampled_texture`, `storage_buffer`,
-        `storage_image`, `uniform_buffer`.
+        kind is one of `acceleration_structure`, `sampled_image`,
+        `sampled_texture`, `storage_buffer`, `storage_image`,
+        `uniform_buffer`.
 
         `samplers` chooses, by binding name, how a `sampled_texture` binding
         filters: `{"albedo": {"filter": "linear", "mipmap": "linear",
@@ -330,7 +359,10 @@ class GpuContextLimitedAccess(_GpuContextMembersBothCapabilitiesShare, Protocol)
         above the device's limit, raises.
 
         A shader using subgroup operations the device's driver does not serve
-        raises here, naming the driver.
+        raises here, naming the driver. So does one tracing rays inline, a
+        Slang `RayQuery` over a `RaytracingAccelerationStructure`, on a device
+        without ray queries, which every macOS device is: a node with another
+        way to draw catches the refusal and takes it.
         """
         ...
 
@@ -384,7 +416,7 @@ class GpuContextLimitedAccess(_GpuContextMembersBothCapabilitiesShare, Protocol)
         `with gpu.pass_list() as frame:` record one each, in call order, and
         leaving the scope sends them all as a single request: one round trip
         and one submission for the frame. A later pass reads what an earlier
-        one wrote. On Linux a list returns once the engine's GPU queue has it,
+        one wrote. On Linux and Windows a list returns once the engine's GPU queue has it,
         and every reader of what it writes is ordered after its writes complete, but
         where `PassList` names a wait. Its GPU times arrive with a later list,
         and a frame past the project's budget of frames on the GPU raises
@@ -450,6 +482,10 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
         engine compiles both stages and reflects them at construction, taking
         its binding names from them — those names are what `draw` resolves
         against. Re-creating an identical kernel is free of compilation.
+
+        One pass list draws a kernel 16 times at most. For more, create the
+        same kernel again under another `label`: it is a second kernel, and
+        draws as often again.
 
         Each stage takes `*_source` or `*_spirv`, never both.
 
@@ -551,7 +587,8 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
         instances: Sequence[Mapping[str, Any]],
         label: str = "",
     ) -> AccelerationStructureHandle:
-        """Build the top-level acceleration structure a trace binds.
+        """Build the top-level acceleration structure a trace binds, and a
+        dispatch whose shader traces rays inline.
 
         Each instance names its `blas` and, optionally, the row-major 3×4
         `transform` that places it (12 floats, identity by default), its 8-bit
@@ -730,7 +767,7 @@ class ComputeKernel(Protocol):
 
     def dispatch(
         self,
-        bindings: dict[str, GpuSurfaceHandle | str],
+        bindings: dict[str, GpuSurfaceHandle | AccelerationStructureHandle | GeometryBuffer | str],
         group_count: tuple[int, int, int],
         push_constants: bytes | None = None,
     ) -> None:
@@ -741,12 +778,13 @@ class ComputeKernel(Protocol):
         previous frame. Supplying an unknown name or omitting a declared one
         raises before anything is submitted. Each binding's kind comes from the
         shader's own reflection, never from the caller. A `storage_buffer`
-        binding takes a tensor surface from `acquire_storage_buffer`; a
+        binding takes a tensor surface from `acquire_storage_buffer`, and an
+        `acceleration_structure` one the handle `build_tlas` returned; a
         `uniform_buffer` binding raises naming its kind. Bind the handle, not
         its id string: the dispatch orders the writes torch took through a
         handle's tensor ahead of the kernel's reads.
 
-        On Linux it returns once the engine's GPU queue has it, and every
+        On Linux and Windows it returns once the engine's GPU queue has it, and every
         reader of a texture or tensor it writes is ordered after the write, as
         `PassList` says: `torch.from_dlpack` over a tensor it wrote waits for
         the write before it returns, over a tensor the node acquired or read
@@ -779,7 +817,10 @@ class GraphicsKernel(Protocol):
 
     def draw(
         self,
-        bindings: dict[str, GpuSurfaceHandle | str | Sequence[GpuSurfaceHandle | str] | bytes],
+        bindings: dict[
+            str,
+            GpuSurfaceHandle | GeometryBuffer | Sequence[GpuSurfaceHandle | str] | dict[int, GpuSurfaceHandle | str] | bytes | str,
+        ],
         color_targets: Sequence[GpuSurfaceHandle | str],
         extent: tuple[int, int],
         vertex_count: int | None = None,
@@ -797,12 +838,18 @@ class GraphicsKernel(Protocol):
         keep: Sequence[GpuSurfaceHandle | str] | None = None,
         color_target_mip_levels: Sequence[int] | None = None,
         color_target_array_layers: Sequence[int] | None = None,
+        index_ranges: GeometryBuffer | None = None,
+        range_count: int | None = None,
+        first_range: int = 0,
+        shading_rates: GpuSurfaceHandle | str | None = None,
     ) -> None:
         """Render one offscreen pass, binding each declared resource by name.
 
         A binding the shaders declare as an array of textures, `Sampler2D
         textures[n]`, takes a list or tuple of 1 to `n` surfaces, one per
-        element in order; an element past them reads the first. Every other
+        element in order, or a dict of surfaces by the element each fills,
+        element 0 among them, so a draw that reads a few of a long array binds
+        only those; an element none fills reads element 0's. Every other
         binding takes one surface.
 
         One color target per entry of the kernel's
@@ -836,6 +883,16 @@ class GraphicsKernel(Protocol):
         has only that face or slice cleared, and the draw leaves the others as
         they were.
 
+        `shading_rates` names a texture of how many pixels each shade of the
+        draw covers, chosen for each 16 by 16 pixels of it: an `r8_unorm` one
+        acquired with `shading_rate` usage, holding at least a texel for each
+        such tile, the first at the picture's first pixel. A texel of `n / 255`
+        shades once for each block `2 ** (n >> 2)` pixels across and
+        `2 ** (n & 3)` down, each 1, 2 or 4, so 0 shades every pixel and 5
+        every block of 2 by 2. Its edges and depth stay as sharp as without
+        it; what the fragment stage works out is the same over a block. A GPU
+        that serves no rates, as Apple's, shades every pixel.
+
         Bindings never persist on the kernel, so every draw supplies all of
         them. Supplying an unknown name or omitting a declared one raises
         before anything is submitted. Each binding's kind comes from the
@@ -851,41 +908,19 @@ class GraphicsKernel(Protocol):
         per binding in order. With an `index_buffer` the draw is indexed: it
         reads `index_count` indices of `index_type` (`uint16` or `uint32`) from
         `first_index`, all of them by default, each offset by `vertex_offset`.
-        Without one it reads `vertex_count` vertices from `first_vertex`. A
+        `index_ranges`, a geometry buffer created with `index` usage, holds ranges
+        of those indices, two `uint32` each, the first index and how many, and
+        the draw reads only them: `range_count` from `first_range`, all of them
+        by default, one after another. So one draw leaves out any part of a
+        mesh, such as what a camera does not see, for 8 bytes a part drawn.
+        Without an `index_buffer` it reads `vertex_count` vertices from `first_vertex`. A
         draw that would read a vertex, an instance or an index past the end of
         its buffer raises naming it, before anything is submitted.
 
-        A draw is a pass list of one, as `PassList` says: on Linux it returns
+        A draw is a pass list of one, as `PassList` says: on Linux and Windows it returns
         once the engine's GPU queue has it, every reader of a target is ordered
         after its writes complete, and a frame past the project's budget of
         frames on the GPU raises `FrameDroppedAtTheFramesInFlightBudget`.
-        """
-        ...
-
-
-@runtime_backed_protocol
-class GeometryBuffer(Protocol):
-    """A vertex or index buffer the engine holds, which its node fills and fills again."""
-
-    @property
-    def byte_size(self) -> int:
-        """How many bytes the buffer holds."""
-        ...
-
-    @property
-    def usage(self) -> list[str]:
-        """What a draw may bind the buffer as: some of `vertex` and `index`."""
-        ...
-
-    def write(self, data: bytes, offset: int = 0) -> None:
-        """Write `data` into the buffer from byte `offset` on, leaving every other byte as it was.
-
-        A draw answered after this returns reads the new bytes; one answered
-        before it began reads the old. A write past 1 MiB lands a mebibyte at a
-        time, so a draw from another thread answered while it runs can read the
-        new bytes of the mebibytes already landed and the old of the rest.
-        Allowed while a frame runs. Bytes that do not fit raise, naming the
-        buffer's size.
         """
         ...
 
@@ -906,7 +941,7 @@ class RayTracingKernel(Protocol):
 
     def trace(
         self,
-        bindings: dict[str, GpuSurfaceHandle | AccelerationStructureHandle | str],
+        bindings: dict[str, GpuSurfaceHandle | AccelerationStructureHandle | GeometryBuffer | str],
         grid: tuple[int, int, int],
         push_constants: bytes | None = None,
     ) -> None:
@@ -919,25 +954,4 @@ class RayTracingKernel(Protocol):
 
         Returns when the GPU work has retired and the writes are visible.
         """
-        ...
-
-
-@runtime_backed_protocol
-class AccelerationStructureHandle(Protocol):
-    """An acceleration structure the engine built and holds.
-
-    The object is the handle: a bottom-level structure is placed in a scene by
-    `build_tlas`, and the top-level one it returns is what a trace binds. No id
-    string reaches Python, and nothing publishes an acceleration structure for
-    another node to resolve.
-
-    The engine holds the structure's device memory for as long as this object
-    lives, and releases it when the last reference goes away. A scene keeps
-    every bottom-level structure it instances alive, so dropping a BLAS a live
-    TLAS uses frees nothing until the TLAS goes too.
-    """
-
-    @property
-    def label(self) -> str:
-        """The name this structure was built under, as engine logs show it."""
         ...

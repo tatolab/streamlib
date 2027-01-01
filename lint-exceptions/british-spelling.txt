@@ -28,3 +28,6 @@ sdk/tatolab-sdk/tatolab/sdk/stream_facts.py colour
 
 # The names `rml_rtmp` gives two of RTMP's messages.
 packages/tatolab-rtmp/src/rtmp_publish_connection.rs acknowledgement
+
+# The Bistro scene names one of its textures so.
+scripts/reference_suite/bistro.json grey

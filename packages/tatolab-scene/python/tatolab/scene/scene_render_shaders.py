@@ -4,9 +4,9 @@
 """The Slang a Scene Render node draws with, and the push-constant block both its passes share.
 
 One draw draws the whole scene. The vertex stage takes each corner from the vertex buffer, its
-mesh's transforms from the records texture, and takes it into clip space. The color pass shades
-each fragment with its material's Preview Surface inputs, read from the records texture and the
-images, lit by the scene's lights; the depth pass writes how near each fragment is. The vertices'
+mesh's transforms from the records texture, and takes it into clip space. The color pass draws the
+camera cards and backgrounds, and each opaque surface black at its depth, for the passes shading the
+surfaces to draw over; the depth pass writes how near each fragment is. The vertices'
 and textures' layout is `drawing_textures` in the wheel's Rust.
 """
 
@@ -18,17 +18,29 @@ from . import _native
 from .scene_render_card_slots import (
     CARD_BINDINGS_SLANG,
     CARD_EDGE_READ_SLANG,
-    CARD_IMAGE_SLOTS,
     CARD_READS_SLANG,
 )
+from .scene_render_color_pass_bindings import (
+    AMBIENT_OCCLUSION_BINDING_NUMBER,
+    BOUNCED_LIGHT_BINDING_NUMBER,
+    GLOW_SHINE_BINDING_NUMBER,
+    CARD_SHADOW_ATLAS_BINDING_NUMBER,
+    CLAMPED_IMAGES_BINDING_NUMBER,
+    DEFORMATIONS_BINDING,
+    FACE_POINTS_BINDING,
+    SCENE_REFLECTIONS_BINDING_NUMBER,
+    SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER,
+    SHADOW_ATLAS_BINDING_NUMBER,
+    SHADOW_VIEWS_BINDING_NUMBER,
+    SUNS_SPECULAR_BINDING_NUMBER,
+)
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUTS_SLANG
-from .scene_render_frame_passes import HDR_BRIGHTEST
-from .scene_render_area_lights import AREA_LIGHT_SLANG
+from .scene_render_bounce import BOUNCED_LIGHT_READ_SLANG
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
 from .scene_render_reflections import SCENE_REFLECTIONS_READ_SLANG
-from .scene_render_shadows import SHADOW_READ_SLANG
-from .scene_render_environment import DFG_BINDING, IRRADIANCE_BINDING, SPECULAR_BINDING, SPECULAR_LEVELS
-from .preview_surface_materialx import LEFT_TO_MATERIALX_SLANG
+from .scene_render_deformations import DEFORMATIONS_SLANG, DISPLACEMENT_SLANG
+from .scene_render_dome_suns import dome_suns_read_slang
+from .scene_render_shadows import SHADOW_READ_SLANG, SHADOW_VIEWS_BINDING
 
 #: `float4 clip_column_0..3; float3 eye; uint light_count; float3 forward; uint
 #: first_material_texel; uint first_light_texel; float near; float far; uint flags; uint
@@ -40,33 +52,18 @@ SCENE_RENDER_PUSH_CONSTANT_SIZE = struct.calcsize(SCENE_RENDER_PUSH_CONSTANT_FOR
 FLAG_ORTHOGRAPHIC = 1
 #: `flags`: the stage's up axis is Z.
 FLAG_Z_UP = 2
+#: `flags`: the color pass draws its second part, what is laid over the opaque surfaces.
+FLAG_WHAT_IS_LAID_OVER = 8
+#: `flags`: the depth and normals pass leaves out the see-through surfaces of one opacity.
+FLAG_WHAT_IS_BEHIND_THE_GLASS = 16
 #: `flags`: how many face points are bound in `face_points`, in the bits from this one up.
 FACE_POINT_COUNT_SHIFT = 8
+#: `flags`: how much smaller than the picture the scene is drawn, each way, in 256ths, in the bits
+#: from this one up: 0 where it is drawn at the picture's size.
+DRAWN_SMALLER_SHIFT = 24
 #: The most face points the vertex stage takes: each corner of a face's grid reads every point,
 #: so a cloud of points wired in by mistake would stall the GPU. Face landmarks hands on 478.
 MOST_FACE_POINTS = 1024
-
-#: The binding of the deformations texture: after the records, the images and every image slot's.
-DEFORMATIONS_BINDING = 2 + 3 * CARD_IMAGE_SLOTS
-#: The binding of the face points the vertex stage lays each live face's grid over.
-FACE_POINTS_BINDING = DEFORMATIONS_BINDING + 1
-#: The bindings of the cubes and table the color pass lights a dome light's image with.
-ENVIRONMENT_FIRST_BINDING = FACE_POINTS_BINDING + 1
-#: The bindings of the shadow views and the shadow atlas, after the environment's three.
-SHADOW_VIEWS_BINDING_NUMBER = ENVIRONMENT_FIRST_BINDING + 3
-SHADOW_ATLAS_BINDING_NUMBER = SHADOW_VIEWS_BINDING_NUMBER + 1
-#: The binding of the ambient occlusion the color pass dims the dome's light by.
-AMBIENT_OCCLUSION_BINDING_NUMBER = SHADOW_ATLAS_BINDING_NUMBER + 1
-#: The binding of the table the color pass lights a rect or disk light's face with.
-AREA_LIGHT_TABLE_BINDING_NUMBER = AMBIENT_OCCLUSION_BINDING_NUMBER + 1
-#: The binding of the atlas of the shadows camera cards cast, drawn again each frame.
-CARD_SHADOW_ATLAS_BINDING_NUMBER = AREA_LIGHT_TABLE_BINDING_NUMBER + 1
-#: The binding of the images again, read through a sampler that clamps at their edges.
-CLAMPED_IMAGES_BINDING_NUMBER = CARD_SHADOW_ATLAS_BINDING_NUMBER + 1
-#: The bindings of the scene's reflections the color pass reads in place of the dome's and the
-#: nearness they were traced for, past the one a MaterialX pass binds its own values at.
-SCENE_REFLECTIONS_BINDING_NUMBER = CLAMPED_IMAGES_BINDING_NUMBER + 2
-SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER = SCENE_REFLECTIONS_BINDING_NUMBER + 1
 
 #: The textures' layout, as the wheel's Rust writes them.
 _LAYOUT_SLANG = "\n".join(
@@ -85,7 +82,18 @@ _LAYOUT_SLANG = "\n".join(
         "GRID_KIND_FACE",
         "MOST_IMAGES",
     )
+) + "".join(
+    f"\nstatic const float {name} = {getattr(_native.DrawingTextures, name)!r};"
+    for name in ("READ_AT_THE_FIRST_SET", "READ_AT_THE_SECOND_SET")
 )
+
+#: The textures' layout, and a read of one texel of theirs.
+TEXELS_HELD_SLANG = _LAYOUT_SLANG + """
+
+float4 texel_of(Sampler2D data, uint index) {
+    return data.Load(int3(int(index % DATA_TEXTURE_WIDTH), int(index / DATA_TEXTURE_WIDTH), 0));
+}
+"""
 
 # Declared identically in every stage: reflection unions them.
 _SHARED_SLANG = """
@@ -120,21 +128,29 @@ THE_CARD_BINDINGS
 THE_TEXTURES_LAYOUT
 static const uint FLAG_ORTHOGRAPHIC = 1u;
 static const uint FLAG_Z_UP = 2u;
+static const uint FLAG_WHAT_IS_BEHIND_THE_GLASS = 16u;
+static const uint DRAWN_SMALLER_SHIFT = 24u;
 static const float PI = 3.14159265358979;
 
 // How the texture coordinates change from one pixel to the next across and down: `ddx` then
 // `ddy`, taken at the top of each fragment stage, where every pixel of a quad runs, so a
 // material's texture read picks its mip level from them wherever it is read.
 static float4 st_slopes;
+// The second set of texture coordinates its material's textures read, zero where it reads one, and
+// how they change as `st_slopes` says the first do.
+static float2 second_st;
+static float4 second_st_slopes;
+
+// The share of the picture's size the scene is drawn at, each way, which its textures' slopes are
+// multiplied by to be as sharp as the picture rebuilt from it.
+float drawn_share() {
+    return 1.0 - float(view.flags >> DRAWN_SMALLER_SHIFT) / 256.0;
+}
 
 // The mask value below which a camera card, its shadow or a background is cut away. The depth,
 // pick and shadow passes cut at the mask's middle; the color pass cuts lower and fades the
 // card in over its mask's edge.
 static float card_mask_cut = 0.5;
-
-float4 texel_of(Sampler2D data, uint index) {
-    return data.Load(int3(int(index % DATA_TEXTURE_WIDTH), int(index / DATA_TEXTURE_WIDTH), 0));
-}
 
 struct VertexToFragment {
     float4 clip_position : SV_Position;
@@ -171,7 +187,20 @@ struct VertexToFragment {
     nointerpolation float3 tint : TINT;
     // Which copy of an instanced object the corner is of, plus one; 0 for anything else.
     nointerpolation float copy : COPY;
+    // The second set of texture coordinates its material's textures read, zero where it reads one.
+    float2 second_texture_coordinates : SECOND_TEXTURE_COORDINATES;
+    // How far its material's heights moved the corner out along its normal, then 1 for a corner of
+    // a mesh they move and 0 for any other.
+    float2 displaced : DISPLACED;
 };
+
+// Take `fragment`'s texture coordinates for its material's textures to be read by, at the top of a
+// fragment stage, as they change over `share` of a pixel.
+void take_the_texture_coordinates(VertexToFragment fragment, float share) {
+    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates)) * share;
+    second_st = fragment.second_texture_coordinates;
+    second_st_slopes = float4(ddx(second_st), ddy(second_st)) * share;
+}
 
 // Whether a fragment is of what stands in the scene: no background or occluder, which no depth
 // is read of and no pick names.
@@ -208,15 +237,30 @@ float wrapped(float t, float wrap) {
     return saturate(t);
 }
 
-// One material input at the record texel `at`: its value, or its image read at `st`, made linear
-// where it is sRGB, then scaled and biased, the channel it takes spread over three components.
-// The fourth component is the texel's alpha.
+// One material input at the record texel `at`: its value, or its image read where its record places
+// it on the surface, whose first texture coordinates are `st`, made linear where it is sRGB, then
+// scaled and biased, the channel it takes spread over three components. The fourth component is the
+// texel's alpha.
 float4 material_input(uint at, float2 st) {
     float4 value = texel_of(records, at);
     if (value.w < 0.5) {
         return float4(value.xyz, 1.0);
     }
-    uint image = uint(texel_of(records, at + 1).x + 0.5);
+    float4 image_and_place = texel_of(records, at + 1);
+    uint image = uint(image_and_place.x + 0.5);
+    float4 slopes = st_slopes;
+    if (image_and_place.y > READ_AT_THE_FIRST_SET) {
+        if (image_and_place.y >= READ_AT_THE_SECOND_SET) {
+            st = second_st;
+            slopes = second_st_slopes;
+        }
+        float4 across_and_up = texel_of(records, at + 5);
+        st = float2(dot(across_and_up.xy, st), dot(across_and_up.zw, st)) + image_and_place.zw;
+        slopes = float4(dot(across_and_up.xy, slopes.xy), dot(across_and_up.zw, slopes.xy),
+                        dot(across_and_up.xy, slopes.zw), dot(across_and_up.zw, slopes.zw));
+    }
+    // USD's coordinates start at an image's bottom, its rows at its top.
+    slopes *= float4(1.0, -1.0, 1.0, -1.0);
     float4 scale = texel_of(records, at + 2);
     float4 bias = texel_of(records, at + 3);
     float4 read_mode = texel_of(records, at + 4);
@@ -226,18 +270,17 @@ float4 material_input(uint at, float2 st) {
     float4 texel = float4(0.0, 0.0, 0.0, 0.0);
     if (!black_across && !black_down) {
         if (image < MOST_IMAGES) {
-            // Read through the mip level the coordinates' slopes call for. USD's coordinates
-            // start at an image's bottom, its rows at its top.
+            // Read through the mip level the coordinates' slopes call for.
             if (read_mode.z < 0.5 && read_mode.w < 0.5) {
                 // Repeating both ways, as the sampler does, filtering across the seam.
                 texel = images[NonUniformResourceIndex(image)].SampleGrad(
-                    float2(st.x, 1.0 - st.y), st_slopes.xy, st_slopes.zw);
+                    float2(st.x, 1.0 - st.y), slopes.xy, slopes.zw);
             } else {
                 // Clamped, mirrored or black along either axis: wrapped here and read through
                 // the sampler that clamps, so nothing of the other edge is taken in.
                 float2 within = float2(wrapped(st.x, read_mode.z), 1.0 - wrapped(st.y, read_mode.w));
                 texel = clamped_images[NonUniformResourceIndex(image)].SampleGrad(
-                    within, st_slopes.xy, st_slopes.zw);
+                    within, slopes.xy, slopes.zw);
             }
         } else {
             // Past the images the shaders read: white, as an image that cannot be read is.
@@ -252,6 +295,22 @@ float4 material_input(uint at, float2 st) {
     if (channel < 0.5) return texel;
     float taken = channel < 1.5 ? texel.r : channel < 2.5 ? texel.g : channel < 3.5 ? texel.b : texel.a;
     return float4(taken, taken, taken, texel.a);
+}
+
+// The second texture coordinates of the corner `corner` of a mesh whose own start at the texel
+// `first` of the deformations, two corners to a texel.
+float2 second_coordinates_at(uint first, uint corner) {
+    float4 two = texel_of(deformations, first + corner / 2u);
+    return corner % 2u == 0u ? two.xy : two.zw;
+}
+
+// Those inside the triangle `triangle_met` of the mesh, where its second and third corners have the
+// shares `share`.
+float2 second_coordinates_inside(uint first, uint triangle_met, float2 share) {
+    uint corner = 3u * triangle_met;
+    return second_coordinates_at(first, corner) * (1.0 - share.x - share.y)
+         + second_coordinates_at(first, corner + 1u) * share.x
+         + second_coordinates_at(first, corner + 2u) * share.y;
 }
 
 uint material_record(int material) {
@@ -300,7 +359,9 @@ void discard_what_is_not_drawn(VertexToFragment fragment) {
         if (mask < card_mask_cut) discard;
         return;
     }
-    bool turned_toward = dot(fragment.face_normal, towards_the_eye(fragment)) >= 0.0;
+    // A bump of a displaced surface shows past the edge its flat triangle turns away at.
+    float past_the_edge = fragment.displaced.y * 0.35 * length(fragment.face_normal);
+    bool turned_toward = dot(fragment.face_normal, towards_the_eye(fragment)) >= -past_the_edge;
     if (fragment.double_sided < 0.5 && !turned_toward) discard;
     // A double-sided see-through mesh is laid out twice, so its faces turned away from the eye
     // are drawn before, and seen through, those turned toward it.
@@ -309,9 +370,15 @@ void discard_what_is_not_drawn(VertexToFragment fragment) {
     discard_what_its_material_cuts_away(fragment);
 }
 
+// Whether the alpha of the glass whose record is at `record` cuts it away at `st`: below the cutoff
+// its material holds as a negative share of fading, which that of any other material is not.
+bool cuts_glass_away(uint record, float fade, float2 st) {
+    return fade < 0.0 && material_input(input_texel(record, 7), st).x < -fade;
+}
+
 // Drop a fragment its material cuts away: below its opacity threshold, or, for a blended
 // material whose opacity fades all of its light, where it is wholly transparent. Clear glass is
-// kept, since it still reflects.
+// kept, since it still reflects, but where its own alpha cuts it away.
 void discard_what_its_material_cuts_away(VertexToFragment fragment) {
     if (fragment.material < 0) return;
     uint record = material_record(fragment.material);
@@ -321,9 +388,11 @@ void discard_what_its_material_cuts_away(VertexToFragment fragment) {
         if (opacity < cut_and_fade.x) discard;
     } else if (opacity <= 0.0 && cut_and_fade.y > 0.5) {
         discard;
+    } else if (cuts_glass_away(record, cut_and_fade.y, fragment.texture_coordinates)) {
+        discard;
     }
 }
-""".replace("THE_TEXTURES_LAYOUT", _LAYOUT_SLANG).replace(
+""".replace("THE_TEXTURES_LAYOUT", TEXELS_HELD_SLANG).replace(
     "THE_CARD_BINDINGS", CARD_BINDINGS_SLANG
 ).replace("THE_CARD_READS", CARD_READS_SLANG).replace(
     "THE_DEFORMATIONS_BINDING", str(DEFORMATIONS_BINDING)
@@ -371,7 +440,7 @@ float3 face_point(uint index) {
 // points, nor off the face.
 float3 face_corner(float2 place_in_the_box, float2 middle_of_its_cell, float3 projection,
                    out bool drawn) {
-    uint count = view.flags >> FACE_POINT_COUNT_SHIFT;
+    uint count = (view.flags >> FACE_POINT_COUNT_SHIFT) & 0xFFFFu;
     drawn = false;
     if (count < 3u) return float3(0.0, 0.0, 0.0);
     // Down the video as far as across, at any depth.
@@ -447,53 +516,14 @@ struct Corner {
     [[vk::location(9)]] float4 copy_color : COPY_COLOR;
 };
 
-// Move `position` and turn `normal` by each blend shape of the mesh whose record is at
-// `record`, at the weight it is drawn at.
-void apply_the_blend_shapes(uint record, uint point, inout float3 position, inout float3 normal) {
-    float4 blend_shapes = texel_of(records, record + 9);
-    uint shape_count = uint(blend_shapes.z + 0.5);
-    uint first = uint(blend_shapes.x + 0.5);
-    uint point_count = uint(blend_shapes.y + 0.5);
-    uint first_weight = uint(blend_shapes.w + 0.5);
-    for (uint shape = 0u; shape < shape_count; shape++) {
-        float weight = texel_of(records, first_weight + shape / 4u)[shape % 4u];
-        if (weight == 0.0) continue;
-        uint at = first + (shape * point_count + point) * TEXELS_PER_BLEND_SHAPE_POINT;
-        position += weight * texel_of(deformations, at).xyz;
-        normal += weight * texel_of(deformations, at + 1u).xyz;
-    }
-}
-
-// Move `position` and turn `normal`, `front`, its triangle's front, `tangent` and `bitangent` by
-// the joints of the skinned mesh whose record is at `record` that move its point `point`, each by
-// its share: into its skeleton's space.
-void apply_the_skin(uint record, uint point, inout float3 position, inout float3 normal,
-                    inout float3 front, inout float3 tangent, inout float3 bitangent) {
-    float4 skin = texel_of(records, record + 10);
-    uint joint_count = uint(skin.y + 0.5);
-    if (joint_count == 0u) return;
-    uint at = uint(skin.x + 0.5) + point * TEXELS_PER_SKINNED_POINT;
-    float4 joints = texel_of(deformations, at);
-    float4 weights = texel_of(deformations, at + 1u);
-    uint first_joint = uint(skin.z + 0.5);
-    // The joints' share-weighted transform: each texel is a column of a joint's transform, which
-    // multiplies a row.
-    float4 x = float4(0.0, 0.0, 0.0, 0.0), y = x, z = x;
-    for (uint influence = 0u; influence < 4u; influence++) {
-        float weight = weights[influence];
-        if (weight == 0.0) continue;
-        uint joint = min(uint(joints[influence] + 0.5), joint_count - 1u);
-        uint column = first_joint + joint * TEXELS_PER_JOINT;
-        x += weight * texel_of(records, column);
-        y += weight * texel_of(records, column + 1u);
-        z += weight * texel_of(records, column + 2u);
-    }
-    float4 point_row = float4(position, 1.0);
-    position = float3(dot(point_row, x), dot(point_row, y), dot(point_row, z));
-    normal = float3(dot(normal, x.xyz), dot(normal, y.xyz), dot(normal, z.xyz));
-    front = float3(dot(front, x.xyz), dot(front, y.xyz), dot(front, z.xyz));
-    tangent = float3(dot(tangent, x.xyz), dot(tangent, y.xyz), dot(tangent, z.xyz));
-    bitangent = float3(dot(bitangent, x.xyz), dot(bitangent, y.xyz), dot(bitangent, z.xyz));
+THE_DEFORMATIONS_SLANG
+// The second texture coordinates of the corner `vertex_index` of the vertex buffer, of the mesh whose
+// record is at `record`, zero where its material reads one set.
+float2 second_coordinates_of(uint record, uint vertex_index) {
+    float4 laid_out = texel_of(records, record + 12u);
+    // Whole numbers up to 2^24: a half added to one past 2^23 would round to its neighbor.
+    return laid_out.z > 0.0 ? second_coordinates_at(uint(laid_out.z) - 1u, vertex_index - uint(laid_out.w))
+                            : float2(0.0, 0.0);
 }
 
 VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
@@ -514,6 +544,8 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     output.shadow_tile = 0u;
     output.tint = float3(1.0, 1.0, 1.0);
     output.copy = 0.0;
+    output.second_texture_coordinates = float2(0.0, 0.0);
+    output.displaced = float2(0.0, 0.0);
     if (vertex_index >= view.corner_count) {
         // Behind the near plane: an empty scene's draw draws nothing.
         output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
@@ -539,15 +571,16 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     }
     output.tint = corner.copy_color.rgb;
     output.copy = corner.copy_size_and_number.w;
-    uint point = uint(corner.point + 0.5);
-    apply_the_blend_shapes(record, point, position, normal);
+    // A whole number up to 2^24: a half added to one past 2^23 would round to its neighbor.
+    uint point = uint(corner.point);
+    apply_the_blend_shapes(records, record, point, position, normal);
     // The front a single-sided triangle is culled by turns with its corners: the provoking
     // corner's, which the fragment reads.
     float3 front = corner.front;
     float3 tangent = corner.tangent.xyz;
     // The way t runs, turned with the rest, so a joint that mirrors turns it over too.
     float3 bitangent = cross(normal, tangent) * corner.tangent.w;
-    apply_the_skin(record, point, position, normal, front, tangent, bitangent);
+    apply_the_skin(records, record, point, position, normal, front, tangent, bitangent);
     float handedness = dot(cross(normal, tangent), bitangent) < 0.0 ? -1.0 : 1.0;
     float4 drawn_as = texel_of(records, record + 7);
     output.kind = uint(texel_of(records, record + 8).w + 0.5);
@@ -624,18 +657,19 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
         }
         output.card = drawn_as.z > 0.0 ? int(slot) : -int(slot);
     }
-    // Row vectors, as USD: a point lands at `p * M`.
-    float3 world = position.x * texel_of(records, record).xyz
-                 + position.y * texel_of(records, record + 1).xyz
-                 + position.z * texel_of(records, record + 2).xyz
-                 + texel_of(records, record + 3).xyz;
+    float3 placed = placed_by(records, record, position);
     float3 normal_row_0 = texel_of(records, record + 4).xyz;
     float3 normal_row_1 = texel_of(records, record + 5).xyz;
     float3 normal_row_2 = texel_of(records, record + 6).xyz;
-    world = world * copy_size + copy_at;
+    float3 world = placed * copy_size + copy_at;
     // A normal is scaled by the size's inverse, so it stays square to a surface stretched more
     // along one axis than another.
     float3 normal_scale = 1.0 / max(abs(copy_size), float3(1e-12, 1e-12, 1e-12)) * sign(copy_size);
+    float height;
+    float3 moved = moved_by_its_heights(records, record, int(drawn_as.x), point, corner.texture_coordinates,
+                                        copy_size, height);
+    world += moved;
+    output.displaced = float2(height, texel_of(records, record + 12u).x > 0.0 ? 1.0 : 0.0);
     output.world_position = world;
     output.world_normal = (normal.x * normal_row_0 + normal.y * normal_row_1
                         + normal.z * normal_row_2) * normal_scale;
@@ -655,6 +689,7 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     output.face_normal = (front.x * normal_row_0 + front.y * normal_row_1
                         + front.z * normal_row_2) * normal_scale;
     output.texture_coordinates = corner.texture_coordinates;
+    output.second_texture_coordinates = second_coordinates_of(record, vertex_index);
     output.material = int(drawn_as.x);
     output.double_sided = drawn_as.y;
     output.display_color = texel_of(records, record + 8).xyz;
@@ -672,7 +707,8 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
 """
 
 SCENE_RENDER_VERTEX_SLANG = (
-    SCENE_RENDER_VERTEX_SLANG.replace("THE_FACE_POINTS_BINDING", str(FACE_POINTS_BINDING))
+    SCENE_RENDER_VERTEX_SLANG.replace("THE_DEFORMATIONS_SLANG\n", DEFORMATIONS_SLANG + DISPLACEMENT_SLANG)
+    .replace("THE_FACE_POINTS_BINDING", str(FACE_POINTS_BINDING))
     .replace("THE_FACE_POINT_COUNT_SHIFT", f"{FACE_POINT_COUNT_SHIFT}u")
     .replace("THE_FACE_GRID_CELLS", f"{_native.DrawingTextures.FACE_GRID_CELLS}.0")
 )
@@ -680,264 +716,149 @@ SCENE_RENDER_VERTEX_SLANG = (
 #: What every stage of the passes shares: the push constants, the bindings and the drops.
 SCENE_RENDER_SHARED_SLANG = _SHARED_SLANG
 
-#: The shadow views and atlases at the color pass's bindings, and `shadow_reaching` reading them.
+#: The shadow views and atlases at the surfaces' bindings, and `shadow_reaching` reading them.
 SCENE_RENDER_SHADOW_READ_SLANG = (
     SHADOW_READ_SLANG.replace("THE_SHADOW_VIEWS_BINDING_NUMBER", str(SHADOW_VIEWS_BINDING_NUMBER))
     .replace("THE_SHADOW_ATLAS_BINDING_NUMBER", str(SHADOW_ATLAS_BINDING_NUMBER))
     .replace("THE_CARD_SHADOW_ATLAS_BINDING_NUMBER", str(CARD_SHADOW_ATLAS_BINDING_NUMBER))
 )
 
-#: The scene's reflections at the color pass's bindings, and `scene_reflection_reaching` reading
-#: them.
+#: The cubes of the dome's suns at the surfaces' bindings, and the dome's light read in the suns'
+#: shadows, after the shadows' own reading.
+SCENE_RENDER_DOME_SUNS_READ_SLANG = dome_suns_read_slang(SUNS_SPECULAR_BINDING_NUMBER, SHADOW_VIEWS_BINDING)
+
+#: The scene's reflections and bounced light at the surfaces' bindings, and what reads them.
 SCENE_RENDER_REFLECTIONS_READ_SLANG = SCENE_REFLECTIONS_READ_SLANG.replace(
     "THE_SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER", str(SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER)
-).replace("THE_SCENE_REFLECTIONS_BINDING_NUMBER", str(SCENE_REFLECTIONS_BINDING_NUMBER))
+).replace("THE_SCENE_REFLECTIONS_BINDING_NUMBER", str(SCENE_REFLECTIONS_BINDING_NUMBER)) + BOUNCED_LIGHT_READ_SLANG.replace(
+    "THE_BOUNCED_LIGHT_BINDING_NUMBER", str(BOUNCED_LIGHT_BINDING_NUMBER)
+).replace("THE_BOUNCED_LIGHT_NEARNESS_BINDING_NUMBER", str(BOUNCED_LIGHT_BINDING_NUMBER + 1)).replace(
+    "THE_GLOW_SHINE_BINDING_NUMBER", str(GLOW_SHINE_BINDING_NUMBER)
+)
+
+#: The ambient occlusion at the surfaces' binding, and what reads it.
+SCENE_RENDER_OCCLUSION_READ_SLANG = AMBIENT_OCCLUSION_READ_SLANG.replace(
+    "THE_AMBIENT_OCCLUSION_BINDING_NUMBER", str(AMBIENT_OCCLUSION_BINDING_NUMBER)
+)
 
 SCENE_RENDER_COLOR_FRAGMENT_SLANG = _SHARED_SLANG + """
-float distribution_ggx(float n_dot_h, float alpha) {
-    float alpha_squared = alpha * alpha;
-    float d = n_dot_h * n_dot_h * (alpha_squared - 1.0) + 1.0;
-    return alpha_squared / (PI * d * d);
-}
-
-float visibility_smith(float n_dot_v, float n_dot_l, float alpha) {
-    float k = alpha * 0.5;
-    float g_v = n_dot_v / (n_dot_v * (1.0 - k) + k);
-    float g_l = n_dot_l / (n_dot_l * (1.0 - k) + k);
-    return g_v * g_l / max(4.0 * n_dot_v * n_dot_l, 1e-4);
-}
-
-float3 fresnel_schlick(float cosine, float3 f0) {
-    return f0 + (1.0 - f0) * pow(1.0 - saturate(cosine), 5.0);
-}
-
-[[vk::binding(THE_SPECULAR_BINDING_NUMBER, 0)]] SamplerCube THE_SPECULAR_BINDING;
-[[vk::binding(THE_IRRADIANCE_BINDING_NUMBER, 0)]] SamplerCube THE_IRRADIANCE_BINDING;
-[[vk::binding(THE_DFG_BINDING_NUMBER, 0)]] Sampler2D THE_DFG_BINDING;
-static const float SPECULAR_LEVELS = THE_SPECULAR_LEVELS;
-THE_SHADOW_READ
-THE_AMBIENT_OCCLUSION_READ
-THE_SCENE_REFLECTIONS_READ
-THE_AREA_LIGHT_READ
-
-// The light a dome reflects towards the eye and scatters off the surface, by the split sum
-// Filament lights an image with: the light around the reflected direction, prefiltered for the
-// surface's roughness, scaled and biased by the table of F0's share, and the light over the
-// hemisphere for the diffuse part. A dome lit from its image reads it from the cubes in the
-// stage's space; one without an image, or the soft light a scene without lights is lit by,
-// sends `radiance` from every direction. Its reflected light gives way by `scene_share` to the
-// scene's own, which `scene_reflected` adds once. A surface `visible` of the sky scatters that
-// share of the light and reflects what `specular_occlusion` leaves of it.
-float3 dome_reflected(float3 n, float3 v, float3 radiance, bool from_the_image, float3 diffuse,
-                      float3 f0, float roughness, float scene_share, float visible) {
-    float n_dot_v = saturate(dot(n, v));
-    float2 dfg = THE_DFG_BINDING.SampleLevel(float2(n_dot_v, roughness), 0.0).xy;
-    float3 reflected_light = radiance;
-    float3 scattered_light = radiance;
-    if (from_the_image) {
-        float3 r = reflect(-v, n);
-        float level = (SPECULAR_LEVELS - 1.0) * roughness * (2.0 - roughness);
-        reflected_light *= THE_SPECULAR_BINDING.SampleLevel(r, level).rgb;
-        scattered_light *= THE_IRRADIANCE_BINDING.SampleLevel(n, 0.0).rgb;
-    }
-    // The light the single-scattering lobe loses comes back as Filament's multiple-scattering
-    // compensation does.
-    float3 compensation = 1.0 + f0 * (1.0 / max(dfg.x + dfg.y, 1e-4) - 1.0);
-    return diffuse * scattered_light * visible
-         + reflected_light * (1.0 - scene_share) * (f0 * dfg.x + dfg.y) * compensation
-           * specular_occlusion(n_dot_v, visible, roughness * roughness);
-}
-
-// The scene's own light `reflection` holds, reflected towards the eye by the split sum's same
-// share of F0, by the share the reflections found for it.
-float3 scene_reflected(float3 n, float3 v, float3 f0, float roughness, float4 reflection) {
-    if (reflection.a <= 0.0) return float3(0.0, 0.0, 0.0);
-    float2 dfg = THE_DFG_BINDING.SampleLevel(float2(saturate(dot(n, v)), roughness), 0.0).xy;
-    float3 compensation = 1.0 + f0 * (1.0 / max(dfg.x + dfg.y, 1e-4) - 1.0);
-    return reflection.rgb * reflection.a * (f0 * dfg.x + dfg.y) * compensation;
-}
-
-// The light reflected towards the eye from one light arriving along `l` with `radiance`.
-float3 reflected(float3 n, float3 v, float3 l, float3 radiance, float3 diffuse, float3 f0, float alpha) {
-    float n_dot_l = dot(n, l);
-    if (n_dot_l <= 0.0) return float3(0.0, 0.0, 0.0);
-    float3 h = normalize(l + v);
-    float n_dot_v = max(dot(n, v), 1e-4);
-    float3 fresnel = fresnel_schlick(dot(h, v), f0);
-    float3 specular = fresnel * distribution_ggx(max(dot(n, h), 0.0), alpha)
-                    * visibility_smith(n_dot_v, n_dot_l, alpha);
-    return ((1.0 - fresnel) * diffuse / PI + specular) * radiance * n_dot_l;
-}
+static const uint FLAG_WHAT_IS_LAID_OVER = THE_FLAG_WHAT_IS_LAID_OVER;
 
 THE_CARD_EDGE_READ
 
 THE_COLOR_PASS_OUTPUTS
 
+// Whether the material of `record` blends a partly transparent surface over what is behind it, as
+// the drawing lays a see-through mesh out: no opacity threshold, and an opacity under 1 or read
+// from a texture.
+bool blends_over_what_is_behind(uint record) {
+    float4 opacity = texel_of(records, input_texel(record, 1));
+    return texel_of(records, record).x <= 0.0 && (opacity.w > 0.5 || opacity.x < 1.0);
+}
+
+// Whether `fragment` is of an opaque surface, dropping it where the part of the color pass being
+// drawn does not draw it. The first part draws everything that hides what is behind it: an opaque
+// surface, a camera card within its soft edge, a camera background, which is behind everything, and
+// a head occluder, which keeps the background where it hides what the background stands behind. The
+// second draws the cards' soft edges, laid over the surfaces. A see-through surface is drawn by
+// neither: the pass shading it lays it over what is behind it.
+bool of_an_opaque_surface(VertexToFragment fragment) {
+    bool of_a_surface = fragment.card == 0 && fragment.kind == 0u;
+    bool laid_over = false;
+    if (fragment.card != 0 && fragment.kind != GRID_KIND_BACKGROUND) {
+        laid_over = card_coverage(card_mask(uint(abs(fragment.card)), card_st(fragment.texture_coordinates))) < 1.0;
+    }
+    if (laid_over != ((view.flags & FLAG_WHAT_IS_LAID_OVER) != 0u)) discard;
+    if (of_a_surface && fragment.material >= 0 && blends_over_what_is_behind(material_record(fragment.material))) discard;
+    return of_a_surface;
+}
+
 Drawn main(VertexToFragment fragment) {
-    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
+    take_the_texture_coordinates(fragment, drawn_share());
     card_mask_cut = CARD_EDGE_FROM;
     discard_what_is_not_drawn(fragment);
-    if (left_to_materialx(fragment)) return drawn(float3(0.0, 0.0, 0.0), 1.0);
-    if (fragment.kind == GRID_KIND_OCCLUDER) {
-        // Nothing of it shows: the blend keeps what is drawn, and its depth hides what is
-        // behind it.
-        return drawn(float3(0.0, 0.0, 0.0), 0.0);
-    }
-    if (fragment.card != 0) {
-        uint slot = uint(abs(fragment.card));
-        float2 st = card_st(fragment.texture_coordinates);
-        float mask = card_mask(slot, st);
-        // Faded in over the mask's edge rather than cut along it, so the edge has no steps.
-        float coverage = smoothstep(CARD_EDGE_FROM, CARD_EDGE_TO, mask);
-        // A camera card or background shows its video as it arrives, brightened and colored
-        // by its exposure, white balance and tint: the tone map passes it through, sRGB-encoded
-        // again.
-        float3 video = card_video_within_its_mask(slot, st, mask);
-        float3 light = float3(srgb_to_linear(video.r), srgb_to_linear(video.g), srgb_to_linear(video.b))
-                     * fragment.display_color;
-        return drawn_as_it_arrives(light, coverage);
-    }
-    float2 st = fragment.texture_coordinates;
-    float3 base = fragment.display_color;
-    float metallic = 0.0;
-    float roughness = 0.5;
-    float3 emissive = float3(0.0, 0.0, 0.0);
-    float occlusion = 1.0;
-    float3 n = normalize(fragment.world_normal);
-    float3 v = towards_the_eye(fragment);
-    // Facing away, as the inside of a double-sided surface: the side the eye sees is lit, its
-    // whole tangent frame turned over with it.
-    float facing = dot(n, v) < 0.0 ? -1.0 : 1.0;
-    n *= facing;
-    // The surface's own normal, before its normal map bends it, which its shadow is read along.
-    float3 surface_normal = n;
-    if (fragment.material >= 0) {
-        uint record = material_record(fragment.material);
-        base = material_input(input_texel(record, 0), st).rgb;
-        metallic = saturate(material_input(input_texel(record, 2), st).x);
-        roughness = saturate(material_input(input_texel(record, 3), st).x);
-        emissive = material_input(input_texel(record, 4), st).rgb;
-        occlusion = saturate(material_input(input_texel(record, 6), st).x);
-        uint normal_at = input_texel(record, 5);
-        if (texel_of(records, normal_at).w > 0.5) {
-            // The tangent frame the mesh's tangents give, made square to the normal, which
-            // interpolation leaves leaning.
-            float3 tangent_space = material_input(normal_at, st).xyz;
-            // Taken to unit length first, so how small the mesh is placed does not matter.
-            float3 t = fragment.world_tangent.xyz;
-            float placed_length = length(t);
-            t = placed_length > 0.0 ? t * (facing / placed_length) : t;
-            t -= n * dot(n, t);
-            if (dot(t, t) > 1e-6) {
-                t = normalize(t);
-                // Crossed from the turned normal and tangent, b is turned over with them too.
-                float3 b = cross(n, t) * (fragment.world_tangent.w < 0.0 ? -facing : facing);
-                n = normalize(t * tangent_space.x + b * tangent_space.y + n * tangent_space.z);
-            }
-        }
-    }
-    base *= fragment.tint;
-    float alpha = max(roughness * roughness, 0.002);
-    float3 f0 = lerp(float3(0.04, 0.04, 0.04), base, metallic);
-    float3 diffuse = base * (1.0 - metallic);
-    occlusion *= ambient_occlusion_reaching(fragment.clip_position, fragment.camera_depth,
-                                            dot(diffuse, float3(0.2126, 0.7152, 0.0722)));
-    float opacity = blended_opacity(fragment);
-    bool fades_all = fades_all_of_its_light(fragment);
-    // A see-through surface that keeps its reflection scatters light only where it is opaque.
-    if (!fades_all) diffuse *= opacity;
-    float3 color = float3(0.0, 0.0, 0.0);
-    float4 reflection = scene_reflection_reaching(fragment.clip_position, fragment.camera_depth);
-    if (view.light_count == 0u) {
-        // A scene without lights is lit as a viewer opens a model: a soft light all around and
-        // a key light from above the camera.
-        float3 up = (view.flags & FLAG_Z_UP) != 0u ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
-        color += dome_reflected(n, v, float3(0.6, 0.6, 0.6), false, diffuse, f0, roughness,
-                                 reflection.a, occlusion);
-        color += reflected(n, v, normalize(-view.forward + up * 0.6), float3(2.4, 2.4, 2.4),
-                            diffuse, f0, alpha);
-    }
-    for (uint light = 0u; light < view.light_count; light++) {
-        uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
-        float4 kind_intensity_cone_size = texel_of(records, at);
-        float4 color_from_the_image = texel_of(records, at + 1);
-        float3 radiance = color_from_the_image.rgb * kind_intensity_cone_size.y;
-        float4 position_and_softness = texel_of(records, at + 2);
-        float3 position = position_and_softness.xyz;
-        float3 facing = texel_of(records, at + 3).xyz;
-        if (kind_intensity_cone_size.x > 3.5) {
-            color += dome_reflected(n, v, radiance, color_from_the_image.w > 0.5, diffuse, f0,
-                                     roughness, reflection.a, occlusion);
-            continue;
-        }
-        float3 l = -facing;
-        // A rect or disk light sends its radiance from every point of its face.
-        bool area = kind_intensity_cone_size.x > 1.5;
-        if (kind_intensity_cone_size.x > 0.5) {
-            float3 to_light = position - fragment.world_position;
-            float distance_squared = max(dot(to_light, to_light), 1e-6);
-            l = to_light * rsqrt(distance_squared);
-            if (!area) radiance /= distance_squared;
-            // Where nothing of a light's face lands, nothing of it is read, its shadow included.
-            bool disk = kind_intensity_cone_size.x > 2.5;
-            if (area && face_cannot_land(at, disk, fragment.world_position, n)) continue;
-            if (kind_intensity_cone_size.z > -1.5) {
-                // Faded in over its softness's share of the cone, as Cycles fades a spot's blend.
-                float fade = max((1.0 - kind_intensity_cone_size.z) * position_and_softness.w, 1e-4);
-                radiance *= smoothstep(kind_intensity_cone_size.z, kind_intensity_cone_size.z + fade, dot(-l, facing));
-            }
-        }
-        // A shadow is read only where the light lands, as reading one costs the most here: a
-        // light with a face may land past the horizon of its center.
-        if ((area || dot(n, l) > 0.0) && any(radiance > 0.0)) {
-            radiance *= shadow_reaching(light, fragment.world_position, surface_normal, l, position);
-        }
-        if (area) {
-            color += area_light_reflected(at, kind_intensity_cone_size.x > 2.5, fragment.world_position,
-                                           n, v, radiance, diffuse, f0, roughness);
-        } else {
-            color += reflected(n, v, l, radiance, diffuse, f0, alpha);
-        }
-    }
-    color += scene_reflected(n, v, f0, roughness, reflection);
-    // A blended material is laid over what is drawn behind it, which the drawing orders before it.
-    if (fades_all) return drawn(color + emissive, opacity);
-    return drawn_over(color + emissive, opacity);
+    // Black at its depth, which the pass shading it draws over.
+    if (of_an_opaque_surface(fragment)) return drawn(float3(0.0, 0.0, 0.0), 1.0);
+    // Nothing of an occluder shows: the blend keeps what is drawn, and its depth hides what is
+    // behind it.
+    if (fragment.kind == GRID_KIND_OCCLUDER) return drawn(float3(0.0, 0.0, 0.0), 0.0);
+    // A camera card or background shows its video as it arrives, brightened and colored by its
+    // exposure, white balance and tint: the tone map passes it through, sRGB-encoded again.
+    uint slot = uint(abs(fragment.card));
+    float2 st = card_st(fragment.texture_coordinates);
+    float mask = card_mask(slot, st);
+    float3 video = card_video_within_its_mask(slot, st, mask);
+    float3 light = float3(srgb_to_linear(video.r), srgb_to_linear(video.g), srgb_to_linear(video.b))
+                 * fragment.display_color;
+    return drawn_as_it_arrives(light, card_coverage(mask));
 }
-""".replace("THE_CARD_EDGE_READ", CARD_EDGE_READ_SLANG + LEFT_TO_MATERIALX_SLANG).replace("THE_COLOR_PASS_OUTPUTS", COLOR_PASS_OUTPUTS_SLANG).replace(
-    "THE_HDR_BRIGHTEST", repr(HDR_BRIGHTEST)
-).replace(
-    "THE_SPECULAR_BINDING_NUMBER", str(ENVIRONMENT_FIRST_BINDING)
-).replace("THE_IRRADIANCE_BINDING_NUMBER", str(ENVIRONMENT_FIRST_BINDING + 1)).replace(
-    "THE_DFG_BINDING_NUMBER", str(ENVIRONMENT_FIRST_BINDING + 2)
-).replace("THE_SPECULAR_BINDING", SPECULAR_BINDING).replace(
-    "THE_IRRADIANCE_BINDING", IRRADIANCE_BINDING
-).replace("THE_DFG_BINDING", DFG_BINDING).replace("THE_SPECULAR_LEVELS", f"{SPECULAR_LEVELS}.0").replace(
-    "THE_SHADOW_READ", SCENE_RENDER_SHADOW_READ_SLANG
-).replace(
-    "THE_AMBIENT_OCCLUSION_READ",
-    AMBIENT_OCCLUSION_READ_SLANG.replace(
-        "THE_AMBIENT_OCCLUSION_BINDING_NUMBER", str(AMBIENT_OCCLUSION_BINDING_NUMBER)
-    ),
-).replace(
-    "THE_SCENE_REFLECTIONS_READ", SCENE_RENDER_REFLECTIONS_READ_SLANG
-).replace(
-    "THE_AREA_LIGHT_READ",
-    AREA_LIGHT_SLANG.replace("THE_AREA_LIGHT_TABLE_NUMBER", str(AREA_LIGHT_TABLE_BINDING_NUMBER)),
+""".replace("THE_CARD_EDGE_READ", CARD_EDGE_READ_SLANG).replace("THE_COLOR_PASS_OUTPUTS", COLOR_PASS_OUTPUTS_SLANG).replace(
+    "THE_FLAG_WHAT_IS_LAID_OVER", f"{FLAG_WHAT_IS_LAID_OVER}u"
 )
 
-SCENE_RENDER_DEPTH_FRAGMENT_SLANG = _SHARED_SLANG + """
-// The roughness the reflections read a surface's reflection by, as the color pass shades it:
-// -1 for a glowing surface, which lights nothing and so is not reflected, and 1 for a camera
-// card, whose video reflects nothing.
-float reflected_roughness(VertexToFragment fragment) {
+#: Whether a rect or disk light stands on the glowing surface at `p` facing `n`: near its plane,
+#: within its sides and facing the same way, as a set's lamps and screens are lit. And whether one
+#: stands in for it: the same whichever way it faces, as at the sides of a strip the light is in front of
+#: or the back of a sheet.
+A_LIGHT_STANDS_ON_IT_SLANG = """
+// The first light near, or `NO_LIGHT`.
+static const uint NO_LIGHT = 0xffffffffu;
+uint light_near(float3 p, float3 n, float least_facing, float deepest) {
+    for (uint light = 0u; light < view.light_count; light++) {
+        uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
+        float4 kind_and_intensity = texel_of(records, at);
+        if (kind_and_intensity.x < 1.5 || kind_and_intensity.x > 3.5 || kind_and_intensity.y <= 0.0) continue;
+        float3 off = p - texel_of(records, at + 2).xyz;
+        float3 across = texel_of(records, at + 4).xyz;
+        float3 up = texel_of(records, at + 5).xyz;
+        float2 sides = float2(length(across), length(up));
+        float reach = sides.x + sides.y;
+        if (reach <= 0.0 || dot(off, off) > 2.0 * reach * reach) continue;
+        float2 along = float2(abs(dot(off, across)), abs(dot(off, up))) / max(sides, 1e-6);
+        float3 facing = texel_of(records, at + 3).xyz;
+        // A strip bent along a desk leaves the flat light on it by some of its length.
+        if (dot(n, facing) > least_facing && abs(dot(off, facing)) < deepest * reach && all(along < sides + 0.02 * reach)) return light;
+    }
+    return NO_LIGHT;
+}
+
+bool a_light_stands_on(float3 p, float3 n) {
+    return light_near(p, n, 0.5, 0.1) != NO_LIGHT;
+}
+
+// Whether the light standing on the glowing surface at `p` of the material numbered `surface` stands
+// for an image it gives off: its reflection then shows the image, and the light's face gives way.
+bool the_light_gives_way(float3 p, float3 n, int surface) {
+    uint light = light_near(p, n, 0.5, 0.1);
+    if (light == NO_LIGHT) return false;
+    float4 stood_on = texel_of(records, view.first_light_texel + light * TEXELS_PER_LIGHT + 6u);
+    return stood_on.z < 0.5 && stood_on.x > 0.5 && int(stood_on.w - 0.5) == surface;
+}
+
+bool a_light_stands_in_for(float3 p) {
+    return light_near(p, float3(0.0, 0.0, 0.0), -1.0, 0.15) != NO_LIGHT;
+}
+"""
+
+SCENE_RENDER_DEPTH_FRAGMENT_SLANG = _SHARED_SLANG + A_LIGHT_STANDS_ON_IT_SLANG + """
+// The roughness the reflections read a surface's reflection by, as the color pass shades it, or its
+// clear coat's where that is smoother:
+// -1 less it for a glowing surface, whose light the bounce takes for a lamp's, -3 less it for one a
+// light stands on, or -7 less it where that glow is an image, -5 less it for one whose light the bounce
+// works out from its object, and 1 for a camera card, whose video reflects nothing.
+float reflected_roughness(VertexToFragment fragment, float3 n) {
     if (fragment.card != 0) return 1.0;
     if (fragment.material < 0) return 0.5;
     uint record = material_record(fragment.material);
     float2 st = fragment.texture_coordinates;
     float3 glow = material_input(input_texel(record, 4), st).rgb;
-    if (max(glow.r, max(glow.g, glow.b)) > 0.0) return -1.0;
-    return saturate(material_input(input_texel(record, 3), st).x);
+    float roughness = saturate(material_input(input_texel(record, 3), st).x);
+    float4 coat = texel_of(records, record);
+    if (coat.z > 0.5) roughness = min(roughness, saturate(coat.w));
+    if (max(glow.r, max(glow.g, glow.b)) <= 0.0) return roughness;
+    if (texel_of(records, uint(max(fragment.mesh - 0.5, 0.0)) * TEXELS_PER_MESH + 12u).y > 0.5) return -5.0 - roughness;
+    if (!a_light_stands_on(fragment.world_position, n)) return -1.0 - roughness;
+    return (the_light_gives_way(fragment.world_position, n, fragment.material) ? -7.0 : -3.0) - roughness;
 }
 
 // What the depth and normals pass draws: each pixel's nearness, and its surface's normal with
@@ -948,22 +869,25 @@ struct DepthAndNormal {
 };
 
 DepthAndNormal main(VertexToFragment fragment) {
-    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
+    take_the_texture_coordinates(fragment, drawn_share());
     discard_what_is_not_drawn(fragment);
     // A card's shadow is how light falls, a background is behind everything, and an occluder
     // is not seen: none is something drawn at a depth.
     if (!stands_in_the_scene(fragment)) discard;
     // A surface mostly see-through is the depth of what shows through it.
-    if (blended_opacity(fragment) < 0.5) discard;
+    float opacity = blended_opacity(fragment);
+    if (opacity < 0.5) discard;
+    if ((view.flags & FLAG_WHAT_IS_BEHIND_THE_GLASS) != 0u && opacity < 1.0 && !fades_all_of_its_light(fragment)
+        && texel_of(records, input_texel(material_record(fragment.material), 1)).w < 0.5) discard;
     float ahead = max(fragment.camera_depth, 1e-6);
     DepthAndNormal result;
     // Nearness, 1 at near and 0 at far, linear in inverse distance as a depth model's, for
     // either projection.
     result.nearness = saturate((1.0 / ahead - 1.0 / view.far) / (1.0 / view.near - 1.0 / view.far));
-    // In world space, turned to the side the eye sees, as the color pass lights it.
+    // In world space, turned to the side the eye sees, as the surfaces light it.
     float3 n = normalize(fragment.world_normal);
     if (dot(n, towards_the_eye(fragment)) < 0.0) n = -n;
-    result.normal = float4(n, reflected_roughness(fragment));
+    result.normal = float4(n, reflected_roughness(fragment, n));
     return result;
 }
 """
@@ -973,7 +897,7 @@ SCENE_RENDER_PICK_FRAGMENT_SLANG = _SHARED_SLANG + """
 // one, and 0 where none is; then which copy of an instanced object it is of, plus one, and 0
 // for a mesh drawn once.
 float4 main(VertexToFragment fragment) : SV_Target0 {
-    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
+    take_the_texture_coordinates(fragment, drawn_share());
     discard_what_is_not_drawn(fragment);
     if (!stands_in_the_scene(fragment)) discard;
     return float4(fragment.mesh, fragment.copy, 0.0, 0.0);

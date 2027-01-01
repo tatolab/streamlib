@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use streamlib::sdk::execution::continuous_schedule::{
+    TickOfARun, WhatTheTickCounts, run_on_a_tick,
+};
 
 unsafe extern "C" fn scale_by_config_plus_seconds(
     input_values: *const f64,
@@ -75,6 +78,38 @@ fn each_node_reads_the_one_before_it_and_its_pin_and_config() {
         FunctionNodeIslandOutputValue::ControlValue(vec![(2.0 + 1.0) * 10.0 + 1.0])
     );
     assert_eq!(output.evaluated_at_ns, 1_000_000_000);
+}
+
+/// While project time is held, a tick that starts late and the one after it read the island at
+/// the same time now, and each is answered for its own tick.
+///
+/// Fail-without-fix: tell evaluations apart by the time now alone, and the second tick is
+/// handed the first one's value.
+#[test]
+fn two_ticks_read_at_one_held_project_time_are_each_answered_for_their_own() {
+    let (project_time_ns, project_clock_now_ns) = a_project_clock_the_test_sets();
+    project_time_ns.store(2_000_000_000, Ordering::SeqCst);
+    let island = an_island_of_add_one_then_scale(project_clock_now_ns);
+    let read_on_a_tick_due_at = |pace_ns: i64| {
+        let tick = TickOfARun {
+            index: pace_ns,
+            pace_ns,
+            dt_ns: 0,
+            ticks_skipped: 0,
+            counts: WhatTheTickCounts::TheProjectsBeat,
+        };
+        run_on_a_tick(tick, || {
+            island.evaluate_the_island_output_for_this_read().unwrap()
+        })
+    };
+    for (due_at_ns, seconds) in [(1_000_000_000, 1.0), (2_000_000_000, 2.0)] {
+        let output = read_on_a_tick_due_at(due_at_ns);
+        assert_eq!(
+            output.value,
+            FunctionNodeIslandOutputValue::ControlValue(vec![(2.0 + 1.0) * 10.0 + seconds])
+        );
+        assert_eq!(output.evaluated_at_ns, due_at_ns);
+    }
 }
 
 #[test]

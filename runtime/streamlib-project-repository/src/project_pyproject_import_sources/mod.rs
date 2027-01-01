@@ -81,6 +81,9 @@ pub fn pyproject_with_each_import_as_a_uv_path_source(
     let sources_an_import_replaces: Vec<String> = uv_sources
         .iter()
         .map(|(name, _)| name.to_owned())
+        // One already under the name it is written by is written over where it stands, so a
+        // manifest that says it already keeps its lines in place.
+        .filter(|name| !source_path_of_each_requirement.contains_key(name))
         .filter(|name| {
             let name = normalized_distribution_name(name);
             source_path_of_each_requirement.contains_key(&name)
@@ -194,18 +197,27 @@ pub fn pyproject_with_each_first_party_module_as_a_uv_path_source(
         })
         .map(|(name, _)| name.to_owned())
         .collect();
-    let sources_into_the_links_folder: Vec<String> = uv_sources
-        .iter()
-        .filter(|(_, source)| is_a_source_into_the_first_party_module_links_folder(source))
-        .map(|(name, _)| name.to_owned())
-        .collect();
-    for name in &sources_into_the_links_folder {
-        uv_sources.remove(name);
-    }
     let names_with_a_source: Vec<String> = uv_sources
         .iter()
+        .filter(|(_, source)| !is_a_source_into_the_first_party_module_links_folder(source))
         .map(|(name, _)| normalized_distribution_name(name))
         .collect();
+    // One already under the name it is written by is written over where it stands, so a manifest
+    // that says it already keeps its lines in place.
+    let sources_into_the_links_folder_taken_out: Vec<String> = uv_sources
+        .iter()
+        .filter(|(name, source)| {
+            is_a_source_into_the_first_party_module_links_folder(source)
+                && (names_with_a_source.contains(&normalized_distribution_name(name))
+                    || !first_party_modules
+                        .iter()
+                        .any(|module| module.distribution_name == *name))
+        })
+        .map(|(name, _)| name.to_owned())
+        .collect();
+    for name in &sources_into_the_links_folder_taken_out {
+        uv_sources.remove(name);
+    }
     for module in first_party_modules {
         if names_with_a_source.contains(&normalized_distribution_name(&module.distribution_name)) {
             continue;

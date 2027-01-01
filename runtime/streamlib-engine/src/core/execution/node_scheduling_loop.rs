@@ -7,19 +7,19 @@ use std::time::Duration;
 use super::continuous_runs_on_device_frame_ticks::{
     WhyTheRunsOnDeviceFrameTicksEnded, run_continuous_scheduling_on_device_frame_ticks,
 };
+use super::continuous_runs_on_what_feeds_them::RunsOnWhatFeedsThem;
 use super::continuous_schedule::WhatTheTickCounts;
 pub use super::continuous_schedule::{
     ContinuousPace, ContinuousSchedule, next_continuous_deadline_ns,
 };
 use super::continuous_schedule::{TicksOfANodesRuns, run_on_a_tick};
 pub(crate) use super::reactive_loop_waiter::ReactiveLoopWakeOutcome;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::reactive_loop_waiter::refresh_reactive_loop_waiter;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use super::reactive_loop_waiter::{
     REACTIVE_WAIT_BOUND, ReactiveLoopFdWaiter, ReactiveLoopWaitedFds,
 };
 use super::reactive_runs_on_the_beat::{ReactiveRunsOnTheBeat, WhatThisLookFound};
+pub use super::readable_wake_descriptor::RawWaitedDescriptor;
 use crate::core::context::{
     BeatTickPublishedAfter, ProjectBeat, ProjectBeatAsItIsDriven, ProjectBeatTick, ProjectClock,
     ProjectClockSpec, ticks_passed_over_between,
@@ -96,8 +96,7 @@ pub trait NodeSchedulingLoopHost {
     /// The fd that turns readable when a control arrives, which a reactive
     /// loop waits on beside its input listener. Owned by the host for as long
     /// as the loop runs.
-    #[cfg(unix)]
-    fn control_arrival_fd(&self) -> Option<std::os::fd::RawFd>;
+    fn control_arrival_fd(&self) -> Option<RawWaitedDescriptor>;
 
     /// Take whatever control arrived, without waiting.
     fn take_arrived_control(&mut self) -> NodeSchedulingLoopControl;
@@ -142,9 +141,10 @@ pub trait NodeSchedulingLoopHost {
         BeatTickPublishedAfter::NoneYet
     }
 
-    /// The inbound links of a reactive node from nodes on its project's beat,
-    /// as the runtime last told it; `None` until told, and for a node that is
-    /// not reactive.
+    /// The inbound links this node waits on for each tick of its project's
+    /// beat, as the runtime last told it: a reactive node's from nodes on the
+    /// beat or following it, and likewise those of a continuous node on the
+    /// beat. `None` until told.
     fn beat_inbound_link_ids(&self) -> Option<Arc<[String]>> {
         None
     }
@@ -175,14 +175,11 @@ pub fn run_reactive_scheduling_loop(
     host: &mut impl NodeSchedulingLoopHost,
     project_clock: &impl ClockANodeSchedulingLoopPacesOn,
 ) {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     let mut waiter: Option<ReactiveLoopFdWaiter> = None;
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     let mut waiter_setup_failed = false;
     let mut runs = ReactiveRunsOnTheBeat::default();
 
     loop {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             let (listener, reactive_loop_wake_fd) = match host.input_mailboxes() {
                 Some(mailboxes) => (
@@ -228,7 +225,6 @@ pub fn run_reactive_scheduling_loop(
         send_each_kept_message_to_a_reader_it_missed(host);
 
         if !found.is_some_and(WhatThisLookFound::is_a_run) {
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             let waited = match waiter.as_ref() {
                 Some(waiter) => match waiter.wait(ReactiveRunsOnTheBeat::longest_wait(
                     found,
@@ -265,8 +261,6 @@ pub fn run_reactive_scheduling_loop(
                 },
                 None => wait_without_a_waiter_then_drain(host),
             };
-            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-            let waited = wait_without_a_waiter_then_drain(host);
             if waited == NodeSchedulingLoopControl::Stop {
                 return;
             }
@@ -410,7 +404,7 @@ pub fn run_continuous_scheduling_loop_on_its_project_clock(
                 |pace| {
                     if reads_capped_at_its_tick {
                         TicksOfANodesRuns::counting(
-                            WhatTheTickCounts::TheProjectsBeatOnItsTimerWhileItNamesASource,
+                            WhatTheTickCounts::TheProjectsBeatOnItsTimerReadUpToTheTick,
                             pace.period_ns(),
                         )
                     } else {
@@ -451,6 +445,8 @@ fn run_continuous_scheduling_on_the_interval_grid(
         ticks_of_its_runs(pace)
     };
     let mut ticks_skipped_before_this_run = 0;
+    let beat_period = Duration::from_nanos(u64::try_from(pace.period_ns()).unwrap_or(0));
+    let mut runs_on_what_feeds_them = RunsOnWhatFeedsThem::default();
 
     loop {
         match wait_for_a_deadline_or_a_control(
@@ -476,12 +472,21 @@ fn run_continuous_scheduling_on_the_interval_grid(
                 _ => ticks_skipped_before_this_run,
             };
             let tick = ticks.of_a_run_due(index_due, schedule.deadline_ns(), ticks_skipped);
-            run_on_a_tick(tick, || host.process(false));
             if on_the_beat {
+                let next_tick_ns = schedule.deadline_ns().saturating_add(pace.period_ns());
+                let ns_until_the_next_tick = clock_it_paces_on.machine_ns_until(next_tick_ns);
+                runs_on_what_feeds_them.run_once_its_links_brought(
+                    host,
+                    tick,
+                    beat_period,
+                    Duration::from_nanos(u64::try_from(ns_until_the_next_tick).unwrap_or(0)),
+                );
                 *last_beat_tick_run = Some(ProjectBeatTick {
                     index: index_due,
                     pace_ns: tick.pace_ns,
                 });
+            } else {
+                run_on_a_tick(tick, || host.process(false));
             }
         }
 

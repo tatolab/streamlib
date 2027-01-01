@@ -8,6 +8,7 @@ description = "The renderer half of tatolab-browser: the `window.tatolab` bridge
 repository = "https://github.com/tatolab/streamlib"
 license = "GPL-3.0-only"
 publish = false
+build = "../build_an_executable_that_loads_cef.rs"
 
 [lib]
 name = "tatolab_browser_page_bridge"
@@ -18,4 +19,10 @@ path = "src/main.rs"
 
 [dependencies]
 cef = { version = "=156.3.0", default-features = false }
+
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+streamlib-runtime-client-contract = { path = "../../../runtime/streamlib-runtime-client-contract" }
+windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }

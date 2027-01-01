@@ -7,7 +7,6 @@
 
 mod camera_access;
 mod frame_published_while_delivering;
-mod place_in_the_cameras_sequence;
 mod session_ends;
 
 use std::collections::HashMap;
@@ -44,15 +43,14 @@ use self::camera_access::{
 use self::frame_published_while_delivering::{
     NoFramePublished, publish_unless_the_capture_stopped,
 };
-use self::place_in_the_cameras_sequence::PlaceInTheCamerasSequence;
 use crate::avfoundation_video_output_settings::{
     ensure_core_video_pixel_format_dictionary_is_built, video_settings_delivering,
 };
 use crate::camera_delivered_extent::{CameraDeliveredExtent, CameraDeliveredExtentOfAFrame};
 use crate::camera_frame_publication::{
-    CAMERA_LOG_TARGET, CAMERA_SOURCE, CONVERTED_FRAME_POOL_KEY, CONVERTED_FRAME_TEXTURE_FORMAT,
-    CONVERTED_FRAME_TEXTURE_USAGE, CameraCaptureRefusal, CaptureLoopReportingWindow,
-    FRAMES_BETWEEN_REPORTS,
+    CAMERA_LOG_TARGET, CAMERA_SOURCE, CONVERT, CONVERTED_FRAME_POOL_KEY,
+    CONVERTED_FRAME_TEXTURE_FORMAT, CONVERTED_FRAME_TEXTURE_USAGE, CameraCaptureRefusal,
+    FramesOfACapture, HowLostPicturesAreKnown, SEND, TAKE_FROM_THE_CAMERA,
 };
 use crate::camera_image_frame::image_frame_payload_descriptor_of_a_converted_frame;
 use crate::capture_timestamp::{monotonic_now_ns, resolve_a_monotonic_device_stamp};
@@ -60,6 +58,7 @@ use crate::captured_frame_color_description::{
     CapturedFrameColorDescription, matrix_name_or_the_players_fallback,
 };
 use crate::core_video_color_description::color_description_of_core_video_pixel_buffer;
+use crate::place_in_the_cameras_sequence::PlaceInTheCamerasSequence;
 
 /// `'420v'`: biplanar 4:2:0 8-bit, video range.
 const CORE_VIDEO_NV12_VIDEO_RANGE: u32 = u32::from_be_bytes(*b"420v");
@@ -531,10 +530,7 @@ unsafe impl Send for IOSurfaceAdoptedAsSurface {}
 /// stop that drained it.
 struct AvFoundationCaptureProgress {
     adopted_by_iosurface_id: HashMap<IOSurfaceID, IOSurfaceAdoptedAsSurface>,
-    reporting_window: CaptureLoopReportingWindow,
-    frames_published_in_total: u64,
-    /// Logged once while it repeats.
-    last_refusal_logged: Option<String>,
+    frames_reported: FramesOfACapture,
     delivered_extent: CameraDeliveredExtent,
     place_in_the_cameras_sequence: PlaceInTheCamerasSequence,
 }
@@ -576,6 +572,9 @@ impl AvFoundationFrameDelivery {
         let place = capture_progress
             .place_in_the_cameras_sequence
             .of_a_delivered_frame(device_stamp_ns, dequeue_instant_ns);
+        capture_progress
+            .frames_reported
+            .count_a_captured_frame(&self.module_host, place);
         let published =
             self.module_host
                 .write_on_a_device_frame(place, timestamp.timestamp_ns(), || {
@@ -586,35 +585,14 @@ impl AvFoundationFrameDelivery {
                     )
                 });
         match published {
-            Ok(()) => {
-                capture_progress.reporting_window.frames_published += 1;
-                capture_progress.frames_published_in_total += 1;
-                capture_progress
-                    .reporting_window
-                    .capture_to_publish_ns
-                    .push(monotonic_now_ns() - timestamp.timestamp_ns());
-                if capture_progress.frames_published_in_total == 1 {
-                    self.module_host.log(
-                        ModuleHostLogLevel::Info,
-                        CAMERA_LOG_TARGET,
-                        &format!("first frame published (timestamp {timestamp:?})"),
-                    );
-                }
-            }
-            Err(NoFramePublished::TheCaptureStopped) => return,
-            Err(NoFramePublished::Refused(refusal)) => {
-                capture_progress.reporting_window.frames_dropped += 1;
-                if capture_progress.last_refusal_logged.as_ref() != Some(&refusal) {
-                    self.module_host.log(
-                        ModuleHostLogLevel::Warn,
-                        CAMERA_LOG_TARGET,
-                        &format!("dropping a frame: {refusal}"),
-                    );
-                    capture_progress.last_refusal_logged = Some(refusal);
-                }
-            }
+            Ok(()) => capture_progress
+                .frames_reported
+                .count_a_published_frame(&self.module_host, timestamp),
+            Err(NoFramePublished::TheCaptureStopped) => {}
+            Err(NoFramePublished::Refused(refusal)) => capture_progress
+                .frames_reported
+                .count_a_refused_frame(&self.module_host, &refusal),
         }
-        self.report_a_full_window(&mut capture_progress.reporting_window);
     }
 
     /// Count a frame the session says it dropped, so the project's beat skips its tick. Runs on
@@ -629,22 +607,9 @@ impl AvFoundationFrameDelivery {
         capture_progress
             .place_in_the_cameras_sequence
             .pass_over_a_drop();
-        capture_progress.reporting_window.frames_dropped += 1;
-        self.report_a_full_window(&mut capture_progress.reporting_window);
-    }
-
-    /// Log what a reporting window saw once it is full, and start the next.
-    fn report_a_full_window(&self, reporting_window: &mut CaptureLoopReportingWindow) {
-        if reporting_window.frames_published + reporting_window.frames_dropped
-            >= FRAMES_BETWEEN_REPORTS
-        {
-            self.module_host.log(
-                ModuleHostLogLevel::Info,
-                CAMERA_LOG_TARGET,
-                &reporting_window.summary(),
-            );
-            *reporting_window = CaptureLoopReportingWindow::default();
-        }
+        capture_progress
+            .frames_reported
+            .count_a_dropped_frame(&self.module_host);
     }
 
     fn publish_one_frame(
@@ -664,8 +629,11 @@ impl AvFoundationFrameDelivery {
         let iosurface = CVPixelBufferGetIOSurface(Some(&pixel_buffer))
             .ok_or("AVFoundation delivered a pixel buffer with no IOSurface")?;
         let color = color_description_of_core_video_pixel_buffer(&pixel_buffer);
-        let adopted_surface =
-            self.adopted_surface_of(capture_progress, iosurface, width, height)?;
+        let adopted_surface = {
+            let _taken_from_the_camera = self.module_host.timed_block(TAKE_FROM_THE_CAMERA);
+            self.adopted_surface_of(capture_progress, iosurface, width, height)?
+        };
+        let converting = self.module_host.timed_block(CONVERT);
         let converted_frame_texture = self
             .module_host
             .acquire_texture_from_node_output_pool(&ModuleHostNodeOutputTextureRequest {
@@ -693,7 +661,9 @@ impl AvFoundationFrameDelivery {
                 },
             )
             .map_err(|refusal| refusal.to_string())?;
+        drop(converting);
         publish_unless_the_capture_stopped(&self.is_delivering, || {
+            let _sending = self.module_host.timed_block(SEND);
             let timestamp_ns = self
                 .module_host
                 .project_time_ns_of_a_machine_instant(capture_instant_ns);
@@ -956,9 +926,10 @@ impl AvFoundationZeroCopyCameraCapture {
             synchronization_clock: OnceLock::new(),
             capture_progress: Mutex::new(AvFoundationCaptureProgress {
                 adopted_by_iosurface_id: HashMap::new(),
-                reporting_window: CaptureLoopReportingWindow::default(),
-                frames_published_in_total: 0,
-                last_refusal_logged: None,
+                frames_reported: FramesOfACapture::counted_from_zero(
+                    &module_host,
+                    HowLostPicturesAreKnown::EstimatedFromTheirTimes,
+                ),
                 delivered_extent: CameraDeliveredExtent::negotiated(format.width, format.height),
                 place_in_the_cameras_sequence: PlaceInTheCamerasSequence::default(),
             }),

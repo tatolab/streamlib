@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy
+import torch
 
 __all__ = [
     "TFLITE_OPS_RUN_IN_TORCH",
@@ -135,7 +136,7 @@ def _fused_activation_of(name: str, options: Any) -> int:
     return fused_activation
 
 
-def _activation(torch: Any, fused_activation: int) -> Callable[[Any], Any]:
+def _activation(fused_activation: int) -> Callable[[Any], Any]:
     functional = torch.nn.functional
     if fused_activation == 0:
         return lambda tensor: tensor
@@ -150,21 +151,18 @@ def _activation(torch: Any, fused_activation: int) -> Callable[[Any], Any]:
     raise TfliteModelNotRunInTorch(f"fused activation {fused_activation}")
 
 
-class TfliteGraphInTorch:
+class TfliteGraphInTorch(torch.nn.Module):
     """The first subgraph of the float32 TFLite model at `model_path`, its weights on `device`
     as `dtype`. Calling it with the graph's one input, NHWC, on any device, answers its one
     output, NHWC, on `device`."""
 
     def __init__(self, model_path: Path, device: Any, dtype: Any) -> None:
         import tflite as tflite_schema
-        import torch
 
+        super().__init__()
         # The schema's generated readers answer `None` for a table the file leaves out, and a
         # well-formed model leaves out none this reads.
         tflite: Any = tflite_schema
-        self._torch = torch
-        self._device = device
-        self._dtype = dtype
         model_bytes = model_path.read_bytes()
         model = tflite.Model.GetRootAsModel(model_bytes, 0)
         graph = model.Subgraphs(0)
@@ -180,7 +178,7 @@ class TfliteGraphInTorch:
             )
         self._input = graph.Inputs(0)
         self._output = graph.Outputs(0)
-        self._weight_by_graph_index: dict[int, Any] = {}
+        self._weight_name_by_graph_index: dict[int, str] = {}
         self._constant_by_graph_index: dict[int, numpy.ndarray] = {}
         for tensor_index in range(graph.TensorsLength()):
             tensor = graph.Tensors(tensor_index)
@@ -225,13 +223,12 @@ class TfliteGraphInTorch:
                     options=_options_of(tflite, name, op.BuiltinOptions()),
                 )
             )
-        self._prepare_weights(device)
+        self._prepare_weights(device, dtype)
 
-    def _prepare_weights(self, device: Any) -> None:
+    def _prepare_weights(self, device: Any, dtype: Any) -> None:
         """Each float32 constant as torch takes it: a convolution's filter in torch's layout,
-        the rest as they are, on `device` as the graph's dtype. int32 constants, the shapes,
+        the rest as they are, on `device` as `dtype`. int32 constants, the shapes,
         permutations and axes ops read, stay numpy."""
-        torch = self._torch
         filter_layout_of: dict[int, str] = {}
         for operator in self._operators:
             if operator.name == "CONV_2D":
@@ -251,17 +248,26 @@ class TfliteGraphInTorch:
                 # Depthwise [1, height, width, channels] to [channels, 1, height, width];
                 # transpose [out, height, width, in] to [in, out, height, width].
                 constant = constant.transpose(3, 0, 1, 2)
-            self._weight_by_graph_index[tensor_index] = torch.from_numpy(
-                numpy.array(constant, order="C")
-            ).to(device=device, dtype=self._dtype)
+            weight_name = f"weight_{tensor_index}"
+            self.register_buffer(
+                weight_name,
+                torch.from_numpy(numpy.array(constant, order="C")).to(
+                    device=device, dtype=dtype
+                ),
+            )
+            self._weight_name_by_graph_index[tensor_index] = weight_name
 
-    def __call__(self, nhwc_input: Any) -> Any:
-        torch = self._torch
+    def forward(self, nhwc_input: Any) -> Any:
         functional = torch.nn.functional
         constant_of = self._constant_by_graph_index
-        tensor_by_graph_index: dict[int, Any] = dict(self._weight_by_graph_index)
+        tensor_by_graph_index: dict[int, Any] = {
+            index: getattr(self, name)
+            for index, name in self._weight_name_by_graph_index.items()
+        }
+        # Where the weights are now, as a module may be moved once it is made.
+        weight = next(self.buffers())
         tensor_by_graph_index[self._input] = nhwc_input.to(
-            device=self._device, dtype=self._dtype
+            device=weight.device, dtype=weight.dtype
         )
 
         def as_nchw(tensor: Any) -> Any:
@@ -306,7 +312,7 @@ class TfliteGraphInTorch:
                     if operator.name == "DEPTHWISE_CONV_2D"
                     else 1,
                 )
-                answer = _activation(torch, options.fused_activation)(as_nhwc(answer))
+                answer = _activation(options.fused_activation)(as_nhwc(answer))
             elif isinstance(options, TransposeConvolutionOptions):
                 output_shape = constant_of[inputs[0]]
                 answer = functional.conv_transpose2d(
@@ -319,7 +325,7 @@ class TfliteGraphInTorch:
                 top = (answer.shape[2] - height) // 2 if options.same_padding else 0
                 left = (answer.shape[3] - width) // 2 if options.same_padding else 0
                 answer = answer[:, :, top : top + height, left : left + width]
-                answer = _activation(torch, options.fused_activation)(as_nhwc(answer))
+                answer = _activation(options.fused_activation)(as_nhwc(answer))
             elif isinstance(options, ElementwiseOptions):
                 left_value = tensor_by_graph_index[inputs[0]]
                 right_value = tensor_by_graph_index[inputs[1]]
@@ -328,7 +334,7 @@ class TfliteGraphInTorch:
                     if operator.name == "ADD"
                     else left_value * right_value
                 )
-                answer = _activation(torch, options.fused_activation)(answer)
+                answer = _activation(options.fused_activation)(answer)
             elif isinstance(options, SoftmaxOptions):
                 answer = torch.softmax(
                     tensor_by_graph_index[inputs[0]] * options.beta, dim=-1

@@ -5,6 +5,7 @@
 //! an engine whose run loads an empty project without starting it.
 
 use super::*;
+use streamlib::sdk::runtime::GraphicsWorkToCount;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 /// The action the runtime [`AnEngineWhoseRunLoadsAnEmptyProjectWithoutStartingIt`]
@@ -68,6 +69,52 @@ impl OperationsOnTheProjectsLoadedInThisRuntime
     ) -> Result<streamlib::sdk::pubsub::LoadedProjectIdentity> {
         self.engine
             .loaded_project_identity_of_the_project_a_call_names(project_id)
+    }
+    fn live_performance_of_the_project_since(
+        &self,
+        project_id: &str,
+        last_sent: Option<streamlib::sdk::runtime::LivePerformanceLastSent>,
+    ) -> Result<
+        Option<(
+            streamlib_runtime_client_contract::local_api_wire_contract::LivePerformanceMeasuredOnTheWire,
+            streamlib::sdk::runtime::LivePerformanceLastSent,
+        )>,
+    >{
+        self.engine
+            .live_performance_of_the_project_since(project_id, last_sent)
+    }
+    fn pictures_finished_since(
+        &self,
+        project_id: &str,
+        node: Uuid,
+        last_sent: Option<streamlib::sdk::runtime::FinishedPicturesLastSent>,
+    ) -> Result<
+        Option<(
+            streamlib_runtime_client_contract::local_api_wire_contract::PicturesFinishedOnTheWire,
+            streamlib::sdk::runtime::FinishedPicturesLastSent,
+        )>,
+    > {
+        self.engine
+            .pictures_finished_since(project_id, node, last_sent)
+    }
+    fn past_hour_of_a_project(
+        &self,
+        project_id: &str,
+        nodes: &[Uuid],
+        links: &[String],
+    ) -> Result<streamlib_runtime_client_contract::local_api_wire_contract::ReadPastHourToolResult>
+    {
+        self.engine.past_hour_of_a_project(project_id, nodes, links)
+    }
+    fn what_ran_in_the_tick(
+        &self,
+        project_id: &str,
+        tick: i64,
+        beat_epoch: u64,
+    ) -> Result<streamlib_runtime_client_contract::local_api_wire_contract::ReadProjectTickToolResult>
+    {
+        self.engine
+            .what_ran_in_the_tick(project_id, tick, beat_epoch)
     }
     fn node_catalog_of_the_comp_a_call_names(
         &self,
@@ -288,6 +335,67 @@ impl OperationsOnTheProjectsLoadedInThisRuntime
             project_id,
             presenter,
             presentation,
+        )
+    }
+    fn start_recording(
+        &self,
+        project_id: &str,
+        seconds: Option<u32>,
+        graphics_work: GraphicsWorkToCount,
+    ) -> Result<streamlib_runtime_client_contract::local_api_wire_contract::StartRecordingToolResult>
+    {
+        OperationsOnTheProjectsLoadedInThisRuntime::start_recording(
+            self.engine.as_ref(),
+            project_id,
+            seconds,
+            graphics_work,
+        )
+    }
+    fn stop_recording(
+        &self,
+        recording_id: &str,
+    ) -> Result<streamlib_runtime_client_contract::local_api_wire_contract::StopRecordingToolResult>
+    {
+        OperationsOnTheProjectsLoadedInThisRuntime::stop_recording(
+            self.engine.as_ref(),
+            recording_id,
+        )
+    }
+    fn add_a_marker_to_the_recording(
+        &self,
+        recording_id: &str,
+        name: &str,
+        author: &streamlib_project_repository::ProjectTransactionAuthor,
+    ) -> Result<
+        streamlib_runtime_client_contract::local_api_wire_contract::AddRecordingMarkerToolResult,
+    > {
+        OperationsOnTheProjectsLoadedInThisRuntime::add_a_marker_to_the_recording(
+            &*self.engine,
+            recording_id,
+            name,
+            author,
+        )
+    }
+    fn record_an_edit_of_the_project_in(
+        &self,
+        project_directory: &std::path::Path,
+        words: &str,
+        author: &streamlib_project_repository::ProjectTransactionAuthor,
+        took_effect_at: std::time::Instant,
+    ) {
+        OperationsOnTheProjectsLoadedInThisRuntime::record_an_edit_of_the_project_in(
+            &*self.engine,
+            project_directory,
+            words,
+            author,
+            took_effect_at,
+        );
+    }
+    fn saved_performance_recordings(
+        &self,
+    ) -> Result<Arc<streamlib::sdk::runtime::SavedPerformanceRecordings>> {
+        OperationsOnTheProjectsLoadedInThisRuntime::saved_performance_recordings(
+            self.engine.as_ref(),
         )
     }
     fn lock_the_python_requirements_of_the_project_in(

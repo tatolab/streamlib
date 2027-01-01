@@ -2,10 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 use crate::core::rhi::split_pool_slot_and_frame_generation;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::vulkan::rhi::OneShotSubmissionInFlight;
 
 impl GpuContext {
@@ -19,16 +17,12 @@ impl GpuContext {
     /// reaching the texture via [`Self::resolve_texture_registration_by_surface_id`]
     /// can issue correct layout transitions.
     pub fn register_texture(&self, id: &str, texture: Texture) {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         let registration = TextureRegistration::new(texture, TextureAccessLeft::never_written());
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        let registration = TextureRegistration::new(texture);
         self.cache_the_registration(id, registration);
     }
 
     /// Register a texture with the layout and the access its last writer left
     /// it in, which the first pass reading it waits on.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn register_texture_left_as(
         &self,
         id: &str,
@@ -44,7 +38,11 @@ impl GpuContext {
     /// writing the texture then signals as part of its submission, so a reader
     /// there waits on the GPU rather than on this process. Its layout starts
     /// `UNDEFINED`.
-    #[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "windows",
+        all(test, target_os = "macos")
+    ))]
     pub(crate) fn register_texture_with_completion_timeline(
         &self,
         id: &str,
@@ -62,7 +60,6 @@ impl GpuContext {
     /// Register a texture another process imports, its layout `UNDEFINED`,
     /// together with the completion timeline every batch writing it signals,
     /// which the caller reads too.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn register_texture_whose_writes_signal(
         &self,
         id: &str,
@@ -80,7 +77,6 @@ impl GpuContext {
     /// Register a texture allocated to stay in this process, which no other
     /// process imports, so a batch writing it waits on nothing for a reader
     /// elsewhere. Its layout starts `UNDEFINED`.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn register_texture_staying_in_the_allocating_process(
         &self,
         id: &str,
@@ -117,14 +113,13 @@ impl GpuContext {
         self.texture_cache
             .lock()
             .remove(pool_slot_key_of_surface_id(id));
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         self.evict_surface_export_stagings(id);
     }
 
     /// Register a buffer a helper names by surface id — a tensor storage
     /// buffer or a geometry buffer — under `id` in the parent-wide map, as
     /// one holding no tensor layout.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn register_buffer_in_the_parent_wide_map(
         &self,
         id: &str,
@@ -135,7 +130,6 @@ impl GpuContext {
 
     /// Register a tensor storage buffer of `tensor_layout` a helper names by
     /// surface id under `id` in the parent-wide map.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn register_tensor_buffer_in_the_parent_wide_map(
         &self,
         id: &str,
@@ -147,7 +141,6 @@ impl GpuContext {
 
     /// Insert `buffer` under `id` in the parent-wide map, with the tensor
     /// layout of a tensor storage buffer.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn insert_into_the_parent_wide_map(
         &self,
         id: &str,
@@ -165,7 +158,6 @@ impl GpuContext {
 
     /// Whether the parent-wide map holds under `surface_id` a tensor storage
     /// buffer of `tensor_layout`, compared where the map holds it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn the_buffer_in_the_parent_wide_map_has_the_layout(
         &self,
         surface_id: &str,
@@ -180,21 +172,19 @@ impl GpuContext {
     /// Remove `id` from the parent-wide buffer map, and tear down the export
     /// stagings a CPU read of it made, which nothing can refill once the
     /// buffer no longer resolves. Idempotent.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn unregister_buffer_from_the_parent_wide_map(&self, id: &str) {
         // Scoped, as in `unregister_texture`, so the eviction below does not
         // take the staging map and the surface-share socket under this lock.
         self.buffer_registrations
             .lock()
             .remove(pool_slot_key_of_surface_id(id));
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         self.evict_surface_export_stagings(id);
     }
 
     /// The buffer the parent-wide map holds under
     /// `surface_id`, refusing a published frame id whose slot has been
     /// recycled since.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn resolve_buffer_from_the_parent_wide_map_by_surface_id(
         &self,
         surface_id: &str,
@@ -211,7 +201,6 @@ impl GpuContext {
     /// The buffer the parent-wide map holds under the pool slot `surface_id`
     /// names, whatever generation it names; a claim shares it before the
     /// generation is checked.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn buffer_of_the_slot_in_the_parent_wide_map(
         &self,
         surface_id: &str,
@@ -228,7 +217,6 @@ impl GpuContext {
     /// a frame of its own node output pool. `None` where this process keeps
     /// no record of either, and `Some(true)` where its check-outs cannot be
     /// read.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn whether_another_process_holds_the_surface(
         &self,
         surface_id: &str,
@@ -260,7 +248,6 @@ impl GpuContext {
     /// released it there — a module drawing on its own device into this
     /// process's output pool — so every same-process reader sees the layout
     /// the helper left it in. A no-op when no such release is outstanding.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn acquire_the_registered_texture_a_check_out_holder_released(
         &self,
         surface_id: &str,
@@ -377,7 +364,6 @@ impl GpuContext {
     /// submitted to it so far has completed, as
     /// [`Self::wait_for_every_write_submitted_to_the_surface`] waits. A
     /// texture with no completion timeline is already waited on at each write.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn order_a_raw_handle_export_after_every_write(
         &self,
         surface_id: &str,
@@ -408,7 +394,6 @@ impl GpuContext {
     /// Refused when the texture or tensor registered under `surface_id` is
     /// removed or replaced while the wait runs: what was waited for is not
     /// what a reader would be handed.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn wait_for_every_write_submitted_to_the_surface(
         &self,
         surface_id: &str,
@@ -449,7 +434,6 @@ impl GpuContext {
     /// parent-wide map holds under `surface_id` submitted so far has
     /// completed; at once for a buffer carrying no completion timeline, none
     /// registered, or one no batch bound yet.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn wait_for_every_batch_submitted_binding_the_tensor(&self, surface_id: &str) -> Result<()> {
         let Some(tensor) = self.buffer_of_the_slot_in_the_parent_wide_map(surface_id) else {
             return Ok(());
@@ -495,7 +479,6 @@ impl GpuContext {
     /// Used by producers after a layout transition (e.g.
     /// [`TextureRing`](crate::core::context::TextureRing)'s per-frame
     /// copy ends in `SHADER_READ_ONLY_OPTIMAL`).
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn note_the_access_left_on_a_registered_texture(
         &self,
         id: &str,
@@ -518,7 +501,7 @@ impl GpuContext {
     ///
     /// Path 2 (cross-process DMA-BUF VkImage import) reads the
     /// producer's last-published `VkImageLayout` from the surface-share
-    /// IPC (#633). The consumer feeds this into the source layout of
+    /// IPC. The consumer feeds this into the source layout of
     /// its first QFOT acquire barrier. Surfaces registered without a
     /// declared layout default to `UNDEFINED` (back-compat —
     /// content-discard permitted on the consumer's first transition).
@@ -530,20 +513,8 @@ impl GpuContext {
     pub fn resolve_texture_registration_by_surface_id(
         &self,
         surface_id: &str,
-        #[cfg_attr(
-            not(any(target_os = "linux", target_os = "macos")),
-            allow(unused_variables, reason = "only the Linux and macOS builds read it")
-        )]
         texture_layout: Option<i32>,
-        #[cfg_attr(
-            not(any(target_os = "linux", target_os = "macos")),
-            allow(unused_variables, reason = "only the Linux and macOS builds read it")
-        )]
         width: u32,
-        #[cfg_attr(
-            not(any(target_os = "linux", target_os = "macos")),
-            allow(unused_variables, reason = "only the Linux and macOS builds read it")
-        )]
         height: u32,
     ) -> Result<TextureRegistration> {
         // A retired published frame id resolves to an error, not to the
@@ -552,7 +523,6 @@ impl GpuContext {
         self.refuse_a_retired_frame_id(surface_id)?;
 
         // Path 1: same-process texture cache (fastest).
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         self.acquire_the_registered_texture_a_check_out_holder_released(surface_id)?;
         if let Some(reg) = self
             .texture_cache
@@ -567,7 +537,7 @@ impl GpuContext {
         // Synthesized registration is not cached — Path 2 reimports per-call by
         // design, and caching would defeat that.
         //
-        // QFOT acquire step (#633): the consumer-side VkImage was just
+        // QFOT acquire step: the consumer-side VkImage was just
         // created with `initialLayout = UNDEFINED`. The producer's
         // post-release `VkImageLayout` is sourced from (priority order):
         //   1. `VideoFrame.texture_layout` — per-frame override for
@@ -576,23 +546,8 @@ impl GpuContext {
         //      — published at registration via `register_texture` and
         //      refreshed via `update_image_layout` after each producer
         //      release.
-        // When the resolved layout is non-UNDEFINED, run a one-shot
-        // QFOT acquire on the host queue. `acquire_from_foreign` uses
-        // `VK_QUEUE_FAMILY_EXTERNAL` (core Vulkan 1.1, always
-        // available) for the src family, and chains
-        // `VkExternalMemoryAcquireUnmodifiedEXT` so producer-side
-        // content survives the transfer when the optional
-        // `VK_EXT_external_memory_acquire_unmodified` extension is
-        // enabled. When that extension is missing (NVIDIA Linux
-        // today and per the current driver roadmap), the helper falls
-        // back to a bridging UNDEFINED → resolved_layout transition
-        // (content-discard permitted by spec but preserved in
-        // practice on every modern Linux Vulkan driver). Either way
-        // the consumer-side tracker ends up at the resolved layout so
-        // subsequent consumer barriers (`oldLayout = resolved →
-        // target`) are validation-clean per
-        // VUID-VkImageMemoryBarrier-oldLayout-01197.
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        // A layout other than UNDEFINED is acquired, which keeps the pixels
+        // and leaves the image in that layout for the next barrier.
         {
             let surface_store = self.surface_store.lock();
             if let Some(store) = surface_store.as_ref()
@@ -618,7 +573,6 @@ impl GpuContext {
         // from `texture_cache` because a pool slot serves a new frame every
         // cycle and a cache hit on stale contents would silently render the
         // previous one.
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             // Same-process pool first: a producer that published only a
             // pixel buffer (no texture registration) resolves through the
@@ -626,7 +580,7 @@ impl GpuContext {
             // cross-process store can't serve OPAQUE_FD-backed buffers to a
             // host-side consumer at all.
             let buffer = self.pixel_buffer_pool_manager.get_from_cache(surface_id);
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             let buffer = buffer.or_else(|| {
                 let surface_store = self.surface_store.lock();
                 surface_store
@@ -669,7 +623,6 @@ impl GpuContext {
 /// completion timeline the surface carries once a wait on `waited_on` ended,
 /// is the one waited on: what was waited for is otherwise not what a reader
 /// would be handed.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn refuse_unless_the_surface_still_carries(
     waited_on: &Arc<SurfaceCompletionTimeline>,
     registered_now: Option<&Arc<SurfaceCompletionTimeline>>,

@@ -33,6 +33,7 @@ use super::{
     NODE_INTERPRETER_ENTRYPOINT_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_NODE_NAME_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_NODE_RUN_ID_ENVIRONMENT_VARIABLE,
+    NODE_INTERPRETER_NODE_UUID_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_PROJECT_ID_ENVIRONMENT_VARIABLE, NodeInterpreterSpawnHost,
     REGISTRATION_DEADLINE, REGISTRATION_SHUTDOWN_OBSERVATION_INTERVAL,
@@ -163,6 +164,64 @@ impl NodeInterpreterSpawnHost {
         }
     }
 
+    /// Wait until the helper holds its end of the bridge, killing it if `deadline` passes or its
+    /// project shuts down first.
+    ///
+    /// No code of the node has run by then, so there is nothing to interrupt or tear down.
+    pub(super) fn await_the_helper_process_opening_its_end(
+        &mut self,
+        deadline: Instant,
+    ) -> Result<()> {
+        loop {
+            let bridge = self.bridge.as_ref().ok_or_else(|| {
+                Error::Runtime("there is no helper process to wait for".to_string())
+            })?;
+            match bridge
+                .wait_until_the_subprocess_opens_its_end(REGISTRATION_SHUTDOWN_OBSERVATION_INTERVAL)
+            {
+                Ok(()) => return Ok(()),
+                Err(not_yet) if not_yet.kind() == std::io::ErrorKind::TimedOut => {}
+                Err(it_never_will) => {
+                    tracing::debug!(
+                        "[{}] its helper process never opened its end: {it_never_will}",
+                        self.node_display_name
+                    );
+                    return Err(self.refuse_the_helper_process_that_died_while_setting_up());
+                }
+            }
+            if self
+                .the_project_this_helper_belongs_to
+                .shutdown_escalation
+                .is_requested()
+            {
+                self.take_the_helper_process_group_down();
+                return Err(self.refusal_of_a_setup_its_projects_shutdown_cut_short());
+            }
+            if Instant::now() >= deadline {
+                return Err(self.refuse_the_helper_process_that_took_too_long_to_set_up());
+            }
+        }
+    }
+
+    fn refusal_of_a_setup_its_projects_shutdown_cut_short(&self) -> Error {
+        Error::Runtime(format!(
+            "[{}] its project's shutdown began while its helper process was still setting up",
+            self.node_display_name,
+        ))
+    }
+
+    fn refuse_the_helper_process_that_took_too_long_to_set_up(&mut self) -> Error {
+        self.take_the_helper_process_group_down();
+        Error::Runtime(format!(
+            "[{}] its helper process did not finish setting up within {}s. The class is \
+             imported from `{}` in a fresh interpreter — work that blocks at import time \
+             blocks here.",
+            self.node_display_name,
+            REGISTRATION_DEADLINE.as_secs(),
+            self.node_class_import_path,
+        ))
+    }
+
     /// Wait for the reply to `setup_sent`, killing the child if the deadline
     /// passes.
     ///
@@ -171,12 +230,12 @@ impl NodeInterpreterSpawnHost {
     pub(super) fn await_child_registration(
         &mut self,
         setup_sent: LifecycleCommandSent,
+        deadline: Instant,
     ) -> Result<()> {
         let bridge = self
             .bridge
             .as_ref()
             .ok_or_else(|| Error::Runtime("there is no helper process to wait for".to_string()))?;
-        let deadline = Instant::now() + REGISTRATION_DEADLINE;
         let reply = loop {
             if self
                 .the_project_this_helper_belongs_to
@@ -190,25 +249,13 @@ impl NodeInterpreterSpawnHost {
                 // interrupted at shutdown — `setup()` included — followed by
                 // `teardown()`.
                 self.stop_the_helper_process_on_the_shutdown_ladder();
-                return Err(Error::Runtime(format!(
-                    "[{}] its project's shutdown began while its helper process was still \
-                     setting up",
-                    self.node_display_name,
-                )));
+                return Err(self.refusal_of_a_setup_its_projects_shutdown_cut_short());
             }
             let remaining = deadline
                 .saturating_duration_since(Instant::now())
                 .min(REGISTRATION_SHUTDOWN_OBSERVATION_INTERVAL);
             if Instant::now() >= deadline {
-                self.take_the_helper_process_group_down();
-                return Err(Error::Runtime(format!(
-                    "[{}] its helper process did not finish setting up within {}s. The class is \
-                     imported from `{}` in a fresh interpreter — work that blocks at import time \
-                     blocks here.",
-                    self.node_display_name,
-                    REGISTRATION_DEADLINE.as_secs(),
-                    self.node_class_import_path,
-                )));
+                return Err(self.refuse_the_helper_process_that_took_too_long_to_set_up());
             }
             match bridge.await_the_reply_to(setup_sent, remaining) {
                 Ok(reply) => break reply,
@@ -296,10 +343,10 @@ impl NodeInterpreterSpawnHost {
         &mut self,
         ctx: &RuntimeContextFullAccess<'_>,
     ) -> Result<()> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         let surface_share_channel = Some(SurfaceShareChannelNamedToTheHelperProcess {
             environment_variable: SURFACE_SHARE_CHANNEL_ENVIRONMENT_VARIABLE,
-            channel_name: ctx.surface_socket_path().as_os_str(),
+            channel_name: ctx.surface_share_service_path().as_os_str(),
         });
         #[cfg(target_os = "macos")]
         let surface_share_mach_service_rendezvous = ctx.surface_share_mach_service_rendezvous();
@@ -310,19 +357,14 @@ impl NodeInterpreterSpawnHost {
                 surface_share_mach_service_rendezvous.service_name(),
             ),
         });
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        let surface_share_channel = None;
         // The device every surface the helper imports was exported from: an
         // OPAQUE_FD import binds only on the exporting `deviceUUID`. Read past
         // the accessors, which would mark a node that never asks for the GPU as
         // one that works on it.
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         let runtime_vulkan_device_uuid = Some(
             crate::host_rhi::HostGpuDeviceExt::vulkan_device(ctx.host_base().gpu.device().as_ref())
                 .physical_device_uuid(),
         );
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        let runtime_vulkan_device_uuid = None;
 
         // Before the child exists, so its first counts have a board to land on
         // and the board outlives whatever becomes of it.
@@ -344,6 +386,13 @@ impl NodeInterpreterSpawnHost {
                     self.node_display_name
                 ))
             })?;
+        if let Some(board) = self
+            .link_wiring
+            .helper_placed_node_loss_counts()
+            .board_of_the_latest_spawn()
+        {
+            ctx.host_base().record_the_work_its_helper_writes_on(&board);
+        }
         if let (Some(frame_interval), Some(board_named_to_the_helper)) = (
             self.frame_interval_its_helper_times_function_node_calls_against(),
             loss_count_board.as_object_mut(),
@@ -367,6 +416,12 @@ impl NodeInterpreterSpawnHost {
             runtime_vulkan_device_uuid,
             ctx.capture_device_access_prompting(),
         )?;
+        if let Some(node_uuid) = ctx.node_uuid() {
+            command.env(
+                NODE_INTERPRETER_NODE_UUID_ENVIRONMENT_VARIABLE,
+                node_uuid.to_string(),
+            );
+        }
         self.iceoryx2_domain_root = Some(iceoryx2_domain_root);
         let mut escalate_transport = EscalateTransport::attach(&mut command)?;
 
@@ -388,7 +443,7 @@ impl NodeInterpreterSpawnHost {
         }
         // After the spawn, so the child is the only holder of its end and sees
         // EOF when this process lets go.
-        escalate_transport.release_child_end();
+        escalate_transport.release_child_end(&child);
 
         tracing::info!(
             "[{}] helper process started: pid={}, entrypoint={}",
@@ -407,6 +462,9 @@ impl NodeInterpreterSpawnHost {
                 self.node_display_name,
             );
         }
+
+        ctx.host_base()
+            .record_what_the_process_of_its_node_uses(child.id());
 
         // fd1/fd2 carry anything that bypasses `tatolab.sdk.log` — a raw
         // `os.write`, a C extension's `printf`, an interpreter-level fatal —
@@ -443,10 +501,19 @@ impl NodeInterpreterSpawnHost {
                 ),
                 project_clock_of_the_node: Some(Arc::clone(&ctx.host_base().project_clock)),
                 works_on_the_gpu: ctx.host_base().whether_its_node_works_on_the_gpu(),
+                graphics_time_of_the_node: ctx.host_base().graphics_time_of_the_node(),
                 ..self.what_the_node_reaches.clone()
             },
             Some(ctx.host_base().iceoryx2_node().clone()),
         )?;
+
+        self.bridge = Some(bridge);
+        let registration_deadline = Instant::now() + REGISTRATION_DEADLINE;
+        self.await_the_helper_process_opening_its_end(registration_deadline)?;
+        let bridge = self
+            .bridge
+            .as_ref()
+            .ok_or_else(|| Error::Runtime("there is no helper process to set up".to_string()))?;
 
         // Through the envelope, so the links it carries go out with this
         // command and every link held behind it is handed over after.
@@ -465,7 +532,6 @@ impl NodeInterpreterSpawnHost {
                 },
                 bridge.link_delivery_to_this_subprocess(&self.node_display_name),
             );
-        self.bridge = Some(bridge);
         let setup_sent = match setup_sent {
             Ok(setup_sent) => setup_sent,
             Err(setup_command_send_failure) => {
@@ -479,7 +545,7 @@ impl NodeInterpreterSpawnHost {
                 return Err(self.refuse_the_helper_process_that_died_while_setting_up());
             }
         };
-        self.await_child_registration(setup_sent)
+        self.await_child_registration(setup_sent, registration_deadline)
     }
 
     /// Hold `child` as this host's helper and bridge to it over

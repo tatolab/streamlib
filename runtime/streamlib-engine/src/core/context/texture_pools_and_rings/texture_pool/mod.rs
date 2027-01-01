@@ -40,7 +40,7 @@ pub enum TextureCrossProcessImportability {
     /// OPAQUE_FD allocation — a foreign Vulkan device or CUDA imports the
     /// whole memory block and rebuilds the image from the registered
     /// `VkImageCreateInfo` shape.
-    OpaqueFd,
+    OpaqueHandle,
     /// Explicit-DRM-modifier DMA-BUF allocation — a foreign process
     /// reproduces the tiled image via
     /// `VkImageDrmFormatModifierExplicitCreateInfoEXT` or EGL.
@@ -779,22 +779,23 @@ impl TexturePool {
                 self.inner.device.create_texture_local(&texture_desc)?
             }
             TextureCrossProcessImportability::NotImportable
-                if texture_never_crosses_a_process(
-                    desc.format,
-                    desc.mip_level_count,
-                    desc.shape,
-                ) =>
+                if desc.usage.contains(TextureUsages::SHADING_RATE)
+                    || texture_never_crosses_a_process(
+                        desc.format,
+                        desc.mip_level_count,
+                        desc.shape,
+                    ) =>
             {
                 self.inner.device.create_texture_local(&texture_desc)?
             }
             TextureCrossProcessImportability::NotImportable => {
                 self.inner.device.create_texture(&texture_desc)?
             }
-            #[cfg(target_os = "linux")]
-            TextureCrossProcessImportability::OpaqueFd => self
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            TextureCrossProcessImportability::OpaqueHandle => self
                 .inner
                 .device
-                .create_texture_opaque_fd_export(&texture_desc)?,
+                .create_texture_exported_as_an_opaque_handle(&texture_desc)?,
             #[cfg(target_os = "linux")]
             TextureCrossProcessImportability::RenderTargetDmaBuf => self
                 .inner
@@ -891,5 +892,5 @@ mod texture_pool_growth_tests;
 #[cfg(test)]
 mod texture_pool_freeing_tests;
 
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 mod texture_pool_reuse_tests;

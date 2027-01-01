@@ -37,7 +37,6 @@ def running_view(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
         each_frame(
             SimpleNamespace(
                 gpu_limited_access=gpu,
-                report_timing=lambda name, ms: None,
                 report_not_ready=lambda why: None,
                 report_ready=lambda: None,
             )

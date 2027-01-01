@@ -194,6 +194,36 @@ impl HostVulkanTexture {
         Ok(self.keep_the_first_view_made(slot, view))
     }
 
+    /// Lazy-cached view a draw reads the rate it shades each tile at through:
+    /// the texture's bits as an integer. Refused for a texture not created to
+    /// hold rates.
+    pub(crate) fn shading_rate_view(&self) -> Result<vk::ImageView> {
+        if let Some(&view) = self.cached_shading_rate_view.get() {
+            return Ok(view);
+        }
+        if !self.holds_shading_rates() {
+            return Err(Error::GpuError(
+                "the texture was not created to hold shading rates; acquire it with \
+                 `shading_rate` among its usages"
+                    .into(),
+            ));
+        }
+        let view = self.create_image_view_as(
+            (vk::ImageViewType::_2D, vk::Format::R8_UINT),
+            vk::ImageUsageFlags::FRAGMENT_SHADING_RATE_ATTACHMENT_KHR,
+            (0, 1),
+            (0, 1),
+        )?;
+        Ok(self.keep_the_first_view_made(&self.cached_shading_rate_view, view))
+    }
+
+    /// Whether the image was created to hold the rates a draw shades at.
+    fn holds_shading_rates(&self) -> bool {
+        self.vk_image_meta
+            .vk_image_usage_flags
+            .contains(vk::ImageUsageFlags::FRAGMENT_SHADING_RATE_ATTACHMENT_KHR)
+    }
+
     /// Cache `view` in `slot`, or, when another thread cached its own view
     /// first, destroy `view` and answer the cached one, so no view leaks.
     fn keep_the_first_view_made(
@@ -220,6 +250,27 @@ impl HostVulkanTexture {
         base_layer: u32,
         layer_count: u32,
     ) -> Result<vk::ImageView> {
+        let mut usage = self.vk_image_meta.vk_image_usage_flags;
+        usage.remove(vk::ImageUsageFlags::FRAGMENT_SHADING_RATE_ATTACHMENT_KHR);
+        self.create_image_view_as(
+            (view_type, texture_format_to_vk(self.format)),
+            usage,
+            (base_level, level_count),
+            (base_layer, layer_count),
+        )
+    }
+
+    /// A fresh view of `view_type` reading the texels as the format beside it,
+    /// of `levels` and `layers`, each the first and how many, and for `usage`
+    /// alone where the image was created for shading rates too, which the
+    /// formats it is viewed as do not all serve.
+    fn create_image_view_as(
+        &self,
+        (view_type, vk_format): (vk::ImageViewType, vk::Format),
+        usage: vk::ImageUsageFlags,
+        (base_level, level_count): (u32, u32),
+        (base_layer, layer_count): (u32, u32),
+    ) -> Result<vk::ImageView> {
         let vk_dev = self.vulkan_device.as_ref().ok_or_else(|| {
             Error::GpuError("Cannot create image view: no HostVulkanDevice stored".into())
         })?;
@@ -227,8 +278,8 @@ impl HostVulkanTexture {
             .image
             .ok_or_else(|| Error::GpuError("Cannot create image view: no image".into()))?;
 
-        let vk_format = texture_format_to_vk(self.format);
-        let view_info = vk::ImageViewCreateInfo::builder()
+        let mut usage = vk::ImageViewUsageCreateInfo::builder().usage(usage);
+        let mut view_info = vk::ImageViewCreateInfo::builder()
             .image(image)
             .view_type(view_type)
             .format(vk_format)
@@ -240,8 +291,10 @@ impl HostVulkanTexture {
                     .base_array_layer(base_layer)
                     .layer_count(layer_count)
                     .build(),
-            )
-            .build();
+            );
+        if self.holds_shading_rates() {
+            view_info = view_info.push_next(&mut usage);
+        }
 
         unsafe { vk_dev.device().create_image_view(&view_info, None) }
             .map_err(|e| Error::GpuError(format!("Failed to create image view: {e}")))
@@ -249,7 +302,6 @@ impl HostVulkanTexture {
 
     /// Move every mip level and layer of `image`, created by this process and holding
     /// nothing yet, from UNDEFINED into GENERAL, and wait for it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn transition_to_general(
         vulkan_device: &Arc<HostVulkanDevice>,
         image: vk::Image,
@@ -321,7 +373,13 @@ impl HostVulkanTexture {
             .map_err(|e| Error::GpuError(format!("transition_to_general: create_fence: {e}")))?;
         let submits = [submit];
         let submit_result = unsafe {
-            HostVulkanDevice::submit_to_queue(vulkan_device, vulkan_device.queue(), &submits, fence)
+            HostVulkanDevice::submit_to_queue_as(
+                vulkan_device,
+                "image layout transition",
+                vulkan_device.queue(),
+                &submits,
+                fence,
+            )
         };
         if let Err(e) = submit_result {
             unsafe {

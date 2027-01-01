@@ -4,6 +4,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
+use std::time::Instant;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use parking_lot::Mutex;
 use streamlib_runtime_client_contract::local_api_wire_contract::NodeTypeOfOneProjectSource;
@@ -19,7 +21,9 @@ use crate::project_repository::{
     ProjectPythonRequirementsLock, ProjectRepository,
 };
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
-use crate::project_transaction::{AppliedProjectTransaction, ProjectActionApplyOutcome};
+use crate::project_transaction::{
+    AppliedProjectTransaction, ProjectActionApplyOutcome, ProjectTransaction,
+};
 
 /// How many announcements a slow listener may fall behind before it is told it lagged.
 const PROJECT_CHANGE_FEED_CAPACITY: usize = 256;
@@ -60,6 +64,20 @@ pub enum ProjectChangeOnTheFeed {
     NodeTypesUpdated(Vec<NodeTypeOfOneProjectSource>),
 }
 
+/// An edit one project's writer just applied.
+#[derive(Clone, Copy, Debug)]
+pub struct EditJustAppliedToAProject<'edit> {
+    /// The project's directory.
+    pub project_directory: &'edit Path,
+    /// What the edit was.
+    pub transaction: &'edit ProjectTransaction,
+    /// When it took effect.
+    pub took_effect_at: Instant,
+}
+
+/// Told of each edit of an open project, on the thread that applied it.
+pub type ToldOfEachEditApplied = Arc<dyn Fn(EditJustAppliedToAProject<'_>) + Send + Sync>;
+
 /// A hold on the watch of one project's folder, watched while any hold lives and the project is
 /// open here.
 pub struct ProjectFilesWatchedWhileHeld {
@@ -93,6 +111,7 @@ pub struct ProjectRepositoriesOpenInThisRuntime {
     core_project_directory_the_runtime_carries: Option<CoreProjectDirectoryTheRuntimeCarries>,
     core_project_history_directory: Option<PathBuf>,
     module_archives_the_runtime_fetches: Option<ModuleArchivesTheRuntimeFetches>,
+    told_of_each_edit_applied: Option<ToldOfEachEditApplied>,
 }
 
 impl Default for ProjectRepositoriesOpenInThisRuntime {
@@ -105,6 +124,7 @@ impl Default for ProjectRepositoriesOpenInThisRuntime {
             core_project_directory_the_runtime_carries: None,
             core_project_history_directory: None,
             module_archives_the_runtime_fetches: None,
+            told_of_each_edit_applied: None,
         }
     }
 }
@@ -119,6 +139,16 @@ impl ProjectRepositoriesOpenInThisRuntime {
             python_requirements_lock: Some(python_requirements_lock),
             ..Self::default()
         }
+    }
+
+    /// These projects, `told_of_each_edit_applied` told of each edit applied to one before it is
+    /// announced.
+    pub fn telling_of_each_edit_applied(
+        mut self,
+        told_of_each_edit_applied: ToldOfEachEditApplied,
+    ) -> Self {
+        self.told_of_each_edit_applied = Some(told_of_each_edit_applied);
+        self
     }
 
     /// These projects, each one opened from now on reading through its link to the core
@@ -163,7 +193,7 @@ impl ProjectRepositoriesOpenInThisRuntime {
     ) -> Option<&Path> {
         let core_project_history_directory = self.core_project_history_directory.as_deref()?;
         let core_project_directory = (self.core_project_directory_the_runtime_carries.as_ref()?)()?;
-        let resolved_core_project_directory = std::fs::canonicalize(core_project_directory).ok()?;
+        let resolved_core_project_directory = resolve_every_link_in(core_project_directory).ok()?;
         (resolved_core_project_directory == resolved_project_directory)
             .then_some(core_project_history_directory)
     }
@@ -192,6 +222,17 @@ impl ProjectRepositoriesOpenInThisRuntime {
         project_repository: &ProjectRepository,
         applied: AppliedProjectTransaction,
     ) {
+        if let Some((told, took_effect_at)) = self
+            .told_of_each_edit_applied
+            .as_ref()
+            .zip(applied.took_effect_at)
+        {
+            told(EditJustAppliedToAProject {
+                project_directory: project_repository.project_directory(),
+                transaction: &applied.transaction,
+                took_effect_at,
+            });
+        }
         self.commit_the_edit_on_each_enclosing_project(project_repository, &applied);
         self.announce_on_the_change_feed(ProjectChangeFeedAnnouncement {
             project: project_repository.project_file().project,
@@ -304,7 +345,7 @@ impl ProjectRepositoriesOpenInThisRuntime {
     /// Close the project at `project_directory` if this runtime holds it open, so the next call
     /// naming the folder opens what is there then.
     pub fn close_the_project_repository_at(&self, project_directory: &Path) {
-        let resolved_project_directory = std::fs::canonicalize(project_directory)
+        let resolved_project_directory = resolve_every_link_in(project_directory)
             .unwrap_or_else(|_| project_directory.to_path_buf());
         let closed = self
             .project_repository_by_resolved_directory
@@ -401,7 +442,7 @@ impl ProjectRepositoriesOpenInThisRuntime {
             ));
         }
         let resolved_project_directory =
-            std::fs::canonicalize(project_directory).map_err(|_| {
+            resolve_every_link_in(project_directory).map_err(|_| {
                 ProjectRepositoryRefusal::NotAProject {
                     project_directory: project_directory.to_path_buf(),
                     project_file_name: PROJECT_FILE_NAME,
@@ -493,7 +534,7 @@ mod tests {
         assert!(core_project_history_directory.join("HEAD").is_file());
         assert!(
             other_project_directory
-                .join(crate::project_history_repository::PROJECT_HISTORY_DIRECTORY)
+                .join(crate::project_history_directory::PROJECT_HISTORY_DIRECTORY)
                 .join("HEAD")
                 .is_file()
         );

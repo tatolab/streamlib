@@ -1,7 +1,10 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use crate::cargo_build_messages::targets_cargo_built;
 use crate::check_no_tatolab_namespace_package_init::ensure_lend_directory_keeps_tatolab_a_namespace;
+use crate::check_the_windows_unit_carries_the_dlls_its_programs_need;
+use crate::programs_the_build_runs::bash_for_a_staging_script;
 use crate::stage_browser_host::stage_the_browser_host;
 use crate::stage_camera_extension::stage_the_camera_extension;
 use crate::stage_core_projects::stage_the_core_nodes_project;
@@ -9,10 +12,12 @@ use crate::stage_first_party_modules::stage_the_first_party_modules;
 use crate::stage_runtime_client_package::stage_the_runtime_client_package;
 use crate::stage_runtime_unit_carried_packages::stage_the_carried_packages;
 use crate::stage_runtime_unit_code_checkers::stage_the_runtime_unit_code_checkers;
+use crate::stage_runtime_unit_trace_processor::stage_the_runtime_unit_trace_processor;
 use crate::stage_runtime_unit_uv::stage_the_runtime_unit_uv;
 use crate::stage_sample_projects::{
     WhereASamplesFirstPartyModulesComeFrom, stage_the_sample_projects,
 };
+use crate::stage_the_directshow_camera::stage_the_directshow_camera;
 use anyhow::{Context, Result, bail};
 use engine_build_id_composition::{
     RUNTIME_UNIT_ENGINE_BUILD_NONCE_ENVIRONMENT_VARIABLE, mint_per_build_nonce,
@@ -21,18 +26,25 @@ use runtime_unit_layout::{
     BINARY_DIRECTORY_RELATIVE_TO_THE_RUNTIME_UNIT_ROOT, LENT_RUNTIME_PACKAGE_RELATIVE_TO_THE_LEND,
     RUNTIME_UNIT_LINTER_EXECUTABLE_FILE_NAME,
     RUNTIME_UNIT_TYPESCRIPT_COMPILER_RELATIVE_TO_THE_BINARY_DIRECTORY,
-    RUNTIME_UNIT_UV_EXECUTABLE_FILE_NAME, lend_directory_in_the_runtime_unit,
+    RUNTIME_UNIT_UV_EXECUTABLE_FILE_NAME, bundled_visual_cpp_runtime_directory_in_the_lend,
+    lend_directory_in_the_runtime_unit,
 };
 #[cfg(test)]
 pub(crate) use runtime_unit_layout::{
     BROWSER_HOST_EXECUTABLE_FILE_NAME, BROWSER_HOST_SHARED_NATIVE_SERVICE_NAME,
 };
+#[cfg(windows)]
+pub(crate) use runtime_unit_layout::{
+    BUNDLED_ICD_MANIFEST_FILE_NAME, BUNDLED_VISUAL_CPP_RUNTIME_DIRECTORY_NAME,
+    BUNDLED_VULKAN_DRIVER_DIRECTORY_NAME, BUNDLED_VULKAN_DRIVER_LIBRARY_FILE_NAME,
+    VERSIONED_VULKAN_LOADER_LIBRARY_FILE_NAME,
+};
 pub(crate) use runtime_unit_layout::{
     CAMERA_EXTENSION_BUNDLE_DIRECTORY_NAME, CAMERA_EXTENSION_BUNDLE_IDENTIFIER,
-    browser_host_directory_beside_the_lend, camera_extension_directory_beside_the_lend,
-    carried_python_downloads_directory_beside_the_lend, carried_python_downloads_metadata_file_in,
-    carried_wheels_directory_beside_the_lend, core_nodes_project_directory_beside_the_lend,
-    first_party_modules_directory_beside_the_lend,
+    RUNTIME_UNIT_TRACE_PROCESSOR_EXECUTABLE_FILE_NAME, browser_host_directory_beside_the_lend,
+    camera_extension_directory_beside_the_lend, carried_python_downloads_directory_beside_the_lend,
+    carried_python_downloads_metadata_file_in, carried_wheels_directory_beside_the_lend,
+    core_nodes_project_directory_beside_the_lend, first_party_modules_directory_beside_the_lend,
     runtime_client_package_directory_beside_the_lend, sample_projects_directory_beside_the_lend,
 };
 use std::path::{Path, PathBuf};
@@ -82,7 +94,8 @@ fn runtime_unit_wheel_directory_in_the_workspace(workspace_root: &Path) -> PathB
 }
 
 /// Each binary the runtime unit carries, as the cargo package that builds it
-/// and the binary target's name, which is also its file name in `bin/`.
+/// and the binary target's name, which with the platform's executable ending is
+/// its file name in `bin/`.
 const RUNTIME_UNIT_BINARY_PACKAGES_AND_TARGETS: [(&str, &str); 4] = [
     ("tatolabd", "tatolabd"),
     ("tatolab-cli", "tatolab"),
@@ -108,6 +121,12 @@ pub const BUILD_PROFILE_FILE_NAME: &str = "build-profile";
 
 /// The maturin project the runtime unit is built from.
 const RUNTIME_UNIT_MATURIN_PROJECT_RELATIVE_TO_WORKSPACE: &str = "sdk/streamlib-python-wheel";
+
+/// The engine module `maturin develop` leaves in the project's package tree on Windows. `maturin
+/// build` packs the tree with the module it builds, and refuses to pack one file twice.
+#[cfg(windows)]
+const ENGINE_MODULE_BUILT_IN_PLACE_ON_WINDOWS_RELATIVE_TO_ITS_PROJECT: &str =
+    "python/tatolab/runtime/_engine.pyd";
 
 /// The one maturin pin for building the runtime unit, as `uvx` resolves it.
 pub const PINNED_MATURIN_REQUIREMENT_FOR_UVX: &str = "maturin@1.9.6";
@@ -136,11 +155,15 @@ mod bundled_vulkan_driver_on_this_host {
          no Vulkan driver of its own";
 }
 
+#[cfg(windows)]
+mod bundled_vulkan_driver_on_this_host {
+    /// Why a lend without the bundled Vulkan driver is refused.
+    pub(super) const WHO_HAS_NO_VULKAN_DRIVER_BUT_THE_BUNDLED_ONE: &str = "a machine with no GPU driver installed, a virtual one say, has no Vulkan driver of its own";
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-use bundled_vulkan_driver_on_this_host::{
-    BUNDLED_VULKAN_DRIVER_STAGING_SCRIPT_RELATIVE_TO_WORKSPACE,
-    WHO_HAS_NO_VULKAN_DRIVER_BUT_THE_BUNDLED_ONE,
-};
+use bundled_vulkan_driver_on_this_host::BUNDLED_VULKAN_DRIVER_STAGING_SCRIPT_RELATIVE_TO_WORKSPACE;
+use bundled_vulkan_driver_on_this_host::WHO_HAS_NO_VULKAN_DRIVER_BUT_THE_BUNDLED_ONE;
 
 /// The script that writes the Slang shader compiler into the maturin
 /// project's package tree and the workspace's `target/`, relative to the
@@ -275,6 +298,8 @@ pub fn run(
     let lend_directory = runtime_unit_lend_directory_in_the_workspace(workspace_root);
     stage_bundled_vulkan_driver(workspace_root)?;
     stage_slang_compiler_libraries(workspace_root)?;
+    #[cfg(windows)]
+    crate::stage_windows_visual_cpp_runtime::stage_the_windows_visual_cpp_runtime(workspace_root)?;
     let macos_deployment_target = if cfg!(target_os = "macos") {
         let maturin_pyproject_path = maturin_project_directory.join("pyproject.toml");
         let maturin_pyproject = std::fs::read_to_string(&maturin_pyproject_path)
@@ -294,8 +319,7 @@ pub fn run(
     remove_the_unit_file_when_present(&machine_directories_marker)?;
 
     the_unit_built_naming_its_profile(&runtime_unit_root, build_profile, || {
-        let runtime_unit_engine_build_nonce = mint_per_build_nonce()
-            .context("reading /dev/urandom for the runtime unit's engine build nonce")?;
+        let runtime_unit_engine_build_nonce = mint_per_build_nonce();
         build_runtime_unit_wheel(
             &maturin_project_directory,
             &wheel_directory,
@@ -305,9 +329,7 @@ pub fn run(
         )?;
         let runtime_unit_wheel = the_one_wheel_in(&wheel_directory)?;
         replace_lend_directory_with_wheel_contents(&runtime_unit_wheel, &lend_directory)?;
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
         ensure_lend_carries_the_bundled_vulkan_driver(&lend_directory)?;
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
         ensure_lend_carries_the_slang_compiler(&lend_directory)?;
         tracing::info!(
             "build-runtime: {} unpacked into the lend at {}",
@@ -317,6 +339,9 @@ pub fn run(
 
         stage_the_browser_host(workspace_root)?;
         stage_the_camera_extension(workspace_root, macos_deployment_target.as_deref())?;
+        if cfg!(windows) {
+            stage_the_directshow_camera(workspace_root, &runtime_unit_root)?;
+        }
         stage_the_first_party_modules(workspace_root)?;
         stage_the_core_nodes_project(workspace_root)?;
         stage_the_sample_projects(
@@ -335,13 +360,17 @@ pub fn run(
             &runtime_unit_engine_build_nonce,
         )?;
         built_binaries.push(BuiltRuntimeUnitBinary {
-            binary_target_name: RUNTIME_UNIT_UV_EXECUTABLE_FILE_NAME.to_string(),
+            file_name_in_bin: RUNTIME_UNIT_UV_EXECUTABLE_FILE_NAME.to_string(),
             built_executable: stage_the_runtime_unit_uv(workspace_root)?,
         });
         let code_checkers = stage_the_runtime_unit_code_checkers(workspace_root)?;
         built_binaries.push(BuiltRuntimeUnitBinary {
-            binary_target_name: RUNTIME_UNIT_LINTER_EXECUTABLE_FILE_NAME.to_string(),
+            file_name_in_bin: RUNTIME_UNIT_LINTER_EXECUTABLE_FILE_NAME.to_string(),
             built_executable: code_checkers.linter,
+        });
+        built_binaries.push(BuiltRuntimeUnitBinary {
+            file_name_in_bin: RUNTIME_UNIT_TRACE_PROCESSOR_EXECUTABLE_FILE_NAME.to_string(),
+            built_executable: stage_the_runtime_unit_trace_processor(workspace_root)?,
         });
         replace_runtime_unit_binaries_in(&bin_directory, &built_binaries)?;
         replace_the_typescript_compiler_in(
@@ -349,10 +378,17 @@ pub fn run(
             &code_checkers.typescript_compiler_directory,
         )?;
         tracing::info!(
-            "build-runtime: tatolabd, tatolab, tatolab-video-poster-frame, uv, oxlint and \
+            "build-runtime: tatolabd, tatolab, tatolab-video-poster-frame, uv, oxlint, \
+             {RUNTIME_UNIT_TRACE_PROCESSOR_EXECUTABLE_FILE_NAME} and \
              {RUNTIME_UNIT_TYPESCRIPT_COMPILER_RELATIVE_TO_THE_BINARY_DIRECTORY} placed in {}",
             bin_directory.display()
         );
+        if cfg!(windows) {
+            check_the_windows_unit_carries_the_dlls_its_programs_need::run(
+                &runtime_unit_root,
+                &bundled_visual_cpp_runtime_directory_in_the_lend(&lend_directory),
+            )?;
+        }
         Ok(())
     })?;
     if machine_directories == RuntimeUnitMachineDirectories::UnderATestRoot {
@@ -446,7 +482,7 @@ pub fn runtime_unit_binaries_cargo_build_selection(
 /// One binary cargo built, and the name it takes in `bin/`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuiltRuntimeUnitBinary {
-    pub binary_target_name: String,
+    pub file_name_in_bin: String,
     pub built_executable: PathBuf,
 }
 
@@ -488,6 +524,10 @@ fn build_runtime_unit_binaries(
     ))
 }
 
+fn file_name_in_bin_of_the_binary_target(binary_target_name: &str) -> String {
+    format!("{binary_target_name}{}", std::env::consts::EXE_SUFFIX)
+}
+
 /// Each runtime-unit binary's executable, read from the JSON messages
 /// `cargo build --message-format=json` writes, refusing a build that names
 /// one of them no executable.
@@ -495,44 +535,36 @@ pub fn runtime_unit_binaries_from_cargo_build_messages(
     cargo_build_messages: &str,
 ) -> Result<Vec<BuiltRuntimeUnitBinary>> {
     let mut built_binaries: Vec<BuiltRuntimeUnitBinary> = Vec::new();
-    for cargo_build_message in cargo_build_messages.lines() {
-        let Ok(cargo_build_message) =
-            serde_json::from_str::<serde_json::Value>(cargo_build_message)
-        else {
+    for built in targets_cargo_built(cargo_build_messages) {
+        let Some(built_executable) = built.executable else {
             continue;
         };
-        if cargo_build_message["reason"] != "compiler-artifact" {
-            continue;
-        }
-        let Some(built_executable) = cargo_build_message["executable"].as_str() else {
-            continue;
-        };
-        let binary_target_name = cargo_build_message["target"]["name"]
-            .as_str()
-            .unwrap_or_default();
+        let binary_target_name = built.name.as_str();
         if RUNTIME_UNIT_BINARY_PACKAGES_AND_TARGETS
             .iter()
             .any(|(_, target)| *target == binary_target_name)
         {
-            built_binaries.retain(|built| built.binary_target_name != binary_target_name);
+            let file_name_in_bin = file_name_in_bin_of_the_binary_target(binary_target_name);
+            built_binaries.retain(|built| built.file_name_in_bin != file_name_in_bin);
             built_binaries.push(BuiltRuntimeUnitBinary {
-                binary_target_name: binary_target_name.to_owned(),
-                built_executable: PathBuf::from(built_executable),
+                file_name_in_bin,
+                built_executable,
             });
         }
     }
     for (package, target) in RUNTIME_UNIT_BINARY_PACKAGES_AND_TARGETS {
+        let file_name_in_bin = file_name_in_bin_of_the_binary_target(target);
         anyhow::ensure!(
             built_binaries
                 .iter()
-                .any(|built| built.binary_target_name == target),
+                .any(|built| built.file_name_in_bin == file_name_in_bin),
             "`cargo build` named no executable for the `{target}` binary of `{package}`"
         );
     }
     Ok(built_binaries)
 }
 
-/// Copy each built binary into `bin_directory` under its target name,
+/// Copy each built binary into `bin_directory` under its file name there,
 /// replacing what is there. Copied, never linked: `tatolabd` finds the lend
 /// from its own canonical path.
 pub fn replace_runtime_unit_binaries_in(
@@ -542,11 +574,11 @@ pub fn replace_runtime_unit_binaries_in(
     std::fs::create_dir_all(bin_directory)
         .with_context(|| format!("creating {}", bin_directory.display()))?;
     for BuiltRuntimeUnitBinary {
-        binary_target_name,
+        file_name_in_bin,
         built_executable,
     } in built_binaries
     {
-        let placed_binary = bin_directory.join(binary_target_name);
+        let placed_binary = bin_directory.join(file_name_in_bin);
         // Removed first, so a running copy keeps its own file rather than
         // having it rewritten under it.
         if placed_binary.symlink_metadata().is_ok() {
@@ -614,7 +646,7 @@ pub fn replace_the_typescript_compiler_in(
 fn stage_bundled_vulkan_driver(workspace_root: &Path) -> Result<()> {
     let staging_script =
         workspace_root.join(BUNDLED_VULKAN_DRIVER_STAGING_SCRIPT_RELATIVE_TO_WORKSPACE);
-    let exit_status = std::process::Command::new("bash")
+    let exit_status = bash_for_a_staging_script()?
         .arg(&staging_script)
         .current_dir(workspace_root)
         .status()
@@ -628,17 +660,19 @@ fn stage_bundled_vulkan_driver(workspace_root: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The runtime unit carries a bundled Vulkan driver on macOS and Linux only,
-/// so no other host builds one.
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-fn stage_bundled_vulkan_driver(_workspace_root: &Path) -> Result<()> {
-    anyhow::bail!("`cargo xtask build-runtime` builds the runtime unit on macOS and Linux only")
+/// Write the Vulkan loader, the driver and its ICD manifest into the maturin
+/// project's package tree.
+#[cfg(windows)]
+fn stage_bundled_vulkan_driver(workspace_root: &Path) -> Result<()> {
+    crate::stage_windows_bundled_vulkan_driver::stage_the_windows_bundled_vulkan_driver(
+        workspace_root,
+    )
 }
 
 /// Run the script that stages the Slang compiler the engine opens at run time.
 fn stage_slang_compiler_libraries(workspace_root: &Path) -> Result<()> {
     let staging_script = workspace_root.join(SLANG_COMPILER_STAGING_SCRIPT_RELATIVE_TO_WORKSPACE);
-    let exit_status = std::process::Command::new("bash")
+    let exit_status = bash_for_a_staging_script()?
         .arg(&staging_script)
         .current_dir(workspace_root)
         .status()
@@ -682,6 +716,12 @@ fn build_runtime_unit_wheel(
         std::fs::remove_dir_all(wheel_directory)
             .with_context(|| format!("clearing {}", wheel_directory.display()))?;
     }
+
+    #[cfg(windows)]
+    remove_the_unit_file_when_present(
+        &maturin_project_directory
+            .join(ENGINE_MODULE_BUILT_IN_PLACE_ON_WINDOWS_RELATIVE_TO_ITS_PROJECT),
+    )?;
 
     let mut maturin_build = std::process::Command::new("uvx");
     maturin_build
@@ -839,7 +879,6 @@ fn ensure_wheel_members_are_the_runtime_package_and_its_dist_info(
 }
 
 /// Refuse a lend missing any file of the bundled Vulkan driver.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn ensure_lend_carries_the_bundled_vulkan_driver(lend_directory: &Path) -> Result<()> {
     let bundled_vulkan_driver_directory =
         runtime_unit_layout::bundled_vulkan_driver_directory_in_the_lend(lend_directory);
@@ -862,7 +901,6 @@ fn ensure_lend_carries_the_bundled_vulkan_driver(lend_directory: &Path) -> Resul
 }
 
 /// Refuse a lend missing either Slang compiler library.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn ensure_lend_carries_the_slang_compiler(lend_directory: &Path) -> Result<()> {
     let bundled_slang_compiler_directory =
         runtime_unit_layout::bundled_slang_compiler_directory_in_the_lend(lend_directory);

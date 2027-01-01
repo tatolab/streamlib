@@ -8,6 +8,9 @@
 //! once let go. A surface that is no tensor the helper acquired is refused by name. While
 //! the helper holds a writable view of the tensor, from the rewrite's start
 //! to its end, a batch reading it is answered only once it is done.
+//!
+//! On Windows every batch reading such a tensor waits on the GPU before its
+//! reply, so the tests of one answered at its submit are of Linux and macOS.
 
 use std::sync::{Arc, mpsc};
 use std::thread;
@@ -76,6 +79,7 @@ pub(super) fn a_rewrite_ordered(
 /// GPU and still answered at its submit: nothing it hands its readers is new,
 /// so it waits on the GPU for nothing, and a rewrite of the tensor waits for
 /// it instead.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn a_batch_only_reading_a_storage_buffer_another_process_reads_is_handed_off_at_its_submit() {
     let sandbox = a_gpu_sandbox();
@@ -119,6 +123,7 @@ fn a_batch_only_reading_a_storage_buffer_another_process_reads_is_handed_off_at_
 /// to wait for the batch, and is refused once that wait runs out while the
 /// GPU is still held: a write in place answered then would land while the GPU
 /// reads the tensor. Let go, the order is answered.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn a_rewrite_of_a_tensor_a_batch_reads_waits_for_the_batch_to_complete() {
     let sandbox = a_gpu_sandbox();
@@ -129,6 +134,7 @@ fn a_rewrite_of_a_tensor_a_batch_reads_waits_for_the_batch_to_complete() {
 
 /// As the helper's own, so a batch of another helper reading the tensor, which
 /// it resolved by the tensor's surface id.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn a_rewrite_of_a_tensor_another_helpers_batch_reads_waits_for_the_batch_to_complete() {
     let sandbox = a_gpu_sandbox();
@@ -304,6 +310,7 @@ fn a_rewrite_ordered_in_the_midst_of_a_submit_waits_for_the_batch<Submitted>(
 
 /// Fail-without-fix: note the batch in a step of its own after its submission,
 /// and the order finds no batch to wait for and is answered at once.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn a_rewrite_ordered_as_another_helpers_batch_is_submitted_waits_for_the_batch() {
     let sandbox = a_gpu_sandbox();
@@ -324,6 +331,9 @@ fn a_rewrite_ordered_as_another_helpers_batch_is_submitted_waits_for_the_batch()
 #[test]
 fn a_rewrite_ordered_as_a_compiles_batches_are_submitted_together_waits_for_them() {
     let sandbox = a_gpu_sandbox();
+    if crate::core::test_support::skipped_for_want_of_memory_export(sandbox.host_inner()) {
+        return;
+    }
     let _picture = a_picture_no_other_process_reads(&sandbox, "picture-rewritten-at-a-compile");
     let helper = AHelperReadingATensor::drawing_over(&sandbox, "picture-rewritten-at-a-compile");
     let another = helper.another_helper_reading_the_same_tensor(&sandbox);
@@ -425,6 +435,7 @@ fn a_batch_reading_a_tensor_written_outside_the_engine_waits_for_the_gpu(
     );
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn a_batch_reading_a_one_off_tensor_the_helper_holds_a_writable_view_of_waits_for_the_gpu() {
     let sandbox = a_gpu_sandbox();
@@ -436,6 +447,7 @@ fn a_batch_reading_a_one_off_tensor_the_helper_holds_a_writable_view_of_waits_fo
 }
 
 /// As the helper's own batch, so one of another helper reading the tensor.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn a_batch_reading_a_one_off_tensor_another_helper_holds_a_writable_view_of_waits_for_the_gpu() {
     let sandbox = a_gpu_sandbox();
@@ -453,6 +465,9 @@ fn a_batch_reading_a_one_off_tensor_another_helper_holds_a_writable_view_of_wait
 #[test]
 fn a_refused_rewrite_leaves_the_one_already_under_way() {
     let sandbox = a_gpu_sandbox();
+    if crate::core::test_support::skipped_for_want_of_memory_export(sandbox.host_inner()) {
+        return;
+    }
     let _picture = a_picture_no_other_process_reads(&sandbox, "picture-beside-two-rewrites");
     let helper = AHelperReadingATensor::drawing_over(&sandbox, "picture-beside-two-rewrites");
     let another = helper.another_helper_reading_the_same_tensor(&sandbox);
@@ -504,6 +519,7 @@ fn a_refused_rewrite_leaves_the_one_already_under_way() {
 /// writable view of and binds in its own batch: the binding names the frame
 /// by its surface id, as any binding names a tensor, and holding the frame
 /// against its producer's reuse keeps none of the helper's own writes off it.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn a_batch_reading_a_pool_frame_the_helper_holds_a_writable_view_of_waits_for_the_gpu() {
     let sandbox = a_gpu_sandbox();

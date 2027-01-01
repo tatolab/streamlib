@@ -5,14 +5,12 @@
 //! read-only lock, then a host DLPack request, reads the numbers the engine
 //! copied into the tensor's readback staging, laid out as the tensor.
 
-use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
-use std::os::unix::net::UnixStream;
-
 use pyo3::types::{PyDict, PyModule};
 use streamlib::sdk::engine::host_rhi::{
     HostVulkanBuffer, HostVulkanDevice, HostVulkanTimelineSemaphore,
 };
 use streamlib_adapter_cuda::dlpack::{DataTypeCode, DeviceType, ManagedTensorVersioned};
+use streamlib_surface_client::{OwnedSurfaceShareHandle, SurfaceShareConnection};
 
 use super::*;
 use crate::python_surface_share_service_for_tests::SurfaceShareUnderTest;
@@ -42,34 +40,20 @@ fn the_numbers_the_engine_copied() -> Vec<f32> {
         .collect()
 }
 
-/// Registers `request` with `fds` and keeps the connection that holds it.
+/// Registers `request` with `handles` and keeps the connection that holds it.
 fn register(
     share: &SurfaceShareUnderTest,
     request: serde_json::Value,
-    fds: &[OwnedFd],
-) -> UnixStream {
-    let publisher = streamlib_surface_client::connect_to_surface_share_socket(&share.socket_path)
-        .expect("a publisher connection");
-    let raw_fds: Vec<i32> = fds.iter().map(|fd| fd.as_raw_fd()).collect();
-    let (response, _no_reply_fds) =
-        streamlib_surface_client::send_request_with_fds(&publisher, &request, &raw_fds, 0)
-            .expect("the registration is answered");
-    assert!(
-        response.get("error").is_none(),
-        "the service refused it: {response}"
-    );
+    handles: &[OwnedSurfaceShareHandle],
+) -> SurfaceShareConnection {
+    let (_response, publisher) = share.ask_over_a_connection_of_its_own(&request, handles);
     publisher
 }
 
-fn exported_memory_fd(buffer: &HostVulkanBuffer) -> OwnedFd {
-    // SAFETY: each export mints a fresh fd this test owns.
-    unsafe {
-        OwnedFd::from_raw_fd(
-            buffer
-                .export_opaque_fd_memory()
-                .expect("the memory exports"),
-        )
-    }
+fn exported_memory_handle(buffer: &HostVulkanBuffer) -> OwnedSurfaceShareHandle {
+    buffer
+        .export_opaque_handle_to_memory()
+        .expect("the memory exports")
 }
 
 /// The device-local tensor the producer writes, as the engine registers it.
@@ -77,7 +61,7 @@ pub(super) fn register_the_tensor(
     share: &SurfaceShareUnderTest,
     host_device: &std::sync::Arc<HostVulkanDevice>,
     tensor_surface_id: &str,
-) -> (HostVulkanBuffer, UnixStream) {
+) -> (HostVulkanBuffer, SurfaceShareConnection) {
     register_the_tensor_with_its_completion_timeline(share, host_device, tensor_surface_id, None)
 }
 
@@ -89,19 +73,15 @@ pub(super) fn register_the_tensor_with_its_completion_timeline(
     host_device: &std::sync::Arc<HostVulkanDevice>,
     tensor_surface_id: &str,
     produce_done: Option<&HostVulkanTimelineSemaphore>,
-) -> (HostVulkanBuffer, UnixStream) {
-    let tensor_memory = HostVulkanBuffer::new_opaque_fd_export(host_device, TENSOR_BYTE_SIZE)
-        .expect("an OPAQUE_FD tensor allocation");
-    let mut fds = vec![exported_memory_fd(&tensor_memory)];
+) -> (HostVulkanBuffer, SurfaceShareConnection) {
+    let tensor_memory =
+        HostVulkanBuffer::new_exported_as_an_opaque_handle(host_device, TENSOR_BYTE_SIZE)
+            .expect("an OPAQUE_FD tensor allocation");
+    let mut fds = vec![exported_memory_handle(&tensor_memory)];
     fds.extend(produce_done.map(|produce_done| {
-        // SAFETY: each export mints a fresh fd this test owns.
-        unsafe {
-            OwnedFd::from_raw_fd(
-                produce_done
-                    .export_opaque_fd()
-                    .expect("the produce_done timeline exports"),
-            )
-        }
+        produce_done
+            .export_opaque_handle()
+            .expect("the produce_done timeline exports")
     }));
     let held = register(
         share,
@@ -136,9 +116,12 @@ fn register_the_copied_staging(
     share: &SurfaceShareUnderTest,
     host_device: &std::sync::Arc<HostVulkanDevice>,
     staging_share_id: &str,
-) -> (HostVulkanBuffer, UnixStream) {
-    let staging = HostVulkanBuffer::new_opaque_fd_export_host_cached(host_device, TENSOR_BYTE_SIZE)
-        .expect("a host-visible OPAQUE_FD staging");
+) -> (HostVulkanBuffer, SurfaceShareConnection) {
+    let staging = HostVulkanBuffer::new_exported_as_an_opaque_handle_host_cached(
+        host_device,
+        TENSOR_BYTE_SIZE,
+    )
+    .expect("a host-visible OPAQUE_FD staging");
     let numbers = the_numbers_the_engine_copied();
     // SAFETY: the staging is a live mapping of TENSOR_BYTE_SIZE bytes, which
     // is exactly the numbers' size.
@@ -168,7 +151,7 @@ fn register_the_copied_staging(
                 .vma_allocation_memory_type_index()
                 .expect("a VMA allocation states its memory type"),
         }),
-        &[exported_memory_fd(&staging)],
+        &[exported_memory_handle(&staging)],
     );
     (staging, held)
 }

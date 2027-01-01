@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use parking_lot::RwLock;
@@ -32,8 +33,8 @@ struct NodeTypeOneProjectResolvesBeyondTheNativeOnes {
     descriptor: NodeDescriptor,
     input_and_output_port_info: GraphNodePorts,
     how_its_nodes_run: HowANodeOfADescribedTypeRuns,
-    /// The conversion it states.
-    conversion: Option<PinConversion>,
+    /// Each conversion it states.
+    conversions: Vec<PinConversion>,
 }
 
 /// The node type every comp's top-level `GraphInput` runs as.
@@ -65,7 +66,7 @@ fn a_node_type_run_as_a_value_source(
     Arc::new(NodeTypeOneProjectResolvesBeyondTheNativeOnes {
         input_and_output_port_info: GraphNodePorts::of_a_node_just_placed(&descriptor),
         descriptor,
-        conversion: None,
+        conversions: Vec::new(),
         how_its_nodes_run: HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(Box::new(
             move |node| {
                 Ok(Box::new(build(node)?) as Box<dyn crate::core::nodes::DynGeneratedNode + Send>)
@@ -96,6 +97,12 @@ pub struct InstalledModuleOfANodeType {
     pub distribution: String,
     /// The distribution's installed version.
     pub distribution_version: String,
+    /// The Git commit it was installed from, or its editable folder was on, where either is known.
+    pub distribution_commit: Option<String>,
+    /// Whether that folder held changes the commit does not.
+    pub distribution_changed_since_its_commit: bool,
+    /// The folder it was installed from, when it was from one.
+    pub distribution_folder: Option<PathBuf>,
     /// The entry point's name in `tatolab.nodes`.
     pub entry_point: String,
 }
@@ -237,7 +244,7 @@ impl NodeTypesOneProjectResolves {
                 Arc::new(NodeTypeOneProjectResolvesBeyondTheNativeOnes {
                     descriptor,
                     input_and_output_port_info,
-                    conversion: None,
+                    conversions: Vec::new(),
                     how_its_nodes_run: HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(
                         Box::new(move |node| {
                             Ok(Box::new(ValueSourceNode::for_the_node(
@@ -394,7 +401,7 @@ impl NodeTypesOneProjectResolves {
     }
 
     /// Register `descriptor`, which this project's interpreter described, its nodes run as
-    /// `how_its_nodes_run`, with the conversion it states: a function node's casting a saved
+    /// `how_its_nodes_run`, with each conversion it states: a function node's casting a saved
     /// value as [`Self::the_saved_value_cast_of_a_function_node`] gives it.
     pub(crate) fn register_a_type_described_in_this_projects_node_interpreter(
         &self,
@@ -403,13 +410,16 @@ impl NodeTypesOneProjectResolves {
     ) -> Result<()> {
         let NodeTypeAsRegistered {
             descriptor,
-            mut conversion,
+            mut conversions,
         } = the_node_type_as_registered(descriptor)?;
-        if let (Some(conversion), NodeKind::Function { language }) =
-            (conversion.as_mut(), descriptor.node_kind)
-        {
-            conversion.saved_value_cast =
-                Some(self.the_saved_value_cast_of_a_function_node(conversion, language));
+        if let NodeKind::Function { language } = descriptor.node_kind {
+            for conversion in conversions
+                .iter_mut()
+                .filter(|conversion| !conversion.names_its_pins)
+            {
+                conversion.saved_value_cast =
+                    Some(self.the_saved_value_cast_of_a_function_node(conversion, language));
+            }
         }
         let node_type = descriptor.node_class_import_path.clone();
         if self.is_a_natively_compiled_node_type(&node_type) {
@@ -428,7 +438,7 @@ impl NodeTypesOneProjectResolves {
                     descriptor,
                     input_and_output_port_info,
                     how_its_nodes_run,
-                    conversion,
+                    conversions,
                 }),
             );
         if !is_a_node_type_the_runtime_runs_for_itself(&node_type) {
@@ -944,7 +954,7 @@ impl NodeTypesOneProjectResolves {
         }
     }
 
-    /// The conversion each node type this project resolves states, the native types', the
+    /// Each conversion the node types this project resolves state, the native types', the
     /// installed modules' and the project's, sorted by node type: the native list itself when no
     /// described type states one. Each described type's is read from the type its name resolves
     /// to, so one a view of the project shadows, which states none, is left out.
@@ -959,10 +969,9 @@ impl NodeTypesOneProjectResolves {
         let described: Vec<PinConversion> = described_types
             .iter()
             .filter_map(|node_type| {
-                self.the_type_this_project_resolves_beyond_the_native_ones(node_type)?
-                    .conversion
-                    .clone()
+                self.the_type_this_project_resolves_beyond_the_native_ones(node_type)
             })
+            .flat_map(|resolved| resolved.conversions.clone())
             .collect();
         if described.is_empty() {
             return native;

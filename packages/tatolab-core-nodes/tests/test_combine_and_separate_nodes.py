@@ -8,11 +8,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from tatolab.sdk import Color, Vector4
+import pytest
+from tatolab.sdk import Color, Transform, Vector4
 
 from core_nodes.combine_and_separate import (
     ColorComponents,
     CombineColor,
+    CombineTransform,
     CombineVector,
     SeparateColor,
     SeparateVector,
@@ -73,8 +75,27 @@ def test_separate_vector_takes_a_vector_of_four_at_zero_and_gives_four_floats():
     assert SeparateVector(Vector4(1.0, 2.0, 3.0, 4.0)) == VectorComponents(1.0, 2.0, 3.0, 4.0)
 
 
+def test_combine_transform_scales_turns_about_x_y_and_z_in_turn_then_moves():
+    assert inputs_of(CombineTransform) == {
+        **{name: (FLOAT, 0.0) for name in ("x", "y", "z", "turn_x", "turn_y", "turn_z")},
+        "scale": (FLOAT, 1.0),
+    }
+    assert outputs_of(CombineTransform) == {"result": {"type": "transform"}}
+    assert CombineTransform() == Transform((1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0))
+
+    def moved(point: "tuple[float, float, float]", **given: float) -> "list[float]":
+        rows = CombineTransform(**given).numbers
+        return [sum(rows[4 * row + at] * each for at, each in enumerate((*point, 1.0))) for row in range(3)]
+
+    assert moved((0.0, 1.0, 0.0), turn_x=90.0) == pytest.approx([0.0, 0.0, 1.0])
+    assert moved((0.0, 0.0, 1.0), turn_y=90.0) == pytest.approx([1.0, 0.0, 0.0])
+    assert moved((1.0, 0.0, 0.0), turn_z=90.0) == pytest.approx([0.0, 1.0, 0.0])
+    # Y goes to Z about X, then Z to X about Y, then X to Y about Z.
+    assert moved((0.0, 1.0, 0.0), turn_x=90.0, turn_y=90.0, turn_z=90.0, scale=2.0, x=5.0) == pytest.approx([5.0, 2.0, 0.0])
+
+
 def test_every_pin_is_a_value_with_no_range():
-    for declared in (CombineColor, SeparateColor, CombineVector, SeparateVector):
+    for declared in (CombineColor, SeparateColor, CombineVector, SeparateVector, CombineTransform):
         for stamp in ("__tatolab_node_input_ports__", "__tatolab_node_output_ports__"):
             for port in getattr(declared, stamp):
                 assert port["pin_declaration"]["flow"] == "value", (declared, port["name"])

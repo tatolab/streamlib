@@ -16,13 +16,13 @@ const PROMPT: Duration = Duration::from_millis(200);
 /// socket and the reader's end of the reply queue in hand.
 struct LifecycleCommandsWithTheHelperEndInHand {
     commands: LifecycleCommandsToOneSubprocess,
-    helper_end: BufReader<UnixStream>,
+    helper_end: BufReader<HelperProcessStream>,
     reader_end: mpsc::Sender<serde_json::Value>,
 }
 
 impl LifecycleCommandsWithTheHelperEndInHand {
     fn new() -> Self {
-        let (parent_end, helper_end) = UnixStream::pair().expect("socketpair");
+        let (parent_end, helper_end) = HelperProcessStream::pair().expect("socketpair");
         let parent_side = Arc::new(
             ParentSideOfOneSubprocessBridgeSharedByItsThreads::over(
                 parent_end,

@@ -146,7 +146,7 @@ fn an_array_frame_of_cpu_attributes_reads_back_as_borrowed_tensors_by_name() {
 /// `Texture` naming the slot's published frame, its size, format and
 /// color, holding the slot while it lives; written on, it publishes the
 /// same frame again. Needs a Vulkan device; skips where none comes up.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[test]
 fn an_image_frame_reads_back_claimed_and_writes_on_as_the_same_frame() {
     use crate::python_surface_share_service_for_tests::SurfaceShareUnderTest;
@@ -162,18 +162,19 @@ fn an_image_frame_reads_back_claimed_and_writes_on_as_the_same_frame() {
             return;
         }
     };
-    let exported = match HostVulkanBuffer::new_opaque_fd_export(&host_device, 64 * 4 * 16) {
-        Ok(exported) => exported,
-        Err(unavailable) => {
-            println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
-            return;
-        }
-    };
+    let exported =
+        match HostVulkanBuffer::new_exported_as_an_opaque_handle(&host_device, 64 * 4 * 16) {
+            Ok(exported) => exported,
+            Err(unavailable) => {
+                println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
+                return;
+            }
+        };
     let pool_slot =
         PixelBuffer::from_host_vulkan_buffer(Arc::new(exported), 64, 16, 4, PixelFormat::Bgra32);
     let share = SurfaceShareUnderTest::start("image-frame-round-trip");
     let engine_surface_store = SurfaceStore::new(
-        share.socket_path.to_string_lossy().into_owned(),
+        share.service_path.to_string_lossy().into_owned(),
         "engine:image-frame-round-trip".to_string(),
     );
     engine_surface_store
@@ -451,7 +452,7 @@ fn an_image_frame_reads_back_claimed_and_writes_on_as_the_same_frame() {
 /// attribute: the attribute a reader claims exports the very address the
 /// Image frame itself does, the slot's mapping, with no copy between.
 /// Needs a Vulkan device; skips where none comes up.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[test]
 fn texture_to_tensor_borrows_the_frames_own_slot_with_no_copy() {
     use crate::python_surface_share_service_for_tests::SurfaceShareUnderTest;
@@ -468,18 +469,19 @@ fn texture_to_tensor_borrows_the_frames_own_slot_with_no_copy() {
             return;
         }
     };
-    let exported = match HostVulkanBuffer::new_opaque_fd_export(&host_device, 64 * 4 * 16) {
-        Ok(exported) => exported,
-        Err(unavailable) => {
-            println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
-            return;
-        }
-    };
+    let exported =
+        match HostVulkanBuffer::new_exported_as_an_opaque_handle(&host_device, 64 * 4 * 16) {
+            Ok(exported) => exported,
+            Err(unavailable) => {
+                println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
+                return;
+            }
+        };
     let pool_slot =
         PixelBuffer::from_host_vulkan_buffer(Arc::new(exported), 64, 16, 4, PixelFormat::Bgra32);
     let share = SurfaceShareUnderTest::start("image-to-array");
     let engine_surface_store = SurfaceStore::new(
-        share.socket_path.to_string_lossy().into_owned(),
+        share.service_path.to_string_lossy().into_owned(),
         "engine:image-to-array".to_string(),
     );
     engine_surface_store
@@ -632,7 +634,7 @@ fn texture_to_tensor_borrows_the_frames_own_slot_with_no_copy() {
 /// buffer of its output pool, and the Image frame it describes reads back
 /// as exactly those pixels, claimed from that buffer's slot.
 /// Needs a Vulkan device; skips where none comes up.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[test]
 fn tensor_to_texture_copies_a_cpu_attribute_into_a_pixel_buffer_read_back_as_the_image() {
     use crate::python_surface_share_service_for_tests::SurfaceShareUnderTest;
@@ -658,14 +660,16 @@ fn tensor_to_texture_copies_a_cpu_attribute_into_a_pixel_buffer_read_back_as_the
             return;
         }
     };
-    let exported =
-        match HostVulkanBuffer::new_opaque_fd_export(&host_device, u64::from(WIDTH * 4 * HEIGHT)) {
-            Ok(exported) => exported,
-            Err(unavailable) => {
-                println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
-                return;
-            }
-        };
+    let exported = match HostVulkanBuffer::new_exported_as_an_opaque_handle(
+        &host_device,
+        u64::from(WIDTH * 4 * HEIGHT),
+    ) {
+        Ok(exported) => exported,
+        Err(unavailable) => {
+            println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
+            return;
+        }
+    };
     let pool_slot = PixelBuffer::from_host_vulkan_buffer(
         Arc::new(exported),
         WIDTH,
@@ -675,7 +679,7 @@ fn tensor_to_texture_copies_a_cpu_attribute_into_a_pixel_buffer_read_back_as_the
     );
     let share = SurfaceShareUnderTest::start("array-to-image");
     let engine_surface_store = SurfaceStore::new(
-        share.socket_path.to_string_lossy().into_owned(),
+        share.service_path.to_string_lossy().into_owned(),
         "engine:array-to-image".to_string(),
     );
     engine_surface_store

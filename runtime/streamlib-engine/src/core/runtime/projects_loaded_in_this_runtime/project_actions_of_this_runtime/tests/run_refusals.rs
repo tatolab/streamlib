@@ -247,6 +247,7 @@ fn a_second_copy_of_a_project_is_refused_while_the_first_still_holds_it() {
     );
 }
 
+#[cfg(unix)]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -269,6 +270,7 @@ fn a_run_whose_record_is_not_written_unloads_its_project_and_records_nothing() {
     assert!(records_in(&projects_directory).read_every().is_empty());
 }
 
+#[cfg(unix)]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"

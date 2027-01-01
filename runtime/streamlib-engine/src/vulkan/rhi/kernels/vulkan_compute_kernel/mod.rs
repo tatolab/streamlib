@@ -11,8 +11,8 @@
 //! waits.
 //!
 //! Binding kinds supported today: storage buffer, uniform buffer, sampled
-//! texture (with a default linear-clamp sampler), storage image. All bindings
-//! live on descriptor set 0.
+//! texture (with a default linear-clamp sampler), storage image, top-level
+//! acceleration structure. All bindings live on descriptor set 0.
 
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -30,8 +30,8 @@ use crate::core::rhi::{
 use crate::core::{Error, Result};
 
 use crate::vulkan::rhi::{
-    HostVulkanDevice, HostVulkanQueueSubmissionsUsingAResource, SampledImageReadLayout,
-    VulkanBufferLike,
+    AccelerationStructureKind, HostVulkanDevice, HostVulkanQueueSubmissionsUsingAResource,
+    SampledImageReadLayout, VulkanAccelerationStructure, VulkanBufferLike,
 };
 
 /// Rich data backing a [`VulkanComputeKernel`], reached through the
@@ -52,6 +52,8 @@ pub(crate) struct VulkanComputeKernelInner {
     /// The pipeline, its layouts, shader module and samplers, shared with
     /// every kernel built over it with descriptor sets of its own.
     shared_pipeline: Arc<KernelPipelineSharedByItsDescriptorRings>,
+    /// How it counts the rays it traces; `None` for a kernel that traces none.
+    counting_rays: Option<Arc<pipeline_counting_rays::PipelineCountingRaysOnceBuilt>>,
     /// The pool this kernel's descriptor sets are allocated from, its own.
     descriptor_pool: vk::DescriptorPool,
     /// The descriptor set [`Self::record`] writes, apart from every dispatch
@@ -130,17 +132,27 @@ enum BindingResource {
     StorageImage {
         view: vk::ImageView,
     },
+    /// `ACCELERATION_STRUCTURE_KHR` write. Whoever records the dispatch keeps
+    /// the structure alive until its submission completes, as it does every
+    /// buffer and image here.
+    AccelerationStructure {
+        handle: vk::AccelerationStructureKHR,
+    },
 }
 
 mod descriptor_sets_of_its_own;
 mod dispatch_and_recording;
 mod kernel_construction;
 mod one_dispatch;
+mod pipeline_counting_rays;
 mod pipeline_creation;
 mod spirv_validation;
 
 use crate::vulkan::rhi::kernels::kernel_pipeline_shared_by_its_descriptor_rings::KernelPipelineSharedByItsDescriptorRings;
 pub use one_dispatch::ComputeKernelDispatch;
+pub(crate) use pipeline_counting_rays::{
+    PassCountingItsRays, create_the_set_layout_of_a_ray_count,
+};
 use pipeline_creation::{vk_image_view_for, vk_image_view_of_level_for};
 
 impl VulkanComputeKernelInner {
@@ -313,6 +325,32 @@ impl VulkanComputeKernelInner {
         Ok(())
     }
 
+    /// Bind a top-level acceleration structure at `binding`, for the shader's
+    /// inline ray queries to trace through.
+    fn stage_acceleration_structure(
+        &self,
+        staged: &mut PendingState,
+        binding: u32,
+        top_level: &VulkanAccelerationStructure,
+    ) -> Result<()> {
+        self.expect_kind(binding, ComputeBindingKind::AccelerationStructure)?;
+        if top_level.kind() != AccelerationStructureKind::TopLevel {
+            return Err(Error::GpuError(format!(
+                "Compute kernel '{}': binding {binding} expects a top-level acceleration \
+                 structure, got {:?}",
+                self.label,
+                top_level.kind()
+            )));
+        }
+        staged.bindings.insert(
+            binding,
+            BindingResource::AccelerationStructure {
+                handle: top_level.vk_handle(),
+            },
+        );
+        Ok(())
+    }
+
     /// Stage push constants for the next dispatch. Size must match the kernel's
     /// declared `push_constant_size` (and be 4-byte aligned per Vulkan).
     fn stage_push_constants(&self, staged: &mut PendingState, bytes: &[u8]) -> Result<()> {
@@ -387,9 +425,10 @@ impl Drop for VulkanComputeKernelInner {
             format_args!("Compute kernel '{}'", self.label),
             (),
         ) else {
-            // Work that may still read the pipeline is pending, so the shared
-            // pipeline is leaked with this kernel's own objects.
+            // Work that may still read either pipeline is pending, so both are
+            // leaked with this kernel's own objects.
             std::mem::forget(Arc::clone(&self.shared_pipeline));
+            std::mem::forget(self.counting_rays.clone());
             return;
         };
         unsafe {
@@ -635,12 +674,13 @@ impl VulkanComputeKernel {
     pub(crate) fn record(
         &self,
         command_buffer: vk::CommandBuffer,
+        counting_its_rays: Option<PassCountingItsRays>,
         group_x: u32,
         group_y: u32,
         group_z: u32,
     ) -> Result<()> {
         self.host_inner()
-            .record(command_buffer, group_x, group_y, group_z)
+            .record(command_buffer, counting_its_rays, group_x, group_y, group_z)
     }
 
     /// Kernel's declared binding shape.

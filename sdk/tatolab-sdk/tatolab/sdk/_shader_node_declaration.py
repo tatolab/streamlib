@@ -10,7 +10,8 @@ whose `time` is the frame's own time, and each value under the typed grammar:
 a `float` as a `float`, a `Color` as a `float4` of red, green, blue and alpha,
 and a `Vector2`, `Vector3` or `Vector4` as a `float2`, `float3` or `float4` of
 its parts. The return is one
-`Texture`, the output `result`, in the one pixel format the runtime writes.
+`Texture`, the output `result`: 16-bit float when the first Texture parameter is
+fed a float picture, so light brighter than white is kept, and 8-bit otherwise.
 Decorating registers nothing: it reads the signature once and stamps the
 declaration the runtime reads, with the Slang source the runtime compiles.
 No Python runs when the node is evaluated.
@@ -31,6 +32,7 @@ from ._function_node_declaration import (
 from ._node_meta_declaration import (
     take_node_meta_held_for_the_kind_decorator,
     the_conversion_a_node_states,
+    the_removed_inputs_a_node_states,
 )
 
 __all__ = ["ShaderNode"]
@@ -81,6 +83,7 @@ def declare_shader_node(
     _refuse_what_is_not_a_plain_module_level_function(function)
     declared_meta = take_node_meta_held_for_the_kind_decorator(function)
     name = function.__name__
+    the_removed_inputs_a_node_states(name, declared_meta)
     signature_reading = _FunctionNodeSignatureReading(function, reads_shader_images=True)
     signature = signature_reading.function_signature
     _refuse_a_signature_a_shader_cannot_take(name, signature)

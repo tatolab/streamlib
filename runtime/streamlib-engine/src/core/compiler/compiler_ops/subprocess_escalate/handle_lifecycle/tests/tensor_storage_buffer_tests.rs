@@ -6,7 +6,6 @@
 
 use super::*;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn acquire_tensor_storage_buffer_over_the_escalate_op(
     sandbox: &crate::core::context::GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
@@ -231,7 +230,6 @@ fn a_tensor_storage_buffer_crosses_on_a_byte_shaped_iosurface_and_leaves_every_t
 /// A pooled tensor acquire never rehands the slot of a tensor a consumer
 /// holds, a recycled tensor's id is refused by name, and teardown leaves no
 /// registration behind.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"

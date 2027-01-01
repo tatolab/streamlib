@@ -350,7 +350,6 @@ fn a_node_output_pool_never_rewrites_a_frame_a_consumer_holds() {
 /// thread — a hand-off that entered the gate would panic on the re-entry — while
 /// growing the pool still enters it, and the pool is usable once the scope
 /// closes.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -362,11 +361,12 @@ fn a_reused_node_output_slot_skips_the_escalate_gate_and_growth_enters_it() {
     use uuid::Uuid;
 
     use super::super::release_everything_a_torn_down_helper_held;
-    use crate::core::context::{GpuContext, GpuContextLimitedAccess};
+    use crate::core::context::GpuContextLimitedAccess;
     use crate::core::rhi::pool_slot_key_of_surface_id;
 
-    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
-        println!("no GPU device — skipping");
+    let Some(gpu) =
+        crate::core::test_support::gpu_exporting_memory_or_skip("a node output pool slot")
+    else {
         return;
     };
     let sandbox = GpuContextLimitedAccess::new(gpu);
@@ -494,7 +494,6 @@ fn growing_a_node_output_pool_waits_for_no_unrelated_gpu_work() {
 /// A node output pool whose frame size changes frees the old size's slots in
 /// the shared texture pool once nothing holds them, rather than leaving them
 /// allocated beside the new size's until the project stops.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -504,14 +503,15 @@ fn a_size_change_frees_the_old_sizes_slots_once_nothing_holds_them() {
     use uuid::Uuid;
 
     use super::super::release_everything_a_torn_down_helper_held;
-    use crate::core::context::{GpuContext, GpuContextLimitedAccess};
+    use crate::core::context::GpuContextLimitedAccess;
 
     // Deeper than one release's scan of the shared pool observes, so the
     // flag alone frees only some of them and the sweep has to free the rest.
     const ROTATION_DEPTH: u32 = 16;
 
-    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
-        println!("no GPU device — skipping");
+    let Some(gpu) =
+        crate::core::test_support::gpu_exporting_memory_or_skip("a node output pool slot")
+    else {
         return;
     };
     let sandbox = GpuContextLimitedAccess::new(gpu);
@@ -556,7 +556,6 @@ fn a_size_change_frees_the_old_sizes_slots_once_nothing_holds_them() {
 /// A consumer in the parent holding a frame's resolved texture registration —
 /// what an encoder or a kernel binding resolves — holds its slot: the producer
 /// is handed another slot while it is held and the frame's id stays live.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -566,11 +565,12 @@ fn a_resolved_texture_registration_holds_its_node_output_slot_until_dropped() {
     use uuid::Uuid;
 
     use super::super::release_everything_a_torn_down_helper_held;
-    use crate::core::context::{GpuContext, GpuContextLimitedAccess};
+    use crate::core::context::GpuContextLimitedAccess;
     use crate::core::rhi::pool_slot_key_of_surface_id;
 
-    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
-        println!("no GPU device — skipping");
+    let Some(gpu) =
+        crate::core::test_support::gpu_exporting_memory_or_skip("a node output pool slot")
+    else {
         return;
     };
     let sandbox = GpuContextLimitedAccess::new(gpu);
@@ -616,7 +616,6 @@ fn a_resolved_texture_registration_holds_its_node_output_slot_until_dropped() {
 /// last frame a node downstream binds into each draw until the rebuilt
 /// producer sends another — stays registered, so it still resolves; the first
 /// hand-off in the project after the reader lets go releases it.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -626,10 +625,11 @@ fn a_frame_held_across_its_producers_teardown_resolves_until_its_reader_lets_go(
     use uuid::Uuid;
 
     use super::super::release_everything_a_torn_down_helper_held;
-    use crate::core::context::{GpuContext, GpuContextLimitedAccess};
+    use crate::core::context::GpuContextLimitedAccess;
 
-    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
-        println!("no GPU device — skipping");
+    let Some(gpu) =
+        crate::core::test_support::gpu_exporting_memory_or_skip("a node output pool slot")
+    else {
         return;
     };
     let sandbox = GpuContextLimitedAccess::new(gpu);
@@ -678,7 +678,6 @@ fn a_frame_held_across_its_producers_teardown_resolves_until_its_reader_lets_go(
 
 /// A frame still held as its project stops is released with the stream, held
 /// or not: every reader is gone with its node.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -688,10 +687,11 @@ fn a_frame_held_across_its_producers_teardown_is_released_as_its_project_stops()
     use uuid::Uuid;
 
     use super::super::release_everything_a_torn_down_helper_held;
-    use crate::core::context::{GpuContext, GpuContextLimitedAccess};
+    use crate::core::context::GpuContextLimitedAccess;
 
-    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
-        println!("no GPU device — skipping");
+    let Some(gpu) =
+        crate::core::test_support::gpu_exporting_memory_or_skip("a node output pool slot")
+    else {
         return;
     };
     let sandbox = GpuContextLimitedAccess::new(gpu);
@@ -729,7 +729,6 @@ fn a_frame_held_across_its_producers_teardown_is_released_as_its_project_stops()
 /// A native consumer's claim on a node output frame holds its slot until the
 /// claim drops, and a claim on a frame its pool already retired is refused as
 /// recycled.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -739,11 +738,12 @@ fn a_claim_holds_its_node_output_frame_until_dropped_and_a_retired_frame_is_refu
     use uuid::Uuid;
 
     use super::super::release_everything_a_torn_down_helper_held;
-    use crate::core::context::{GpuContext, GpuContextLimitedAccess};
+    use crate::core::context::GpuContextLimitedAccess;
     use crate::core::rhi::pool_slot_key_of_surface_id;
 
-    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
-        println!("no GPU device — skipping");
+    let Some(gpu) =
+        crate::core::test_support::gpu_exporting_memory_or_skip("a node output pool slot")
+    else {
         return;
     };
     let sandbox = GpuContextLimitedAccess::new(gpu);
@@ -786,7 +786,6 @@ fn a_claim_holds_its_node_output_frame_until_dropped_and_a_retired_frame_is_refu
 
 /// A slot allocated while the helper's teardown drained its pools is handed
 /// back for release rather than added to a pool nothing drains again.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -803,11 +802,12 @@ fn a_slot_allocated_across_the_helpers_teardown_is_handed_back_for_release() {
     use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::{
         EscalateRequest, EscalateResponse,
     };
-    use crate::core::context::{GpuContext, GpuContextLimitedAccess};
+    use crate::core::context::GpuContextLimitedAccess;
     use crate::core::rhi::TextureFormat;
 
-    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
-        println!("no GPU device — skipping");
+    let Some(gpu) =
+        crate::core::test_support::gpu_exporting_memory_or_skip("a node output pool slot")
+    else {
         return;
     };
     let sandbox = GpuContextLimitedAccess::new(gpu);

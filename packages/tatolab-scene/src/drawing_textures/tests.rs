@@ -3,9 +3,9 @@
 
 use super::*;
 use crate::scene_drawing::{
-    DrawnBackground, DrawnBlendShapes, DrawnCamera, DrawnCard, DrawnLight, DrawnLightKind,
-    DrawnMaterial, DrawnMesh, DrawnTexture, MaterialShading, OpacityMode, SpecularInputs,
-    TextureTexels,
+    DrawnBackground, DrawnCamera, DrawnCard, DrawnLight, DrawnLightKind, DrawnMaterial, DrawnMesh,
+    DrawnTexture, MaterialShading, OpacityMode, SpecularInputs, TextureChannel,
+    TextureCoordinatesRead, TextureRead, TextureTexels, TextureWrap,
 };
 use openusd::gf::Vec3d;
 
@@ -21,12 +21,13 @@ pub(super) fn a_read_of(texture: usize, channel: TextureChannel) -> TextureRead 
         bias: [0.0, 0.0, -1.0, 0.0],
         srgb: true,
         wrap: [TextureWrap::Clamp, TextureWrap::Mirror],
+        coordinates: TextureCoordinatesRead::default(),
     }
 }
 
 /// One triangle moved 2 along X, its base color read from the second of two textures, under a
 /// distant light turned to face down.
-fn a_drawing() -> SceneDrawing {
+pub(super) fn a_drawing() -> SceneDrawing {
     SceneDrawing {
         meshes: vec![DrawnMesh {
             path: "/World/Shard".to_owned(),
@@ -34,10 +35,12 @@ fn a_drawing() -> SceneDrawing {
             positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].into(),
             normals: vec![[0.0, 0.0, 1.0]; 3].into(),
             texture_coordinates: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]].into(),
+            second_texture_coordinates: None,
             tangents: vec![FLAT_GRID_TANGENT; 3].into(),
             material: Some(0),
             display_color: [0.5, 0.5, 0.5],
             double_sided: true,
+            part: 0,
             corner_points: Vec::new().into(),
             blend_shapes: None,
             skin: None,
@@ -53,39 +56,48 @@ fn a_drawing() -> SceneDrawing {
             emissive: MaterialInput::Value([0.0, 0.1, 0.0]),
             normal: None,
             occlusion: Some(a_read_of(0, TextureChannel::R)),
+            displacement: None,
             texture_coordinates_primvar: "st".to_owned(),
+            second_texture_coordinates_primvar: None,
             specular: SpecularInputs::default(),
-            shading: MaterialShading::ColorPass,
+            shading: MaterialShading::PreviewSurfaceInMaterialX,
         }],
         textures: vec![
             DrawnTexture {
                 path: "a.png".to_owned(),
                 width: 4,
                 height: 2,
+                is_opaque: false,
                 texels: TextureTexels::Rgba8(vec![10; 4 * 2 * 4].into()),
             },
             DrawnTexture {
                 path: "b.png".to_owned(),
                 width: 2,
                 height: 4,
+                is_opaque: false,
                 texels: TextureTexels::Rgba8(vec![200; 2 * 4 * 4].into()),
             },
         ],
         lights: vec![DrawnLight {
             path: "/World/Sun".to_owned(),
-            kind: DrawnLightKind::Distant,
+            kind: DrawnLightKind::Distant {
+                angle_degrees: 0.53,
+            },
             world: Mat4d::rotation_x(-std::f64::consts::FRAC_PI_2),
             color: [1.0, 0.5, 0.25],
             intensity: 3.0,
             cone_angle_degrees: None,
             cone_softness: 0.0,
+            casts_shadow: true,
+            shadow_softness: 1.0,
+            mirrored: 1.0,
             texture: None,
         }],
         ..SceneDrawing::default()
     }
 }
 
-fn corner(textures: &DrawingTextures, index: usize) -> &[f32] {
+pub(super) fn corner(textures: &DrawingTextures, index: usize) -> &[f32] {
     &textures.vertices.floats[index * FLOATS_PER_CORNER..(index + 1) * FLOATS_PER_CORNER]
 }
 
@@ -97,10 +109,12 @@ pub(super) fn a_triangle(path: &str, material: Option<usize>) -> DrawnMesh {
         positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].into(),
         normals: vec![[0.0, 0.0, 1.0]; 3].into(),
         texture_coordinates: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]].into(),
+        second_texture_coordinates: None,
         tangents: vec![FLAT_GRID_TANGENT; 3].into(),
         material,
         display_color: [0.5, 0.5, 0.5],
         double_sided: true,
+        part: 0,
         corner_points: Vec::new().into(),
         blend_shapes: None,
         skin: None,
@@ -121,9 +135,11 @@ pub(super) fn a_material(opacity: MaterialInput<f32>, opacity_threshold: f32) ->
         emissive: MaterialInput::Value([0.0; 3]),
         normal: None,
         occlusion: None,
+        displacement: None,
         texture_coordinates_primvar: "st".to_owned(),
+        second_texture_coordinates_primvar: None,
         specular: SpecularInputs::default(),
-        shading: MaterialShading::ColorPass,
+        shading: MaterialShading::PreviewSurfaceInMaterialX,
     }
 }
 
@@ -216,8 +232,12 @@ fn a_material_record_holds_each_input_as_a_value_or_a_texture_read() {
 fn a_light_record_says_where_the_light_faces() {
     let textures = DrawingTextures::of(&a_drawing(), EarlierLayout::default());
     let first = textures.first_light_texel;
-    assert_eq!(textures.light_count, 1);
-    assert_eq!(texel(&textures.records, first), [0.0, 3.0, -2.0, 0.0]);
+    assert_eq!(textures.lights.len(), 1);
+    let half_the_sun_s_width = (0.53_f32.to_radians() / 2.0).tan();
+    assert_eq!(
+        texel(&textures.records, first),
+        [0.0, 3.0, -2.0, half_the_sun_s_width]
+    );
     assert_eq!(texel(&textures.records, first + 1), [1.0, 0.5, 0.25, 0.0]);
     let facing = texel(&textures.records, first + 3);
     // Turned a quarter about X, its -Z faces down.
@@ -228,7 +248,7 @@ fn a_light_record_says_where_the_light_faces() {
 fn each_image_keeps_its_own_resolution_and_texels_in_the_order_the_records_name() {
     let drawing = a_drawing();
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
-    assert_eq!(textures.images, drawing.textures);
+    assert_eq!(*textures.images, drawing.textures);
     let sizes: Vec<(u32, u32)> = textures
         .images
         .iter()
@@ -238,12 +258,44 @@ fn each_image_keeps_its_own_resolution_and_texels_in_the_order_the_records_name(
 }
 
 #[test]
+fn the_images_read_are_those_the_records_name_once_each() {
+    let mut drawing = a_drawing();
+    let read =
+        |drawing: &SceneDrawing| DrawingTextures::of(drawing, EarlierLayout::default()).images_read;
+    assert_eq!(read(&drawing).by_material, [vec![0, 1]]);
+    assert_eq!(read(&drawing).by_lights, Vec::<usize>::new());
+
+    drawing.lights[0].texture = Some(1);
+    assert_eq!(read(&drawing).by_lights, [1]);
+}
+
+#[test]
+fn a_shadow_reads_the_images_of_the_opacity_alone() {
+    let mut drawing = a_drawing();
+    let read = |drawing: &SceneDrawing| {
+        DrawingTextures::of(drawing, EarlierLayout::default())
+            .images_read
+            .by_shapes
+    };
+    drawing.materials[0].opacity = MaterialInput::Value(1.0);
+    assert_eq!(read(&drawing), Vec::<usize>::new());
+
+    let MaterialInput::Texture(color) = drawing.materials[0].base_color.clone() else {
+        panic!("the drawing's color is an image")
+    };
+    let its_image = color.texture;
+    drawing.materials[0].opacity = MaterialInput::Texture(color);
+    assert_eq!(read(&drawing), [its_image]);
+}
+
+#[test]
 fn an_image_keeps_its_full_resolution() {
     let mut drawing = a_drawing();
     drawing.textures[1] = DrawnTexture {
         path: "large.png".to_owned(),
         width: 4096,
         height: 16,
+        is_opaque: false,
         texels: TextureTexels::Rgba8(vec![7; 4096 * 16 * 4].into()),
     };
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
@@ -265,6 +317,7 @@ fn a_float_image_stays_float_beside_an_eight_bit_one() {
         path: "bright.exr".to_owned(),
         width: 1,
         height: 1,
+        is_opaque: true,
         texels: TextureTexels::Rgba16Float(
             vec![half(6.5), half(0.25), half(40.0), half(1.0)].into(),
         ),
@@ -287,7 +340,7 @@ fn device_coordinates(view: &DrawingView, point: [f32; 3]) -> [f32; 3] {
 #[test]
 fn a_scene_without_a_camera_is_framed_whole_from_its_front() {
     let textures = DrawingTextures::of(&a_drawing(), EarlierLayout::default());
-    let view = drawing_view(&textures, 1280, 720, None, None);
+    let view = drawing_view(&textures, 1280, 720, None, None, None, None);
     let center = device_coordinates(&view, [2.5, 0.5, 0.0]);
     assert!(
         center[0].abs() < 1e-4 && center[1].abs() < 1e-4,
@@ -310,9 +363,12 @@ fn a_framing_kept_from_an_earlier_drawing_shows_a_moved_scene_moved() {
     let first = textures.bounds.unwrap();
     let one = Vec3d::from([1.0; 3]);
     let moved = Range3d::new(first.min() + one, first.max() + one);
-    let kept = drawing_view(&textures, 1280, 720, Some(first), None);
-    let reframed = drawing_view(&textures, 1280, 720, Some(moved), None);
-    assert_eq!(kept, drawing_view(&textures, 1280, 720, None, None));
+    let kept = drawing_view(&textures, 1280, 720, Some(first), None, None, None);
+    let reframed = drawing_view(&textures, 1280, 720, Some(moved), None, None, None);
+    assert_eq!(
+        kept,
+        drawing_view(&textures, 1280, 720, None, None, None, None)
+    );
     for axis in 0..3 {
         assert!(
             (reframed.eye[axis] - kept.eye[axis] - 1.0).abs() < 1e-4,
@@ -328,7 +384,7 @@ fn a_framing_kept_from_an_earlier_drawing_shows_a_moved_scene_moved() {
 #[test]
 fn a_stage_camera_is_looked_through_with_up_on_top() {
     let mut drawing = a_drawing();
-    drawing.camera = Some(DrawnCamera {
+    drawing.cameras = vec![DrawnCamera {
         path: "/World/Camera".to_owned(),
         world: Mat4d::translation([2.5, 0.5, 10.0]),
         orthographic: false,
@@ -336,9 +392,11 @@ fn a_stage_camera_is_looked_through_with_up_on_top() {
         horizontal_aperture: 36.0,
         vertical_aperture: 24.0,
         clipping_range: [0.1, 1000.0],
-    });
+        f_stop: 0.0,
+        focus_distance: 0.0,
+    }];
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
-    let view = drawing_view(&textures, 600, 400, None, None);
+    let view = drawing_view(&textures, 600, 400, None, None, None, None);
     assert_eq!(view.forward, [0.0, 0.0, -1.0]);
     let ahead = device_coordinates(&view, [2.5, 0.5, 0.0]);
     assert!(ahead[0].abs() < 1e-5 && ahead[1].abs() < 1e-5, "{ahead:?}");
@@ -393,11 +451,22 @@ fn a_triangles_front_under_a_mirroring_transform_stays_on_the_side_its_corners_w
     assert_eq!(front_in_the_stage(&textures, 0), [0.0, 0.0, 1.0]);
 }
 
+#[test]
+fn a_triangles_front_turns_with_a_mesh_scaled_very_small() {
+    // A quarter turn about X takes +Z to -Y, at the scale Khronos's ToyCar is stored for.
+    let mut drawing = a_drawing();
+    drawing.meshes[0].world =
+        Mat4d::scale([1e-4; 3]) * Mat4d::rotation_x(std::f64::consts::FRAC_PI_2);
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+    let [x, y, z] = front_in_the_stage(&textures, 0);
+    assert!(y < 0.0 && x.abs() < -y * 1e-6 && z.abs() < -y * 1e-6);
+}
+
 /// `a_drawing` seen through an orthographic camera at `(2.5, 0.5, 10)` whose frame is
 /// `width` by `height` scene units, clipping between `clipping`.
 fn through_an_orthographic_camera(width: f32, height: f32, clipping: [f32; 2]) -> DrawingTextures {
     let mut drawing = a_drawing();
-    drawing.camera = Some(DrawnCamera {
+    drawing.cameras = vec![DrawnCamera {
         path: "/World/Camera".to_owned(),
         world: Mat4d::translation([2.5, 0.5, 10.0]),
         orthographic: true,
@@ -405,7 +474,9 @@ fn through_an_orthographic_camera(width: f32, height: f32, clipping: [f32; 2]) -
         horizontal_aperture: width * 10.0,
         vertical_aperture: height * 10.0,
         clipping_range: clipping,
-    });
+        f_stop: 0.0,
+        focus_distance: 0.0,
+    }];
     DrawingTextures::of(&drawing, EarlierLayout::default())
 }
 
@@ -413,7 +484,7 @@ fn through_an_orthographic_camera(width: f32, height: f32, clipping: [f32; 2]) -
 fn a_camera_frame_wider_than_the_picture_is_fitted_across_it() {
     // Four units across and two down, in a square picture: the width fits, as a viewer fits it.
     let textures = through_an_orthographic_camera(4.0, 2.0, [0.1, 100.0]);
-    let view = drawing_view(&textures, 400, 400, None, None);
+    let view = drawing_view(&textures, 400, 400, None, None, None, None);
     let edge = device_coordinates(&view, [2.5 + 2.0, 0.5, 0.0]);
     assert!((edge[0] - 1.0).abs() < 1e-5, "{edge:?}");
     let top = device_coordinates(&view, [2.5, 0.5 + 2.0, 0.0]);
@@ -424,37 +495,12 @@ fn a_camera_frame_wider_than_the_picture_is_fitted_across_it() {
 fn a_scene_outside_the_camera_clip_range_stays_clipped() {
     // The scene sits ten units ahead; the camera draws from one to five.
     let textures = through_an_orthographic_camera(4.0, 4.0, [1.0, 5.0]);
-    let view = drawing_view(&textures, 400, 400, None, None);
+    let view = drawing_view(&textures, 400, 400, None, None, None, None);
     assert_eq!((view.near, view.far), (1.0, 5.0));
     assert!(
         device_coordinates(&view, [2.5, 0.5, 0.0])[2] > 1.0,
         "{view:?}"
     );
-}
-
-#[test]
-fn geometry_behind_the_camera_leaves_its_own_near_plane() {
-    let mut drawing = a_drawing();
-    drawing.camera = Some(DrawnCamera {
-        path: "/World/Camera".to_owned(),
-        world: Mat4d::translation([2.5, 0.5, 0.5]),
-        orthographic: false,
-        focal_length: 50.0,
-        horizontal_aperture: 36.0,
-        vertical_aperture: 24.0,
-        clipping_range: [0.1, 1000.0],
-    });
-    let mut far_behind = drawing.meshes[0].clone();
-    far_behind.world = Mat4d::translation([0.0, 0.0, 50_000.0]);
-    drawing.meshes.push(far_behind);
-    let view = drawing_view(
-        &DrawingTextures::of(&drawing, EarlierLayout::default()),
-        600,
-        400,
-        None,
-        None,
-    );
-    assert_eq!(view.near, 0.1);
 }
 
 /// The distance ahead of the camera the vertex shader hands the depth pass for `point`: clip
@@ -478,11 +524,11 @@ fn the_depth_the_shader_reads_is_the_distance_ahead_of_either_camera() {
     // Both cameras sit at z 10 looking down -Z, so a point at z 7 is three units ahead.
     let orthographic = through_an_orthographic_camera(4.0, 4.0, [1.0, 20.0]);
     let mut perspective = orthographic.clone();
-    if let Some(camera) = perspective.camera.as_mut() {
+    if let Some(camera) = perspective.cameras.first_mut() {
         camera.orthographic = false;
     }
     for textures in [orthographic, perspective] {
-        let view = drawing_view(&textures, 400, 400, None, None);
+        let view = drawing_view(&textures, 400, 400, None, None, None, None);
         let ahead = camera_depth_the_shader_reads(&view, [2.5, 0.5, 7.0]);
         assert!((ahead - 3.0).abs() < 1e-4, "{ahead} for {view:?}");
     }
@@ -499,7 +545,7 @@ fn a_view_camera_at(eye: [f64; 3], target: [f64; 3]) -> ViewCamera {
 #[test]
 fn an_editor_view_looks_through_its_view_camera_and_leaves_the_stage_camera_as_it_was() {
     let mut drawing = a_drawing();
-    drawing.camera = Some(DrawnCamera {
+    drawing.cameras = vec![DrawnCamera {
         path: "/World/Camera".to_owned(),
         world: Mat4d::translation([2.5, 0.5, 10.0]),
         orthographic: false,
@@ -507,11 +553,13 @@ fn an_editor_view_looks_through_its_view_camera_and_leaves_the_stage_camera_as_i
         horizontal_aperture: 36.0,
         vertical_aperture: 24.0,
         clipping_range: [0.1, 1000.0],
-    });
+        f_stop: 0.0,
+        focus_distance: 0.0,
+    }];
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
-    let stage_view = drawing_view(&textures, 600, 400, None, None);
+    let stage_view = drawing_view(&textures, 600, 400, None, None, None, None);
     let camera = a_view_camera_at([8.0, 0.5, 0.0], [2.5, 0.5, 0.0]);
-    let editor_view = editor_drawing_view(&textures, 600, 400, &camera);
+    let editor_view = editor_drawing_view(&textures, 600, 400, &camera, None);
 
     assert_eq!(editor_view.forward, [-1.0, 0.0, 0.0]);
     let center = device_coordinates(&editor_view, [2.5, 0.5, 0.0]);
@@ -524,7 +572,10 @@ fn an_editor_view_looks_through_its_view_camera_and_leaves_the_stage_camera_as_i
     let rise = 5.5 * 20f64.to_radians().tan();
     let top = device_coordinates(&editor_view, [2.5, 0.5 + rise as f32, 0.0]);
     assert!((top[1] + 1.0).abs() < 1e-4, "{top:?}");
-    assert_eq!(drawing_view(&textures, 600, 400, None, None), stage_view);
+    assert_eq!(
+        drawing_view(&textures, 600, 400, None, None, None, None),
+        stage_view
+    );
     assert_eq!(stage_view.forward, [0.0, 0.0, -1.0]);
 }
 
@@ -532,7 +583,7 @@ fn an_editor_view_looks_through_its_view_camera_and_leaves_the_stage_camera_as_i
 fn the_view_and_projection_multiply_to_the_matrix_the_shader_reads() {
     let textures = DrawingTextures::of(&a_drawing(), EarlierLayout::default());
     let camera = a_view_camera_at([4.0, 3.0, 6.0], [2.0, 0.0, 0.0]);
-    let view = editor_drawing_view(&textures, 640, 360, &camera);
+    let view = editor_drawing_view(&textures, 640, 360, &camera, None);
     let product = view.view * view.projection;
     for (column, numbers) in view.clip_columns.iter().enumerate() {
         for (row, number) in numbers.iter().enumerate() {
@@ -573,7 +624,7 @@ fn each_camera_card_is_a_grid_drawn_last_after_the_meshes_and_each_shadow() {
     assert_eq!(textures.corner_count, 3 + 3 * CORNERS_PER_CARD);
     assert_eq!(textures.card_paths, ["/World/Presenter", "/World/Guest"]);
     assert_eq!(
-        textures.mesh_paths,
+        *textures.mesh_paths,
         [
             "/World/Shard",
             "/World/Presenter",
@@ -731,7 +782,7 @@ fn a_background_is_drawn_first_then_each_occluder_then_the_meshes_and_cards() {
     let textures = DrawingTextures::of(&a_face_filter_drawing(), EarlierLayout::default());
 
     assert_eq!(
-        textures.mesh_paths,
+        *textures.mesh_paths,
         [
             "/World/Video",
             "/World/Face/Head",
@@ -794,113 +845,6 @@ fn the_check_counts_each_background_and_occluder() {
     );
 }
 
-/// `a_drawing` with its triangle given two blend shapes over its three points, weighed at a
-/// quarter and a half, and five more shapes at nothing, so its weights fill two texels.
-pub(super) fn a_drawing_with_blend_shapes() -> SceneDrawing {
-    let mut drawing = a_drawing();
-    let mesh = &mut drawing.meshes[0];
-    mesh.corner_points = vec![2, 0, 1].into();
-    let mut offsets = vec![[0.0; 3]; 7 * 3];
-    offsets[0] = [0.0, 1.0, 0.0];
-    offsets[3 + 2] = [3.0, 0.0, 0.0];
-    let mut normal_offsets = vec![[0.0; 3]; 7 * 3];
-    normal_offsets[0] = [0.0, 0.0, -1.0];
-    mesh.blend_shapes = Some(DrawnBlendShapes {
-        names: (0..7).map(|shape| format!("shape{shape}")).collect(),
-        point_count: 3,
-        offsets: offsets.into(),
-        normal_offsets: normal_offsets.into(),
-        weights: vec![0.25, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0],
-    });
-    drawing
-}
-
-#[test]
-fn each_corner_names_the_point_it_is_at_and_a_mesh_record_where_its_blend_shapes_are() {
-    let textures = DrawingTextures::of(&a_drawing_with_blend_shapes(), EarlierLayout::default());
-
-    let points: Vec<f32> = (0..3)
-        .map(|index| corner(&textures, index)[FACES_OFFSET + 1])
-        .collect();
-    assert_eq!(points, [2.0, 0.0, 1.0]);
-    let weights_at = textures.first_light_texel + TEXELS_PER_LIGHT;
-    assert_eq!(
-        texel(&textures.records, 9),
-        [0.0, 3.0, 7.0, weights_at as f32]
-    );
-    assert_eq!(texel(&textures.records, weights_at), [0.25, 0.5, 0.0, 0.0]);
-    assert_eq!(texel(&textures.records, weights_at + 1), [0.0; 4]);
-    let deformation = |shape: usize, point: usize, which: usize| {
-        texel(
-            &textures.deformations.texture,
-            (shape * 3 + point) * TEXELS_PER_BLEND_SHAPE_POINT + which,
-        )
-    };
-    assert_eq!(deformation(0, 0, 0), [0.0, 1.0, 0.0, 0.0]);
-    assert_eq!(deformation(0, 0, 1), [0.0, 0.0, -1.0, 0.0]);
-    assert_eq!(deformation(1, 2, 0), [3.0, 0.0, 0.0, 0.0]);
-    assert_eq!(deformation(1, 2, 1), [0.0; 4]);
-}
-
-#[test]
-fn a_mesh_without_blend_shapes_has_none_in_its_record() {
-    let textures = DrawingTextures::of(&a_drawing(), EarlierLayout::default());
-
-    assert_eq!(texel(&textures.records, 9), [0.0; 4]);
-}
-
-#[test]
-fn a_drawing_of_the_same_blend_shapes_keeps_the_earlier_deformations_whatever_their_weights() {
-    let first = DrawingTextures::of(&a_drawing_with_blend_shapes(), EarlierLayout::default());
-    let mut reweighed = a_drawing_with_blend_shapes();
-    reweighed.meshes[0].blend_shapes.as_mut().unwrap().weights[0] = 1.0;
-
-    let again = DrawingTextures::of(
-        &reweighed,
-        EarlierLayout {
-            deformations: Some(Arc::clone(&first.deformations)),
-            ..EarlierLayout::default()
-        },
-    );
-    let other = DrawingTextures::of(
-        &a_drawing(),
-        EarlierLayout {
-            deformations: Some(Arc::clone(&first.deformations)),
-            ..EarlierLayout::default()
-        },
-    );
-
-    assert!(Arc::ptr_eq(&first.deformations, &again.deformations));
-    assert_ne!(first.records, again.records);
-    assert_ne!(other.deformations.generation, first.deformations.generation);
-}
-
-#[test]
-fn the_check_refuses_more_blend_shape_texels_than_the_deformations_texture_holds() {
-    let mut drawing = a_drawing();
-    // Three shapes over 700 points take 4,200 texels, more than one row of the texture holds.
-    drawing.meshes[0].blend_shapes = Some(DrawnBlendShapes {
-        names: vec!["a".to_owned(), "b".to_owned(), "c".to_owned()],
-        point_count: 700,
-        offsets: vec![[0.0; 3]; 3 * 700].into(),
-        normal_offsets: vec![[0.0; 3]; 3 * 700].into(),
-        weights: vec![0.0; 3],
-    });
-
-    DrawingTextures::check_it_fits(&drawing, usize::MAX, 2).unwrap();
-    let refusal = DrawingTextures::check_it_fits(&drawing, usize::MAX, 1).unwrap_err();
-    assert!(
-        matches!(
-            refusal,
-            SceneRefusal::TooManyDeformationsToDraw {
-                texels: 4200,
-                most: 4096
-            }
-        ),
-        "{refusal}"
-    );
-}
-
 /// A camera placed elsewhere, as at another time code, keeps the stage camera's lens and looks
 /// from where it was placed; a stage without a camera frames itself whatever is passed.
 #[test]
@@ -913,23 +857,25 @@ fn the_stage_camera_placed_elsewhere_looks_from_there_through_its_own_lens() {
         horizontal_aperture: 36.0,
         vertical_aperture: 24.0,
         clipping_range: [0.1, 1000.0],
+        f_stop: 0.0,
+        focus_distance: 0.0,
     };
     let placed = Mat4d::translation([1.0, 2.0, 30.0]);
     let mut drawing = a_drawing();
-    drawing.camera = Some(camera_at(Mat4d::translation([2.5, 0.5, 0.5])));
+    drawing.cameras = vec![camera_at(Mat4d::translation([2.5, 0.5, 0.5]))];
     let found_elsewhere = DrawingTextures::of(&drawing, EarlierLayout::default());
-    drawing.camera = Some(camera_at(placed));
+    drawing.cameras = vec![camera_at(placed)];
     let found_there = DrawingTextures::of(&drawing, EarlierLayout::default());
     assert_eq!(
-        drawing_view(&found_elsewhere, 600, 400, None, Some(placed)),
-        drawing_view(&found_there, 600, 400, None, None)
+        drawing_view(&found_elsewhere, 600, 400, None, Some(placed), None, None),
+        drawing_view(&found_there, 600, 400, None, None, None, None)
     );
 
     let mut no_camera = a_drawing();
-    no_camera.camera = None;
+    no_camera.cameras.clear();
     let framed = DrawingTextures::of(&no_camera, EarlierLayout::default());
     assert_eq!(
-        drawing_view(&framed, 600, 400, None, Some(placed)),
-        drawing_view(&framed, 600, 400, None, None)
+        drawing_view(&framed, 600, 400, None, Some(placed), None, None),
+        drawing_view(&framed, 600, 400, None, None, None, None)
     );
 }

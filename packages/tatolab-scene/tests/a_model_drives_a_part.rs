@@ -59,6 +59,7 @@ fn the_lamp(placement: Option<[[f64; 4]; 4]>, visible: bool) -> DrivenPart {
         path: "/World/Lamp".to_owned(),
         placement,
         visible,
+        material: None,
     }
 }
 
@@ -134,6 +135,7 @@ fn a_part_that_is_no_prims_path_is_refused() {
                 path: path.to_owned(),
                 placement: None,
                 visible: true,
+                material: None,
             }],
         );
         assert!(
@@ -151,6 +153,7 @@ fn a_part_that_is_no_prims_path_is_refused() {
             path: "/Added/logo".to_owned(),
             placement: None,
             visible: false,
+            material: None,
         }],
     );
     assert!(
@@ -231,6 +234,7 @@ fn a_face_anchor_part_placed_by_a_head_transform_draws_the_glasses_where_the_typ
             path: "/World/Face".to_owned(),
             placement: Some(rows),
             visible: true,
+            material: None,
         }],
     )
     .unwrap();
@@ -268,4 +272,32 @@ fn a_face_anchor_part_placed_by_a_head_transform_draws_the_glasses_where_the_typ
         frame(&part),
         "the head transform moved the glasses"
     );
+}
+
+#[test]
+fn moving_a_part_with_every_frame_writes_no_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = a_room_in(folder.path());
+    let written = || {
+        let mut files: Vec<_> = std::fs::read_dir(folder.path().join("scratch"))
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                let modified = entry.metadata().unwrap().modified().unwrap();
+                (entry.path(), std::fs::read(entry.path()).unwrap(), modified)
+            })
+            .collect();
+        files.sort();
+        files
+    };
+    let as_opened = written();
+    for frame in 1..4 {
+        let height = f64::from(frame);
+        stage
+            .replace_added(&[], &[the_lamp(Some(moved_by(0.0, height, 0.0)), true)])
+            .unwrap();
+        let drawn = stage.drawing().unwrap();
+        assert_eq!(origin_under(drawn.meshes[0].world), [0.0, height, 0.0]);
+    }
+    assert_eq!(written(), as_opened);
 }

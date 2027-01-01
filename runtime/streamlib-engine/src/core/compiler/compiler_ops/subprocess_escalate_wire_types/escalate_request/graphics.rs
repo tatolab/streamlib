@@ -592,9 +592,8 @@ pub(crate) struct EscalateRequestRegisterGraphicsKernel {
     pub(crate) fragment_spv_hex: String,
 
     /// Human-readable label the host gives the pipeline: it names this kernel
-    /// in RHI errors and in validation-layer messages. Outside the `kernel_id`
-    /// derivation — two registrations differing only in label are one pipeline,
-    /// and the first one's label is what the driver keeps.
+    /// in RHI errors and in validation-layer messages. Part of the `kernel_id`
+    /// derivation: two registrations differing only in label are two kernels.
     pub(crate) label: String,
 
     /// Fixed-function pipeline state plus attachment formats for the graphics
@@ -640,11 +639,21 @@ pub(crate) struct EscalateRequestRegisterGraphicsKernel {
     pub(crate) vertex_spv_hex: String,
 }
 
-/// What a draw may bind a geometry buffer as.
+/// What a draw may bind a geometry buffer as, a scene's build read it as, or a
+/// kernel read or write it as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum EscalateGeometryBufferUsage {
+    #[serde(rename = "acceleration_structure_input")]
+    AccelerationStructureInput,
+
     #[serde(rename = "index")]
     Index,
+
+    /// A storage buffer binding, which a dispatch may write. Taken only beside
+    /// another usage, and never beside `index`: a draw's indices are checked
+    /// against what the helper filled the buffer with.
+    #[serde(rename = "storage")]
+    Storage,
 
     #[serde(rename = "vertex")]
     Vertex,
@@ -663,8 +672,8 @@ pub(crate) struct EscalateRequestCreateGeometryBuffer {
     /// Correlates request with response. UUID string.
     pub(crate) request_id: String,
 
-    /// What a draw may bind the buffer as: a non-empty array drawn from
-    /// `vertex` and `index`.
+    /// What the buffer is used as: a non-empty array drawn from `vertex`,
+    /// `index`, `storage` and `acceleration_structure_input`.
     pub(crate) usage: Vec<EscalateGeometryBufferUsage>,
 }
 
@@ -733,5 +742,26 @@ pub(crate) struct EscalateRequestRefillGeometryBuffer {
     pub(crate) staging_surface_id: String,
 
     /// The surface id of the geometry buffer the bytes are copied into.
+    pub(crate) surface_id: String,
+}
+
+/// Name the meshes a vertex buffer the helper created is filled with, one
+/// after another, in place of those named before; none forgets them. A
+/// recording that counts each mesh of a pass tells the triangles of an indexed
+/// draw apart by them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestNameTheMeshesOfAVertexBuffer {
+    /// The first vertex of each mesh, counted from where a draw binds the
+    /// buffer, in order from vertex 0.
+    pub(crate) first_vertices: Vec<u32>,
+
+    /// The name of each mesh, one for each of `first_vertices`.
+    pub(crate) names: Vec<String>,
+
+    /// Correlates request with response. UUID string.
+    pub(crate) request_id: String,
+
+    /// The surface id of the vertex buffer.
     pub(crate) surface_id: String,
 }

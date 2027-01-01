@@ -14,7 +14,6 @@
 //! the shutdown one step — graceful, forced, then every helper's process group
 //! killed and the process gone with status 130.
 
-#[cfg(unix)]
 use crate::core::runtime::{
     RuntimeShutdownEscalation, escalate_the_machines_shutdown_for_a_delivered_signal,
 };
@@ -24,6 +23,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// race to restore dispositions and the loser would restore a disposition the
 /// winner had already replaced.
 static SHUTDOWN_SIGNALS_OWNED: AtomicBool = AtomicBool::new(false);
+
+/// Whether a run loop owns the shutdown signals now.
+#[cfg(windows)]
+pub(crate) fn a_run_loop_owns_the_shutdown_signals() -> bool {
+    SHUTDOWN_SIGNALS_OWNED.load(Ordering::SeqCst)
+}
 
 /// Owns SIGINT, SIGTERM and SIGHUP for as long as it is alive, escalating the
 /// runtime shutdown one step for each one delivered.
@@ -35,7 +40,8 @@ static SHUTDOWN_SIGNALS_OWNED: AtomicBool = AtomicBool::new(false);
 /// dispositions captured at construction. macOS instead installs its handlers
 /// once for the process's life, because they cannot be uninstalled, and feeds
 /// the same escalation from them — there, drop releases the ownership claim
-/// only.
+/// only. Windows does the same for Ctrl+C, Ctrl+Break, a closed console and the
+/// end of the sign-in session.
 pub(crate) struct ScopedShutdownSignalOwnership {
     #[cfg(all(unix, not(target_os = "macos")))]
     signal_forwarding: Option<UnixSignalForwarding>,
@@ -137,8 +143,7 @@ static SHUTDOWN_SIGNAL_SELF_PIPE: std::sync::OnceLock<ShutdownSignalSelfPipe> =
 
 /// The status a third interrupt exits with: 128 plus SIGINT, the shell's own
 /// convention for a process ended by Ctrl-C.
-#[cfg(unix)]
-const EXIT_STATUS_OF_A_THIRD_INTERRUPT: libc::c_int = 130;
+pub(crate) const EXIT_STATUS_OF_A_THIRD_INTERRUPT: i32 = 130;
 
 /// Wakes the forwarding thread for shutdown rather than for a signal. Real
 /// signal numbers start at 1, so zero can never collide with one.
@@ -273,8 +278,11 @@ impl ScopedShutdownSignalOwnership {
 
     #[cfg(windows)]
     fn install() -> std::io::Result<Self> {
-        // Would use SetConsoleCtrlHandler; the platform floor is Linux.
-        tracing::warn!("Windows signal handling not yet implemented");
+        crate::windows::shutdown_asked_for_by_windows::listen_for_the_life_of_the_process()?;
+        tracing::info!(
+            "Shutdown owned by this run loop (Ctrl+C, Ctrl+Break, a closed console, signing out \
+             and shutting Windows down)"
+        );
         Ok(Self {})
     }
 }
@@ -399,9 +407,8 @@ fn forward_signals_until_stopped(read_end: std::os::fd::RawFd) {
 
 /// Escalate the runtime shutdown one step for a delivered signal, ending the
 /// process at once on the step that says so.
-#[cfg(unix)]
-fn escalate_the_runtime_shutdown_one_step_for_a_delivered_signal(signal_name: &str) {
-    if escalate_the_machines_shutdown_for_a_delivered_signal(&format!("posix signal {signal_name}"))
+pub(crate) fn escalate_the_runtime_shutdown_one_step_for_a_delivered_signal(signal_name: &str) {
+    if escalate_the_machines_shutdown_for_a_delivered_signal(signal_name)
         == RuntimeShutdownEscalation::ExitAtOnce
     {
         crate::core::runtime::end_the_run_in_progress_record_as_the_owner_ends_the_process();

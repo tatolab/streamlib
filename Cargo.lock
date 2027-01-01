@@ -2411,8 +2411,6 @@ dependencies = [
 [[package]]
 name = "iceoryx2-pal-posix"
 version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2476d73922180693f0a2157668c450ef79ddadd26bc574e927aceac875ad0229"
 dependencies = [
  "bindgen 0.72.1",
  "cc",
@@ -2869,6 +2867,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "junction"
+version = "2.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cde48f36530cbd91b65f050101e6c056d6eb743cea2a8f0f19beef69c6742ff8"
+dependencies = [
+ "scopeguard",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "keccak"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3077,6 +3085,12 @@ name = "lru-slab"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
+
+[[package]]
+name = "lzma-rust2"
+version = "0.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "20067898f0c218545f6e00c366a15d9e266ef4214de13dd68923f4d57a62ce9f"
 
 [[package]]
 name = "mach2"
@@ -3876,6 +3890,15 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-media",
  "objc2-core-video",
+]
+
+[[package]]
+name = "object"
+version = "0.41.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "61d294bc254b94d6535104c15fed6c315463ff2fd097f2c8ee4786c70431001b"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]
@@ -5229,6 +5252,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sevenz-rust2"
+version = "0.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "efc3f083f72b3e6eb599b32659a3fad0297d5b0eb36ba219c56c7143c3fc768d"
+dependencies = [
+ "crc32fast",
+ "js-sys",
+ "lzma-rust2",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "sfv"
 version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5624,6 +5659,7 @@ dependencies = [
  "tatolab-vulkanalia-vma",
  "thiserror 2.0.18",
  "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5659,6 +5695,7 @@ dependencies = [
  "hound",
  "iceoryx2",
  "iceoryx2-log",
+ "iceoryx2-pal-posix",
  "jsonschema",
  "libc",
  "libloading 0.8.9",
@@ -5706,6 +5743,7 @@ dependencies = [
  "streamlib-slang-shader-compiler",
  "streamlib-surface-adapter",
  "streamlib-surface-client",
+ "streamlib-windows-virtual-camera-contract",
  "tatolab-module-sdk",
  "tatolab-vulkanalia",
  "tatolab-vulkanalia-vma",
@@ -5717,6 +5755,9 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "v4l",
+ "windows",
+ "windows-core",
+ "windows-sys 0.61.2",
  "zbus",
 ]
 
@@ -5751,12 +5792,14 @@ name = "streamlib-ipc-types"
 version = "0.68.82"
 dependencies = [
  "iceoryx2",
+ "iceoryx2-pal-posix",
  "libc",
  "loom",
  "mach2",
  "streamlib-runtime-client-contract",
  "streamlib-surface-client",
  "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5819,12 +5862,14 @@ dependencies = [
  "serde_bytes",
  "streamlib",
  "streamlib-consumer-rhi",
+ "streamlib-runtime-client-contract",
  "streamlib-surface-client",
  "streamlib-video-bitstream",
  "streamlib-vulkan-video",
  "tatolab-module-sdk",
  "tempfile",
  "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5832,6 +5877,7 @@ name = "streamlib-project-repository"
 version = "0.68.82"
 dependencies = [
  "git2",
+ "junction",
  "libz-sys",
  "notify",
  "parking_lot",
@@ -5859,6 +5905,7 @@ version = "0.68.82"
 dependencies = [
  "cudarc",
  "libc",
+ "libloading 0.8.9",
  "objc2",
  "objc2-core-foundation",
  "objc2-io-surface",
@@ -5879,8 +5926,10 @@ dependencies = [
  "streamlib-scope",
  "streamlib-surface-client",
  "tatolab-module-sdk",
+ "tempfile",
  "tracing",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5896,16 +5945,19 @@ dependencies = [
 name = "streamlib-runtime-client-contract"
 version = "0.68.82"
 dependencies = [
+ "dunce",
  "libc",
  "schemars 1.2.2",
  "serde",
  "serde_json",
  "serial_test",
  "streamlib-node-schema",
+ "streamlib-windows-virtual-camera-contract",
  "tempfile",
  "thiserror 2.0.18",
  "tracing",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5944,7 +5996,9 @@ dependencies = [
  "objc2-foundation",
  "objc2-metal",
  "serde_json",
+ "streamlib-runtime-client-contract",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5979,6 +6033,10 @@ dependencies = [
  "tatolab-vulkanalia-vma",
  "tracing",
 ]
+
+[[package]]
+name = "streamlib-windows-virtual-camera-contract"
+version = "0.68.82"
 
 [[package]]
 name = "strsim"
@@ -6314,19 +6372,32 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "jiff",
  "libc",
  "rmcp",
  "serde",
  "serde_json",
  "streamlib-runtime-client-contract",
+ "streamlib-windows-virtual-camera-contract",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "tatolab-directshow-camera"
+version = "0.68.82"
+dependencies = [
+ "streamlib-windows-virtual-camera-contract",
+ "tempfile",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]
 name = "tatolab-module-sdk"
-version = "1.18.0"
+version = "1.21.0"
 dependencies = [
  "pyo3",
  "tatolab-module-sdk-macros",
@@ -6335,7 +6406,7 @@ dependencies = [
 
 [[package]]
 name = "tatolab-module-sdk-macros"
-version = "1.18.0"
+version = "1.21.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -6432,6 +6503,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7915,15 +7987,18 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "nv-flip",
+ "object",
  "png 0.17.16",
  "quote",
  "serde",
  "serde_json",
+ "sevenz-rust2",
  "sha2",
  "streamlib-control-contract",
  "streamlib-project-repository",
  "streamlib-runtime-client-contract",
  "streamlib-slang-shader-compiler",
+ "streamlib-windows-virtual-camera-contract",
  "syn 2.0.117",
  "tempfile",
  "toml 0.8.23",

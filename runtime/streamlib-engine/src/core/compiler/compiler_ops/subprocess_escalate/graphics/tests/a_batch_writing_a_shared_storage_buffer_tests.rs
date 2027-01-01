@@ -82,7 +82,7 @@ impl AHelperDrawingAndFillingATensor {
     ) -> Self {
         let registry = EscalateHandleRegistry::new();
         if !carries_a_completion_timeline {
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             sandbox
                 .host_inner()
                 .have_tensors_acquired_carry_no_completion_timeline();
@@ -195,6 +195,9 @@ impl AHelperDrawingAndFillingATensor {
 #[test]
 fn a_batch_writing_a_storage_buffer_another_process_may_import_waits_for_the_gpu() {
     let sandbox = a_gpu_sandbox();
+    if crate::core::test_support::skipped_for_want_of_memory_export(sandbox.host_inner()) {
+        return;
+    }
     let host_device = Arc::clone(&sandbox.host_inner().device().inner);
     let _picture = a_picture_no_other_process_reads(&sandbox, "picture-beside-a-filled-tensor");
     let helper = AHelperDrawingAndFillingATensor::acquiring(

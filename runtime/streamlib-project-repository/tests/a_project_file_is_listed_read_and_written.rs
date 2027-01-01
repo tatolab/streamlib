@@ -9,6 +9,7 @@ use streamlib_project_repository::{
     ProjectRepositoryRefusal, ProjectTransactionAuthor, ProjectTransactionAuthorKind,
     ProjectTransactionReversal, content_sha256_of,
 };
+#[cfg(unix)]
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 const A_PNG_HEADER_AND_HIGH_BYTES: &[u8] = &[
@@ -75,6 +76,7 @@ fn a_person() -> ProjectTransactionAuthor {
     ProjectTransactionAuthor {
         kind: ProjectTransactionAuthorKind::Person,
         name: "Jo".to_owned(),
+        request: None,
     }
 }
 
@@ -233,6 +235,7 @@ fn an_agent() -> ProjectTransactionAuthor {
     ProjectTransactionAuthor {
         kind: ProjectTransactionAuthorKind::Agent,
         name: "an agent".to_owned(),
+        request: None,
     }
 }
 
@@ -438,6 +441,7 @@ fn an_undo_is_refused_once_the_file_it_would_take_out_is_gone() {
     ));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_path_outside_the_project_or_through_a_link_is_refused_for_every_verb() {
     let mut project = AProjectWithNodeCode::new();
@@ -532,6 +536,7 @@ fn a_file_another_verb_changes_or_history_does_not_record_is_never_written() {
     assert_eq!(project.on_disk("media/intro.mp4").unwrap(), b"take");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_read_and_a_listing_pass_through_the_link_to_the_core_project_and_no_link_below_it() {
     let mut project = AProjectWithNodeCode::new();
@@ -606,6 +611,7 @@ fn a_read_and_a_listing_pass_through_the_link_to_the_core_project_and_no_link_be
     ));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_read_or_a_listing_passes_through_no_link_that_points_anywhere_but_the_runtimes_core_project() {
     let mut project = AProjectWithNodeCode::new();
@@ -666,4 +672,64 @@ fn a_read_or_a_listing_passes_through_no_link_that_points_anywhere_but_the_runti
         list_the_secrets(&project),
         Err(ProjectRepositoryRefusal::ProjectFilePathRefused { .. })
     ));
+}
+
+#[test]
+fn a_new_file_is_refused_a_name_windows_cannot_hold() {
+    let mut project = AProjectWithNodeCode::new();
+    let refusal = project.write("nodes/aux.py", b"new").unwrap_err();
+    assert!(
+        matches!(
+            refusal,
+            ProjectRepositoryRefusal::ProjectFilePathRefused { .. }
+        ),
+        "{refusal}"
+    );
+    assert_eq!(project.on_disk("nodes/aux.py"), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_already_at_a_name_windows_cannot_hold_is_written_and_undone() {
+    let mut project = AProjectWithNodeCode::new();
+    project.write("nodes/arm.py", b"earlier").unwrap();
+    std::fs::write(project.project_directory.join("nodes/aux.py"), b"earlier").unwrap();
+
+    project.write("nodes/aux.py", b"later").unwrap();
+    assert_eq!(project.on_disk("nodes/aux.py").unwrap(), b"later");
+
+    project.undo();
+    assert_eq!(project.on_disk("nodes/aux.py").unwrap(), b"earlier");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_name_windows_reads_as_another_file_is_neither_read_nor_written() {
+    let mut project = AProjectWithNodeCode::new();
+    project.write("nodes/arm.py", b"held").unwrap();
+    let project_file = project.on_disk("tatolab-project.json").unwrap();
+    for named_otherwise in [
+        "tatolab-project.json.",
+        "nodes/arm.py ",
+        "nodes./arm.py",
+        "nodes/arm.py::$DATA",
+        "TATOLA~1.JSO",
+    ] {
+        assert!(
+            project.write(named_otherwise, b"changed").is_err(),
+            "{named_otherwise}"
+        );
+        assert!(
+            project
+                .repository
+                .read_project_file(named_otherwise)
+                .is_err(),
+            "{named_otherwise}"
+        );
+    }
+    assert_eq!(project.on_disk("nodes/arm.py").unwrap(), b"held");
+    assert_eq!(
+        project.on_disk("tatolab-project.json").unwrap(),
+        project_file
+    );
 }

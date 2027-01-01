@@ -646,7 +646,6 @@ impl PixelBufferPoolManager {
             format
         );
         let underlying_pool = RhiPixelBufferPool {
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             inner: {
                 let vulkan_device = std::sync::Arc::clone(&self.device.inner);
                 let bytes_per_pixel = format.bits_per_pixel() / 8;
@@ -665,8 +664,6 @@ impl PixelBufferPoolManager {
                     POOL_PRE_ALLOCATE_COUNT,
                 )?
             },
-            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-            _marker: std::marker::PhantomData,
         };
 
         // Pre-allocate all buffers at once (hold them simultaneously)

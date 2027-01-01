@@ -3,7 +3,7 @@
 
 [package]
 name = "streamlib-surface-client"
-description = "Wire helpers for the StreamLib surface-sharing service: Unix socket + SCM_RIGHTS on Linux, raw Mach on macOS"
+description = "Wire helpers for the StreamLib surface-sharing service: Unix socket + SCM_RIGHTS on Linux, named pipe + duplicated handles on Windows, raw Mach on macOS"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -20,6 +20,10 @@ serde_json.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+streamlib-runtime-client-contract = { path = "../streamlib-runtime-client-contract", version = "0.68.82" }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 libc.workspace = true
 # The Mach message, port and bootstrap bindings the macOS arm rides on.
@@ -29,7 +33,7 @@ objc2 = { workspace = true, features = ["exception"] }
 objc2-foundation.workspace = true
 objc2-metal.workspace = true
 
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+[target.'cfg(any(target_os = "linux", windows))'.dev-dependencies]
 # Each test socket gets a directory of its own: the kernel answers uniqueness,
 # and the socket is unlinked on drop instead of littering /tmp.
 tempfile.workspace = true

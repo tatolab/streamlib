@@ -132,11 +132,7 @@ impl PixelBufferDescriptor {
 ///
 /// Buffers are automatically recycled when their refcount drops to zero.
 pub(crate) struct RhiPixelBufferPool {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) inner: crate::vulkan::rhi::VulkanPixelBufferPool,
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub(crate) _marker: std::marker::PhantomData<()>,
 }
 
 impl RhiPixelBufferPool {
@@ -145,16 +141,7 @@ impl RhiPixelBufferPool {
     /// Returns (id, buffer) where id is the platform-agnostic identifier.
     /// Returns a recycled buffer if available, or allocates a new one.
     pub(crate) fn acquire(&self) -> Result<(PixelBufferPoolSlotId, PixelBuffer)> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            self.inner.acquire()
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            Err(crate::core::Error::Configuration(
-                "RhiPixelBufferPool not implemented for this platform".into(),
-            ))
-        }
+        self.inner.acquire()
     }
 
     /// Grow the pool by one buffer and hand it out.
@@ -167,16 +154,7 @@ impl RhiPixelBufferPool {
     pub(crate) fn allocate_additional_buffer(
         &mut self,
     ) -> Result<(PixelBufferPoolSlotId, PixelBuffer)> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            self.inner.allocate_additional_buffer()
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            Err(crate::core::Error::Configuration(
-                "RhiPixelBufferPool not implemented for this platform".into(),
-            ))
-        }
+        self.inner.allocate_additional_buffer()
     }
 
     /// Let go of the pool's share of the buffer `pool_slot_id` names, for a
@@ -185,15 +163,7 @@ impl RhiPixelBufferPool {
         &mut self,
         pool_slot_id: &PixelBufferPoolSlotId,
     ) -> bool {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            self.inner.forget_the_buffer_of_pool_slot(pool_slot_id)
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            let _ = pool_slot_id;
-            false
-        }
+        self.inner.forget_the_buffer_of_pool_slot(pool_slot_id)
     }
 }
 

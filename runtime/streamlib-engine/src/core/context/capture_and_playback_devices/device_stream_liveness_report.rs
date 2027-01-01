@@ -7,6 +7,7 @@
 //! Named for the device stream rather than for one device class, because a
 //! device that dies looks the same whatever it carries.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use crate::core::error::WhyTheDeviceRefused;
@@ -73,9 +74,17 @@ impl std::fmt::Debug for DeviceStreamFailureReason {
     }
 }
 
+/// What an arm states about its stream and an owner reads.
+#[derive(Debug, Default)]
+struct WhatAnArmStatesOfItsStream {
+    failure_that_ended_the_stream: OnceLock<DeviceStreamFailureReason>,
+    /// `None` on an arm that is not told when its device loses sound.
+    times_the_device_lost_sound: Option<AtomicU64>,
+}
+
 #[derive(Clone, Debug)]
 pub struct DeviceStreamLivenessReport {
-    failure_that_ended_the_stream: Arc<OnceLock<DeviceStreamFailureReason>>,
+    stated: Arc<WhatAnArmStatesOfItsStream>,
 }
 
 impl DeviceStreamLivenessReport {
@@ -88,7 +97,7 @@ impl DeviceStreamLivenessReport {
     /// deserves to be stated.
     pub fn of_a_project_that_cannot_fail() -> Self {
         Self {
-            failure_that_ended_the_stream: Arc::new(OnceLock::new()),
+            stated: Arc::default(),
         }
     }
 
@@ -99,7 +108,16 @@ impl DeviceStreamLivenessReport {
     /// stop is not a failure, and reporting it as one would make the signal
     /// useless at exactly the moment an owner reads it.
     pub fn failure_that_ended_the_stream(&self) -> Option<DeviceStreamFailureReason> {
-        self.failure_that_ended_the_stream.get().cloned()
+        self.stated.failure_that_ended_the_stream.get().cloned()
+    }
+
+    /// How often the device lost sound while it went on serving the stream, or `None` where
+    /// the arm is not told, which is not the same as never.
+    pub fn times_the_device_lost_sound(&self) -> Option<u64> {
+        self.stated
+            .times_the_device_lost_sound
+            .as_ref()
+            .map(|times| times.load(Ordering::Relaxed))
     }
 }
 
@@ -109,22 +127,41 @@ impl DeviceStreamLivenessReport {
 /// in prose: an owner reads, an arm states, and neither can do the other's job.
 #[derive(Clone, Debug)]
 pub struct DeviceStreamFailureRecorder {
-    failure_that_ended_the_stream: Arc<OnceLock<DeviceStreamFailureReason>>,
+    stated: Arc<WhatAnArmStatesOfItsStream>,
 }
 
 impl DeviceStreamFailureRecorder {
     /// Mint the pair a stream opens with: the recorder its own device thread
     /// keeps, and the report its owner reads.
     pub fn recording_into_a_new_report() -> (Self, DeviceStreamLivenessReport) {
-        let failure_that_ended_the_stream = Arc::new(OnceLock::new());
+        Self::stating(WhatAnArmStatesOfItsStream::default())
+    }
+
+    /// The same pair for an arm that is told each time its device loses sound.
+    pub fn recording_into_a_new_report_that_counts_lost_sound() -> (Self, DeviceStreamLivenessReport)
+    {
+        Self::stating(WhatAnArmStatesOfItsStream {
+            times_the_device_lost_sound: Some(AtomicU64::new(0)),
+            ..WhatAnArmStatesOfItsStream::default()
+        })
+    }
+
+    fn stating(stated: WhatAnArmStatesOfItsStream) -> (Self, DeviceStreamLivenessReport) {
+        let stated = Arc::new(stated);
         (
             Self {
-                failure_that_ended_the_stream: Arc::clone(&failure_that_ended_the_stream),
+                stated: Arc::clone(&stated),
             },
-            DeviceStreamLivenessReport {
-                failure_that_ended_the_stream,
-            },
+            DeviceStreamLivenessReport { stated },
         )
+    }
+
+    /// Record that the device lost sound and goes on serving the stream. Counts nothing on a
+    /// report that keeps no count.
+    pub fn record_that_the_device_lost_sound(&self) {
+        if let Some(times) = &self.stated.times_the_device_lost_sound {
+            times.fetch_add(1, Ordering::Relaxed);
+        }
     }
 
     /// Record why the stream stopped serving its device.
@@ -134,7 +171,7 @@ impl DeviceStreamFailureRecorder {
     /// way down reports more than once, and the first names the cause where
     /// everything after it names a consequence.
     pub fn record_the_failure_that_ended_the_stream(&self, reason: DeviceStreamFailureReason) {
-        let _ = self.failure_that_ended_the_stream.set(reason);
+        let _ = self.stated.failure_that_ended_the_stream.set(reason);
     }
 }
 
@@ -211,6 +248,25 @@ mod tests {
             Some("what actually killed the stream".to_string()),
             "the reason kept has to be the cause, not the last thing the teardown said"
         );
+    }
+
+    /// Fail-without-fix: a device that keeps recovering looks like one nothing is wrong with.
+    #[test]
+    fn each_time_the_device_lost_sound_is_counted_and_ends_nothing() {
+        let (recorder, report) =
+            DeviceStreamFailureRecorder::recording_into_a_new_report_that_counts_lost_sound();
+        assert_eq!(report.times_the_device_lost_sound(), Some(0));
+        recorder.record_that_the_device_lost_sound();
+        recorder.clone().record_that_the_device_lost_sound();
+        assert_eq!(report.times_the_device_lost_sound(), Some(2));
+        assert!(report.failure_that_ended_the_stream().is_none());
+    }
+
+    #[test]
+    fn an_arm_that_is_not_told_of_lost_sound_never_says_none_was_lost() {
+        let (recorder, report) = DeviceStreamFailureRecorder::recording_into_a_new_report();
+        recorder.record_that_the_device_lost_sound();
+        assert_eq!(report.times_the_device_lost_sound(), None);
     }
 
     /// The reason is read in a log field, so its `Debug` is the text and not a

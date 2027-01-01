@@ -17,6 +17,7 @@ use super::{
     unwired_port_error,
 };
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
+use crate::python_helper_project_clock::HelperProcessProjectClock;
 
 impl PythonNodeLinkDataAccess {
     pub(crate) fn new() -> Self {
@@ -62,7 +63,6 @@ impl PythonNodeLinkDataAccess {
         &self,
         gpu_exchange_client: Arc<HelperProcessGpuExchangeClient>,
     ) {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(node) = self.iceoryx2_node.get() {
             gpu_exchange_client.note_the_iceoryx2_node_of_this_helper(node.clone());
         }
@@ -218,7 +218,12 @@ impl PythonNodeLinkDataAccess {
         self.output_ports_lent_to_native_code
             .lock()
             .extend(lent_output_port_names.iter().cloned());
+        let loss_count_board_writer = self.shared_loss_count_board_writer_of_this_helper();
+        if let Some(board) = &loss_count_board_writer {
+            board.start_taking_the_marks_made_without_waiting(HelperProcessProjectClock);
+        }
         Ok(HelperProcessDataPlaneLentToNativeCode {
+            loss_count_board_writer,
             input_mailboxes: Arc::clone(input_mailboxes),
             output_writer: Arc::clone(output_writer),
             lent_input_port_names,

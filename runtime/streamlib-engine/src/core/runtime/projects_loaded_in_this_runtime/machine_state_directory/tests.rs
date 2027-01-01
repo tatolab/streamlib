@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
 /// A record of the comp `comp_name` in the project folder `folder`, its UUIDs derived
@@ -292,6 +293,7 @@ fn a_record_holds_its_id_and_location_under_the_current_schema_and_no_display_na
     assert_eq!(written.get("display_name"), None);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_projects_directory_is_owner_only_and_each_record_is_its_owners_alone() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();

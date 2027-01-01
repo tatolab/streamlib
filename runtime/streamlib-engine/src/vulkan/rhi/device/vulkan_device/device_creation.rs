@@ -22,7 +22,7 @@ use crate::vulkan::rhi::device::vulkan_device_selection::{
 };
 use crate::vulkan::rhi::device::vulkan_instance::HostVulkanInstance;
 use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::{
-    VulkanSubgroupOperationSupport, VulkanTextureArraySupport,
+    ShaderNumberWidthSupport, VulkanShaderCapabilitySupport, VulkanTextureArraySupport,
 };
 use crate::vulkan::rhi::memory_and_buffers::vulkan_frame_allocation_device_memory_budget::FrameAllocationDeviceMemoryBudgetGate;
 #[cfg(target_os = "macos")]
@@ -32,15 +32,25 @@ use crate::vulkan::rhi::memory_and_buffers::vulkan_metal_working_set_budget::{
 use streamlib_consumer_rhi::vulkan_extension_names_borrowed_from_properties;
 
 #[cfg(target_os = "linux")]
-use super::drm_and_opaque_fd_physical_device_probes::{
-    drm_render_node_number_of_the_physical_device,
-    physical_device_exports_an_opaque_fd_timeline_semaphore,
-};
+use super::dma_buf_export_memory_pools::DmaBufExportPools;
 #[cfg(target_os = "linux")]
-use super::ray_tracing_device_extensions::enable_the_ray_tracing_pipeline_extensions_if_all_are_present;
+use super::drm_render_node_probe::drm_render_node_number_of_the_physical_device;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use super::export_memory_pools::OpaqueHandleExportPools;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use super::external_handle_device_extensions::enable_the_external_handle_extensions_the_device_advertises;
+use super::gpu_clock_on_the_machines_clock::ExtensionReadingTheGpuClock;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use super::opaque_handle_semaphore_export_probe::physical_device_exports_an_opaque_handle_timeline_semaphore;
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+use super::ray_tracing_device_extensions::{
+    enable_inline_ray_queries_if_present,
+    enable_the_ray_tracing_pipeline_extensions_if_all_are_present,
+};
+use super::shading_rate_device_extension::enable_shading_rates_of_tiles_if_present;
 use super::{
-    HostVulkanDevice, HostVulkanQueueFamilySelection, RayTracingPipelineProperties,
-    VulkanLogicalDeviceDestroyedUnlessTaken,
+    AllocatorNotingWhatItHolds, HostVulkanDevice, HostVulkanQueueFamilySelection,
+    RayTracingPipelineProperties, VulkanLogicalDeviceDestroyedUnlessTaken,
 };
 
 impl HostVulkanDevice {
@@ -129,25 +139,41 @@ impl HostVulkanDevice {
             .push_next(&mut driver_props)
             .build();
         unsafe { instance.get_physical_device_properties2(physical_device, &mut props2) };
-        let subgroup_operation_support = VulkanSubgroupOperationSupport {
+        let mut shader_capability_support = VulkanShaderCapabilitySupport {
             driver_name: driver_props
                 .driver_name
                 .as_cstr()
                 .to_string_lossy()
                 .into_owned(),
-            supported_stages: subgroup_props.supported_stages,
-            supported_operations: subgroup_props.supported_operations,
+            subgroup_operation_stages: subgroup_props.supported_stages,
+            subgroup_operations: subgroup_props.supported_operations,
+            number_widths: ShaderNumberWidthSupport::of_the_physical_device(
+                instance,
+                physical_device,
+            ),
+            ray_queries: false,
         };
+        let driver_description = [
+            shader_capability_support.driver_name.as_str(),
+            &driver_props.driver_info.as_cstr().to_string_lossy(),
+        ]
+        .join(" ")
+        .trim_end()
+        .to_owned();
         tracing::info!(
-            driver = %subgroup_operation_support.driver_name,
-            supported_stages = ?subgroup_operation_support.supported_stages,
-            supported_operations = ?subgroup_operation_support.supported_operations,
-            "Vulkan subgroup operation support"
+            driver = %driver_description,
+            subgroup_operation_stages = ?shader_capability_support.subgroup_operation_stages,
+            subgroup_operations = ?shader_capability_support.subgroup_operations,
+            number_widths = ?shader_capability_support.number_widths,
+            "Vulkan shader capability support"
         );
         // `id_props.device_uuid` is `ByteArray<16>` (a transparent newtype
         // around `[u8; 16]`); use the upstream `From<ByteArray<N>> for [u8; N]`
         // impl to land in plain-array shape.
         let physical_device_uuid: [u8; 16] = id_props.device_uuid.into();
+        #[cfg(target_os = "windows")]
+        let physical_device_luid =
+            (id_props.device_luid_valid == vk::TRUE).then(|| <[u8; 8]>::from(id_props.device_luid));
 
         // 6. The queue families the engine device is created with.
         let queue_families =
@@ -228,7 +254,7 @@ impl HostVulkanDevice {
         };
 
         #[cfg(any(target_os = "macos", target_os = "ios"))]
-        let has_external_memory_host = {
+        {
             // A portability implementation that advertises the subset extension
             // requires it to be enabled (VUID-VkDeviceCreateInfo-pProperties-04451),
             // so this is probed rather than pushed blind. The subset MoltenVK
@@ -253,9 +279,12 @@ impl HostVulkanDevice {
                     "VK_EXT_metal_objects not available - Metal interop will be limited"
                 );
             }
+        }
 
-            // Import an IOSurface's pages as a storage buffer, zero-copy.
-            // MoltenVK 1.4.0 advertises it but refuses the spec's
+        #[cfg(not(target_os = "linux"))]
+        let has_external_memory_host = {
+            // Imports host memory as a buffer, zero-copy: on Apple an IOSurface's
+            // pages. MoltenVK 1.4.0 advertises it but refuses the spec's
             // `VkExternalMemoryBufferCreateInfo{HOST_ALLOCATION}`; 1.4.1
             // accepts it, so the refusal surfaces at import time.
             let external_memory_host_ext = c"VK_EXT_external_memory_host";
@@ -268,101 +297,45 @@ impl HostVulkanDevice {
             has_external_memory_host
         };
 
-        // On Linux, check for DMA-BUF external memory extensions
-        #[cfg(target_os = "linux")]
-        let mut has_acquire_unmodified = false;
-        #[cfg(target_os = "linux")]
-        let mut has_external_memory_host = false;
-        #[cfg(target_os = "linux")]
-        let mut has_external_memory_dma_buf = false;
-        #[cfg(target_os = "linux")]
-        let mut has_image_drm_format_modifier = false;
-        #[cfg(target_os = "linux")]
-        let mut has_external_semaphore_fd = false;
-        #[cfg(target_os = "linux")]
-        let has_external_memory = {
-            let external_memory_ext = c"VK_KHR_external_memory";
-            let external_memory_fd_ext = c"VK_KHR_external_memory_fd";
-            let external_memory_dmabuf_ext = c"VK_EXT_external_memory_dma_buf";
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        let external_handle_extensions =
+            enable_the_external_handle_extensions_the_device_advertises(
+                &available_device_ext_names,
+                &mut device_extensions,
+            );
 
-            let has_external_memory = available_device_ext_names.contains(&external_memory_ext)
-                && available_device_ext_names.contains(&external_memory_fd_ext);
-
-            if has_external_memory {
-                device_extensions.push(external_memory_ext.as_ptr());
-                device_extensions.push(external_memory_fd_ext.as_ptr());
-
-                if available_device_ext_names.contains(&external_memory_dmabuf_ext) {
-                    device_extensions.push(external_memory_dmabuf_ext.as_ptr());
-                    has_external_memory_dma_buf = true;
-                    tracing::info!("VK_EXT_external_memory_dma_buf available");
-                }
-
-                let drm_format_modifier_ext = c"VK_EXT_image_drm_format_modifier";
-                if available_device_ext_names.contains(&drm_format_modifier_ext) {
-                    device_extensions.push(drm_format_modifier_ext.as_ptr());
-                    has_image_drm_format_modifier = true;
-                    tracing::info!("VK_EXT_image_drm_format_modifier available");
-                }
-
-                // Required for cross-process timeline-semaphore handoff via
-                // sync-fd: the host exports with vkGetSemaphoreFdKHR and the
-                // subprocess imports with vkImportSemaphoreFdKHR. Without
-                // this extension, surface-adapter sync across the IPC seam
-                // cannot land. VK_KHR_external_semaphore is core since 1.1
-                // so only the fd-handle subset needs explicit opt-in.
-                let external_semaphore_fd_ext = c"VK_KHR_external_semaphore_fd";
-                if available_device_ext_names.contains(&external_semaphore_fd_ext) {
-                    device_extensions.push(external_semaphore_fd_ext.as_ptr());
-                    has_external_semaphore_fd = true;
-                    tracing::info!("VK_KHR_external_semaphore_fd available");
-                }
-
-                // Optional extension for spec-correct cross-process
-                // layout coordination (#633).
-                // `VK_EXT_external_memory_acquire_unmodified` lets the
-                // consumer's acquire barrier chain
-                // `VkExternalMemoryAcquireUnmodifiedEXT` so producer-
-                // side content survives the QFOT acquire. When absent,
-                // `acquire_from_foreign` falls back to bridging
-                // UNDEFINED → target (content discard permitted by
-                // spec but preserved in practice on NVIDIA Linux
-                // DMA-BUF — and structurally permanent on NVIDIA per
-                // current driver roadmap). `VK_QUEUE_FAMILY_EXTERNAL`
-                // (used for QFOT src/dst) is core Vulkan 1.1 and
-                // doesn't need an optional probe.
-                let acquire_unmodified_ext = c"VK_EXT_external_memory_acquire_unmodified";
-                if available_device_ext_names.contains(&acquire_unmodified_ext) {
-                    device_extensions.push(acquire_unmodified_ext.as_ptr());
-                    has_acquire_unmodified = true;
-                    tracing::info!("VK_EXT_external_memory_acquire_unmodified available");
-                }
-
-                // Optional: import a host-owned mapping as device memory, so a
-                // compute pass can write another driver's buffer in place.
-                let external_memory_host_ext = c"VK_EXT_external_memory_host";
-                if available_device_ext_names.contains(&external_memory_host_ext) {
-                    device_extensions.push(external_memory_host_ext.as_ptr());
-                    has_external_memory_host = true;
-                    tracing::info!("VK_EXT_external_memory_host available");
-                }
-
-                tracing::info!("Vulkan external memory extensions enabled");
-            } else {
-                tracing::info!("Vulkan external memory extensions not available");
-            }
-
-            has_external_memory
-        };
-
-        #[cfg(target_os = "linux")]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         let has_ray_tracing_pipeline =
             enable_the_ray_tracing_pipeline_extensions_if_all_are_present(
                 &available_device_ext_names,
                 &mut device_extensions,
             );
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         let has_ray_tracing_pipeline = false;
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+        let has_ray_queries = has_ray_tracing_pipeline
+            && enable_inline_ray_queries_if_present(
+                &available_device_ext_names,
+                &mut device_extensions,
+            );
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        let has_ray_queries = false;
+        shader_capability_support.ray_queries = has_ray_queries;
+
+        let shades_tiles_at_rates_of_their_own = enable_shading_rates_of_tiles_if_present(
+            instance,
+            physical_device,
+            &available_device_ext_names,
+            &mut device_extensions,
+        );
+
+        let extension_reading_the_gpu_clock =
+            ExtensionReadingTheGpuClock::enable_where_the_device_reads_its_gpus_clock(
+                instance,
+                physical_device,
+                &available_device_ext_names,
+                &mut device_extensions,
+            );
 
         // VK_KHR_dynamic_rendering is core since Vulkan 1.3 — no extension string needed.
         // Feature struct (PhysicalDeviceDynamicRenderingFeatures) is still enabled below.
@@ -370,41 +343,41 @@ impl HostVulkanDevice {
         // VK_KHR_synchronization2 is core since Vulkan 1.3 — no extension string needed.
         // Feature struct (PhysicalDeviceSynchronization2Features) is still enabled below.
 
-        #[cfg(target_os = "linux")]
-        let supports_external_memory = has_external_memory;
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        let supports_external_memory = external_handle_extensions.has_external_memory;
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         let supports_external_memory = false;
 
         // DMA-BUF on a software device exists only where the process may open
         // `/dev/udmabuf`, a container's permissions; it is absent by rule.
         #[cfg(target_os = "linux")]
-        let supports_dma_buf_export =
-            has_external_memory_dma_buf && has_image_drm_format_modifier && !device_is_software;
+        let supports_dma_buf_export = external_handle_extensions.has_external_memory_dma_buf
+            && external_handle_extensions.has_image_drm_format_modifier
+            && !device_is_software;
         #[cfg(not(target_os = "linux"))]
         let supports_dma_buf_export = false;
         #[cfg(target_os = "linux")]
-        let supports_dma_buf_memory_import = has_external_memory_dma_buf;
+        let supports_dma_buf_memory_import = external_handle_extensions.has_external_memory_dma_buf;
         #[cfg(not(target_os = "linux"))]
         let supports_dma_buf_memory_import = false;
 
-        #[cfg(target_os = "linux")]
-        let supports_semaphore_export = has_external_semaphore_fd
-            && physical_device_exports_an_opaque_fd_timeline_semaphore(instance, physical_device);
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        let supports_semaphore_export = external_handle_extensions.has_external_semaphore_handles
+            && physical_device_exports_an_opaque_handle_timeline_semaphore(
+                instance,
+                physical_device,
+            );
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         let supports_semaphore_export = false;
 
-        #[cfg(not(target_os = "linux"))]
-        let has_acquire_unmodified = false;
-        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "ios")))]
-        let has_external_memory_host = false;
-        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "ios")))]
-        let min_imported_host_pointer_alignment: u64 = 0;
+        #[cfg(target_os = "linux")]
+        let has_external_memory_host = external_handle_extensions.has_external_memory_host;
 
         // Snapshot the RT pipeline properties (SBT alignment + handle
         // size + max recursion depth) before device creation. The query
         // is on the physical device; chained `VkPhysicalDeviceRayTracingPipelinePropertiesKHR`
         // is well-defined once the implementation advertises the extension.
-        #[cfg(target_os = "linux")]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         let ray_tracing_properties = if has_ray_tracing_pipeline {
             let mut rt_props = vk::PhysicalDeviceRayTracingPipelinePropertiesKHR::builder().build();
             let mut props2 = vk::PhysicalDeviceProperties2::builder()
@@ -427,12 +400,11 @@ impl HostVulkanDevice {
         } else {
             None
         };
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         let ray_tracing_properties: Option<RayTracingPipelineProperties> = None;
 
         // The host-pointer import alignment is a physical-device property;
         // well-defined to chain once the extension is advertised.
-        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
         let min_imported_host_pointer_alignment: u64 = if has_external_memory_host {
             let mut host_props =
                 vk::PhysicalDeviceExternalMemoryHostPropertiesEXT::builder().build();
@@ -468,6 +440,12 @@ impl HostVulkanDevice {
             .synchronization2(true)
             .build();
 
+        let resets_queries_from_the_host =
+            super::device_capabilities::resets_queries_from_the_host(instance, physical_device);
+        let mut host_query_reset_features = vk::PhysicalDeviceHostQueryResetFeatures::builder()
+            .host_query_reset(resets_queries_from_the_host)
+            .build();
+
         // maintenance4 (required of every Vulkan 1.3 device) lets a compute
         // shader take its workgroup size from specialization constants through
         // `LocalSizeId`, which Slang emits for one. Requested through its
@@ -482,7 +460,7 @@ impl HostVulkanDevice {
             instance,
             physical_device,
             &device_props.limits,
-            &subgroup_operation_support.driver_name,
+            &shader_capability_support.driver_name,
         );
         let mut descriptor_indexing_features =
             texture_array_support.descriptor_indexing_features_to_enable();
@@ -502,23 +480,28 @@ impl HostVulkanDevice {
         // / synchronization2 are already pushed via their standalone
         // structs above; using the 1.2 aggregate here would trip
         // VUID-VkDeviceCreateInfo-pNext-02830).
-        #[cfg(target_os = "linux")]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         let mut buffer_device_address_features =
             vk::PhysicalDeviceBufferDeviceAddressFeatures::builder()
                 .buffer_device_address(true)
                 .build();
 
-        #[cfg(target_os = "linux")]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         let mut acceleration_structure_features =
             vk::PhysicalDeviceAccelerationStructureFeaturesKHR::builder()
                 .acceleration_structure(true)
                 .build();
 
-        #[cfg(target_os = "linux")]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         let mut ray_tracing_pipeline_features =
             vk::PhysicalDeviceRayTracingPipelineFeaturesKHR::builder()
                 .ray_tracing_pipeline(true)
                 .build();
+
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+        let mut ray_query_features = vk::PhysicalDeviceRayQueryFeaturesKHR::builder()
+            .ray_query(true)
+            .build();
 
         // shaderStorageImage{Read,Write}WithoutFormat (core 1.0) — the
         // tone-curve kernel's storage images are declared with SPIR-V
@@ -535,30 +518,31 @@ impl HostVulkanDevice {
         // shaderInt64 and shaderFloat64 are requested where the driver serves
         // them, so a shader using 64-bit values, or taking a 64-bit
         // specialization constant, runs on every device that can run it.
-        // shaderFloat16 and shaderInt16 are requested likewise, the first
-        // through its standalone struct for the same reason as the features
-        // above: Slang declares both for a shader packing 16-bit floats, as
-        // the one preparing a model's input tensor does.
-        let mut served_float16_int8_features =
-            vk::PhysicalDeviceShaderFloat16Int8Features::builder().build();
-        let mut served_features2 = vk::PhysicalDeviceFeatures2::builder()
-            .push_next(&mut served_float16_int8_features)
-            .build();
-        unsafe { instance.get_physical_device_features2(physical_device, &mut served_features2) };
-        let served_device_features = served_features2.features;
+        // shaderInt16, shaderFloat16 and shaderInt8 are requested likewise, the
+        // last two through their standalone struct for the same reason as the features
+        // above: Slang declares both for a shader calling `f32tof16` or
+        // `f16tof32`. A kernel whose shader uses one the driver does not serve
+        // is refused at its construction.
+        let number_widths = shader_capability_support.number_widths;
+        let served_device_features =
+            unsafe { instance.get_physical_device_features(physical_device) };
+        let counts_the_work_of_passes =
+            served_device_features.pipeline_statistics_query == vk::TRUE;
         let enabled_device_features = vk::PhysicalDeviceFeatures::builder()
+            .pipeline_statistics_query(counts_the_work_of_passes)
             .shader_storage_image_read_without_format(true)
             .shader_storage_image_write_without_format(true)
-            .shader_int64(served_device_features.shader_int64 == vk::TRUE)
-            .shader_int16(served_device_features.shader_int16 == vk::TRUE)
-            .shader_float64(served_device_features.shader_float64 == vk::TRUE)
+            .shader_int64(number_widths.int64)
+            .shader_int16(number_widths.int16)
+            .shader_float64(number_widths.float64)
             .sampler_anisotropy(served_device_features.sampler_anisotropy == vk::TRUE)
             .shader_sampled_image_array_dynamic_indexing(
                 served_device_features.shader_sampled_image_array_dynamic_indexing == vk::TRUE,
             )
             .build();
         let mut shader_float16_features = vk::PhysicalDeviceShaderFloat16Int8Features::builder()
-            .shader_float16(served_float16_int8_features.shader_float16 == vk::TRUE)
+            .shader_float16(number_widths.float16)
+            .shader_int8(number_widths.int8)
             .build();
         let sampler_anisotropy_limit = if served_device_features.sampler_anisotropy == vk::TRUE {
             device_props.limits.max_sampler_anisotropy as u32
@@ -579,11 +563,11 @@ impl HostVulkanDevice {
             .is_none_or(|features| features.image_view_2d_on_3d_image == vk::TRUE);
         #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         let serves_2d_views_of_3d_images = true;
+        let mut shading_rate_features = vk::PhysicalDeviceFragmentShadingRateFeaturesKHR::builder()
+            .pipeline_fragment_shading_rate(true)
+            .attachment_fragment_shading_rate(true)
+            .build();
         let device_create_info = {
-            #[cfg_attr(
-                not(any(target_os = "linux", target_os = "macos", target_os = "ios")),
-                allow(unused_mut, reason = "only the Linux and Apple builds mutate it")
-            )]
             let mut builder = vk::DeviceCreateInfo::builder()
                 .queue_create_infos(&queue_create_infos)
                 .enabled_extension_names(&device_extensions)
@@ -592,15 +576,23 @@ impl HostVulkanDevice {
                 .push_next(&mut timeline_semaphore_features)
                 .push_next(&mut synchronization2_features)
                 .push_next(&mut maintenance4_features)
+                .push_next(&mut host_query_reset_features)
                 .push_next(&mut descriptor_indexing_features)
                 .push_next(&mut shader_float16_features)
                 .push_next(&mut vulkan_1_1_features);
-            #[cfg(target_os = "linux")]
+            if shades_tiles_at_rates_of_their_own {
+                builder = builder.push_next(&mut shading_rate_features);
+            }
+            #[cfg(not(any(target_os = "macos", target_os = "ios")))]
             if has_ray_tracing_pipeline {
                 builder = builder
                     .push_next(&mut buffer_device_address_features)
                     .push_next(&mut acceleration_structure_features)
                     .push_next(&mut ray_tracing_pipeline_features);
+            }
+            #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+            if shader_capability_support.ray_queries {
+                builder = builder.push_next(&mut ray_query_features);
             }
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             if let Some(features) = portability_subset_features.as_mut() {
@@ -681,7 +673,7 @@ impl HostVulkanDevice {
         // since the underlying `bufferDeviceAddress` feature is gated
         // there. Non-RT devices keep the default flags so the
         // allocator's behavior is unchanged on hardware without RT.
-        #[cfg(target_os = "linux")]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         if has_ray_tracing_pipeline {
             alloc_options.flags |= vma::AllocatorCreateFlags::BUFFER_DEVICE_ADDRESS;
         }
@@ -726,146 +718,46 @@ impl HostVulkanDevice {
             Arc::new(DrmModifierTable::empty())
         };
 
-        // Build the OPAQUE_FD buffer pool — used by CUDA / OpenCL interop
-        // (host allocates, exports OPAQUE_FD, CUDA `cudaImportExternalMemory`
-        // imports it). Independent of the DMA-BUF pools below; needs its
-        // own pool because VMA carries one chained `VkExportMemoryAllocateInfo`
-        // per pool. Probe failure is non-fatal — callers refuse the
-        // allocation if the pool isn't available.
-        #[cfg(target_os = "linux")]
-        let (opaque_fd_buffer_pool, opaque_fd_buffer_export_info) = if supports_external_memory {
-            match Self::create_opaque_fd_buffer_pool(&allocator) {
-                Ok((pool, export_info)) => (Some(pool), Some(export_info)),
-                Err(e) => {
-                    tracing::warn!(
-                        "OPAQUE_FD buffer pool creation failed — CUDA/OpenCL interop will be unavailable: {e}"
-                    );
-                    (None, None)
-                }
-            }
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        let opaque_handle_export_pools = if supports_external_memory {
+            OpaqueHandleExportPools::create(&allocator)
         } else {
-            (None, None)
-        };
-
-        // Host-cached OPAQUE_FD buffer pool — the CPU-read sibling of the
-        // pool above, used by the surface-export staging's HostVisible
-        // residency. Absence is a real answer, not a failure: allocation
-        // degrades to the write-combined pool, which the plan requires be
-        // slower but never refused.
-        #[cfg(target_os = "linux")]
-        let (opaque_fd_buffer_pool_host_cached, opaque_fd_buffer_export_info_host_cached) =
-            if supports_external_memory {
-                match Self::create_opaque_fd_buffer_pool_host_cached(&allocator) {
-                    Ok(Some((pool, export_info))) => (Some(pool), Some(export_info)),
-                    Ok(None) => {
-                        tracing::warn!(
-                            "no cached exportable host-visible memory type on this device — \
-                             CPU readback of a texture-backed surface keeps the \
-                             write-combined staging and reads it far more slowly"
-                        );
-                        (None, None)
-                    }
-                    Err(e) => {
-                        tracing::warn!(
-                            "host-cached OPAQUE_FD buffer pool creation failed — CPU readback \
-                             staging falls back to the write-combined pool: {e}"
-                        );
-                        (None, None)
-                    }
-                }
-            } else {
-                (None, None)
-            };
-
-        // DEVICE_LOCAL OPAQUE_FD pool — the GPU-resident sibling. Pool
-        // construction failure is non-fatal in the same way as the
-        // HOST_VISIBLE pool: callers refuse the allocation when the pool
-        // isn't available. Older drivers without external-memory support
-        // skip this entirely.
-        #[cfg(target_os = "linux")]
-        let (opaque_fd_buffer_pool_device_local, opaque_fd_buffer_export_info_device_local) =
-            if supports_external_memory {
-                match Self::create_opaque_fd_buffer_pool_device_local(&allocator) {
-                    Ok((pool, export_info)) => (Some(pool), Some(export_info)),
-                    Err(e) => {
-                        tracing::warn!(
-                            "DEVICE_LOCAL OPAQUE_FD buffer pool creation failed — \
-                             GPU-resident CUDA interop will be unavailable: {e}"
-                        );
-                        (None, None)
-                    }
-                }
-            } else {
-                (None, None)
-            };
-
-        // OPAQUE_FD image pool — DEVICE_LOCAL, OPTIMAL tiling.
-        // Image-flavored sibling of the buffer pools above;
-        // unblocks `cudaExternalMemoryGetMappedMipmappedArray` for the
-        // tiled-image zero-copy Vulkan → CUDA path. Pool construction
-        // failure is non-fatal: callers (`HostVulkanTexture::new_opaque_fd_export`)
-        // refuse the allocation when the pool isn't available. Older
-        // drivers without external-memory support skip this entirely.
-        #[cfg(target_os = "linux")]
-        let (opaque_fd_image_pool, opaque_fd_image_export_info) = if supports_external_memory {
-            match Self::create_opaque_fd_image_pool(&allocator) {
-                Ok((pool, export_info)) => (Some(pool), Some(export_info)),
-                Err(e) => {
-                    tracing::warn!(
-                        "OPAQUE_FD image pool creation failed — CUDA `VkImage` interop \
-                         (mipmapped-array import) will be unavailable: {e}"
-                    );
-                    (None, None)
-                }
-            }
-        } else {
-            (None, None)
+            OpaqueHandleExportPools::default()
         };
 
         // Build DMA-BUF export pools only on a device that exports DMA-BUF.
         // The tiled pool is built only when the EGL probe found at least one
         // RT-capable modifier for BGRA — that's the probe shape.
         #[cfg(target_os = "linux")]
-        let (
-            dma_buf_buffer_pool,
-            dma_buf_image_pool,
-            dma_buf_image_pool_tiled,
-            dma_buf_buffer_export_info,
-            dma_buf_image_export_info,
-            dma_buf_image_tiled_export_info,
-        ) = if supports_dma_buf_export {
+        let dma_buf_export_pools = if supports_dma_buf_export {
             // BGRA8_UNORM in Vulkan = ARGB8888 in DRM.
             let bgra_modifiers =
                 drm_modifier_table.rt_modifiers(drm_modifier_probe::fourcc::DRM_FORMAT_ARGB8888);
-            match Self::create_dma_buf_pools(&allocator, device, &memory_properties, bgra_modifiers)
-            {
-                Ok((bp, ip, tp, bi, ii, ti)) => (Some(bp), Some(ip), tp, Some(bi), Some(ii), ti),
-                Err(e) => {
+            Self::create_dma_buf_pools(&allocator, device, &memory_properties, bgra_modifiers)
+                .inspect_err(|e| {
                     tracing::warn!(
                         "DMA-BUF export pools could not be created — falling back to \
                          default pool for exportable allocations (may fail on NVIDIA \
                          after swapchain creation): {e}"
-                    );
-                    (None, None, None, None, None, None)
-                }
-            }
+                    )
+                })
+                .unwrap_or_default()
         } else {
-            (None, None, None, None, None, None)
+            DmaBufExportPools::default()
         };
 
         tracing::info!(
-            "Vulkan device initialized: {} (queue family {}, {} memory types, external_memory={}, cross_device_dma_buf_probe={}, acquire_unmodified={}, ray_tracing={}, vma=enabled, dma_buf_pools={})",
+            "Vulkan device initialized: {} (queue family {}, {} memory types, external_memory={}, cross_device_dma_buf_probe={}, ray_tracing={}, vma=enabled, dma_buf_pools={})",
             device_name,
             queue_family_index,
             memory_properties.memory_type_count,
             supports_external_memory,
             supports_cross_device_dma_buf_probe,
-            has_acquire_unmodified,
             has_ray_tracing_pipeline,
             {
                 #[cfg(target_os = "linux")]
                 {
-                    dma_buf_buffer_pool.is_some()
+                    dma_buf_export_pools.buffer.is_some()
                 }
                 #[cfg(not(target_os = "linux"))]
                 {
@@ -881,10 +773,10 @@ impl HostVulkanDevice {
             physical_device,
             memory_properties,
             max_memory_allocation_count,
-            #[cfg(target_os = "linux")]
+            #[cfg(not(any(target_os = "macos", target_os = "ios")))]
             has_memory_budget,
             frame_allocation_device_memory_budget_gate,
-            #[cfg(target_os = "linux")]
+            #[cfg(not(any(target_os = "macos", target_os = "ios")))]
             device_memory_budget_fresh_fetch_frame_index: std::sync::atomic::AtomicU32::new(0),
             #[cfg(target_os = "macos")]
             metal_working_set_of_the_device,
@@ -894,18 +786,25 @@ impl HostVulkanDevice {
             transfer_queue_family_index,
             transfer_queue,
             device_name,
+            driver_description,
             supports_external_memory,
             device_is_software,
             supports_dma_buf_export,
             supports_dma_buf_memory_import,
             supports_semaphore_export,
             supports_cross_device_dma_buf_probe,
-            has_acquire_unmodified,
             has_external_memory_host,
             min_imported_host_pointer_alignment,
+            extension_reading_the_gpu_clock,
+            latest_reading_of_both_clocks: Default::default(),
+            resets_queries_from_the_host,
+            counts_the_work_of_passes,
+            shades_tiles_at_rates_of_their_own,
+            queue_submissions_timed_for_a_recording: Default::default(),
+            itself: Default::default(),
             has_ray_tracing_pipeline,
             ray_tracing_properties,
-            subgroup_operation_support,
+            shader_capability_support,
             texture_array_support,
             sampler_anisotropy_limit,
             serves_2d_views_of_3d_images,
@@ -920,36 +819,16 @@ impl HostVulkanDevice {
             submissions_every_compute_pass_list_waits_for: Default::default(),
             submissions_beside_each_other: Mutex::default(),
             compute_submission_waited_for_on_each_queue: Default::default(),
-            allocator: Some(allocator),
+            allocator: Some(Arc::new(AllocatorNotingWhatItHolds::over(allocator))),
             #[cfg(target_os = "linux")]
-            dma_buf_buffer_pool,
-            #[cfg(target_os = "linux")]
-            dma_buf_image_pool,
-            #[cfg(target_os = "linux")]
-            dma_buf_image_pool_tiled,
-            #[cfg(target_os = "linux")]
-            _dma_buf_buffer_export_info: dma_buf_buffer_export_info,
-            #[cfg(target_os = "linux")]
-            _dma_buf_image_export_info: dma_buf_image_export_info,
-            #[cfg(target_os = "linux")]
-            _dma_buf_image_tiled_export_info: dma_buf_image_tiled_export_info,
-            #[cfg(target_os = "linux")]
-            opaque_fd_buffer_pool,
-            #[cfg(target_os = "linux")]
-            opaque_fd_buffer_pool_host_cached,
-            #[cfg(target_os = "linux")]
-            opaque_fd_buffer_pool_device_local,
-            #[cfg(target_os = "linux")]
-            opaque_fd_image_pool,
-            #[cfg(target_os = "linux")]
-            _opaque_fd_buffer_export_info: opaque_fd_buffer_export_info,
-            #[cfg(target_os = "linux")]
-            _opaque_fd_buffer_export_info_host_cached: opaque_fd_buffer_export_info_host_cached,
-            #[cfg(target_os = "linux")]
-            _opaque_fd_buffer_export_info_device_local: opaque_fd_buffer_export_info_device_local,
-            #[cfg(target_os = "linux")]
-            _opaque_fd_image_export_info: opaque_fd_image_export_info,
+            dma_buf_export_pools,
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            opaque_handle_export_pools,
             physical_device_uuid,
+            #[cfg(target_os = "windows")]
+            physical_device_luid,
+            #[cfg(target_os = "windows")]
+            d3d11_device_shared_textures_are_reached_through: parking_lot::Mutex::new(None),
             min_storage_buffer_offset_alignment,
             #[cfg(target_os = "linux")]
             drm_modifier_table,
@@ -994,6 +873,7 @@ impl HostVulkanDevice {
             Self::prewarm_graphics_pipeline(&device);
             device
         };
+        device.itself.get_or_init(|| Arc::downgrade(&device));
 
         Ok(device)
     }

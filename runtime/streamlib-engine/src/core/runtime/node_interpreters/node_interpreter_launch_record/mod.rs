@@ -30,6 +30,7 @@ pub(crate) struct NodeInterpreterLaunchRecordOfOneProject {
     node_types_this_project_resolves: Arc<NodeTypesOneProjectResolves>,
     the_project_its_helpers_belong_to: LoadedProjectAHelperProcessBelongsTo,
     runs_out_of_project_interrupted_by_the_host: Arc<AtomicBool>,
+    its_installed_modules_could_not_be_read: AtomicBool,
 }
 
 impl NodeInterpreterLaunchRecordOfOneProject {
@@ -47,6 +48,7 @@ impl NodeInterpreterLaunchRecordOfOneProject {
             node_types_this_project_resolves,
             the_project_its_helpers_belong_to,
             runs_out_of_project_interrupted_by_the_host: Arc::new(AtomicBool::new(false)),
+            its_installed_modules_could_not_be_read: AtomicBool::new(false),
         };
         launch_record.resolve_the_views_the_comps_project_brings_as_they_are_on_disk();
         launch_record
@@ -80,6 +82,13 @@ impl NodeInterpreterLaunchRecordOfOneProject {
     /// config's references against.
     pub(crate) fn node_types_this_project_resolves(&self) -> &NodeTypesOneProjectResolves {
         &self.node_types_this_project_resolves
+    }
+
+    /// Whether the describe of its launch failed, so which installed module declares a node type is
+    /// not known.
+    pub(crate) fn its_installed_modules_could_not_be_read(&self) -> bool {
+        self.its_installed_modules_could_not_be_read
+            .load(Ordering::SeqCst)
     }
 
     pub(crate) fn project_environment(&self) -> Option<&ProjectEnvironment> {
@@ -176,6 +185,8 @@ impl NodeInterpreterLaunchRecordOfOneProject {
                      described, so its node catalog lists none of their node types until a \
                      graph names one"
                 );
+                self.its_installed_modules_could_not_be_read
+                    .store(true, Ordering::SeqCst);
                 return;
             }
         };

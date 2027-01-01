@@ -11,27 +11,37 @@ use crate::control_operation::{
 };
 use crate::control_operation_refusals::{ParamsThatDoNotMatchTheirSchema, the_params_read_as};
 use crate::control_operation_requests::{
-    AddDependencyRequest, AddGroupRequest, AddNodeRequest, AddNoteRequest,
-    CheckLinkCandidatesRequest, CheckLinkRequest, CheckProjectCodeRequest, CloseViewerRequest,
-    CollapseSelectionIntoSubgraphRequest, CreateCompRequest, CreateNodeFileRequest,
-    CreateNodeUiElementRequest, CreateProjectRequest, DeleteAssetRequest, DeleteCompRequest,
-    DescribeAssetRequest, DescribeNodeTypesRequest, DescribeRuntimeRequest, DiscoverRequest,
-    DuplicateProjectRequest, GraphRequest, ImportAssetRequest, ImportGraphGeneratorRequest,
+    AcceptOrUndoChangeRequest, AddDependencyRequest, AddGroupRequest, AddNodeRequest,
+    AddNoteRequest, AddRecordingMarkerRequest, ChangeRecordingLimitsRequest,
+    ChangeRecordingRequest, CheckLinkCandidatesRequest, CheckLinkRequest, CheckProjectCodeRequest,
+    CloseViewerRequest, CollapseSelectionIntoSubgraphRequest, CompareRecordingsRequest,
+    CreateCompRequest, CreateNodeFileRequest, CreateNodeUiElementRequest, CreateProjectRequest,
+    DeleteAssetRequest, DeleteCompRequest, DeleteRecordingRequest, DescribeAssetRequest,
+    DescribeNodeTypesRequest, DescribeRuntimeRequest, DiscoverRequest,
+    DuplicateProjectBeforeChangeRequest, DuplicateProjectRequest, ExportRecordingRequest,
+    FindRecordedBlockRequest, GraphRequest, ImportAssetRequest, ImportGraphGeneratorRequest,
     ImportProjectRequest, ListAssetsRequest, ListAudioCaptureDevicesRequest, ListCompsRequest,
-    ListDependenciesRequest, ListNodeTypesRequest, ListOpenProjectsRequest, ListPinTypesRequest,
-    ListProjectFilesRequest, ListProjectNodeUiElementsRequest, ListProjectViewsRequest,
-    ListSamplesRequest, ListVideoCaptureDevicesRequest, LogsRequest, OneLinkGraphEditRequest,
-    OneNodeGraphEditRequest, OneProjectActionRequest, OneProjectByItsDirectoryRequest,
-    OpenOrReloadProjectRequest, OpenViewerRequest, ReadAssetPreviewRequest, ReadProjectFileRequest,
+    ListDependenciesRequest, ListLatePicturesRequest, ListNodeTypesRequest,
+    ListOpenProjectsRequest, ListPinTypesRequest, ListProjectFilesRequest,
+    ListProjectNodeUiElementsRequest, ListProjectViewsRequest, ListRecordedLogLinesRequest,
+    ListRecordedRunsRequest, ListRecordingsRequest, ListSamplesRequest,
+    ListVideoCaptureDevicesRequest, LogsRequest, OneLinkGraphEditRequest, OneNodeGraphEditRequest,
+    OneProjectActionRequest, OneProjectByItsDirectoryRequest, OpenOrReloadProjectRequest,
+    OpenViewerRequest, PutBackChangeValuesRequest, QueryRecordingRequest, ReadAssetPreviewRequest,
+    ReadPastHourRequest, ReadProjectChangesRequest, ReadProjectFileRequest, ReadProjectTickRequest,
+    ReadRecordedBlockRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
     RefreshFragmentsRequest, RelocateAssetRequest, RemoveDependencyRequest, RemoveGroupRequest,
     RemoveNoteRequest, RenameNodeRequest, RenameProjectRequest, ReplaceAssetRequest,
     ReportPresentationRequest, SetAssetSettingsRequest, SetCompDisplayNameRequest,
     SetGroupFieldsRequest, SetNodeInputValueRequest, SetNodeTypeGroupRequest, SetNoteFieldsRequest,
     SetProjectClockScaleRequest, SetProjectCoverRequest, SetProjectDescriptionRequest,
     SetProjectOcioRequest, SetProjectTimeHeldRequest, SetStudioFieldsRequest,
+    StartRecordingRequest, StopRecordingRequest, SubscribeFinishedPicturesRequest,
     SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
-    SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
-    SubscribeProjectLogRecordsRequest, TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest,
+    SubscribeLivePerformanceRequest, SubscribeProjectActionChangesRequest,
+    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
+    SubscribeRecordingChangesRequest, TotalRecordedBlocksRequest, TotalRecordedMeshesRequest,
+    TotalRecordedRunsByNodeRequest, TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest,
     UpdateDependencyRequest, UseDependencyCompRequest, WriteProjectFileRequest,
 };
 
@@ -40,6 +50,8 @@ mod dependencies;
 mod discovery_and_subscriptions;
 mod graph_edits;
 mod node_types;
+mod pending_changes;
+mod performance_recordings;
 mod project_actions;
 mod project_files_and_views;
 mod project_lifecycle;
@@ -55,8 +67,9 @@ pub use dependencies::{
 };
 pub use discovery_and_subscriptions::{
     DescribeRuntime, Discover, Graph, ListAudioCaptureDevices, ListOpenProjects,
-    ListVideoCaptureDevices, Logs, ReadProjectChanges, SubscribeGraphChanges,
-    SubscribeInputValueChanges, SubscribeProjectActionChanges, SubscribeProjectChanges,
+    ListVideoCaptureDevices, Logs, ReadPastHour, ReadProjectChanges, ReadProjectTick,
+    SubscribeFinishedPictures, SubscribeGraphChanges, SubscribeInputValueChanges,
+    SubscribeLivePerformance, SubscribeProjectActionChanges, SubscribeProjectChanges,
     SubscribeProjectLogRecords,
 };
 pub use graph_edits::{
@@ -66,6 +79,16 @@ pub use graph_edits::{
     UnlockSubgraph,
 };
 pub use node_types::{DescribeNodeTypes, ListNodeTypes, ListPinTypes, SetNodeTypeGroup};
+pub use pending_changes::{
+    AcceptChange, DuplicateProjectBeforeChange, ListPendingChanges, PutBackChangeValues, UndoChange,
+};
+pub use performance_recordings::{
+    AddRecordingMarker, ChangeRecording, ChangeRecordingLimits, CompareRecordings, DeleteRecording,
+    ExportRecording, FindRecordedBlock, ListLatePictures, ListRecordedLogLines, ListRecordedRuns,
+    ListRecordings, QueryRecording, ReadRecordedBlock, ReadRecordingPictures, ReadRecordingStretch,
+    StartRecording, StopRecording, SubscribeRecordingChanges, TotalRecordedBlocks,
+    TotalRecordedMeshes, TotalRecordedRunsByNode,
+};
 pub use project_actions::{
     CancelProjectAction, DescribeProjectAction, ReportPresentation, SetProjectClockScale,
     SetProjectTimeHeld,
@@ -85,7 +108,7 @@ pub const CONTROL_CONTRACT_VERSION: u32 = 7;
 
 /// The contract's revision: raised by an addition, or by a break of a version no release has
 /// served yet, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 5;
+pub const CONTROL_CONTRACT_REVISION: u32 = 54;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,
@@ -104,11 +127,36 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<SubscribeProjectChanges>(),
     ControlOperationDeclaration::of::<SubscribeGraphChanges>(),
     ControlOperationDeclaration::of::<SubscribeInputValueChanges>(),
+    ControlOperationDeclaration::of::<SubscribeLivePerformance>(),
+    ControlOperationDeclaration::of::<SubscribeFinishedPictures>(),
+    ControlOperationDeclaration::of::<ReadProjectTick>(),
+    ControlOperationDeclaration::of::<ReadPastHour>(),
     ControlOperationDeclaration::of::<SubscribeProjectActionChanges>(),
     ControlOperationDeclaration::of::<SubscribeProjectLogRecords>(),
     ControlOperationDeclaration::of::<DescribeRuntime>(),
     ControlOperationDeclaration::of::<ListAudioCaptureDevices>(),
     ControlOperationDeclaration::of::<ListVideoCaptureDevices>(),
+    ControlOperationDeclaration::of::<StartRecording>(),
+    ControlOperationDeclaration::of::<AddRecordingMarker>(),
+    ControlOperationDeclaration::of::<StopRecording>(),
+    ControlOperationDeclaration::of::<ListRecordings>(),
+    ControlOperationDeclaration::of::<ChangeRecording>(),
+    ControlOperationDeclaration::of::<ExportRecording>(),
+    ControlOperationDeclaration::of::<DeleteRecording>(),
+    ControlOperationDeclaration::of::<ListRecordedRuns>(),
+    ControlOperationDeclaration::of::<TotalRecordedRunsByNode>(),
+    ControlOperationDeclaration::of::<TotalRecordedBlocks>(),
+    ControlOperationDeclaration::of::<TotalRecordedMeshes>(),
+    ControlOperationDeclaration::of::<CompareRecordings>(),
+    ControlOperationDeclaration::of::<FindRecordedBlock>(),
+    ControlOperationDeclaration::of::<ListRecordedLogLines>(),
+    ControlOperationDeclaration::of::<QueryRecording>(),
+    ControlOperationDeclaration::of::<ReadRecordingStretch>(),
+    ControlOperationDeclaration::of::<ReadRecordingPictures>(),
+    ControlOperationDeclaration::of::<ListLatePictures>(),
+    ControlOperationDeclaration::of::<ReadRecordedBlock>(),
+    ControlOperationDeclaration::of::<ChangeRecordingLimits>(),
+    ControlOperationDeclaration::of::<SubscribeRecordingChanges>(),
     ControlOperationDeclaration::of::<ListOpenProjects>(),
     ControlOperationDeclaration::of::<Graph>(),
     ControlOperationDeclaration::of::<Transact>(),
@@ -185,6 +233,11 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<RefreshFragments>(),
     ControlOperationDeclaration::of::<Undo>(),
     ControlOperationDeclaration::of::<Redo>(),
+    ControlOperationDeclaration::of::<ListPendingChanges>(),
+    ControlOperationDeclaration::of::<AcceptChange>(),
+    ControlOperationDeclaration::of::<UndoChange>(),
+    ControlOperationDeclaration::of::<PutBackChangeValues>(),
+    ControlOperationDeclaration::of::<DuplicateProjectBeforeChange>(),
 ];
 
 /// One call of a registered operation with its parsed params; a dispatcher matches on it
@@ -199,6 +252,14 @@ pub enum ControlOperationCall {
     SubscribeGraphChanges(SubscribeGraphChangesRequest),
     /// A `subscribe_input_value_changes` call.
     SubscribeInputValueChanges(SubscribeInputValueChangesRequest),
+    /// A `subscribe_live_performance` call.
+    SubscribeLivePerformance(SubscribeLivePerformanceRequest),
+    /// A `subscribe_finished_pictures` call.
+    SubscribeFinishedPictures(SubscribeFinishedPicturesRequest),
+    /// A `read_project_tick` call.
+    ReadProjectTick(ReadProjectTickRequest),
+    /// A `read_past_hour` call.
+    ReadPastHour(ReadPastHourRequest),
     /// A `subscribe_project_action_changes` call.
     SubscribeProjectActionChanges(SubscribeProjectActionChangesRequest),
     /// A `subscribe_project_log_records` call.
@@ -209,6 +270,48 @@ pub enum ControlOperationCall {
     ListAudioCaptureDevices(ListAudioCaptureDevicesRequest),
     /// A `list_video_capture_devices` call.
     ListVideoCaptureDevices(ListVideoCaptureDevicesRequest),
+    /// A `start_recording` call.
+    StartRecording(StartRecordingRequest),
+    /// An `add_recording_marker` call.
+    AddRecordingMarker(AddRecordingMarkerRequest),
+    /// A `stop_recording` call.
+    StopRecording(StopRecordingRequest),
+    /// A `list_recordings` call.
+    ListRecordings(ListRecordingsRequest),
+    /// A `change_recording` call.
+    ChangeRecording(ChangeRecordingRequest),
+    /// An `export_recording` call.
+    ExportRecording(ExportRecordingRequest),
+    /// A `delete_recording` call.
+    DeleteRecording(DeleteRecordingRequest),
+    /// A `list_recorded_runs` call.
+    ListRecordedRuns(ListRecordedRunsRequest),
+    /// A `total_recorded_runs_by_node` call.
+    TotalRecordedRunsByNode(TotalRecordedRunsByNodeRequest),
+    /// A `total_recorded_blocks` call.
+    TotalRecordedBlocks(TotalRecordedBlocksRequest),
+    /// A `total_recorded_meshes` call.
+    TotalRecordedMeshes(TotalRecordedMeshesRequest),
+    /// A `compare_recordings` call.
+    CompareRecordings(CompareRecordingsRequest),
+    /// A `find_recorded_block` call.
+    FindRecordedBlock(FindRecordedBlockRequest),
+    /// A `list_recorded_log_lines` call.
+    ListRecordedLogLines(ListRecordedLogLinesRequest),
+    /// A `query_recording` call.
+    QueryRecording(QueryRecordingRequest),
+    /// A `read_recording_stretch` call.
+    ReadRecordingStretch(ReadRecordingStretchRequest),
+    /// A `read_recording_pictures` call.
+    ReadRecordingPictures(ReadRecordingPicturesRequest),
+    /// A `list_late_pictures` call.
+    ListLatePictures(ListLatePicturesRequest),
+    /// A `read_recorded_block` call.
+    ReadRecordedBlock(ReadRecordedBlockRequest),
+    /// A `change_recording_limits` call.
+    ChangeRecordingLimits(ChangeRecordingLimitsRequest),
+    /// A `subscribe_recording_changes` call.
+    SubscribeRecordingChanges(SubscribeRecordingChangesRequest),
     /// A `list_open_projects` call.
     ListOpenProjects(ListOpenProjectsRequest),
     /// A `graph` call.
@@ -281,7 +384,7 @@ pub enum ControlOperationCall {
     ListAssets(ListAssetsRequest),
     ListComps(ListCompsRequest),
     /// A `read_project_changes` call.
-    ReadProjectChanges(OneProjectByItsDirectoryRequest),
+    ReadProjectChanges(ReadProjectChangesRequest),
     /// A `describe_asset` call.
     DescribeAsset(DescribeAssetRequest),
     /// A `read_asset_preview` call.
@@ -360,6 +463,16 @@ pub enum ControlOperationCall {
     Undo(UndoOrRedoRequest),
     /// A `redo` call.
     Redo(UndoOrRedoRequest),
+    /// A `list_pending_changes` call.
+    ListPendingChanges(OneProjectByItsDirectoryRequest),
+    /// An `accept_change` call.
+    AcceptChange(AcceptOrUndoChangeRequest),
+    /// A `undo_change` call.
+    UndoChange(AcceptOrUndoChangeRequest),
+    /// A `put_back_change_values` call.
+    PutBackChangeValues(PutBackChangeValuesRequest),
+    /// A `duplicate_project_before_change` call.
+    DuplicateProjectBeforeChange(DuplicateProjectBeforeChangeRequest),
 }
 
 /// Why a method and its params do not make a call.
@@ -418,6 +531,20 @@ impl ControlOperationCall {
             SubscribeGraphChanges::METHOD_NAME => {
                 the_request_of::<SubscribeGraphChanges>(params).map(Self::SubscribeGraphChanges)
             }
+            SubscribeLivePerformance::METHOD_NAME => {
+                the_request_of::<SubscribeLivePerformance>(params)
+                    .map(Self::SubscribeLivePerformance)
+            }
+            SubscribeFinishedPictures::METHOD_NAME => {
+                the_request_of::<SubscribeFinishedPictures>(params)
+                    .map(Self::SubscribeFinishedPictures)
+            }
+            ReadProjectTick::METHOD_NAME => {
+                the_request_of::<ReadProjectTick>(params).map(Self::ReadProjectTick)
+            }
+            ReadPastHour::METHOD_NAME => {
+                the_request_of::<ReadPastHour>(params).map(Self::ReadPastHour)
+            }
             SubscribeInputValueChanges::METHOD_NAME => {
                 the_request_of::<SubscribeInputValueChanges>(params)
                     .map(Self::SubscribeInputValueChanges)
@@ -438,6 +565,70 @@ impl ControlOperationCall {
             }
             ListVideoCaptureDevices::METHOD_NAME => {
                 the_request_of::<ListVideoCaptureDevices>(params).map(Self::ListVideoCaptureDevices)
+            }
+            StartRecording::METHOD_NAME => {
+                the_request_of::<StartRecording>(params).map(Self::StartRecording)
+            }
+            AddRecordingMarker::METHOD_NAME => {
+                the_request_of::<AddRecordingMarker>(params).map(Self::AddRecordingMarker)
+            }
+            StopRecording::METHOD_NAME => {
+                the_request_of::<StopRecording>(params).map(Self::StopRecording)
+            }
+            ListRecordings::METHOD_NAME => {
+                the_request_of::<ListRecordings>(params).map(Self::ListRecordings)
+            }
+            ChangeRecording::METHOD_NAME => {
+                the_request_of::<ChangeRecording>(params).map(Self::ChangeRecording)
+            }
+            ExportRecording::METHOD_NAME => {
+                the_request_of::<ExportRecording>(params).map(Self::ExportRecording)
+            }
+            DeleteRecording::METHOD_NAME => {
+                the_request_of::<DeleteRecording>(params).map(Self::DeleteRecording)
+            }
+            ListRecordedRuns::METHOD_NAME => {
+                the_request_of::<ListRecordedRuns>(params).map(Self::ListRecordedRuns)
+            }
+            TotalRecordedRunsByNode::METHOD_NAME => {
+                the_request_of::<TotalRecordedRunsByNode>(params).map(Self::TotalRecordedRunsByNode)
+            }
+            TotalRecordedBlocks::METHOD_NAME => {
+                the_request_of::<TotalRecordedBlocks>(params).map(Self::TotalRecordedBlocks)
+            }
+            TotalRecordedMeshes::METHOD_NAME => {
+                the_request_of::<TotalRecordedMeshes>(params).map(Self::TotalRecordedMeshes)
+            }
+            CompareRecordings::METHOD_NAME => {
+                the_request_of::<CompareRecordings>(params).map(Self::CompareRecordings)
+            }
+            FindRecordedBlock::METHOD_NAME => {
+                the_request_of::<FindRecordedBlock>(params).map(Self::FindRecordedBlock)
+            }
+            ListRecordedLogLines::METHOD_NAME => {
+                the_request_of::<ListRecordedLogLines>(params).map(Self::ListRecordedLogLines)
+            }
+            QueryRecording::METHOD_NAME => {
+                the_request_of::<QueryRecording>(params).map(Self::QueryRecording)
+            }
+            ReadRecordedBlock::METHOD_NAME => {
+                the_request_of::<ReadRecordedBlock>(params).map(Self::ReadRecordedBlock)
+            }
+            ReadRecordingPictures::METHOD_NAME => {
+                the_request_of::<ReadRecordingPictures>(params).map(Self::ReadRecordingPictures)
+            }
+            ListLatePictures::METHOD_NAME => {
+                the_request_of::<ListLatePictures>(params).map(Self::ListLatePictures)
+            }
+            ReadRecordingStretch::METHOD_NAME => {
+                the_request_of::<ReadRecordingStretch>(params).map(Self::ReadRecordingStretch)
+            }
+            ChangeRecordingLimits::METHOD_NAME => {
+                the_request_of::<ChangeRecordingLimits>(params).map(Self::ChangeRecordingLimits)
+            }
+            SubscribeRecordingChanges::METHOD_NAME => {
+                the_request_of::<SubscribeRecordingChanges>(params)
+                    .map(Self::SubscribeRecordingChanges)
             }
             ListOpenProjects::METHOD_NAME => {
                 the_request_of::<ListOpenProjects>(params).map(Self::ListOpenProjects)
@@ -631,6 +822,20 @@ impl ControlOperationCall {
             }
             Undo::METHOD_NAME => the_request_of::<Undo>(params).map(Self::Undo),
             Redo::METHOD_NAME => the_request_of::<Redo>(params).map(Self::Redo),
+            ListPendingChanges::METHOD_NAME => {
+                the_request_of::<ListPendingChanges>(params).map(Self::ListPendingChanges)
+            }
+            AcceptChange::METHOD_NAME => {
+                the_request_of::<AcceptChange>(params).map(Self::AcceptChange)
+            }
+            UndoChange::METHOD_NAME => the_request_of::<UndoChange>(params).map(Self::UndoChange),
+            PutBackChangeValues::METHOD_NAME => {
+                the_request_of::<PutBackChangeValues>(params).map(Self::PutBackChangeValues)
+            }
+            DuplicateProjectBeforeChange::METHOD_NAME => {
+                the_request_of::<DuplicateProjectBeforeChange>(params)
+                    .map(Self::DuplicateProjectBeforeChange)
+            }
             unknown => Err(ControlOperationCallParseRefusal::NoSuchMethod {
                 method_name: unknown.to_owned(),
             }),
@@ -644,11 +849,36 @@ impl ControlOperationCall {
             Self::SubscribeProjectChanges(_) => SubscribeProjectChanges::METHOD_NAME,
             Self::SubscribeProjectLogRecords(_) => SubscribeProjectLogRecords::METHOD_NAME,
             Self::SubscribeGraphChanges(_) => SubscribeGraphChanges::METHOD_NAME,
+            Self::SubscribeFinishedPictures(_) => SubscribeFinishedPictures::METHOD_NAME,
+            Self::ReadProjectTick(_) => ReadProjectTick::METHOD_NAME,
+            Self::ReadPastHour(_) => ReadPastHour::METHOD_NAME,
+            Self::SubscribeLivePerformance(_) => SubscribeLivePerformance::METHOD_NAME,
             Self::SubscribeInputValueChanges(_) => SubscribeInputValueChanges::METHOD_NAME,
             Self::SubscribeProjectActionChanges(_) => SubscribeProjectActionChanges::METHOD_NAME,
             Self::DescribeRuntime(_) => DescribeRuntime::METHOD_NAME,
             Self::ListAudioCaptureDevices(_) => ListAudioCaptureDevices::METHOD_NAME,
             Self::ListVideoCaptureDevices(_) => ListVideoCaptureDevices::METHOD_NAME,
+            Self::StartRecording(_) => StartRecording::METHOD_NAME,
+            Self::AddRecordingMarker(_) => AddRecordingMarker::METHOD_NAME,
+            Self::StopRecording(_) => StopRecording::METHOD_NAME,
+            Self::ListRecordings(_) => ListRecordings::METHOD_NAME,
+            Self::ChangeRecording(_) => ChangeRecording::METHOD_NAME,
+            Self::ExportRecording(_) => ExportRecording::METHOD_NAME,
+            Self::DeleteRecording(_) => DeleteRecording::METHOD_NAME,
+            Self::ListRecordedRuns(_) => ListRecordedRuns::METHOD_NAME,
+            Self::TotalRecordedRunsByNode(_) => TotalRecordedRunsByNode::METHOD_NAME,
+            Self::TotalRecordedBlocks(_) => TotalRecordedBlocks::METHOD_NAME,
+            Self::TotalRecordedMeshes(_) => TotalRecordedMeshes::METHOD_NAME,
+            Self::CompareRecordings(_) => CompareRecordings::METHOD_NAME,
+            Self::FindRecordedBlock(_) => FindRecordedBlock::METHOD_NAME,
+            Self::ListRecordedLogLines(_) => ListRecordedLogLines::METHOD_NAME,
+            Self::QueryRecording(_) => QueryRecording::METHOD_NAME,
+            Self::ReadRecordingStretch(_) => ReadRecordingStretch::METHOD_NAME,
+            Self::ReadRecordingPictures(_) => ReadRecordingPictures::METHOD_NAME,
+            Self::ListLatePictures(_) => ListLatePictures::METHOD_NAME,
+            Self::ReadRecordedBlock(_) => ReadRecordedBlock::METHOD_NAME,
+            Self::ChangeRecordingLimits(_) => ChangeRecordingLimits::METHOD_NAME,
+            Self::SubscribeRecordingChanges(_) => SubscribeRecordingChanges::METHOD_NAME,
             Self::ListOpenProjects(_) => ListOpenProjects::METHOD_NAME,
             Self::Graph(_) => Graph::METHOD_NAME,
             Self::Transact(_) => Transact::METHOD_NAME,
@@ -725,6 +955,11 @@ impl ControlOperationCall {
             Self::RefreshFragments(_) => RefreshFragments::METHOD_NAME,
             Self::Undo(_) => Undo::METHOD_NAME,
             Self::Redo(_) => Redo::METHOD_NAME,
+            Self::ListPendingChanges(_) => ListPendingChanges::METHOD_NAME,
+            Self::AcceptChange(_) => AcceptChange::METHOD_NAME,
+            Self::UndoChange(_) => UndoChange::METHOD_NAME,
+            Self::PutBackChangeValues(_) => PutBackChangeValues::METHOD_NAME,
+            Self::DuplicateProjectBeforeChange(_) => DuplicateProjectBeforeChange::METHOD_NAME,
         }
     }
 }

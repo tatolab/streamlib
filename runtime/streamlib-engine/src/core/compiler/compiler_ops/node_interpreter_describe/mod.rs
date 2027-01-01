@@ -1,13 +1,13 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
 use super::function_node_pool::{
-    FUNCTION_NODE_POOL_INTERVAL_MS, FUNCTION_NODE_POOL_NODE_TYPE, the_function_node_pool_descriptor,
+    FUNCTION_NODE_POOL_NODE_TYPE, FunctionNodePoolKind, the_function_node_pool_descriptor,
 };
 use super::node_interpreter_shutdown_ladder::kill_the_process_group_and_reap_its_leader;
 use super::node_interpreter_spawn_host::{
@@ -15,6 +15,7 @@ use super::node_interpreter_spawn_host::{
     NODE_INTERPRETER_ENTRYPOINT_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_NODE_NAME_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_NODE_RUN_ID_ENVIRONMENT_VARIABLE,
+    NODE_INTERPRETER_NODE_UUID_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_PROJECT_ID_ENVIRONMENT_VARIABLE, ProjectInterpreterExitAwaited,
     SURFACE_SHARE_CHANNEL_ENVIRONMENT_VARIABLE, node_interpreter_bootstrap_command,
@@ -31,7 +32,7 @@ use crate::core::child_process_lifetime::{
 };
 use crate::core::descriptors::{NodeClassImportPath, NodeDescriptor};
 use crate::core::error::{Error, Result};
-use crate::core::execution::{ExecutionConfig, ProcessExecution};
+use crate::core::execution::ExecutionConfig;
 use crate::core::nodes::{
     DynGeneratedNode, HowANodeOfADescribedTypeRuns, InstalledModuleOfANodeType,
     NodeTypesOneProjectResolves,
@@ -55,10 +56,11 @@ const DESCRIBE_ARGUMENT: &str = "--describe";
 /// distributions declare in the `tatolab.nodes` entry-point group.
 const DESCRIBE_INSTALLED_MODULES_ARGUMENT: &str = "--describe-installed-modules";
 
-const PER_NODE_ENVIRONMENT_VARIABLES: [&str; 9] = [
+const PER_NODE_ENVIRONMENT_VARIABLES: [&str; 10] = [
     NODE_INTERPRETER_ENTRYPOINT_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_NODE_RUN_ID_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_NODE_NAME_ENVIRONMENT_VARIABLE,
+    NODE_INTERPRETER_NODE_UUID_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_PROJECT_ID_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE,
     "STREAMLIB_RUNTIME_ID",
@@ -97,6 +99,12 @@ struct NodeClassAnInstalledDistributionDeclares {
     entry_point: String,
     distribution: String,
     distribution_version: String,
+    #[serde(default)]
+    distribution_commit: Option<String>,
+    #[serde(default)]
+    distribution_changed_since_its_commit: bool,
+    #[serde(default)]
+    distribution_folder: Option<PathBuf>,
 }
 
 /// What the describe run at a project's launch found: each installed class it described
@@ -259,7 +267,6 @@ fn register_the_described_node_type(
             );
             execution_config
         }
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         HowAPythonNodeOfTheTypeRuns::OnItsNativeShaderEvaluator(program) => {
             return register(
                 descriptor,
@@ -277,13 +284,6 @@ fn register_the_described_node_type(
                     }),
                 },
             );
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        HowAPythonNodeOfTheTypeRuns::OnItsNativeShaderEvaluator(_) => {
-            return Err(Error::NotSupported(format!(
-                "shader node `{node_class_import_path}` runs on the GPU through Vulkan, \
-                     which this platform's runtime does not drive"
-            )));
         }
         HowAPythonNodeOfTheTypeRuns::InsideTheReadOfEachNodeItFeeds => {
             register_the_function_node_pool_once(
@@ -327,7 +327,7 @@ fn register_the_described_node_type(
     )
 }
 
-/// Register the project's function node pool, whose helper evaluates each
+/// Register the project's function node pools, whose helper evaluates each
 /// island no reader of it can evaluate, once the project describes a function
 /// node type; its ports are the ones each carried island adds to its node.
 fn register_the_function_node_pool_once(
@@ -353,9 +353,7 @@ fn register_the_function_node_pool_once(
             Ok(Box::new(spawn_host_for_graph_node(
                 FUNCTION_NODE_POOL_NODE_TYPE,
                 &descriptor,
-                ExecutionConfig::new(ProcessExecution::Continuous {
-                    interval_ms: FUNCTION_NODE_POOL_INTERVAL_MS,
-                }),
+                ExecutionConfig::new(FunctionNodePoolKind::of(node).process_execution()),
                 node,
                 &project_environment,
                 &lend_directory,
@@ -690,6 +688,9 @@ pub(crate) fn describe_the_node_types_of_the_projects_launch_within(
         let installed_module = InstalledModuleOfANodeType {
             distribution: declared.distribution,
             distribution_version: declared.distribution_version,
+            distribution_commit: declared.distribution_commit,
+            distribution_changed_since_its_commit: declared.distribution_changed_since_its_commit,
+            distribution_folder: declared.distribution_folder,
             entry_point: declared.entry_point,
         };
         match the_declaration_described_of(&declared.import_path) {

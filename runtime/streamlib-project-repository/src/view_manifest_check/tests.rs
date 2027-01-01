@@ -296,7 +296,7 @@ fn every_in_tree_view_opens_and_the_check_reports_nothing_for_it() {
             .strip_prefix(&workspace_root)
             .unwrap()
             .to_string_lossy()
-            .into_owned();
+            .replace(std::path::MAIN_SEPARATOR, "/");
         for view in std::fs::read_dir(folder.join(PROJECT_VIEWS_DIRECTORY)).unwrap() {
             let view = view.unwrap().path();
             let view_path = format!(

@@ -46,7 +46,13 @@ fn the_check_runs_its_entry_isolated_in_the_projects_venv() {
         .collect();
     assert_eq!(
         arguments,
-        ["-I", "-m", PYTHON_NODE_DECLARATION_CHECK_ENTRY_MODULE]
+        [
+            "-X",
+            "utf8",
+            "-I",
+            "-m",
+            PYTHON_NODE_DECLARATION_CHECK_ENTRY_MODULE
+        ]
     );
     assert_eq!(command.get_current_dir(), Some(project_directory.path()));
 }

@@ -6,8 +6,8 @@ use std::io::Read as _;
 use streamlib_runtime_client_contract::runtime_log_file_paths::LOG_ROTATE_BYTES_ENVIRONMENT_VARIABLE;
 
 use super::own_runtime::{
-    ProjectListing, TEST_MACHINE_ROOT_ENVIRONMENT_VARIABLE, first_node_not_ready,
-    runtime_environment,
+    ProjectListing, TEST_MACHINE_ROOT_ENVIRONMENT_VARIABLE, TRACING_FILTER_ENVIRONMENT_VARIABLE,
+    first_node_not_ready, runtime_environment,
 };
 use super::*;
 
@@ -25,6 +25,52 @@ fn the_selected_device_is_read_from_the_runtime_s_log() {
 
 fn graph_of_one_node(components: serde_json::Value) -> serde_json::Value {
     serde_json::json!({ "nodes": [{ "name": "depth", "components": components }] })
+}
+
+#[test]
+fn a_node_is_waited_on_while_it_works_in_the_background() {
+    let working = |state: &str| {
+        graph_of_one_node(serde_json::json!({
+            "state": "Running", "failed_because": null, "process_raising_because": null,
+            "not_ready_because": null, "health": "healthy",
+            "background_work": [
+                { "name": "Reading the weights", "state": "done" },
+                { "name": "Compiling the model", "state": state },
+            ],
+        }))
+    };
+    let Some(NodeNotReady::StillStarting(why)) =
+        first_node_not_ready(&working("under_way")).unwrap()
+    else {
+        panic!("a node still compiling its model is waited on");
+    };
+    assert!(why.contains("Compiling the model"), "{why}");
+    for over in ["done", "failed"] {
+        assert_eq!(
+            first_node_not_ready(&working(over)).unwrap(),
+            None,
+            "{over}"
+        );
+    }
+}
+
+#[test]
+fn an_unhealthy_node_is_named_before_one_still_at_work() {
+    let node = |health: &str, background_work: serde_json::Value| {
+        serde_json::json!({ "name": health, "components": {
+            "state": "Running", "failed_because": null, "process_raising_because": null,
+            "not_ready_because": null, "health": health, "background_work": background_work,
+        }})
+    };
+    let compiling = serde_json::json!([{ "name": "Compiling the model", "state": "under_way" }]);
+    let graph = serde_json::json!({ "nodes": [
+        node("healthy", compiling),
+        node("raising", serde_json::json!([])),
+    ]});
+    assert!(matches!(
+        first_node_not_ready(&graph).unwrap(),
+        Some(NodeNotReady::Unhealthy(_))
+    ));
 }
 
 #[test]
@@ -121,7 +167,7 @@ fn a_node_of_a_comp_the_project_places_is_waited_on() {
 
 #[test]
 fn the_runtime_runs_with_its_logs_never_rolling_over() {
-    let environment = runtime_environment(Path::new("/root-of-a-test"), 4321);
+    let environment = runtime_environment(Path::new("/root-of-a-test"), 4321, None);
     assert!(
         environment
             .iter()
@@ -135,6 +181,18 @@ fn the_runtime_runs_with_its_logs_never_rolling_over() {
         ),
         "{environment:?}"
     );
+}
+
+#[test]
+fn the_runtime_writes_the_records_it_is_asked_for() {
+    let filter_of = |asked: Option<&str>| {
+        runtime_environment(Path::new("/root-of-a-test"), 4321, asked)
+            .into_iter()
+            .find(|(name, _)| *name == TRACING_FILTER_ENVIRONMENT_VARIABLE)
+            .map(|(_, value)| value)
+    };
+    assert_eq!(filter_of(Some("info")), Some("info".to_owned()));
+    assert_eq!(filter_of(None), None);
 }
 
 #[test]

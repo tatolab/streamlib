@@ -62,6 +62,16 @@ impl CompGraphLevelOfAPlacedComp {
             })
     }
 
+    /// The UUID the node drawn as `drawn` has in the level's document; refused when the level
+    /// holds no such node.
+    pub fn the_own_uuid_of_the_node_drawn_as(&self, drawn: Uuid) -> Result<Uuid, String> {
+        self.document
+            .node_objects()
+            .filter_map(node_uuid_of)
+            .find(|own| self.the_drawn_uuid_of(*own) == drawn)
+            .ok_or_else(|| self.document.why_no_node_has(drawn))
+    }
+
     /// The level's document with each node and group under the UUID it is drawn under.
     pub fn the_document_as_drawn(&self) -> Result<CompGraphDocument, String> {
         let drawn_uuid_of_each_own: HashMap<String, String> = self

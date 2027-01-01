@@ -111,16 +111,20 @@ pub struct DrawnFace {
     pub front_plane: [f64; 4],
 }
 
-/// How many stage units a centimeter is.
-fn units_per_centimeter(stage: &usd::Stage) -> f64 {
-    let meters_per_unit = stage
+/// How many meters one of the stage's units is.
+pub(crate) fn meters_per_unit(stage: &usd::Stage) -> f64 {
+    stage
         .stage_metadata("metersPerUnit")
         .ok()
         .flatten()
         .and_then(|value| f64::try_from(value).ok())
         .filter(|meters| meters.is_finite() && *meters > 0.0)
-        .unwrap_or(METERS_PER_UNIT_DEFAULT);
-    0.01 / meters_per_unit
+        .unwrap_or(METERS_PER_UNIT_DEFAULT)
+}
+
+/// How many stage units a centimeter is.
+fn units_per_centimeter(stage: &usd::Stage) -> f64 {
+    0.01 / meters_per_unit(stage)
 }
 
 /// The canonical face's point `attachment` names, the head's center for one it does not name.
@@ -135,7 +139,7 @@ fn attachment_of(prim: &usd::Prim) -> Option<tf::Token> {
     prim.attribute(ATTACHMENT).get::<tf::Token>().ok().flatten()
 }
 
-/// The path of the camera Scene Render looks through: the first visible camera of `stage`, in
+/// The path of the camera a face is seen through: the first visible camera of `stage`, in
 /// prim order, or `None` for a stage without one.
 pub(crate) fn first_camera_path(stage: &usd::Stage) -> Result<Option<sdf::Path>, SceneRefusal> {
     let mut paths = Vec::new();
@@ -151,7 +155,7 @@ pub(crate) fn first_camera_path(stage: &usd::Stage) -> Result<Option<sdf::Path>,
     Ok(None)
 }
 
-/// The world transform of the camera Scene Render looks through, or `None` for a stage without
+/// The world transform of the camera a face is seen through, or `None` for a stage without
 /// one or whose camera is under a face anchor.
 fn the_stage_cameras_world(stage: &usd::Stage) -> Result<Option<Mat4d>, SceneRefusal> {
     let Some(camera) = first_camera_path(stage)? else {
@@ -275,11 +279,13 @@ pub fn drawn_head_occluder(
             .map(|&normal| super::tangent_perpendicular_to(normal))
             .collect(),
         texture_coordinates: vec![[0.0; 2]; positions.len()].into(),
+        second_texture_coordinates: None,
         positions: positions.into(),
         normals: normals.into(),
         material: None,
         display_color: [1.0; 3],
         double_sided: true,
+        part: 0,
         corner_points: Vec::new().into(),
         blend_shapes: None,
         skin: None,

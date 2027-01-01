@@ -23,6 +23,11 @@ person allows it once in System Settings; until then the backend refuses, saying
 where. An instance with no `name` feeds Tato Studio Camera itself; one with a
 `name` feeds a camera of that name the extension adds, so each named instance is
 its own camera. Two instances feeding one camera are refused.
+
+Windows has one backend, `directshow`: Tato Studio Camera, a DirectShow camera
+`tatolab enable-virtual-camera` registers once, with no elevation. Windows lists it
+whether or not a project shows on it, with a still card while none does. It is one
+camera, so an instance with a `name` is refused, as is a second instance.
 """
 
 from __future__ import annotations
@@ -48,6 +53,7 @@ from tatolab.sdk import (
     computed,
     log,
     node,
+    performance,
 )
 
 from ._virtualcamera_native import HostCameraBackend
@@ -56,7 +62,7 @@ from .upstream_frame_rate import (
     FirstFrameOfAnExtentAwaitingItsRate,
     frames_per_second_between,
 )
-from .v4l2_color_fields import yuyv_picture_color_of
+from .v4l2_color_fields import color_without_a_label_of, yuyv_picture_color_of
 from .v4l2_loopback_output_device import (
     UDEV_GRANT_DEADLINE_SECONDS,
     YUYV_BYTES_PER_PIXEL,
@@ -92,21 +98,41 @@ FRAMES_BETWEEN_PROGRESS_REPORTS = 300
 DROPPED_FRAMES_BETWEEN_REPORTS = 300
 """A count of dropped or failed frames is logged at its first and then at every this many."""
 
-VirtualCameraBackendName = Literal["auto", "v4l2loopback", "pipewire", "coremediaio"]
+VirtualCameraBackendName = Literal[
+    "auto", "v4l2loopback", "pipewire", "coremediaio", "directshow"
+]
 
-VirtualCameraBackendTaken = Literal["v4l2loopback", "pipewire", "coremediaio"]
+VirtualCameraBackendTaken = Literal["v4l2loopback", "pipewire", "coremediaio", "directshow"]
+
+LINUX_BACKENDS: "tuple[VirtualCameraBackendTaken, ...]" = ("v4l2loopback", "pipewire")
 
 MACOS_BACKEND: VirtualCameraBackendTaken = "coremediaio"
 
+WINDOWS_BACKEND: VirtualCameraBackendTaken = "directshow"
+
+TATO_STUDIO_CAMERA_BACKENDS = (MACOS_BACKEND, WINDOWS_BACKEND)
+"""The backends that present Tato Studio Camera, each its platform's only one."""
+
 TATO_STUDIO_CAMERA_NAME = "Tato Studio Camera"
-"""The camera macOS's backend presents for an instance with no `name`."""
+"""The camera macOS's and Windows's backends present for an instance with no `name`."""
 
 
-def macos_camera_name_for(configured_name: "str | None") -> str:
+def configured_name_or_tato_studio_camera(configured_name: "str | None") -> str:
     """The configured name cut to the label's capacity, else Tato Studio Camera."""
     return configured_camera_name_or_none(configured_name) or TATO_STUDIO_CAMERA_NAME
 
-LINUX_BACKENDS: "tuple[VirtualCameraBackendTaken, ...]" = ("v4l2loopback", "pipewire")
+
+def backends_and_platform_name_of(
+    platform: str,
+) -> "tuple[tuple[VirtualCameraBackendTaken, ...], str]":
+    """The backends `platform`, a `sys.platform`, has, and its name in a sentence."""
+    if platform == "darwin":
+        return (MACOS_BACKEND,), "macOS"
+    if platform == "win32":
+        return (WINDOWS_BACKEND,), "Windows"
+    if platform.startswith("linux"):
+        return LINUX_BACKENDS, "Linux"
+    return (), platform
 
 
 def virtual_camera_backend_taken(
@@ -114,13 +140,14 @@ def virtual_camera_backend_taken(
 ) -> VirtualCameraBackendTaken:
     """The backend one instance takes: the one named, or for `auto` the platform's.
 
-    `auto` on macOS is Tato Studio Camera; on Linux it is the loopback backend where it is
-    permitted and PipeWire otherwise.
+    `auto` on macOS and Windows is Tato Studio Camera; on Linux it is the loopback backend
+    where it is permitted and PipeWire otherwise.
     """
     if backend != "auto":
         return backend
-    if platform == "darwin":
-        return MACOS_BACKEND
+    platform_backends, _ = backends_and_platform_name_of(platform)
+    if len(platform_backends) == 1:
+        return platform_backends[0]
     return "v4l2loopback" if access is ControlNodeAccess.WRITABLE else "pipewire"
 
 
@@ -128,23 +155,18 @@ def backend_refusal_for_the_platform_or_none(
     camera_name: str, backend: VirtualCameraBackendTaken, platform: str = sys.platform
 ) -> "str | None":
     """Why the backend taken does not exist on this platform, or `None` where it does."""
-    if platform == "darwin":
-        if backend == MACOS_BACKEND:
-            return None
+    platform_backends, platform_name = backends_and_platform_name_of(platform)
+    if backend in platform_backends:
+        return None
+    if not platform_backends:
         return (
-            f'{VIRTUAL_CAMERA_SINK_NODE_NAME} "{camera_name}": the {backend} backend is Linux\'s; on '
-            f"macOS the camera is `{MACOS_BACKEND}` (or `auto`)"
+            f'{VIRTUAL_CAMERA_SINK_NODE_NAME} "{camera_name}": a virtual camera is Linux\'s, '
+            f"macOS's and Windows's; this machine runs {platform_name}"
         )
-    if platform.startswith("linux"):
-        if backend in LINUX_BACKENDS:
-            return None
-        return (
-            f'{VIRTUAL_CAMERA_SINK_NODE_NAME} "{camera_name}": the {backend} backend is macOS\'s; on '
-            f"Linux take `v4l2loopback`, `pipewire` or `auto`"
-        )
+    backends_to_take = ", ".join(f"`{platform_backend}`" for platform_backend in platform_backends)
     return (
-        f'{VIRTUAL_CAMERA_SINK_NODE_NAME} "{camera_name}": a virtual camera is Linux\'s and '
-        f"macOS's; this machine runs {platform}"
+        f'{VIRTUAL_CAMERA_SINK_NODE_NAME} "{camera_name}": {platform_name} has no {backend} '
+        f"backend; take {backends_to_take} or `auto`"
     )
 
 
@@ -181,6 +203,12 @@ def neither_backend_opens_refusal(
     )
 
 
+PICTURES_WRITTEN = "pictures written"
+PICTURES_LOST = "pictures lost"
+#: Told by the PipeWire backend alone: the others are not told whether a program is watching.
+PICTURES_NOBODY_WATCHED = "pictures nobody watched"
+
+
 class _LatchedRefusal(Exception):
     """A frame the camera can never carry; every later frame is dropped."""
 
@@ -201,7 +229,7 @@ class VirtualCamera:
         control_node: V4l2LoopbackControlNode,
     ) -> None:
         self._lock = threading.Lock()
-        self._backend = backend
+        self._backend: VirtualCameraBackendName = backend
         self._control_node = control_node
         self._configured_name = name
         self._camera_name = camera_name_for(name, named_for)
@@ -220,6 +248,10 @@ class VirtualCamera:
         self._frames_dropped_under_refusal = 0
         self._frames_that_failed_to_write = 0
         self._open(module_host_table)
+        performance.report_value(PICTURES_WRITTEN, 0)
+        performance.report_value(PICTURES_LOST, 0)
+        if self._host_backend_taken == "pipewire":
+            performance.report_value(PICTURES_NOBODY_WATCHED, 0)
 
     def _open(self, module_host_table: object) -> None:
         access = self._control_node.access()
@@ -227,7 +259,7 @@ class VirtualCamera:
         platform_refusal = backend_refusal_for_the_platform_or_none(self._camera_name, backend_taken)
         if platform_refusal is not None:
             self._refuse_to_open(platform_refusal, access)
-        if backend_taken == MACOS_BACKEND:
+        if backend_taken in TATO_STUDIO_CAMERA_BACKENDS:
             self._open_the_host_camera(module_host_table, backend_taken, access, None)
             return
         loopback_refusal = loopback_backend_refusal_or_none(self._camera_name, access)
@@ -247,8 +279,8 @@ class VirtualCamera:
         access: ControlNodeAccess,
         loopback_refusal: "DeviceRefused | None",
     ) -> None:
-        if backend_taken == MACOS_BACKEND:
-            self._camera_name = macos_camera_name_for(self._configured_name)
+        if backend_taken in TATO_STUDIO_CAMERA_BACKENDS:
+            self._camera_name = configured_name_or_tato_studio_camera(self._configured_name)
         try:
             host_camera_backend = HostCameraBackend(module_host_table, self._camera_name)
         except DeviceRefused as host_refusal:
@@ -262,10 +294,15 @@ class VirtualCamera:
             self._refuse_to_open(host_refusal, access)
         except RuntimeError as host_failure:
             self._refuse_to_open(str(host_failure), access)
-        self._host_camera = HostCameraPresentation(host_camera_backend)
+        self._host_camera = HostCameraPresentation(
+            host_camera_backend,
+            color_without_a_label_of
+            if backend_taken == WINDOWS_BACKEND
+            else yuyv_picture_color_of,
+        )
         self._host_backend_taken = backend_taken
-        if backend_taken == MACOS_BACKEND:
-            reason = f"{MACOS_BACKEND} is macOS's one backend"
+        if backend_taken in TATO_STUDIO_CAMERA_BACKENDS:
+            reason = f"{backend_taken} is this platform's one backend"
         elif self._backend == backend_taken:
             reason = f"backend is {backend_taken}"
         else:
@@ -302,6 +339,7 @@ class VirtualCamera:
     def _present_under_the_lock(self, ctx: RuntimeContextLimitedAccess, frame: Texture) -> None:
         if self._latched_refusal is not None:
             self._frames_dropped_under_refusal += 1
+            self._show_the_pictures_lost()
             return
         try:
             if self._host_camera is not None:
@@ -310,6 +348,8 @@ class VirtualCamera:
                 self._present_one_frame(ctx, frame)
         except _LatchedRefusal as refusal:
             self._latched_refusal = str(refusal)
+            self._frames_dropped_under_refusal += 1
+            self._show_the_pictures_lost()
             log.error(
                 f"{VIRTUAL_CAMERA_SINK_NODE_NAME}: every later frame is dropped: {refusal}",
                 camera=self._camera_name,
@@ -435,8 +475,17 @@ class VirtualCamera:
             return
         self._count_a_written_frame(frame)
 
+    def _show_the_pictures_lost(self) -> None:
+        performance.report_value(
+            PICTURES_LOST,
+            self._frames_dropped_every_buffer_queued
+            + self._frames_that_failed_to_write
+            + self._frames_dropped_under_refusal,
+        )
+
     def _count_a_frame_dropped_with_every_buffer_queued(self) -> None:
         self._frames_dropped_every_buffer_queued += 1
+        self._show_the_pictures_lost()
         if (
             self._frames_dropped_every_buffer_queued - 1
         ) % DROPPED_FRAMES_BETWEEN_REPORTS == 0:
@@ -448,6 +497,7 @@ class VirtualCamera:
 
     def _count_a_frame_that_failed_to_write(self, failure: RuntimeError) -> None:
         self._frames_that_failed_to_write += 1
+        self._show_the_pictures_lost()
         if (
             self._frames_that_failed_to_write - 1
         ) % DROPPED_FRAMES_BETWEEN_REPORTS == 0:
@@ -498,6 +548,9 @@ class VirtualCamera:
             self._count_a_written_frame(frame)
         elif presentation == "no_consumer_is_watching":
             self._frames_dropped_no_consumer_is_watching += 1
+            performance.report_value(
+                PICTURES_NOBODY_WATCHED, self._frames_dropped_no_consumer_is_watching
+            )
         else:
             self._count_a_frame_dropped_with_every_buffer_queued()
 
@@ -585,6 +638,7 @@ class VirtualCamera:
 
     def _count_a_written_frame(self, frame: Texture) -> None:
         self._frames_written += 1
+        performance.report_value(PICTURES_WRITTEN, self._frames_written)
         if self._frames_written == 1:
             log.info(
                 f"{VIRTUAL_CAMERA_SINK_NODE_NAME}: first frame presented",
@@ -610,7 +664,8 @@ class VirtualCamera:
     description=(
         "Presents video frames as a virtual camera any application can select: on Linux one "
         "v4l2loopback or PipeWire camera per instance, created when the node starts and removed "
-        "when it stops; on macOS Tato Studio Camera, or a camera of the instance's name"
+        "when it stops; on macOS Tato Studio Camera, or a camera of the instance's name; on "
+        "Windows Tato Studio Camera"
     ),
 )
 @node(scheduling="high")
@@ -622,7 +677,7 @@ def VirtualCameraSink(
             Description(
                 "The camera's name in every picker. Unset: on Linux `StreamLib Camera` plus a "
                 "short id that is unique per node and project and stable across runs of the "
-                "project; on macOS Tato Studio Camera."
+                "project; on macOS and Windows Tato Studio Camera, the only name Windows has."
             ),
         ]
     ] = Input(None),
@@ -633,7 +688,8 @@ def VirtualCameraSink(
             Description(
                 "How the camera is delivered: `v4l2loopback` a `/dev/video*` camera every application "
                 "sees, `pipewire` a PipeWire camera portal-based applications select, "
-                "`coremediaio` Tato Studio Camera on macOS, `auto` the platform's: on Linux the "
+                "`coremediaio` Tato Studio Camera on macOS, `directshow` Tato Studio Camera on "
+                "Windows, `auto` the platform's: on Linux the "
                 "loopback backend where it is permitted and PipeWire otherwise."
             ),
         ]

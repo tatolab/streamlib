@@ -129,6 +129,7 @@ fn full_screen_raster_pass(
     pass_of(
         name,
         PassKind::Raster(RasterPass {
+            draws: None,
             kernel: DeclaredKernel {
                 kernel_id: kernel_id.to_owned(),
                 interface: Arc::new(KernelInterface::default()),
@@ -141,6 +142,8 @@ fn full_screen_raster_pass(
                 viewport: None,
                 scissor: None,
             }),
+            index_ranges: None,
+            meshes: None,
             extent: (SIDE, SIDE),
             push_constants: Vec::new(),
             uniform_buffers: Vec::new(),

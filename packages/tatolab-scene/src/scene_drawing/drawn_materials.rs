@@ -9,15 +9,19 @@ use std::collections::HashMap;
 
 use openusd::{gf, sdf, tf, usd};
 
+use super::texture_coordinates::coordinates_feeding;
 use super::{
     DEFAULT_TEXTURE_COORDINATES_PRIMVAR, DecodedTextures, DrawnMaterial, DrawnTexture,
-    MaterialInput, MaterialShading, OpacityMode, SpecularInputs, TextureChannel, TextureRead,
-    TextureWrap, UnreadableTexture, ancestors_and_self, number_of, triple_of,
+    GltfPbrInputs, GltfTransmission, MaterialInput, MaterialShading, OpacityMode, SpecularInputs,
+    TextureChannel, TextureCoordinatesRead, TextureRead, TextureWrap, UnreadableTexture,
+    ancestors_and_self, number_of, triple_of,
 };
 use crate::scene_refusal::SceneRefusal;
 
-/// The relationship that binds a prim, and every prim under it, to a material.
-const MATERIAL_BINDING: &str = "material:binding";
+/// The relationships that bind a prim, and every prim under it, to the material it is drawn
+/// with, the one read first given first: the material meant for a preview, which is the one a
+/// real-time renderer draws, then the one meant for every purpose.
+const MATERIAL_BINDINGS: [&str; 2] = ["material:binding:preview", "material:binding"];
 
 /// The shader id of a Preview Surface.
 const PREVIEW_SURFACE_ID: &str = "UsdPreviewSurface";
@@ -25,8 +29,8 @@ const PREVIEW_SURFACE_ID: &str = "UsdPreviewSurface";
 /// The shader id of a texture read.
 const UV_TEXTURE_ID: &str = "UsdUVTexture";
 
-/// How many interface inputs a primvar reader's name is followed through, to stop at a loop.
-const VARNAME_CONNECTION_HOPS: usize = 8;
+/// How many connections one after another are followed, to stop at a loop.
+pub(super) const MOST_CONNECTION_HOPS: usize = 8;
 
 /// The attribute on a Preview Surface of its input `name`, such as `inputs:diffuseColor`.
 fn input_attribute(name: &str) -> String {
@@ -150,6 +154,56 @@ pub const OCCLUSION: NumberInput = NumberInput {
     default: 1.0,
 };
 
+/// How opaque a glTF surface that also transmits light is: its base color's alpha, which its
+/// opacity holds otherwise.
+pub const GLTF_ALPHA: NumberInput = NumberInput {
+    name: "alpha",
+    default: 1.0,
+};
+
+/// The alpha below which a glTF surface that also transmits light is cut away, or 0 to blend it.
+pub const GLTF_ALPHA_CUTOFF: NumberInput = NumberInput {
+    name: "alphaCutoff",
+    default: 0.0,
+};
+
+/// How strongly a glTF dielectric reflects, of `KHR_materials_specular`.
+pub const GLTF_SPECULAR: NumberInput = NumberInput {
+    name: "specularFactor",
+    default: 1.0,
+};
+
+/// The color a glTF dielectric reflects seen head on, of `KHR_materials_specular`.
+pub const GLTF_SPECULAR_COLOR: ColorInput = ColorInput {
+    name: "specularColorFactor",
+    default: [1.0; 3],
+};
+
+/// The color of the sheen over a glTF cloth, of `KHR_materials_sheen`, black where it has none.
+pub const GLTF_SHEEN_COLOR: ColorInput = ColorInput {
+    name: "sheenColor",
+    default: [0.0; 3],
+};
+
+/// How rough the sheen over a glTF cloth is, of `KHR_materials_sheen`.
+pub const GLTF_SHEEN_ROUGHNESS: NumberInput = NumberInput {
+    name: "sheenRoughness",
+    default: 0.0,
+};
+
+/// The tangent-space normal of a glTF clearcoat, read only from a texture.
+pub const GLTF_CLEARCOAT_NORMAL: ColorInput = ColorInput {
+    name: "clearcoatNormal",
+    default: [0.0, 0.0, 1.0],
+};
+
+/// How thick the volume a glTF surface that transmits light bounds is, of `KHR_materials_volume`,
+/// or 0 for a thin sheet. Authored on every surface that transmits light, and on no other.
+pub const GLTF_THICKNESS: NumberInput = NumberInput {
+    name: "thickness",
+    default: 0.0,
+};
+
 /// The attribute the layer a glTF file is read into marks each of its materials with, naming
 /// where the material was translated from.
 pub const TRANSLATED_FROM: &str = "tatolab:translatedFrom";
@@ -166,21 +220,40 @@ pub const EDITABLE_INPUTS: [EditableInput; 5] = [
     EditableInput::Color(EMISSIVE_COLOR),
 ];
 
-/// The path of the material the prim at `path` is bound to, its own binding or its nearest
-/// ancestor's.
+/// The path of the material the prim at `path` is drawn with, its own binding or its nearest
+/// ancestor's, or the outermost ancestor's that says it is stronger than those below it. A
+/// binding meant for a preview is read before one meant for every purpose, even where it is an
+/// ancestor's, as OpenUSD resolves them.
 pub fn bound_material_path(
     stage: &usd::Stage,
     path: &sdf::Path,
 ) -> Result<Option<String>, SceneRefusal> {
-    for at in ancestors_and_self(path) {
-        let prim = stage.prim(at).map_err(SceneRefusal::stage)?;
-        if let Ok(targets) = prim.relationship(MATERIAL_BINDING).targets()
-            && let Some(target) = targets.first()
-        {
-            return Ok(Some(target.to_string()));
+    for binding in MATERIAL_BINDINGS {
+        let mut bound = None;
+        for at in ancestors_and_self(path) {
+            let prim = stage.prim(at).map_err(SceneRefusal::stage)?;
+            let relationship = prim.relationship(binding);
+            if let Ok(targets) = relationship.targets()
+                && let Some(target) = targets.first()
+                && (bound.is_none() || is_stronger_than_descendants(&relationship))
+            {
+                bound = Some(target.to_string());
+            }
+        }
+        if bound.is_some() {
+            return Ok(bound);
         }
     }
     Ok(None)
+}
+
+/// Whether the material binding `relationship` holds over the bindings of prims below its own.
+fn is_stronger_than_descendants(relationship: &usd::Relationship) -> bool {
+    relationship
+        .metadata::<tf::Token>("bindMaterialAs")
+        .ok()
+        .flatten()
+        .is_some_and(|strength| strength.as_str() == "strongerThanDescendants")
 }
 
 /// The prim the first connection of `attribute` comes from, and the output it names.
@@ -196,7 +269,7 @@ pub(super) fn connection_source(attribute: &usd::Attribute) -> Option<(sdf::Path
 }
 
 /// The shader id of the shader prim at `path`.
-fn shader_id(stage: &usd::Stage, path: &sdf::Path) -> Option<String> {
+pub(super) fn shader_id(stage: &usd::Stage, path: &sdf::Path) -> Option<String> {
     let prim = stage.prim(path.clone()).ok()?;
     let id: tf::Token = prim.attribute("info:id").get().ok().flatten()?;
     Some(id.as_str().to_owned())
@@ -268,6 +341,9 @@ fn preview_surface_of(
     Ok(Some(stage.prim(surface).map_err(SceneRefusal::stage)?))
 }
 
+/// The input of a Preview Surface that gives its heights.
+const DISPLACEMENT: &str = "displacement";
+
 /// The Preview Surface shader of the material the prim at `path` is bound to, or `None` for a
 /// prim bound to none, or to a material without one.
 pub fn bound_preview_surface(
@@ -319,11 +395,22 @@ pub fn drawn_material(
     let Some(shader) = shader else {
         // A material MaterialX alone draws is drawn, where its document's shader cannot be
         // made, as a Preview Surface of its defaults.
-        return Ok(materialx.map(|materialx| DrawnMaterial {
-            shading: MaterialShading::MaterialXDocument(materialx),
-            ..DrawnMaterial::of_preview_surface_defaults(material_path)
+        return Ok(materialx.map(|materialx| {
+            let defaults = DrawnMaterial::of_preview_surface_defaults(material_path);
+            DrawnMaterial {
+                roughness: materialx
+                    .reflected_roughness
+                    .clone()
+                    .unwrap_or(defaults.roughness.clone()),
+                shading: MaterialShading::MaterialXDocument(Box::new(materialx)),
+                ..defaults
+            }
         }));
     };
+    // The document draws the material, so its roughness is the one the reflections go by.
+    let roughness_of_the_document = materialx
+        .as_ref()
+        .and_then(|materialx| materialx.reflected_roughness.clone());
     let mut reader = InputReader {
         stage,
         shader: &shader,
@@ -331,9 +418,21 @@ pub fn drawn_material(
         textures_by_path,
         decoded,
         unreadable_textures,
-        texture_coordinates_primvar: None,
+        texture_coordinates_primvars: Vec::new(),
     };
+    if materialx.is_none() {
+        // The height map moves the mesh's corners, and the tangents run along the normal map's
+        // coordinates, so theirs are the first.
+        reader.take_the_coordinates_of_the_first_fed(&[DISPLACEMENT, NORMAL.name])?;
+    }
     let base_color = reader.color(DIFFUSE_COLOR)?;
+    let shading = match materialx {
+        Some(materialx) => MaterialShading::MaterialXDocument(Box::new(materialx)),
+        None if material.as_ref().is_some_and(translated_from_gltf) => {
+            MaterialShading::GltfPbrInMaterialX(Box::new(reader.gltf_pbr()?))
+        }
+        None => MaterialShading::PreviewSurfaceInMaterialX,
+    };
     let specular = SpecularInputs {
         use_specular_workflow: reader.uses_specular_workflow(),
         specular_color: reader.color(SPECULAR_COLOR)?,
@@ -341,30 +440,30 @@ pub fn drawn_material(
         clearcoat_roughness: reader.number(CLEARCOAT_ROUGHNESS)?,
         ior: reader.number(IOR)?,
     };
+    let opacity = reader.opacity()?;
+    let opacity_mode = reader.opacity_mode(&opacity);
     Ok(Some(DrawnMaterial {
         path: material_path.to_owned(),
         base_color,
-        opacity: reader.number(OPACITY)?,
+        opacity,
         opacity_threshold: reader
             .value_number("inputs:opacityThreshold")
             .unwrap_or(0.0),
-        opacity_mode: reader.opacity_mode(),
+        opacity_mode,
         metallic: reader.number(METALLIC)?,
-        roughness: reader.number(ROUGHNESS)?,
+        roughness: {
+            // Read either way: its texture may be the one that names the coordinates to read at.
+            let roughness = reader.number(ROUGHNESS)?;
+            roughness_of_the_document.unwrap_or(roughness)
+        },
         emissive: reader.color(EMISSIVE_COLOR)?,
         normal: reader.texture_read(&input_attribute(NORMAL.name), false)?,
         occlusion: reader.texture_read(&input_attribute(OCCLUSION.name), false)?,
-        texture_coordinates_primvar: reader
-            .texture_coordinates_primvar
-            .unwrap_or_else(|| DEFAULT_TEXTURE_COORDINATES_PRIMVAR.to_owned()),
+        displacement: reader.heights()?,
+        second_texture_coordinates_primvar: reader.second_coordinates_primvar(),
+        texture_coordinates_primvar: reader.coordinates_primvar(),
         specular,
-        shading: match materialx {
-            Some(materialx) => MaterialShading::MaterialXDocument(materialx),
-            None if material.as_ref().is_some_and(translated_from_gltf) => {
-                MaterialShading::ColorPass
-            }
-            None => MaterialShading::PreviewSurfaceInMaterialX,
-        },
+        shading,
     }))
 }
 
@@ -392,9 +491,20 @@ impl DrawnMaterial {
             emissive: MaterialInput::Value(EMISSIVE_COLOR.default),
             normal: None,
             occlusion: None,
+            displacement: None,
             texture_coordinates_primvar: DEFAULT_TEXTURE_COORDINATES_PRIMVAR.to_owned(),
+            second_texture_coordinates_primvar: None,
             specular: SpecularInputs::default(),
-            shading: MaterialShading::ColorPass,
+            shading: MaterialShading::PreviewSurfaceInMaterialX,
+        }
+    }
+
+    /// What a mesh bound to no material draws as: a Preview Surface of every input's fallback,
+    /// white, which the mesh's display color colors.
+    pub fn of_a_mesh_bound_to_none() -> Self {
+        Self {
+            base_color: MaterialInput::Value([1.0; 3]),
+            ..Self::of_preview_surface_defaults("")
         }
     }
 }
@@ -412,6 +522,9 @@ impl Default for SpecularInputs {
     }
 }
 
+/// The most sets of texture coordinates one material reads.
+const MOST_COORDINATE_SETS: usize = 2;
+
 /// Reads one Preview Surface's inputs, decoding each texture once across the stage.
 struct InputReader<'reading> {
     stage: &'reading usd::Stage,
@@ -420,13 +533,111 @@ struct InputReader<'reading> {
     textures_by_path: &'reading mut HashMap<String, usize>,
     decoded: &'reading mut DecodedTextures,
     unreadable_textures: &'reading mut Vec<UnreadableTexture>,
-    /// The primvar the first texture read takes its coordinates from.
-    texture_coordinates_primvar: Option<String>,
+    /// The primvars the textures read so far take their coordinates from, `MOST_COORDINATE_SETS` at
+    /// most.
+    texture_coordinates_primvars: Vec<String>,
 }
 
 impl InputReader<'_> {
     fn value_number(&self, input: &str) -> Option<f32> {
         number_of(&self.shader.attribute(input)).map(|value| value as f32)
+    }
+
+    /// What a glTF file's own material holds past its Preview Surface.
+    fn gltf_pbr(&mut self) -> Result<GltfPbrInputs, SceneRefusal> {
+        let thickness = self.shader.attribute(input_attribute(GLTF_THICKNESS.name));
+        let transmits = number_of(&thickness).is_some() || connection_source(&thickness).is_some();
+        let transmitting = if transmits {
+            Some(GltfTransmission {
+                alpha: self.number(GLTF_ALPHA)?,
+                alpha_cutoff: GLTF_ALPHA_CUTOFF.value_on(self.shader),
+                thickness: self.number(GLTF_THICKNESS)?,
+            })
+        } else {
+            None
+        };
+        Ok(GltfPbrInputs {
+            transmitting,
+            specular: self.number(GLTF_SPECULAR)?,
+            specular_color: self.color(GLTF_SPECULAR_COLOR)?,
+            sheen_color: self.color(GLTF_SHEEN_COLOR)?,
+            sheen_roughness: self.number(GLTF_SHEEN_ROUGHNESS)?,
+            clearcoat_normal: self
+                .texture_read(&input_attribute(GLTF_CLEARCOAT_NORMAL.name), false)?,
+        })
+    }
+
+    /// Have the textures read first at the coordinates of the first of `inputs` a texture feeds.
+    fn take_the_coordinates_of_the_first_fed(
+        &mut self,
+        inputs: &[&str],
+    ) -> Result<(), SceneRefusal> {
+        for input in inputs {
+            let attribute = self.shader.attribute(input_attribute(input));
+            if let Some(texture) = feeding_texture(self.stage, &attribute)?
+                && let (Some(primvar), _) = coordinates_feeding(self.stage, &texture.prim)
+            {
+                self.texture_coordinates_primvars.push(primvar);
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// The primvar the textures take their coordinates from.
+    fn coordinates_primvar(&self) -> String {
+        self.texture_coordinates_primvars
+            .first()
+            .map_or(DEFAULT_TEXTURE_COORDINATES_PRIMVAR, String::as_str)
+            .to_owned()
+    }
+
+    /// The primvar those of the textures that read another take theirs from.
+    fn second_coordinates_primvar(&self) -> Option<String> {
+        self.texture_coordinates_primvars.get(1).cloned()
+    }
+
+    /// Where the texture read `texture_prim` is read, or `None` where the material's other
+    /// textures read as many other sets of coordinates as one may. A read naming none takes the
+    /// first set's.
+    fn coordinates_read(&mut self, texture_prim: &usd::Prim) -> Option<TextureCoordinatesRead> {
+        let (primvar, placement) = coordinates_feeding(self.stage, texture_prim);
+        let primvars = &mut self.texture_coordinates_primvars;
+        let set = match primvar {
+            None => 0,
+            Some(name) => match primvars.iter().position(|held| *held == name) {
+                Some(set) => set,
+                None if primvars.len() < MOST_COORDINATE_SETS => {
+                    primvars.push(name);
+                    primvars.len() - 1
+                }
+                None => return None,
+            },
+        };
+        Some(TextureCoordinatesRead {
+            of_the_second_set: set > 0,
+            placement,
+        })
+    }
+
+    /// The surface's height map, whose coordinates may be scaled and moved and not turned.
+    fn heights(&mut self) -> Result<Option<TextureRead>, SceneRefusal> {
+        let read = self.texture_read(&input_attribute(DISPLACEMENT), false)?;
+        Ok(read.filter(|read| {
+            let turned = read
+                .coordinates
+                .placement
+                .is_some_and(|placement| placement.across[1] != 0.0 || placement.up[0] != 0.0);
+            if turned {
+                note_unreadable(
+                    self.unreadable_textures,
+                    &self.textures[read.texture].path,
+                    "a height map's coordinates may be scaled and moved, and its are turned"
+                        .to_owned(),
+                );
+            }
+            !turned
+        }))
     }
 
     /// Whether the surface's `inputs:useSpecularWorkflow`, an integer, is authored other than 0.
@@ -438,9 +649,11 @@ impl InputReader<'_> {
         }
     }
 
-    /// What the surface's opacity fades: `presence` fades all of its light, and anything else
-    /// is the fallback, `transparent`.
-    fn opacity_mode(&self) -> OpacityMode {
+    /// What the surface's `opacity` fades: `presence` fades all of its light, and anything else
+    /// is the fallback, `transparent`. Where the material names neither, an opacity read from an
+    /// image is taken as the shape of what it is a picture of, such as a leaf on its card, which
+    /// reflects nothing where it is not.
+    fn opacity_mode(&self, opacity: &MaterialInput<f32>) -> OpacityMode {
         let mode: Option<tf::Token> = self
             .shader
             .attribute("inputs:opacityMode")
@@ -449,6 +662,7 @@ impl InputReader<'_> {
             .flatten();
         match mode.as_ref().map(tf::Token::as_str) {
             Some("presence") => OpacityMode::Presence,
+            None if matches!(opacity, MaterialInput::Texture(_)) => OpacityMode::Presence,
             _ => OpacityMode::Transparent,
         }
     }
@@ -466,6 +680,28 @@ impl InputReader<'_> {
             return Ok(MaterialInput::Texture(read));
         }
         Ok(MaterialInput::Value(input.value_on(self.shader)))
+    }
+
+    /// The surface's opacity. One read from the alpha of an image whose every texel is opaque is
+    /// 1, so a surface whose color image merely carries an alpha channel is drawn as the solid
+    /// surface it is. One the texture's scale and bias leave partly transparent stays a texture's.
+    fn opacity(&mut self) -> Result<MaterialInput<f32>, SceneRefusal> {
+        let opacity = self.number(OPACITY)?;
+        Ok(match &opacity {
+            MaterialInput::Texture(read) if self.reads_as_opaque_everywhere(read) => {
+                MaterialInput::Value(1.0)
+            }
+            _ => opacity,
+        })
+    }
+
+    /// Whether `read` comes to an opacity of 1 wherever on the surface it falls. Past the edges of
+    /// a texture that reads as black there, its alpha is 0.
+    fn reads_as_opaque_everywhere(&self, read: &TextureRead) -> bool {
+        read.channel == TextureChannel::A
+            && !read.wrap.contains(&TextureWrap::Black)
+            && read.scale[3] + read.bias[3] >= 1.0
+            && self.textures[read.texture].is_opaque
     }
 
     /// The texture read `input` is connected to, or `None` for an input with a value or a
@@ -494,10 +730,16 @@ impl InputReader<'_> {
         ) else {
             return Ok(None);
         };
-        if self.texture_coordinates_primvar.is_none() {
-            self.texture_coordinates_primvar =
-                texture_coordinates_primvar(self.stage, &texture_prim);
-        }
+        let Some(coordinates) = self.coordinates_read(&texture_prim) else {
+            note_unreadable(
+                self.unreadable_textures,
+                &resolved,
+                format!(
+                    "its material reads more than {MOST_COORDINATE_SETS} sets of texture coordinates"
+                ),
+            );
+            return Ok(None);
+        };
         let float4 = |name: &str, default: [f32; 4]| {
             texture_prim
                 .attribute(name)
@@ -539,6 +781,7 @@ impl InputReader<'_> {
             bias: float4("inputs:bias", [0.0; 4]),
             srgb,
             wrap: [wrap("inputs:wrapS"), wrap("inputs:wrapT")],
+            coordinates,
         }))
     }
 }
@@ -573,20 +816,26 @@ pub fn texture_index(
     Some(index)
 }
 
-/// The name of the primvar the texture read `texture_prim` takes its coordinates from, through
-/// the primvar reader its `inputs:st` is connected to, whose `inputs:varname` may itself be
-/// connected to an input of its material, such as `inputs:frame:stPrimvarName`.
-fn texture_coordinates_primvar(stage: &usd::Stage, texture_prim: &usd::Prim) -> Option<String> {
-    let (reader, _) = connection_source(&texture_prim.attribute("inputs:st"))?;
-    let mut varname = stage.prim(reader).ok()?.attribute("inputs:varname");
-    // An interface input a reader's name is connected to holds the name.
-    for _ in 0..VARNAME_CONNECTION_HOPS {
-        if let Some((source, property)) = connection_source(&varname) {
-            varname = stage.prim(source).ok()?.attribute(property.as_str());
-            continue;
-        }
-        break;
+/// The attribute holding the value of `input`: the one its connections lead to, such as an
+/// interface input of its material, or `input` itself where it has none.
+pub(super) fn holding_the_value_of(
+    stage: &usd::Stage,
+    mut input: usd::Attribute,
+) -> Option<usd::Attribute> {
+    for _ in 0..MOST_CONNECTION_HOPS {
+        let Some((source, property)) = connection_source(&input) else {
+            break;
+        };
+        input = stage.prim(source).ok()?.attribute(property.as_str());
     }
+    Some(input)
+}
+
+/// The name of the primvar the primvar reader at `reader` reads, whose `inputs:varname` may itself
+/// be connected to an input of its material, such as `inputs:frame:stPrimvarName`.
+pub(super) fn primvar_named_by(stage: &usd::Stage, reader: sdf::Path) -> Option<String> {
+    let varname =
+        holding_the_value_of(stage, stage.prim(reader).ok()?.attribute("inputs:varname"))?;
     let name = varname.get::<String>().ok().flatten().or_else(|| {
         varname
             .get::<tf::Token>()
@@ -598,7 +847,7 @@ fn texture_coordinates_primvar(stage: &usd::Stage, texture_prim: &usd::Prim) -> 
 }
 
 /// The file `file` names: the path the stage resolved it to, or as written where it resolved none.
-pub(super) fn resolved_asset_path(file: &sdf::AssetPath) -> String {
+pub(crate) fn resolved_asset_path(file: &sdf::AssetPath) -> String {
     file.resolved_path()
         .filter(|resolved| !resolved.is_empty())
         .unwrap_or_else(|| file.asset_path())

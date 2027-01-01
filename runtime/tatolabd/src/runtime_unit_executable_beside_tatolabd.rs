@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The executables the runtime unit carries beside `tatolabd` — the local
-//! relay, uv, and the TypeScript compiler and linter a project's views and
-//! controls are checked with — as the unit lays them out in `bin/` and the
+//! relay, uv, the TypeScript compiler and linter a project's views and controls
+//! are checked with, and Perfetto's trace processor — as the unit lays them out in `bin/` and the
 //! macOS app bundle in `Contents/MacOS`.
 
 use std::path::{Path, PathBuf};
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use streamlib::sdk::runtime::{EXTENSION_SDK_KIT_ENVIRONMENT_VARIABLE, ExtensionCodeCheckers};
 
@@ -16,7 +17,7 @@ pub(crate) fn runtime_unit_executable_beside_this_one(
     executable_file_name: &str,
 ) -> Result<PathBuf, String> {
     let this_executable = std::env::current_exe()
-        .and_then(std::fs::canonicalize)
+        .and_then(resolve_every_link_in)
         .map_err(|failure| format!("this executable's own path cannot be named: {failure}"))?;
     runtime_unit_executable_beside(&this_executable, executable_file_name)
 }
@@ -87,11 +88,12 @@ mod tests {
             runtime_unit_bin.path().join("typescript"),
         )
         .unwrap();
-        std::fs::write(runtime_unit_bin.path().join("typescript/tsc"), "tsc").unwrap();
+        let compiler = streamlib::sdk::node_interpreter::RUNTIME_UNIT_TYPESCRIPT_COMPILER_RELATIVE_TO_THE_BINARY_DIRECTORY;
+        std::fs::write(runtime_unit_bin.path().join(compiler), "tsc").unwrap();
 
         assert_eq!(
-            runtime_unit_executable_beside(&tatolabd, streamlib::sdk::node_interpreter::RUNTIME_UNIT_TYPESCRIPT_COMPILER_RELATIVE_TO_THE_BINARY_DIRECTORY),
-            Ok(runtime_unit_bin.path().join("typescript/tsc"))
+            runtime_unit_executable_beside(&tatolabd, compiler),
+            Ok(runtime_unit_bin.path().join(compiler))
         );
         let refusal = runtime_unit_executable_beside(
             &tatolabd,

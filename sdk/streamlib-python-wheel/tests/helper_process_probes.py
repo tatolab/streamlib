@@ -419,6 +419,21 @@ def ReportedFromAnotherThreadProbe(
     CONTEXT_THE_REPORTED_FROM_ANOTHER_THREAD_PROBE_KEPT.append(ctx)
 
 
+CONTEXT_THE_IDLE_REACTIVE_PROBE_KEPT: "list[Any]" = []
+
+
+@node(execution="reactive")
+def IdleReactiveProbe(
+    *,
+    video: InputPin[Annotated[Texture, TexturePixelFormats("rgba8_unorm")]],
+    ctx: RuntimeContextFullAccess,
+) -> None:
+    """Keeps the context its body is handed in `CONTEXT_THE_IDLE_REACTIVE_PROBE_KEPT` and, with
+    nothing wired in, never runs a frame."""
+
+    CONTEXT_THE_IDLE_REACTIVE_PROBE_KEPT.append(ctx)
+
+
 NOT_READY_UNTIL_TOLD_OTHERWISE_PROBE_IS_NOT_READY = [True]
 PROCESS_CALLS_OF_THE_NOT_READY_UNTIL_TOLD_OTHERWISE_PROBE = [0]
 

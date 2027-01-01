@@ -20,7 +20,7 @@ use super::bundle_input_read::{
 use super::live_input_values_kept_in_the_project_store::LiveInputValuesKeptInTheProjectStore;
 use crate::core::descriptors::{NodeClassImportPath, NodeKind, NodeValueLifetime, PortDescriptor};
 use crate::core::graph::{
-    Graph, GraphNode, PortInfo, WhatTheLinksIntoAnInputFeed, WhyTheNodeLeaves,
+    Graph, GraphNode, NodeRunId, PortInfo, WhatTheLinksIntoAnInputFeed, WhyTheNodeLeaves,
 };
 use crate::core::json_schema::GraphNodePortOnTheWire;
 use crate::core::pubsub::RuntimeEvent;
@@ -448,6 +448,39 @@ pub(crate) fn the_unlinked_input_values(graph: &Graph, node: &GraphNode) -> Map<
                 .or_else(|| the_node_a_connection_wire_brings(node, port))
                 .or_else(|| the_value_an_unlinked_input_is_handed(graph, node, port))
                 .map(|value| (port.name.clone(), value))
+        })
+        .collect()
+}
+
+/// The value each input of `node` in `graph` reads by itself, by input, `fed_by_input` saying what
+/// the links into each feed. Left out are an input a link feeds whole, a bundle's members a link
+/// feeds, an input that takes no stored value, and one with none.
+pub(crate) fn the_values_of_the_inputs_no_link_feeds(
+    graph: &Graph,
+    node: &GraphNode,
+    fed_by_input: &HashMap<(NodeRunId, String), WhatTheLinksIntoAnInputFeed>,
+) -> Map<String, Value> {
+    let unfed = WhatTheLinksIntoAnInputFeed::default();
+    node.ports
+        .inputs
+        .iter()
+        .filter_map(|port| {
+            let fed = fed_by_input
+                .get(&(node.id.clone(), port.name.clone()))
+                .unwrap_or(&unfed);
+            if fed.the_whole_input() {
+                return None;
+            }
+            let mut value = the_value_an_unlinked_input_is_handed(graph, node, port)?;
+            if fed.anything()
+                && let Value::Object(members) = &mut value
+            {
+                members.retain(|member, _| !fed.the_member(member));
+                if members.is_empty() {
+                    return None;
+                }
+            }
+            Some((port.name.clone(), value))
         })
         .collect()
 }

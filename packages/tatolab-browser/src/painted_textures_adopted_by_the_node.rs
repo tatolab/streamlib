@@ -5,12 +5,50 @@
 //! found again as CEF paints into them in turn.
 
 use std::collections::VecDeque;
+#[cfg(unix)]
 use std::fs::File;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 
 /// How many painted textures one tab keeps adopted; CEF paints a page into a
 /// handful in turn, and one resized away is let go once past this.
 pub const MOST_PAINTED_TEXTURES_ADOPTED_BY_ONE_TAB: usize = 8;
+
+/// One texture the host handed over with `TexturePainted`.
+pub(crate) struct PaintedTextureHandedOver {
+    #[cfg(target_os = "macos")]
+    pub(crate) painted_texture_number: u64,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) pixel_format: String,
+    pub(crate) allocation_byte_size: u64,
+    pub(crate) plane_offsets_bytes: Vec<u64>,
+    pub(crate) plane_strides_bytes: Vec<u64>,
+    pub(crate) drm_format_modifier: u64,
+    #[cfg(windows)]
+    pub(crate) shared_texture_number: u64,
+    #[cfg(windows)]
+    pub(crate) shared_texture_handle: std::os::windows::io::OwnedHandle,
+}
+
+impl PaintedTextureHandedOver {
+    /// Its layout in the buffer `painted_texture_identity` names.
+    pub(crate) fn layout_in(
+        &self,
+        painted_texture_identity: PaintedTextureIdentity,
+    ) -> PaintedTextureLayout {
+        PaintedTextureLayout {
+            painted_texture_identity,
+            width: self.width,
+            height: self.height,
+            pixel_format: self.pixel_format.clone(),
+            allocation_byte_size: self.allocation_byte_size,
+            plane_offsets_bytes: self.plane_offsets_bytes.clone(),
+            plane_strides_bytes: self.plane_strides_bytes.clone(),
+            drm_format_modifier: self.drm_format_modifier,
+        }
+    }
+}
 
 /// The DMA-BUF a painted texture lives in, as `fstat` names it: each handover
 /// hands a new descriptor, and the buffer behind it stays the same.
@@ -20,6 +58,7 @@ pub struct PaintedTextureDmaBufIdentity {
     pub inode: u64,
 }
 
+#[cfg(unix)]
 impl PaintedTextureDmaBufIdentity {
     /// The buffer behind `dma_buf`, by its device and inode.
     pub fn of(dma_buf: &File) -> std::io::Result<Self> {
@@ -60,6 +99,11 @@ pub enum PaintedTextureIdentity {
     IOSurface {
         iosurface_id: u32,
     },
+    /// The host's number of the shared Direct3D 11 texture it copied the paint
+    /// into, unique within the tab.
+    SharedD3D11Texture {
+        shared_texture_number: u64,
+    },
 }
 
 /// Where a painted texture's pixels sit in the buffer it lives in.
@@ -75,8 +119,8 @@ pub struct PaintedTextureLayout {
     pub drm_format_modifier: u64,
 }
 
-/// One painted texture as the node adopted it, held with the DMA-BUF or
-/// IOSurface it was adopted from, which outlives the adopted surface.
+/// One painted texture as the node adopted it, held with the DMA-BUF,
+/// IOSurface or texture handle it was adopted from, which outlives the adopted surface.
 struct PaintedTextureAdoptedByTheNode<AdoptedSurface, AdoptedFrom> {
     adopted_surface: AdoptedSurface,
     _adopted_from: AdoptedFrom,
@@ -159,9 +203,8 @@ mod tests {
         }
     }
 
-    fn a_descriptor() -> File {
-        File::open("/dev/null").unwrap()
-    }
+    /// What a texture is adopted from: a DMA-BUF, an IOSurface or a handle.
+    struct AdoptedFromAStandIn;
 
     #[test]
     fn a_texture_painted_into_again_is_adopted_once() {
@@ -169,7 +212,7 @@ mod tests {
         let mut adoptions = 0;
         for _ in 0..3 {
             let surface = adopted
-                .adopted_or_adopt(layout_of(7), a_descriptor(), |_| {
+                .adopted_or_adopt(layout_of(7), AdoptedFromAStandIn, |_| {
                     adoptions += 1;
                     Ok::<_, String>(70)
                 })
@@ -184,13 +227,13 @@ mod tests {
     fn the_same_buffer_in_another_layout_is_adopted_again() {
         let mut adopted = PaintedTexturesAdoptedByTheNode::default();
         adopted
-            .adopted_or_adopt(layout_of(7), a_descriptor(), |_| Ok::<_, String>(1))
+            .adopted_or_adopt(layout_of(7), AdoptedFromAStandIn, |_| Ok::<_, String>(1))
             .unwrap();
         let mut resized = layout_of(7);
         resized.width = 4;
         resized.plane_strides_bytes = vec![16];
         let surface = adopted
-            .adopted_or_adopt(resized, a_descriptor(), |_| Ok::<_, String>(2))
+            .adopted_or_adopt(resized, AdoptedFromAStandIn, |_| Ok::<_, String>(2))
             .unwrap();
         assert_eq!(*surface, 2);
     }
@@ -200,7 +243,9 @@ mod tests {
         let mut adopted = PaintedTexturesAdoptedByTheNode::default();
         for inode in 0..=MOST_PAINTED_TEXTURES_ADOPTED_BY_ONE_TAB as u64 {
             adopted
-                .adopted_or_adopt(layout_of(inode), a_descriptor(), |_| Ok::<_, String>(inode))
+                .adopted_or_adopt(layout_of(inode), AdoptedFromAStandIn, |_| {
+                    Ok::<_, String>(inode)
+                })
                 .unwrap();
         }
         assert_eq!(
@@ -209,7 +254,7 @@ mod tests {
         );
         let mut adopted_again = false;
         adopted
-            .adopted_or_adopt(layout_of(0), a_descriptor(), |_| {
+            .adopted_or_adopt(layout_of(0), AdoptedFromAStandIn, |_| {
                 adopted_again = true;
                 Ok::<_, String>(0)
             })
@@ -219,8 +264,8 @@ mod tests {
 
     #[test]
     fn a_refused_adoption_is_not_kept() {
-        let mut adopted = PaintedTexturesAdoptedByTheNode::<u32, File>::default();
-        let refused = adopted.adopted_or_adopt(layout_of(7), a_descriptor(), |_| {
+        let mut adopted = PaintedTexturesAdoptedByTheNode::<u32, AdoptedFromAStandIn>::default();
+        let refused = adopted.adopted_or_adopt(layout_of(7), AdoptedFromAStandIn, |_| {
             Err("only the linear modifier".to_string())
         });
         assert_eq!(refused.err().as_deref(), Some("only the linear modifier"));
@@ -231,19 +276,22 @@ mod tests {
     fn an_iosurface_and_a_dma_buf_are_never_the_same_texture() {
         let mut adopted = PaintedTexturesAdoptedByTheNode::default();
         adopted
-            .adopted_or_adopt(layout_of(7), a_descriptor(), |_| Ok::<_, String>(1))
+            .adopted_or_adopt(layout_of(7), AdoptedFromAStandIn, |_| Ok::<_, String>(1))
             .unwrap();
         let iosurface_layout = PaintedTextureLayout {
             painted_texture_identity: PaintedTextureIdentity::IOSurface { iosurface_id: 7 },
             ..layout_of(7)
         };
         let surface = adopted
-            .adopted_or_adopt(iosurface_layout, a_descriptor(), |_| Ok::<_, String>(2))
+            .adopted_or_adopt(iosurface_layout, AdoptedFromAStandIn, |_| {
+                Ok::<_, String>(2)
+            })
             .unwrap();
         assert_eq!(*surface, 2);
         assert_eq!(adopted.adopted_count(), 2);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_dma_buf_is_named_by_the_file_behind_its_descriptor() {
         let file = File::open("/dev/null").unwrap();

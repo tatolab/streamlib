@@ -76,7 +76,7 @@ tar -xzf /linux-runtime-tarball.tar.gz -C "$runtime_unit_root"
 tatolabd_executable="$runtime_unit_root/bin/tatolabd"
 tatolab_executable="$runtime_unit_root/bin/tatolab"
 
-# Copied with its LICENSE symlink resolved: the workspace is mounted read-only.
+# Copied, since the workspace is mounted read-only.
 cp -rL /workspace/sdk/tatolab-sdk /tmp/tatolab-sdk-source
 python3 -m pip install --quiet uv
 python3 -m uv build --quiet --wheel --out-dir /tmp/tatolab-sdk-wheel /tmp/tatolab-sdk-source

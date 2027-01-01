@@ -102,7 +102,6 @@ fn a_value_set_while_a_node_is_handed_its_values_is_the_one_it_is_left_with() {
     assert_eq!(handed_over[1]["level"], json!(0.25));
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) mod a_shader_node_in_this_process {
     use super::*;
     use crate::core::compiler::compiler_ops::shader_node_island::{

@@ -36,6 +36,7 @@ from ._node_meta_declaration import (
     NodeDeclaredBy,
     take_node_meta_held_for_the_kind_decorator,
     the_conversion_a_node_states,
+    the_removed_inputs_a_node_states,
 )
 from ._bundle_pin_type import dataclass_a_bundle_pin_is_written_as
 from ._pin_declaration import (
@@ -135,6 +136,7 @@ def declare_function_node(
     decorator: NodeDeclaredBy = "@node"
     _refuse_what_is_not_a_plain_module_level_function(function, decorator)
     declared_meta = take_node_meta_held_for_the_kind_decorator(function)
+    the_removed_inputs_a_node_states(function.__name__, declared_meta)
     signature_reading = _FunctionNodeSignatureReading(function)
     refuse_a_function_node_body_with_side_effects(function)
     function_node = FunctionNode(function)

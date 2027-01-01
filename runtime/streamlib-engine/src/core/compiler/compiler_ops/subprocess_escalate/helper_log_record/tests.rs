@@ -24,6 +24,7 @@ use crate::core::logging::one_project_log_file_written_on_a_test_thread::{
     OneProjectLogFileWrittenOnThisTestThread, read_every_record_of_a_jsonl_log,
 };
 use crate::core::logging::{StreamlibLoggingConfig, push_polyglot_record};
+use crate::core::media_clock::MediaClock;
 
 /// A test pathway routing this thread's records — the relayed ones it pushes
 /// included — into one project's log file under a temporary project.
@@ -55,6 +56,7 @@ fn sample_log(seq: &str, ts: &str, level: EscalateRequestLogLevel) -> EscalateRe
         pipeline_id: Some("pl-1".into()),
         node_run_id: Some("pr-1".into()),
         rhi_op: None,
+        emitted_at_monotonic_ns: None,
         target: None,
         attrs: HashMap::new(),
     }
@@ -79,6 +81,7 @@ fn schema_round_trip() {
         pipeline_id: Some("pl-42".into()),
         node_run_id: Some("camera-1".into()),
         rhi_op: None,
+        emitted_at_monotonic_ns: Some("1234".into()),
         target: None,
         attrs: attrs.clone(),
     };
@@ -156,6 +159,7 @@ fn a_captured_engine_record_lands_as_rust_with_its_own_target() {
         pipeline_id: None,
         node_run_id: Some("Pcamera".into()),
         rhi_op: Some("acquire_texture".into()),
+        emitted_at_monotonic_ns: None,
         target: Some("streamlib_engine::iceoryx2::input".into()),
         attrs: HashMap::new(),
     });
@@ -318,6 +322,7 @@ fn cross_language_source_seq_monotonic_within_source() {
             pipeline_id: Some("pl-merge".into()),
             node_run_id: Some("pr-merge".into()),
             rhi_op: None,
+            emitted_at_monotonic_ns: None,
             target: None,
             attrs: HashMap::new(),
         };
@@ -381,5 +386,21 @@ fn cross_language_source_seq_monotonic_within_source() {
             record.source_seq,
         );
         assert_eq!(record.level, LogLevel::Info);
+    }
+}
+
+/// A stamp ahead of the clock the parent reads would show a line after what it explains.
+#[test]
+fn a_record_was_made_when_its_helper_says_and_no_later_than_it_was_received() {
+    let made_at = |stamp: Option<String>| {
+        let mut log = sample_log("1", "", EscalateRequestLogLevel::Info);
+        log.emitted_at_monotonic_ns = stamp;
+        log_record_from_wire(log).emitted_at_monotonic_ns
+    };
+    let before = MediaClock::now().as_nanos() as u64;
+    assert_eq!(made_at(Some("1234".to_owned())), 1234);
+    for no_stamp in [None, Some("soon".to_owned()), Some(u64::MAX.to_string())] {
+        let received_at = made_at(no_stamp);
+        assert!((before..=MediaClock::now().as_nanos() as u64).contains(&received_at));
     }
 }

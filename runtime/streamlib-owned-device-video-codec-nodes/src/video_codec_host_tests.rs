@@ -1,8 +1,6 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::os::unix::net::UnixStream;
-
 use crate::VideoCodecNodeIdentity;
 use crate::video_codec_host::{
     EXIT_STATUS_OF_A_LOST_DEVICE, VideoCodecDevicesOfTheHost, end_the_host_if_the_device_was_lost,
@@ -13,13 +11,14 @@ use crate::video_codec_host_protocol::{
     VideoCodecHostReply, VideoCodecHostRequest, VideoDecodeSessionRequest,
     VideoEncodeSessionRequest,
 };
+use crate::video_codec_host_socket::VideoCodecHostSocket;
 use crate::video_decoder_settings::VideoDecoderSettings;
 use crate::video_encode_on_a_device::VideoFrameToEncode;
 use crate::video_encoder_settings::VideoEncoderSettings;
 
 /// What the host answers `request`, sent first on a fresh connection.
 fn the_hosts_answer_to_a_first(request: VideoCodecHostRequest) -> Option<VideoCodecHostReply> {
-    let (node_end, host_end) = UnixStream::pair().unwrap();
+    let (node_end, host_end) = VideoCodecHostSocket::pair().unwrap();
     let mut node_end = VideoCodecHostConnection::over(node_end);
     let serving = std::thread::spawn(move || {
         serve_one_video_codec_session(host_end, &VideoCodecDevicesOfTheHost::default())
@@ -78,7 +77,7 @@ fn a_frame_sent_before_a_session_opened_is_refused() {
 
 #[test]
 fn a_connection_closed_before_its_opening_ends_its_session_quietly() {
-    let (node_end, host_end) = UnixStream::pair().unwrap();
+    let (node_end, host_end) = VideoCodecHostSocket::pair().unwrap();
     drop(node_end);
     serve_one_video_codec_session(host_end, &VideoCodecDevicesOfTheHost::default());
 }

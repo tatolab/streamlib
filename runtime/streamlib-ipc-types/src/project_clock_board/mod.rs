@@ -19,6 +19,8 @@ impl ProjectClockBoardKey {
     pub const PROJECT_CLOCK: Self = Self { entry_index: 0 };
     /// The key of the board's entry holding the project's render submissions.
     pub const RENDER_SUBMISSIONS: Self = Self { entry_index: 1 };
+    /// The key of the board's entry holding whether the project is recorded.
+    pub const PERFORMANCE_RECORDING: Self = Self { entry_index: 2 };
 }
 
 /// [`ProjectClockBoardEntry::mode`] for a project on the machine's monotonic clock.
@@ -203,6 +205,18 @@ pub struct ProjectRenderSubmissionsBoardEntry {
     pub frames_in_flight_at_the_newest: u32,
     /// Zero; keeps the entry free of padding.
     pub reserved: u32,
+}
+
+/// Whether a performance recording of the project is under way, as its engine last wrote it.
+///
+/// Pinned under a type name of its own, so a helper and an engine that disagree about its bytes
+/// are refused the entry rather than share it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
+#[type_name("ProjectPerformanceRecordingBoardEntry")]
+#[repr(C)]
+pub struct ProjectPerformanceRecordingBoardEntry {
+    /// One while the project is recorded, zero otherwise.
+    pub a_recording_is_under_way: u32,
 }
 
 #[cfg(test)]

@@ -1,13 +1,13 @@
 id: no-directory-made-beside-a-listener-bind
 language: rust
 severity: error
-message: A folder made with `std::fs::create_dir` or `create_dir_all` in a runtime process can lose its owner search bit to an iceoryx2 listener bind on another thread; make it through `process_umask_kept_from_iceoryx2_listener_binds` or `directory_at_an_explicit_mode`.
+message: A folder made with `std::fs::create_dir` or `create_dir_all` in a runtime process can lose its owner search bit to an iceoryx2 listener bind on another thread; make it through `process_umask_kept_from_iceoryx2_listener_binds` or `owner_only_directory`.
 note: >-
   iceoryx2 0.10 binds each listener's socket under a process-wide umask of
   0o177, so a folder another thread makes in that window cannot be entered.
   `create_directory_and_its_missing_parents_at_the_process_umask` and
   `create_directory_at_the_process_umask` make it while no bind runs;
-  `create_directory_and_its_missing_parents_at_mode` sets an exact mode after
+  `create_an_owner_only_directory_and_its_missing_parents` sets the owner-only mode after
   `mkdir`. Test code is checked too, since a test binary that runs an engine
   binds listeners on its other threads.
 files:

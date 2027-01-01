@@ -6,9 +6,18 @@
 //! takes, and what a closed connection gives back. Only how a surface's
 //! handle crosses differs between the two.
 
-use serde_json::Value;
+use std::sync::Arc;
 
-use crate::core::context::{SurfaceCheckOutLeaseHolderId, SurfaceCheckOutLeaseRegistry};
+use serde_json::Value;
+use streamlib_surface_client::{
+    SURFACE_SHARE_GPU_POOL_FIELD, gpu_pool_uuid_of_its_wire_name,
+    split_pool_slot_and_frame_generation,
+};
+
+use crate::core::context::{
+    GpuPoolClaimTable, GpuPoolClaimTables, SurfaceCheckOutLeaseHolderId,
+    SurfaceCheckOutLeaseRegistry,
+};
 use crate::core::rhi::{PixelFormat, PixelPlanesWithinOneAllocation, TensorStorageBufferLayout};
 
 /// The `runtime_id` a request that names none is charged to. Never a real
@@ -28,17 +37,17 @@ pub(crate) const SURFACE_RESOURCE_TYPE_STORAGE_BUFFER: &str = "storage_buffer";
 
 /// Wire key under which an OPAQUE_FD registration, and the checkout that
 /// echoes it, states the exporter's Vulkan memory type index.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) const SURFACE_WIRE_FIELD_VK_MEMORY_TYPE_INDEX: &str = "vk_memory_type_index";
 
 /// Wire key under which an OPAQUE_FD registration, and the checkout that
 /// echoes it, states the exporting device's UUID in lowercase hex.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) const SURFACE_WIRE_FIELD_EXPORTING_DEVICE_UUID: &str = "exporting_device_uuid";
 
 /// The exporter's Vulkan memory type index `wire_fields` states, if any —
 /// never defaulted, because `0` is a real index.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn stated_vk_memory_type_index(wire_fields: &Value) -> Option<u32> {
     wire_fields
         .get(SURFACE_WIRE_FIELD_VK_MEMORY_TYPE_INDEX)
@@ -55,7 +64,6 @@ pub(crate) trait SurfaceShareRegistrationsByRuntime {
 }
 
 /// Why a checkout that waited for its surface's writes hands nothing out.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum RefusalOfACheckOutThatWaitedForItsWrites {
     /// The writes did not complete.
@@ -83,6 +91,30 @@ pub(crate) enum RefusalOfACheckOutThatWaitedForItsWrites {
 /// The surface a request names, or `None` when it names none.
 pub(crate) fn requested_surface_id(request: &Value) -> Option<&str> {
     request.get("surface_id").and_then(Value::as_str)
+}
+
+/// The claim table a `claim_table_of_gpu_pool` request asks for: the one its
+/// `pool` names, or, by `surface_id`, the one covering a published frame.
+pub(crate) fn the_gpu_pool_claim_table_a_request_names(
+    gpu_pool_claim_tables: &GpuPoolClaimTables,
+    request: &Value,
+) -> std::result::Result<Arc<GpuPoolClaimTable>, &'static str> {
+    if let Some((pool_slot_key, _)) =
+        requested_surface_id(request).and_then(split_pool_slot_and_frame_generation)
+    {
+        return gpu_pool_claim_tables
+            .table_and_row_index_of_the_slot(pool_slot_key)
+            .map(|(table, _)| table)
+            .ok_or("no GPU pool's claim table covers that frame");
+    }
+    let pool_uuid = request
+        .get(SURFACE_SHARE_GPU_POOL_FIELD)
+        .and_then(Value::as_str)
+        .and_then(gpu_pool_uuid_of_its_wire_name)
+        .ok_or("missing or malformed pool")?;
+    gpu_pool_claim_tables
+        .table_named(&pool_uuid)
+        .ok_or("no GPU pool holds that claim table")
 }
 
 /// The `VkImageLayout` a request or an answer names under
@@ -265,8 +297,8 @@ pub(crate) fn release_what_a_closed_connection_held(
 }
 
 /// Defaults for the `vk_image_*` fields a registration omits — the shape
-/// `HostVulkanTexture::new_opaque_fd_export` allocates and the consumer's
-/// `from_opaque_fd` rebuilds.
+/// `HostVulkanTexture::new_exported_as_an_opaque_handle` allocates and the consumer's
+/// `from_opaque_handle` rebuilds.
 pub(crate) const VK_IMAGE_TYPE_DEFAULT: i32 = 1; // VK_IMAGE_TYPE_2D
 pub(crate) const VK_IMAGE_MIP_LEVELS_DEFAULT: u32 = 1;
 pub(crate) const VK_IMAGE_ARRAY_LAYERS_DEFAULT: u32 = 1;
@@ -355,13 +387,6 @@ pub(crate) fn parse_vk_image_create_info_fields(request: &Value) -> VkImageCreat
 
 /// The declared tensor layout a `storage_buffer` registration carries, `None`
 /// for any other resource type, or the refusal naming what is missing.
-#[cfg_attr(
-    all(not(target_os = "linux"), not(target_os = "macos"), not(test)),
-    expect(
-        dead_code,
-        reason = "only the Unix-socket and Mach arms register a tensor surface"
-    )
-)]
 pub(crate) fn tensor_layout_of_a_storage_buffer_registration(
     request: &Value,
 ) -> Result<Option<TensorStorageBufferLayout>, String> {
@@ -376,13 +401,6 @@ pub(crate) fn tensor_layout_of_a_storage_buffer_registration(
 
 /// Echo a tensor surface's `shape` and `dtype` onto its lookup reply; a reply
 /// for any other surface carries neither.
-#[cfg_attr(
-    all(not(target_os = "linux"), not(target_os = "macos"), not(test)),
-    expect(
-        dead_code,
-        reason = "only the Unix-socket and Mach arms register a tensor surface"
-    )
-)]
 pub(crate) fn echo_the_tensor_layout_onto_a_lookup_reply(
     reply: &mut Value,
     tensor_layout: Option<&TensorStorageBufferLayout>,
@@ -395,10 +413,10 @@ pub(crate) fn echo_the_tensor_layout_onto_a_lookup_reply(
 /// The plane layout a pixel-buffer registration states, validated against
 /// its format, extent and one memory plane; `None` when it states none.
 #[cfg_attr(
-    not(target_os = "linux"),
+    target_os = "macos",
     expect(
         dead_code,
-        reason = "only the Unix-socket arm adopts a foreign allocation with a plane layout"
+        reason = "only the Linux and Windows service adopts a foreign allocation with a plane layout"
     )
 )]
 pub(crate) fn pixel_planes_of_a_pixel_buffer_registration(

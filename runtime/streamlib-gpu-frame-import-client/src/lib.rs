@@ -9,19 +9,16 @@
 //! holds each pooled frame against producer reuse in its pool's claim table;
 //! [`PoolSlotImportsByPoolSlot`] keeps one import per pool slot.
 //! [`GpuPoolFrameImporterOfAViewer`] is the whole read a viewer makes of an
-//! Image frame: claimed, and handed over as its slot's IOSurface on macOS, and
-//! on Linux as its DMA-BUF planes or, for memory that crossed as OPAQUE_FD, a
-//! CPU read.
+//! Image frame: claimed, and handed over as its slot's IOSurface on macOS, as
+//! its DMA-BUF planes on Linux and, for memory that crossed as an opaque handle on
+//! Linux or Windows, as a CPU read.
 
 #[cfg(target_os = "macos")]
 mod apple;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod gpu_pool_claim_tables_of_this_importer;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod gpu_pool_frame_importer_of_a_viewer;
-#[cfg(target_os = "linux")]
-mod linux;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod linux_and_windows;
 mod messages_that_brought_frames;
 mod pool_slot_imports_by_pool_slot;
 
@@ -29,22 +26,20 @@ mod pool_slot_imports_by_pool_slot;
 pub use apple::{
     GpuPoolSlotOfAViewer, SurfaceShareConnectionOfThisImporter, SurfaceShareTransferredHandle,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use gpu_pool_claim_tables_of_this_importer::{
     GpuPoolClaimTableOfThisImporter, GpuPoolClaimTablesOfThisImporter,
     GpuPoolFrameClaimAttemptOfThisImporter, GpuPoolFrameHoldRefusal,
     GpuPoolSlotFrameClaimOfThisImporter,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use gpu_pool_frame_importer_of_a_viewer::{
     GpuPoolFrameHeldByAViewer, GpuPoolFrameImporterOfAViewer,
 };
 #[cfg(target_os = "linux")]
-pub use linux::{
-    DmaBufPlaneOfAGpuPoolSlotOfAViewer, GpuPoolSlotOfAViewer, SurfaceShareConnectionOfThisImporter,
-    SurfaceShareTransferredHandle,
+pub use linux_and_windows::DmaBufPlaneOfAGpuPoolSlotOfAViewer;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub use linux_and_windows::{
+    GpuPoolSlotOfAViewer, SurfaceShareConnectionOfThisImporter, SurfaceShareTransferredHandle,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use messages_that_brought_frames::BeatOfTheMessageThatBroughtAFrame;
 pub use pool_slot_imports_by_pool_slot::{
     PoolSlotImportReservation, PoolSlotImportsByPoolSlot, pool_slot_of_a_published_frame_id,
@@ -57,7 +52,7 @@ pub use pool_slot_imports_by_pool_slot::{
 pub const SURFACE_SHARE_CONNECTIONS_SET_ASIDE_AT_MOST: usize = 4;
 
 /// How long the surface-share channel may keep an importer waiting: every
-/// request on Linux, the connect handshake on macOS. A Mach request carries
+/// request on Linux and Windows, the connect handshake on macOS. A Mach request carries
 /// no receive timeout; the service's death is what wakes one still pending.
 ///
 /// The service answers from in-memory state and duplicated handles, never GPU

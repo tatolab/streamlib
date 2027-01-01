@@ -22,6 +22,10 @@ pub(crate) const NO_USABLE_VULKAN_DRIVER_GUIDANCE: &str =
     if cfg!(any(target_os = "macos", target_os = "ios")) {
         "No usable Vulkan driver (ICD) was found. MoltenVK is the Vulkan driver on Apple \
          hardware; check that its ICD manifest is on the loader's search path."
+    } else if cfg!(windows) {
+        "No usable Vulkan driver was found. Install the graphics driver from the maker of your \
+         graphics card (NVIDIA, AMD or Intel); the basic driver Windows installs by itself has \
+         no Vulkan."
     } else {
         "No usable Vulkan driver (ICD) was found. Install your GPU vendor's Vulkan \
          driver — the proprietary NVIDIA driver, or `mesa-vulkan-drivers` for \
@@ -33,6 +37,10 @@ const NO_VULKAN_LOADER_LIBRARY_GUIDANCE: &str = if cfg!(any(target_os = "macos",
 {
     "No Vulkan loader library could be opened. Apple hardware reaches the GPU through \
      the Vulkan loader and MoltenVK, and neither was found at any of these paths:"
+} else if cfg!(windows) {
+    "No Vulkan loader library could be opened. The graphics driver from the maker of your \
+     graphics card (NVIDIA, AMD or Intel) installs it as `vulkan-1.dll`; install or update that \
+     driver. Tried:"
 } else {
     "No Vulkan loader library could be opened. Install your GPU vendor's Vulkan \
      driver and the loader (`libvulkan1` / `vulkan-loader`), then check `vulkaninfo` \

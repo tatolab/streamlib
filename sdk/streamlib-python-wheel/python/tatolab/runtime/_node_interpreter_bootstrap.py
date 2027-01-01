@@ -122,7 +122,9 @@ from tatolab.sdk._function_node_declaration import (
 )
 
 from tatolab.runtime._engine import (
+    BlocksAndValuesOfThisHelpersNode,
     engine_build_id_compiled_into_this_extension,
+    keep_this_helper_process_at_its_full_rate,
     open_node_link_data_access_for_helper_process,
 )
 from tatolab.runtime._function_node_run_as_a_standalone_node import (
@@ -134,6 +136,9 @@ if sys.platform == "darwin":
         watch_for_this_helper_processes_parent_going_away,
     )
 
+from tatolab.runtime._blocks_and_values_told_to_the_parent import (
+    tell_the_parent_the_blocks_and_values_of_this_helpers_node,
+)
 from tatolab.runtime._helper_process_environment_variables import (
     ENGINE_BUILD_ID_ENV as ENGINE_BUILD_ID_ENV,
     ENTRYPOINT_ENV as ENTRYPOINT_ENV,
@@ -199,25 +204,34 @@ def _end_the_run_out_of_project_without_finalizing_the_interpreter(exit_status: 
 def _end_the_run_out_of_stream_once_its_parent_closes_stdin() -> None:
     """End the describe or cast and its process group when the stdin pipe its
     parent holds open reaches end-of-file: the parent is gone, and on macOS
-    nothing else ends a run whose module blocks at import.
+    nothing else ends a run whose module blocks at import. On Windows the
+    parent's job ends what this run started.
 
     Armed only on a pipe, so a run by hand with stdin on a terminal or
     `/dev/null` is not ended at once. Only a run leading its own process group,
     as the engine starts it, takes the group down with it.
+
+    The run's own stdin then reads as empty. On Windows any call on a pipe waits
+    while another thread reads it, so a library that looks at stdin as it loads,
+    as NumPy's OpenBLAS does, would hang the run.
     """
     try:
         if not stat.S_ISFIFO(os.fstat(0).st_mode):
             return
+        parents_pipe_fd = os.dup(0)
+        empty_stdin_fd = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(empty_stdin_fd, 0)
+        os.close(empty_stdin_fd)
     except OSError:
         return
 
     def wait_for_the_end_of_stdin() -> None:
         try:
-            while os.read(0, 4096):
+            while os.read(parents_pipe_fd, 4096):
                 pass
         except OSError:
             return
-        if os.getpgrp() == os.getpid():
+        if sys.platform != "win32" and os.getpgrp() == os.getpid():
             os.killpg(os.getpgrp(), signal.SIGKILL)
             # Darwin delivers a SIGKILL sent to the sender's own group after
             # killpg returns, where Linux delivers it before; an exit here would
@@ -260,12 +274,19 @@ def describe_node_classes_onto_stdout(import_paths: "list[str]") -> int:
     return 1 if refused_node_types else 0
 
 
-def node_classes_installed_distributions_declare() -> "list[dict[str, str]]":
+def node_classes_installed_distributions_declare() -> "list[dict[str, Any]]":
     """Every `tatolab.nodes` entry point an installed distribution declares,
     once per import path, in the order `importlib.metadata` finds them."""
     from importlib import metadata
 
-    installed_modules: "list[dict[str, str]]" = []
+    from tatolab.runtime._where_a_distribution_was_installed_from import (
+        SECONDS_GIT_MAY_TAKE_IN_ALL,
+        where_a_distribution_was_installed_from,
+    )
+
+    installed_modules: "list[dict[str, Any]]" = []
+    ask_git_until = time.monotonic() + SECONDS_GIT_MAY_TAKE_IN_ALL
+    where_each_came_from: "dict[str, dict[str, Any]]" = {}
     seen_import_paths: "set[str]" = set()
     for entry_point in metadata.entry_points(group=INSTALLED_MODULE_NODES_ENTRY_POINT_GROUP):
         import_path = entry_point.value.split("[", 1)[0].strip().replace(" ", "")
@@ -273,6 +294,10 @@ def node_classes_installed_distributions_declare() -> "list[dict[str, str]]":
             continue
         seen_import_paths.add(import_path)
         distribution = entry_point.dist
+        if distribution is not None and distribution.name not in where_each_came_from:
+            where_each_came_from[distribution.name] = where_a_distribution_was_installed_from(
+                distribution, ask_git_until
+            )
         installed_modules.append(
             {
                 "import_path": import_path,
@@ -281,6 +306,7 @@ def node_classes_installed_distributions_declare() -> "list[dict[str, str]]":
                 "distribution_version": (
                     distribution.version if distribution is not None else ""
                 ),
+                **(where_each_came_from[distribution.name] if distribution is not None else {}),
             }
         )
     return installed_modules
@@ -312,7 +338,8 @@ def describe_installed_modules_onto_stdout() -> int:
     Wire contract with the engine: the `--describe` document, plus
     `"installed_modules": [{"import_path": ..., "entry_point": ...,
     "distribution": ..., "distribution_version": ...}]` naming where each
-    described or refused installed class came from, and `"project_node_types":
+    described or refused installed class came from, with what
+    `where_a_distribution_was_installed_from` knows of its distribution, and `"project_node_types":
     [import_path, ...]` naming each described or refused class of the project's
     own code.
     """
@@ -519,9 +546,10 @@ def main(arguments: "list[str]") -> int:
 
 
 def _keep_the_native_escalate_socket_from_what_the_node_starts() -> None:
-    """Mark the inherited native escalate socket close-on-exec, as the bridge's own is."""
+    """Mark the inherited native escalate socket close-on-exec, as the bridge's own is.
+    On Windows this helper inherits none: its native code connects to a pipe."""
     raw_fd = os.environ.get(NATIVE_ESCALATE_FD_ENV)
-    if not raw_fd:
+    if not raw_fd or sys.platform == "win32":
         return
     try:
         os.set_inheritable(int(raw_fd), False)
@@ -536,7 +564,7 @@ def run_one_node_until_its_parent_tears_it_down() -> None:
         import_path = _required_environment(ENTRYPOINT_ENV)
         node_run_id = _required_environment(NODE_RUN_ID_ENV)
         runtime_id = os.environ.get(RUNTIME_ID_ENV, "")
-        bridge = ParentProcessBridge.open_from_inherited_fd()
+        bridge = ParentProcessBridge.open_the_channel_the_parent_named()
         _keep_the_native_escalate_socket_from_what_the_node_starts()
     except HelperProcessProtocolError as bootstrap_failure:
         _write_a_bootstrap_fatal_to_raw_stderr(bootstrap_failure)
@@ -552,6 +580,7 @@ def run_one_node_until_its_parent_tears_it_down() -> None:
     # helper that never gets further.
     engine_log_forwarder = CapturedEngineLogRecordForwarder(log_sink)
     engine_log_forwarder.capture_and_start()
+    keep_this_helper_process_at_its_full_rate()
 
     if sys.platform == "darwin":
         try:
@@ -567,6 +596,9 @@ def run_one_node_until_its_parent_tears_it_down() -> None:
     try:
         node_class = load_node_class(import_path)
         link_data_access = open_node_link_data_access_for_helper_process()
+        tell_the_parent_the_blocks_and_values_of_this_helpers_node(
+            BlocksAndValuesOfThisHelpersNode(link_data_access)
+        )
         if isinstance(node_class, FunctionNode):
             node_class = the_node_class_a_promoted_function_node_runs_as(
                 node_class, import_path, node_run_id, link_data_access

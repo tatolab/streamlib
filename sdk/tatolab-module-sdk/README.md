@@ -16,7 +16,7 @@ Version 1.0 carries, for the ports a node lends to its native code:
 - the host's capabilities, as JSON.
 
 Version 1.1 adds the engine's audio device backend, so a module captures from
-PipeWire, ALSA or CoreAudio without carrying an audio path of its own:
+PipeWire, ALSA, CoreAudio or WASAPI without carrying an audio path of its own:
 
 - open a capture stream on a named device or the default, optionally requiring
   a sample rate, channel count or sample format (a device that opens in another

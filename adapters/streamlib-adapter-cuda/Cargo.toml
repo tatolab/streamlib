@@ -73,12 +73,12 @@ name = "persistent_command_pool"
 path = "tests/persistent_command_pool.rs"
 
 [[test]]
-name = "opaque_fd_consumer_rhi_round_trip"
-path = "tests/opaque_fd_consumer_rhi_round_trip.rs"
+name = "opaque_handle_consumer_rhi_round_trip"
+path = "tests/opaque_handle_consumer_rhi_round_trip.rs"
 
 [[test]]
-name = "opaque_fd_image_consumer_rhi_round_trip"
-path = "tests/opaque_fd_image_consumer_rhi_round_trip.rs"
+name = "opaque_handle_image_consumer_rhi_round_trip"
+path = "tests/opaque_handle_image_consumer_rhi_round_trip.rs"
 
 [[test]]
 name = "cuda_carve_out"

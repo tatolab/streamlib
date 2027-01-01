@@ -5,7 +5,9 @@
 //! kernel.
 
 use crate::core::Result;
-use crate::core::rhi::{IndexType, Texture};
+use std::sync::Arc;
+
+use crate::core::rhi::{IndexRange, IndexType, MeshesOfADraw, Texture};
 use crate::vulkan::rhi::VulkanBufferLike;
 
 use super::{PendingState, VulkanGraphicsKernel};
@@ -136,6 +138,35 @@ impl StagedGraphicsDrawBindings {
         self.kernel
             .host_inner()
             .stage_index_buffer(&mut self.staged, buffer, offset, index_type)
+    }
+
+    /// Have an indexed draw read `ranges` of the index buffer, one after
+    /// another, in place of the stretch its call names.
+    pub(crate) fn set_index_ranges(&mut self, ranges: Arc<[IndexRange]>) {
+        self.staged.read_the_index_ranges(ranges);
+    }
+
+    /// Have an indexed draw count each of `meshes` by itself, where the
+    /// recorder counts.
+    pub(crate) fn count_apart(&mut self, meshes: Arc<MeshesOfADraw>) {
+        self.staged.count_apart(meshes);
+    }
+
+    /// How many parts the draw is taken apart into where each is counted.
+    pub(crate) fn parts_counted_apart(&self) -> usize {
+        self.staged
+            .meshes
+            .as_ref()
+            .map_or(1, |meshes| meshes.parts.len())
+    }
+
+    /// Have the draw shade each tile of its picture at the rate `texture`
+    /// holds of it.
+    pub(crate) fn set_shading_rates(&mut self, texture: &Texture) -> Result<()> {
+        use crate::host_rhi::HostTextureExt;
+        self.staged
+            .shade_at_the_rates_of(texture.vulkan_inner().shading_rate_view()?);
+        Ok(())
     }
 
     /// What this draw staged, with each uniform buffer filled into the buffer

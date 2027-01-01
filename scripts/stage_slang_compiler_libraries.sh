@@ -18,9 +18,10 @@
 # pinned manylinux_2_28 image, so a developer's unit, CI's and the release carry
 # one build at the glibc 2.28 and libstdc++ 3.4.25 floor; Slang's own Linux
 # release needs a newer libstdc++. Outside that image the script re-runs itself
-# in it through docker. On macOS both come from Slang's release archive, pinned
-# by checksum. Either is cached under target/slang_compiler_cache/, and a
-# library above the floor is refused.
+# in it through docker. On macOS and Windows both come from Slang's release
+# archive, pinned by checksum. Either is cached under
+# target/slang_compiler_cache/, and a library above the floor is refused. The
+# Windows libraries open nothing but Windows' own.
 
 set -euo pipefail
 
@@ -35,8 +36,12 @@ SLANG_SOURCE_SUBMODULES_THE_LIBRARIES_COMPILE=(
 )
 SLANG_BUILD_PYTHON_REQUIREMENTS=("cmake==3.31.6" "ninja==1.13.2")
 SLANG_RELEASE_DOWNLOAD_URL="https://github.com/shader-slang/slang/releases/download/v$SLANG_VERSION"
-SLANG_MACOS_RELEASE_ARCHIVE_NAME="slang-$SLANG_VERSION-macos-aarch64.tar.gz"
-SLANG_MACOS_RELEASE_ARCHIVE_SHA256="018a425a8d6a34b172324db2cf5097e3789d232136f1e6e01976eb4196045cb2"
+
+# Slang's Windows release alone names its libraries without `lib` or a version.
+slang_compiler_library_base_name="libslang-compiler"
+slang_spirv_optimizer_library_base_name="libslang-glslang-$SLANG_VERSION"
+slang_release_archive_name=""
+slang_release_archive_sha256=""
 
 GLIBC_FLOOR="2.28"
 GLIBCXX_FLOOR="3.4.25"
@@ -55,14 +60,25 @@ workspace_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) shared_library_suffix="so" ;;
-  Darwin-arm64) shared_library_suffix="dylib" ;;
+  Darwin-arm64)
+    shared_library_suffix="dylib"
+    slang_release_archive_name="slang-$SLANG_VERSION-macos-aarch64.tar.gz"
+    slang_release_archive_sha256="018a425a8d6a34b172324db2cf5097e3789d232136f1e6e01976eb4196045cb2"
+    ;;
+  MINGW64_NT-*-x86_64 | MSYS_NT-*-x86_64)
+    shared_library_suffix="dll"
+    slang_compiler_library_base_name="slang-compiler"
+    slang_spirv_optimizer_library_base_name="slang-glslang"
+    slang_release_archive_name="slang-$SLANG_VERSION-windows-x86_64.tar.gz"
+    slang_release_archive_sha256="73a372c128f13189052cde6e0e91975e1eee7b7ae31c3b4f9c2cf35d3a8759d8"
+    ;;
   *)
-    echo "error: no pinned Slang build for $(uname -s) $(uname -m); the runtime unit is built on Linux x86_64 and Apple Silicon macOS" >&2
+    echo "error: no pinned Slang build for $(uname -s) $(uname -m); the runtime unit is built on Linux x86_64, Windows x86_64 and Apple Silicon macOS" >&2
     exit 1
     ;;
 esac
-slang_compiler_library_file_name="libslang-compiler.$shared_library_suffix"
-slang_spirv_optimizer_library_file_name="libslang-glslang-$SLANG_VERSION.$shared_library_suffix"
+slang_compiler_library_file_name="$slang_compiler_library_base_name.$shared_library_suffix"
+slang_spirv_optimizer_library_file_name="$slang_spirv_optimizer_library_base_name.$shared_library_suffix"
 
 fill_the_cache_only=false
 if [ "${1:-}" = "--fill-the-cache-only" ]; then
@@ -156,11 +172,10 @@ refuse_unless_portable_to_every_macos_floor_host() {
 refuse_unless_both_libraries_are_portable_in() {
   local directory="$1" library portable=true
   for library in "$slang_compiler_library_file_name" "$slang_spirv_optimizer_library_file_name"; do
-    if [ "$shared_library_suffix" = "so" ]; then
-      refuse_unless_portable_to_every_linux_floor_host "$directory/$library" || portable=false
-    else
-      refuse_unless_portable_to_every_macos_floor_host "$directory/$library" || portable=false
-    fi
+    case "$shared_library_suffix" in
+      so) refuse_unless_portable_to_every_linux_floor_host "$directory/$library" || portable=false ;;
+      dylib) refuse_unless_portable_to_every_macos_floor_host "$directory/$library" || portable=false ;;
+    esac
   done
   "$portable"
 }
@@ -222,7 +237,7 @@ build_both_libraries_from_source_into() {
   refuse_unless_both_libraries_are_portable_in "$built_directory"
 }
 
-fetch_both_libraries_from_the_macos_release_into() {
+fetch_both_libraries_from_the_release_archive_into() {
   local released_directory="$1"
   local scratch_directory
   scratch_directory="$(mktemp -d)"
@@ -230,21 +245,21 @@ fetch_both_libraries_from_the_macos_release_into() {
   trap "rm -rf '$scratch_directory'" EXIT
 
   curl --proto '=https' --tlsv1.2 -sSfL --retry 5 \
-    "$SLANG_RELEASE_DOWNLOAD_URL/$SLANG_MACOS_RELEASE_ARCHIVE_NAME" \
-    -o "$scratch_directory/$SLANG_MACOS_RELEASE_ARCHIVE_NAME"
-  if [ "$(sha256_of_standard_input <"$scratch_directory/$SLANG_MACOS_RELEASE_ARCHIVE_NAME" | cut -d' ' -f1)" != \
-    "$SLANG_MACOS_RELEASE_ARCHIVE_SHA256" ]; then
-    echo "error: $SLANG_MACOS_RELEASE_ARCHIVE_NAME is not the pinned Slang $SLANG_VERSION release archive" >&2
+    "$SLANG_RELEASE_DOWNLOAD_URL/$slang_release_archive_name" \
+    -o "$scratch_directory/$slang_release_archive_name"
+  if [ "$(sha256_of_standard_input <"$scratch_directory/$slang_release_archive_name" | cut -d' ' -f1)" != \
+    "$slang_release_archive_sha256" ]; then
+    echo "error: $slang_release_archive_name is not the pinned Slang $SLANG_VERSION release archive" >&2
     return 1
   fi
   mkdir -p "$scratch_directory/extracted"
-  tar -xzf "$scratch_directory/$SLANG_MACOS_RELEASE_ARCHIVE_NAME" -C "$scratch_directory/extracted"
+  tar -xzf "$scratch_directory/$slang_release_archive_name" -C "$scratch_directory/extracted"
 
-  # The release names its compiler with its version and links the unversioned
-  # names to it; the runtime opens it by the unversioned name.
+  # The macOS release names its compiler with its version and links the
+  # unversioned names to it; the runtime opens it by the unversioned name.
   local pattern matches
   mkdir -p "$released_directory"
-  for pattern in "libslang-compiler*.dylib" "$slang_spirv_optimizer_library_file_name"; do
+  for pattern in "$slang_compiler_library_base_name*.$shared_library_suffix" "$slang_spirv_optimizer_library_file_name"; do
     matches="$(find "$scratch_directory/extracted" -type f -name "$pattern")"
     if [ "$(printf '%s\n' "$matches" | grep -c .)" != "1" ]; then
       echo "error: the Slang $SLANG_VERSION archive holds no single regular file named $pattern:" >&2
@@ -269,10 +284,10 @@ else
   fi
   echo "Slang compiler: cache miss, filling $cache_entry"
   mkdir -p "$cache_root"
-  if [ "$shared_library_suffix" = "dylib" ] || running_inside_the_pinned_image; then
+  if [ -n "$slang_release_archive_name" ] || running_inside_the_pinned_image; then
     filled_outside_the_workspace="$(mktemp -d)/filled"
-    if [ "$shared_library_suffix" = "dylib" ]; then
-      fetch_both_libraries_from_the_macos_release_into "$filled_outside_the_workspace"
+    if [ -n "$slang_release_archive_name" ]; then
+      fetch_both_libraries_from_the_release_archive_into "$filled_outside_the_workspace"
     else
       build_both_libraries_from_source_into "$filled_outside_the_workspace"
     fi

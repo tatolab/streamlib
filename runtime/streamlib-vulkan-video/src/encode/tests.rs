@@ -548,6 +548,7 @@ fn test_encode_packet_clone() {
         pts: 42,
         is_keyframe: true,
         timestamp_ns: Some(1_000_000_000),
+        time_on_the_encoder: None,
     };
     let c = pkt.clone();
     assert_eq!(c.data, pkt.data);
@@ -596,6 +597,31 @@ fn the_video_session_limit_passes_through_the_encoder_as_itself() {
     );
     assert!(
         matches!(refusal, crate::VideoError::VideoSessionLimitReached { .. }),
+        "{refusal:?}"
+    );
+}
+
+#[test]
+fn a_picture_too_large_passes_through_the_encoder_as_itself() {
+    let refusal = super::session::encoder_session_creation_refusal(
+        crate::VideoError::CodedPictureLargerThanTheDeviceTakes {
+            codec_operation: vk::VideoCodecOperationFlagsKHR::ENCODE_H264,
+            coded_extent: vk::Extent2D {
+                width: 4480,
+                height: 1440,
+            },
+            largest_coded_extent: vk::Extent2D {
+                width: 4096,
+                height: 4096,
+            },
+            refusal: Box::new(crate::VideoError::Rhi("the driver's words".to_owned())),
+        },
+    );
+    assert!(
+        matches!(
+            refusal,
+            crate::VideoError::CodedPictureLargerThanTheDeviceTakes { .. }
+        ),
         "{refusal:?}"
     );
 }

@@ -18,8 +18,8 @@ import pytest
 from tatolab.scene.scene_render_frame_passes import SET_AND_VIDEO_MAPPED_SLANG, TONE_MAP_FRAGMENT_SLANG
 
 #: Each pixel the test maps: its light premultiplied by its coverage, with the coverage, the video's
-#: light premultiplied by its share, the video's share, the glow, the light wrap and the exposure.
-Pixel = "tuple[tuple[float, float, float, float], tuple[float, float, float], float, tuple[float, float, float], tuple[float, float, float], float]"
+#: light premultiplied by its share, the video's share, the light wrap and the exposure.
+Pixel = "tuple[tuple[float, float, float, float], tuple[float, float, float], float, tuple[float, float, float], float]"
 
 HARNESS = """static const bool SCENE_LINEAR = false;
 THE_TONE_CURVE
@@ -66,8 +66,8 @@ def mapped(pixels: "list[Pixel]", tmp_path: Path) -> "list[tuple[float, ...]]":
         pytest.skip("slangc and a C++ compiler evaluate the tone map on the CPU")
     calls = "\n".join(
         f"    results[{index}] = float4(set_and_video_mapped(float4({numbers(light)}), float3({numbers(video)}), "
-        f"{float(share)!r}, float3({numbers(glow)}), float3({numbers(wrap)}), {float(exposure)!r}), 0.0);"
-        for index, (light, video, share, glow, wrap, exposure) in enumerate(pixels)
+        f"{float(share)!r}, float3({numbers(wrap)}), {float(exposure)!r}), 0.0);"
+        for index, (light, video, share, wrap, exposure) in enumerate(pixels)
     )
     source = (
         HARNESS.replace("THE_TONE_CURVE", tone_curve())
@@ -113,16 +113,16 @@ ORANGE = (0.8, 0.3, 0.05)
 
 PIXELS: "list[Pixel]" = [
     # A black card covering half of a pixel over the window.
-    ((10.0, 10.0, 10.0, 1.0), NOTHING, 0.5, NOTHING, NOTHING, 1.0),
+    ((10.0, 10.0, 10.0, 1.0), NOTHING, 0.5, NOTHING, 1.0),
     # An orange card covering 30% of a pixel over the window.
-    ((14.0 + 0.24, 14.0 + 0.09, 14.0 + 0.015, 1.0), (0.24, 0.09, 0.015), 0.3, NOTHING, NOTHING, 1.0),
+    ((14.0 + 0.24, 14.0 + 0.09, 14.0 + 0.015, 1.0), (0.24, 0.09, 0.015), 0.3, NOTHING, 1.0),
     # Clear glass, covering nothing, reflecting 0.3 over a whole card whose video is 0.2.
-    ((0.5, 0.5, 0.5, 1.0), (0.2, 0.2, 0.2), 1.0, NOTHING, NOTHING, 1.0),
-    # No card: half covered by the set, with glow, at an exposure of 2.
-    ((0.3, 0.2, 0.1, 0.5), NOTHING, 0.0, (0.05, 0.05, 0.05), NOTHING, 2.0),
+    ((0.5, 0.5, 0.5, 1.0), (0.2, 0.2, 0.2), 1.0, NOTHING, 1.0),
+    # No card: half covered by the set, at an exposure of 2.
+    ((0.3, 0.2, 0.1, 0.5), NOTHING, 0.0, NOTHING, 2.0),
     # The glass over a card leaving the window behind it less and less of the pixel.
     *(
-        ((0.3 + (1.0 - share) * 0.2 + share * 20.0,) * 3 + (1.0,), ((1.0 - share) * 0.2,) * 3, 1.0 - share, NOTHING, NOTHING, 1.0)
+        ((0.3 + (1.0 - share) * 0.2 + share * 20.0,) * 3 + (1.0,), ((1.0 - share) * 0.2,) * 3, 1.0 - share, NOTHING, 1.0)
         for share in (0.0, 0.0025, 0.005, 0.0075, 0.01, 0.02)
     ),
 ]
@@ -161,7 +161,7 @@ def test_light_with_no_share_fades_in_over_a_card_with_no_step(results):
 
 
 def test_a_pixel_with_no_card_is_mapped_as_it_always_was(results):
-    light, _, _, glow, _, exposure = PIXELS[3]
+    light, _, _, _, exposure = PIXELS[3]
     straight = tuple(channel / light[3] for channel in light[:3])
-    expected = pbr_neutral(tuple(s * exposure + g for s, g in zip(straight, glow)))
+    expected = pbr_neutral(tuple(channel * exposure for channel in straight))
     assert all(math.isclose(got, wanted, abs_tol=1e-5) for got, wanted in zip(results[3], expected)), results[3]

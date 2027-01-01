@@ -5,7 +5,7 @@ use super::*;
 
 #[test]
 fn the_channel_sample_user_header_sits_at_its_documented_offsets_under_its_pinned_name() {
-    assert_eq!(size_of::<DataChannelSampleUserHeader>(), 112);
+    assert_eq!(size_of::<DataChannelSampleUserHeader>(), 120);
     assert_eq!(align_of::<DataChannelSampleUserHeader>(), 8);
     assert_eq!(
         [
@@ -20,12 +20,16 @@ fn the_channel_sample_user_header_sits_at_its_documented_offsets_under_its_pinne
             std::mem::offset_of!(DataChannelSampleUserHeader, payload_descriptor),
             std::mem::offset_of!(DataChannelSampleUserHeader, beat_tick_index),
             std::mem::offset_of!(DataChannelSampleUserHeader, beat_tick_pace_ns),
+            std::mem::offset_of!(
+                DataChannelSampleUserHeader,
+                sent_while_recorded_at_monotonic_ns
+            ),
         ],
-        [0, 8, 16, 24, 28, 32, 96, 104]
+        [0, 8, 16, 24, 28, 32, 96, 104, 112]
     );
     assert_eq!(
         unsafe { <DataChannelSampleUserHeader as ZeroCopySend>::type_name() },
-        "DataChannelSampleUserHeaderWithItsBeatTickAndTheTicksTime",
+        "DataChannelSampleUserHeaderWithWhenARecordedSendBegan",
     );
 }
 

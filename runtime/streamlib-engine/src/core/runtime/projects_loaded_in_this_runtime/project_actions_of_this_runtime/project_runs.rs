@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 impl Runner {
     /// Read the request's project — its project file and each comp asset's graph document
@@ -205,7 +206,7 @@ impl Runner {
 
         report_the_step(ProjectLifecycleActionStep::Starting);
         let node_code_of_the_project =
-            ProjectNodeCodeContentHash::of_the_project_at(&project.project_directory);
+            ProjectNodeCodeAsRead::of_the_project_at(&project.project_directory);
         let _one_project_action_at_a_time =
             self.project_actions.one_project_action_at_a_time.lock();
         // Read again, so each comp loads its document as edits made while its project
@@ -235,7 +236,7 @@ impl Runner {
                 && let Some(kept) = self.keep_the_loaded_comp_reconciled_to_its_graph_document(
                     &project_id,
                     &comp_asset,
-                    node_code_of_the_project,
+                    &node_code_of_the_project,
                 )
             {
                 projects_loaded_or_failed.push(kept);
@@ -254,7 +255,7 @@ impl Runner {
             )?;
             self.remember_the_node_code_the_project_was_described_from(
                 &loaded_or_failed,
-                node_code_of_the_project,
+                &node_code_of_the_project,
             );
             projects_loaded_or_failed.push(loaded_or_failed);
         }
@@ -271,24 +272,24 @@ impl Runner {
 
     /// Keep the loaded comp `project_id`, its live graph reconciled to the graph document
     /// `comp_asset` was read from, when the project's node code is `node_code_of_the_project`,
-    /// as it was when the project was loaded, and its record is neither failed nor of another
-    /// location; `None` when it must be loaded afresh, a clock other than the one it was loaded
-    /// on and a document its live graph does not reconcile to among them.
+    /// as it was when the project was loaded but for files of shader nodes alone, whose placed
+    /// nodes are replaced, and its record is neither failed nor of another location; `None` when
+    /// it must be loaded afresh, a clock other than the one it was loaded on and a document its
+    /// live graph does not reconcile to among them.
     pub(super) fn keep_the_loaded_comp_reconciled_to_its_graph_document(
         &self,
         project_id: &str,
         comp_asset: &CompAssetRead,
-        node_code_of_the_project: ProjectNodeCodeContentHash,
+        node_code_of_the_project: &ProjectNodeCodeAsRead,
     ) -> Option<ProjectLoadedOrFailedByARun> {
         let described_from = self
             .project_actions
             .node_code_each_loaded_project_was_described_from
             .lock()
             .get(project_id)
-            .copied();
-        if described_from != Some(node_code_of_the_project) {
-            return None;
-        }
+            .cloned()?;
+        let shader_node_modules_changed = node_code_of_the_project
+            .the_shader_node_modules_alone_changed_since(&described_from)?;
         let graph = comp_asset.graph_or_why_none.as_ref().ok()?;
         let loaded = self.loaded_project_of_the_id_when_loaded(project_id)?;
         let record = self.current_project_record_of_the_id(project_id).ok()??;
@@ -308,9 +309,9 @@ impl Runner {
         let graph_document =
             the_graph_document_json_of_the_comp_at(&comp_asset.project_location).ok()?;
         if let Err(refusal) = loaded
-            .reconcile_the_live_graph_to_the_graph_document_from_synchronous_code(
+            .reconcile_the_live_graph_replacing_each_node_of_the_modules_from_synchronous_code(
                 graph_document,
-                LinksAReconcileMakes::EachAsASavedGraphsLink,
+                shader_node_modules_changed.clone(),
             )
         {
             tracing::info!(
@@ -324,9 +325,9 @@ impl Runner {
         }
         tracing::info!(
             "the project `{project_id}` is kept loaded and reconciled to its graph document, its \
-             project's node code as it was at its load"
+             project's node code as it was but for the shader nodes of {shader_node_modules_changed:?}"
         );
-        Some(ProjectLoadedOrFailedByARun::of_the_record(
+        let kept = ProjectLoadedOrFailedByARun::of_the_record(
             record,
             comp_asset.display_name.clone(),
             ProjectStateAfterItsRun::Running {
@@ -334,7 +335,9 @@ impl Runner {
                 node_count: loaded.node_count(),
             },
             true,
-        ))
+        );
+        self.remember_the_node_code_the_project_was_described_from(&kept, node_code_of_the_project);
+        Some(kept)
     }
 
     /// Remember that the project a load took in was described from `node_code_of_the_project`,
@@ -342,7 +345,7 @@ impl Runner {
     pub(super) fn remember_the_node_code_the_project_was_described_from(
         &self,
         loaded_or_failed: &ProjectLoadedOrFailedByARun,
-        node_code_of_the_project: ProjectNodeCodeContentHash,
+        node_code_of_the_project: &ProjectNodeCodeAsRead,
     ) {
         let mut node_code_each_loaded_project_was_described_from = self
             .project_actions
@@ -357,7 +360,7 @@ impl Runner {
             | ProjectStateAfterItsRun::HeldFromItsDocument { .. } => {
                 node_code_each_loaded_project_was_described_from.insert(
                     loaded_or_failed.project_id.clone(),
-                    node_code_of_the_project,
+                    node_code_of_the_project.clone(),
                 );
             }
         }
@@ -389,7 +392,7 @@ impl Runner {
         project_directory: &Path,
         _comp_asset: Uuid,
     ) -> Option<ProjectActionQueued> {
-        let project_directory = std::fs::canonicalize(project_directory)
+        let project_directory = resolve_every_link_in(project_directory)
             .unwrap_or_else(|_| project_directory.to_path_buf());
         if !self.the_project_is_open_once_its_queued_actions_run(&project_directory) {
             return None;
@@ -410,12 +413,12 @@ impl Runner {
         &self,
         project_directory: &Path,
     ) -> Option<ProjectActionQueued> {
-        let project_directory = std::fs::canonicalize(project_directory)
+        let project_directory = resolve_every_link_in(project_directory)
             .unwrap_or_else(|_| project_directory.to_path_buf());
         let loaded = self.every_loaded_project().into_iter().find(|loaded| {
             let location = loaded.project_location();
             location.comp_asset == location.project
-                && std::fs::canonicalize(&location.project_directory)
+                && resolve_every_link_in(&location.project_directory)
                     .unwrap_or_else(|_| location.project_directory.clone())
                     == project_directory
         })?;
@@ -626,7 +629,7 @@ impl Runner {
         project_directory: &Path,
         action_id: Option<&str>,
     ) -> Option<TheProjectsLogEnteredForOneLoad> {
-        let project_directory = std::fs::canonicalize(project_directory).ok()?;
+        let project_directory = resolve_every_link_in(project_directory).ok()?;
         if why_a_directory_is_no_project(&project_directory).is_some() {
             return None;
         }

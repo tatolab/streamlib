@@ -1,8 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Safe Rust over the table's virtual camera verbs: a PipeWire camera node the
-//! host registers in this process, fed one YUY2 picture at a time.
+//! Safe Rust over the table's virtual camera verbs: the camera the host opens in
+//! this process — a PipeWire camera node on Linux, Tato Studio Camera on macOS
+//! and Windows — fed one YUY2 picture at a time.
 
 use crate::module_host::{ModuleHost, ModuleHostError, refuse_unless_ok};
 use crate::module_host_table_abi::{
@@ -48,8 +49,7 @@ impl ModuleHostVirtualCameraFramePresentation {
     }
 }
 
-/// A PipeWire camera node the host registered for this module; removed when it
-/// drops.
+/// A camera the host opened for this module; closed when it drops.
 #[derive(Debug)]
 pub struct ModuleHostVirtualCameraStream {
     module_host: ModuleHost,
@@ -57,10 +57,12 @@ pub struct ModuleHostVirtualCameraStream {
 }
 
 impl ModuleHost {
-    /// Register a PipeWire `Video/Source` camera node named `camera_name`.
+    /// Open the camera named `camera_name`: on Linux a PipeWire `Video/Source` node registered
+    /// under that name, on macOS Tato Studio Camera or a camera of that name beside it, on Windows
+    /// Tato Studio Camera and no other.
     ///
-    /// Refused by name where no libpipewire loads, no PipeWire daemon answers,
-    /// or the platform is not Linux.
+    /// Refused by name where the camera is not there: no libpipewire loads or no PipeWire daemon
+    /// answers, the person has not allowed Tato Studio Camera, or it is not installed.
     pub fn open_virtual_camera_stream(
         &self,
         camera_name: &str,
@@ -88,7 +90,8 @@ impl ModuleHost {
 
 impl ModuleHostVirtualCameraStream {
     /// Offer one even-width extent as YUY2 frames, at `frames_per_second` or
-    /// the camera's default; consumers re-negotiate.
+    /// the camera's default; consumers re-negotiate. On Windows each program
+    /// watching the camera chooses its own rate instead.
     pub fn offer_extent(
         &self,
         width: u32,
@@ -113,7 +116,8 @@ impl ModuleHostVirtualCameraStream {
 
     /// Copy one YUY2 picture of the offered extent, `height` rows
     /// `stride_bytes` apart, into the camera's next free buffer, stamped
-    /// `timestamp_ns`.
+    /// `timestamp_ns`; on Windows a program watching the camera stamps it with
+    /// its own clock instead.
     pub fn write_yuyv_frame(
         &self,
         yuyv_rows: &[u8],
@@ -153,7 +157,7 @@ impl ModuleHostVirtualCameraStream {
         })
     }
 
-    /// Why PipeWire dropped the camera node, or `None` while it lives.
+    /// Why the camera went away, or `None` while it lives.
     pub fn failure_that_ended_the_stream(&self) -> Result<Option<String>, ModuleHostError> {
         let table = &self.module_host.module_host_table;
         let mut error_message = ModuleHostTableErrorMessage::empty();

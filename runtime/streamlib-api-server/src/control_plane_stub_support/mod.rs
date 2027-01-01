@@ -527,6 +527,70 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_project {
                 )?;
                 Ok($crate::control_plane_stub_support::the_stub_projects_loaded_identity())
             }
+            fn live_performance_of_the_project_since(
+                &self,
+                project_id: &str,
+                _last_sent: Option<::streamlib::sdk::runtime::LivePerformanceLastSent>,
+            ) -> ::streamlib::sdk::error::Result<
+                Option<(
+                    ::streamlib_runtime_client_contract::local_api_wire_contract::LivePerformanceMeasuredOnTheWire,
+                    ::streamlib::sdk::runtime::LivePerformanceLastSent,
+                )>,
+            >{
+                $crate::control_plane_stub_support::refuse_a_project_the_stub_runtime_does_not_load(
+                    project_id,
+                )?;
+                Ok(None)
+            }
+            fn pictures_finished_since(
+                &self,
+                project_id: &str,
+                _node: ::uuid::Uuid,
+                _last_sent: Option<::streamlib::sdk::runtime::FinishedPicturesLastSent>,
+            ) -> ::streamlib::sdk::error::Result<
+                Option<(
+                    ::streamlib_runtime_client_contract::local_api_wire_contract::PicturesFinishedOnTheWire,
+                    ::streamlib::sdk::runtime::FinishedPicturesLastSent,
+                )>,
+            >{
+                $crate::control_plane_stub_support::refuse_a_project_the_stub_runtime_does_not_load(
+                    project_id,
+                )?;
+                Ok(None)
+            }
+            fn past_hour_of_a_project(
+                &self,
+                project_id: &str,
+                _nodes: &[::uuid::Uuid],
+                _links: &[String],
+            ) -> ::streamlib::sdk::error::Result<
+                ::streamlib_runtime_client_contract::local_api_wire_contract::ReadPastHourToolResult,
+            > {
+                $crate::control_plane_stub_support::refuse_a_project_the_stub_runtime_does_not_load(
+                    project_id,
+                )?;
+                Ok(::streamlib_runtime_client_contract::local_api_wire_contract::ReadPastHourToolResult {
+                    tick_ms: None,
+                    points: Default::default(),
+                    nodes: Vec::new(),
+                    wires: Vec::new(),
+                })
+            }
+            fn what_ran_in_the_tick(
+                &self,
+                project_id: &str,
+                _tick: i64,
+                _beat_epoch: u64,
+            ) -> ::streamlib::sdk::error::Result<
+                ::streamlib_runtime_client_contract::local_api_wire_contract::ReadProjectTickToolResult,
+            > {
+                $crate::control_plane_stub_support::refuse_a_project_the_stub_runtime_does_not_load(
+                    project_id,
+                )?;
+                Ok(::streamlib_runtime_client_contract::local_api_wire_contract::ReadProjectTickToolResult {
+                    nodes: Vec::new(),
+                })
+            }
             fn node_catalog_of_the_comp_a_call_names(
                 &self,
                 project_id: &str,
@@ -772,6 +836,57 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_project {
                     "report_presentation",
                 ))
             }
+            fn start_recording(
+                &self,
+                _project_id: &str,
+                _seconds: ::std::option::Option<u32>,
+                _graphics_work: ::streamlib::sdk::runtime::GraphicsWorkToCount,
+            ) -> ::streamlib::sdk::error::Result<
+                ::streamlib_runtime_client_contract::local_api_wire_contract::StartRecordingToolResult,
+            > {
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
+                    "start_recording",
+                ))
+            }
+            fn stop_recording(
+                &self,
+                _recording_id: &str,
+            ) -> ::streamlib::sdk::error::Result<
+                ::streamlib_runtime_client_contract::local_api_wire_contract::StopRecordingToolResult,
+            > {
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
+                    "stop_recording",
+                ))
+            }
+            fn add_a_marker_to_the_recording(
+                &self,
+                _recording_id: &str,
+                _name: &str,
+                _author: &::streamlib_project_repository::ProjectTransactionAuthor,
+            ) -> ::streamlib::sdk::error::Result<
+                ::streamlib_runtime_client_contract::local_api_wire_contract::AddRecordingMarkerToolResult,
+            > {
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
+                    "add_a_marker_to_the_recording",
+                ))
+            }
+            fn record_an_edit_of_the_project_in(
+                &self,
+                _project_directory: &::std::path::Path,
+                _words: &str,
+                _author: &::streamlib_project_repository::ProjectTransactionAuthor,
+                _took_effect_at: ::std::time::Instant,
+            ) {
+            }
+            fn saved_performance_recordings(
+                &self,
+            ) -> ::streamlib::sdk::error::Result<
+                ::std::sync::Arc<::streamlib::sdk::runtime::SavedPerformanceRecordings>,
+            > {
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
+                    "saved_performance_recordings",
+                ))
+            }
             fn lock_the_python_requirements_of_the_project_in(
                 &self,
                 _project_directory: &::std::path::Path,
@@ -822,134 +937,19 @@ pub(crate) use graph_mutations_recorded_by_a_stub::{
     ArmedAddNodeRefusal, GraphEditsOfAStubAppliedOneByOne, graph_mutation_ops_record_the_call,
 };
 
-/// The target of every tracing span and event raised on the calling thread
-/// while this is its default subscriber's layer.
-///
-/// Spans are captured alongside events because the control plane's request
-/// trace levels a span that raises no event of its own.
-#[derive(Clone, Default)]
-pub(crate) struct CapturedTracingTargets(::std::sync::Arc<::parking_lot::Mutex<Vec<&'static str>>>);
+mod captured_tracing_targets;
+pub(crate) use captured_tracing_targets::CapturedTracingTargets;
 
-impl CapturedTracingTargets {
-    /// Run `raising_them` twice under an `env_filter_directives`-filtered
-    /// subscriber, and answer with what the second run raised.
-    ///
-    /// `registry + EnvFilter + one recording layer` is the subscriber the
-    /// engine installs for an app, so what this captures is what that app's
-    /// stdout and JSONL would carry.
-    ///
-    /// Twice, because `tracing` caches each callsite's `Interest`
-    /// process-globally, computed once from whichever thread first reaches it —
-    /// and the rest of this crate's tests drive the control plane with no
-    /// subscriber installed, which caches `never` for the very records a log
-    /// assertion is about. The first run registers the callsites,
-    /// `rebuild_interest_cache` recomputes them against this thread's filter,
-    /// and the second run is the one answered. That rebuild rewrites
-    /// process-global state, so every caller belongs under `#[serial]`.
-    pub(crate) fn captured_from_the_second_of_two_runs(
-        env_filter_directives: &str,
-        raising_them: impl Fn(),
-    ) -> Vec<&'static str> {
-        use ::tracing_subscriber::layer::SubscriberExt;
+mod local_api_served_on_a_socket;
+pub(crate) use local_api_served_on_a_socket::LocalApiServedOnAFreshSocket;
+#[cfg(unix)]
+pub(crate) use local_api_served_on_a_socket::serve_the_control_plane_router_at;
 
-        let captured = Self::default();
-        let subscriber = ::tracing_subscriber::registry()
-            .with(::tracing_subscriber::EnvFilter::new(env_filter_directives))
-            .with(captured.clone());
-
-        ::tracing::subscriber::with_default(subscriber, || {
-            raising_them();
-            ::tracing::callsite::rebuild_interest_cache();
-            captured.0.lock().clear();
-            raising_them();
-        });
-
-        let recorded = captured.0.lock();
-        recorded.clone()
-    }
-}
-
-impl<S: ::tracing::Subscriber> ::tracing_subscriber::layer::Layer<S> for CapturedTracingTargets {
-    fn on_new_span(
-        &self,
-        span: &::tracing::span::Attributes<'_>,
-        _id: &::tracing::span::Id,
-        _context: ::tracing_subscriber::layer::Context<'_, S>,
-    ) {
-        self.0.lock().push(span.metadata().target());
-    }
-
-    fn on_event(
-        &self,
-        event: &::tracing::Event<'_>,
-        _context: ::tracing_subscriber::layer::Context<'_, S>,
-    ) {
-        self.0.lock().push(event.metadata().target());
-    }
-}
-
-/// The real router over `operations_on_the_loaded_projects`, served on a
-/// local API socket at `local_api_socket_path` until the returned server is
-/// dropped.
-pub(crate) fn serve_the_control_plane_router_at(
-    operations_on_the_loaded_projects: ::std::sync::Arc<
-        dyn ::streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime,
-    >,
-    local_api_socket_path: &::std::path::Path,
-) -> crate::local_api_socket::RunningLocalApiSocketServer {
-    crate::local_api_socket::bind_local_api_socket(local_api_socket_path)
-        .expect("the local API socket binds in a fresh directory")
-        .serve_router(
-            |local_api_stopping_token| {
-                crate::handlers::build_router(
-                    operations_on_the_loaded_projects,
-                    local_api_stopping_token,
-                )
-                .local_api_socket_router
-            },
-            &::tokio::runtime::Handle::current(),
-        )
-        .expect("the bound local API socket is served")
-}
-
-/// The real router over a runtime's loaded projects, served on a local API
-/// socket in a fresh temp directory for as long as this lives.
-pub(crate) struct LocalApiServedOnAFreshSocket {
-    pub(crate) local_api_socket_path: ::std::path::PathBuf,
-    running_server: Option<crate::local_api_socket::RunningLocalApiSocketServer>,
-    _socket_directory: ::tempfile::TempDir,
-}
-
-impl LocalApiServedOnAFreshSocket {
-    /// Over `operations_on_the_loaded_projects`.
-    pub(crate) fn over(
-        operations_on_the_loaded_projects: ::std::sync::Arc<
-            dyn ::streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime,
-        >,
-    ) -> Self {
-        // Owner-only by an explicit chmod: a plain temp directory made while
-        // another test binds an iceoryx2 listener loses its search bit, and the
-        // bind below is then refused with a permission error.
-        let socket_directory =
-            ::streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode()
-                .expect("a temp directory");
-        let local_api_socket_path = socket_directory.path().join("local-api.sock");
-        Self {
-            running_server: Some(serve_the_control_plane_router_at(
-                operations_on_the_loaded_projects,
-                &local_api_socket_path,
-            )),
-            local_api_socket_path,
-            _socket_directory: socket_directory,
-        }
-    }
-
-    /// Stop serving, as the node does when it stops.
-    pub(crate) fn stop_serving(&mut self) {
-        drop(self.running_server.take());
-    }
-}
-
+mod local_api_test_client;
+pub(crate) use local_api_test_client::{
+    LocalApiTestClientReadHalf, LocalApiTestClientStream, LocalApiTestClientWriteHalf,
+    connect_to_the_local_api_at, end_the_clients_input, local_api_socket_path_of_the_test_in,
+};
 mod requests_over_the_local_api_socket;
 #[cfg(feature = "machine-directories-under-a-test-root")]
 pub(crate) use requests_over_the_local_api_socket::http_post_over_the_local_api_socket;

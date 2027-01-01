@@ -178,7 +178,7 @@ fn stock_git_clones_the_history_and_finds_sidecars_but_never_the_content() {
                         .strip_prefix(&clone)
                         .unwrap()
                         .to_string_lossy()
-                        .into_owned(),
+                        .replace(std::path::MAIN_SEPARATOR, "/"),
                 );
             }
         }
@@ -353,6 +353,7 @@ fn a_project_whose_files_are_already_written_is_committed_whole_as_its_first_com
     ));
 }
 
+#[cfg(unix)]
 #[test]
 fn the_history_records_the_whole_project_but_what_is_generated_hidden_or_an_assets_bytes() {
     let fixture = ProjectBesideItsImportSources::new();

@@ -7,14 +7,13 @@ stages writing what casts a shadow there."""
 
 from __future__ import annotations
 
-from .scene_render_shaders import (
-    SCENE_RENDER_SHARED_SLANG,
-    SCENE_RENDER_VERTEX_SLANG,
-    SHADOW_VIEWS_BINDING_NUMBER,
-)
+from .scene_render_color_pass_bindings import SHADOW_VIEWS_BINDING_NUMBER
+from .scene_render_deformations import without_heights
+from .scene_render_shaders import SCENE_RENDER_SHARED_SLANG, SCENE_RENDER_VERTEX_SLANG
+from .scene_render_lights_casting_shadows import SHADOW_ATLAS_TILES
 from .scene_render_shadows import (
     CARD_SHADOW_TILE_SIZE,
-    SHADOW_ATLAS_TILES,
+    FIRST_TILE_AFTER_THE_LIGHTS,
     SHADOW_TILE_SIZE,
     SHADOW_VIEWS_BINDING,
     TEXELS_PER_SHADOW_TILE,
@@ -46,7 +45,7 @@ SCENE_RENDER_SHADOW_VERTEX_SLANG = SCENE_RENDER_VERTEX_SLANG.replace(
 // `output` at `at` through tile `tile`'s view, squeezed into that tile of the atlas; the
 // fragment stage drops what lands outside it.
 VertexToFragment into_its_shadow_tile(VertexToFragment output, float4 at, uint tile) {{
-    uint first = view.light_count + tile * {TEXELS_PER_SHADOW_TILE}u;
+    uint first = view.light_count + {FIRST_TILE_AFTER_THE_LIGHTS}u + tile * {TEXELS_PER_SHADOW_TILE}u;
     float4 clip = float4(dot(at, texel_of({SHADOW_VIEWS_BINDING}, first)),
                          dot(at, texel_of({SHADOW_VIEWS_BINDING}, first + 1u)),
                          dot(at, texel_of({SHADOW_VIEWS_BINDING}, first + 2u)),
@@ -67,12 +66,15 @@ VertexToFragment into_its_shadow_tile(VertexToFragment output, float4 at, uint t
 }""",
 )
 
+#: The card shadow pass's vertex stage: a card has no height map.
+SCENE_RENDER_CARD_SHADOW_VERTEX_SLANG = without_heights(SCENE_RENDER_SHADOW_VERTEX_SLANG)
+
 #: The shadow pass's fragment stage: what casts a shadow, its depth along the view as
 #: `1 / (1 + d)`. A camera card, a background, an occluder and a surface below half opacity cast
 #: none, and a surface casts from either side.
 SCENE_RENDER_SHADOW_FRAGMENT_SLANG = SCENE_RENDER_SHARED_SLANG + f"""
 float main(VertexToFragment fragment) : SV_Target0 {{
-    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
+    take_the_texture_coordinates(fragment, 1.0);
     uint2 tile = uint2(fragment.clip_position.xy) / {SHADOW_TILE_SIZE}u;
     if (tile.x != fragment.shadow_tile % {SHADOW_ATLAS_TILES}u
         || tile.y != fragment.shadow_tile / {SHADOW_ATLAS_TILES}u) discard;

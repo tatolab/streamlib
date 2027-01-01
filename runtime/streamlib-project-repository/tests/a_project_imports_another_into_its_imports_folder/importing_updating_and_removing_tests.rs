@@ -445,6 +445,26 @@ fn an_import_is_removed_only_once_nothing_references_it_and_undo_puts_it_back() 
 }
 
 #[test]
+fn undoing_an_imports_removal_puts_back_its_large_textures() {
+    let mut imports = CellImportingArm::new();
+    let texture = vec![7u8; 64 * 1024];
+    std::fs::write(imports.arm.directory().join("steel.png"), &texture).unwrap();
+    imports.import_the_arm();
+    let arm = imports.arm.project();
+    imports
+        .cell
+        .repository
+        .remove_dependency(&a_person(), None, arm)
+        .unwrap()
+        .into_applied_transaction();
+    let imported_texture = imports.cell.directory().join("imports/robot-arm/steel.png");
+    assert!(!imported_texture.exists());
+
+    imports.cell.undo();
+    assert_eq!(std::fs::read(imported_texture).unwrap(), texture);
+}
+
+#[test]
 fn undo_of_an_import_takes_its_folder_out_and_redo_puts_it_back_from_history() {
     let mut imports = CellImportingArm::new();
     imports.import_the_arm();
@@ -583,5 +603,98 @@ fn a_zipped_module_holding_pyvenv_cfg_at_its_root_is_still_copied() {
             .directory()
             .join("imports/robot-arm/comps/main.comp.json")
             .is_file()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_import_already_in_a_folder_windows_cannot_hold_is_updated_removed_and_put_back() {
+    let mut imports = CellImportingArm::new();
+    imports.import_the_arm();
+    let cell = imports.cell.directory();
+    std::fs::rename(cell.join("imports/robot-arm"), cell.join("imports/aux")).unwrap();
+    let project_file = cell.join(streamlib_project_repository::PROJECT_FILE_NAME);
+    let mut recorded: Value =
+        serde_json::from_slice(&std::fs::read(&project_file).unwrap()).unwrap();
+    recorded["dependencies"][0]["folder"] = json!("aux");
+    std::fs::write(&project_file, recorded.to_string()).unwrap();
+    imports.cell.repository = ProjectRepository::open(&cell).unwrap();
+    let arm = imports.arm.project();
+    let import_folder = imports.cell.directory().join("imports/aux");
+    imports.arm.add_a_node("tint", "nodes.arm:Tint", json!({}));
+
+    imports
+        .cell
+        .repository
+        .update_dependency(&a_person(), None, arm, None, true)
+        .unwrap()
+        .into_applied_transaction();
+    assert_eq!(imports.cell.repository.import(arm).unwrap().folder, "aux");
+
+    imports
+        .cell
+        .repository
+        .remove_dependency(&a_person(), None, arm)
+        .unwrap()
+        .into_applied_transaction();
+    assert!(!import_folder.exists());
+
+    imports.cell.undo();
+    assert!(import_folder.join("comps/main.comp.json").is_file());
+    assert_eq!(imports.cell.repository.import(arm).unwrap().folder, "aux");
+}
+
+#[test]
+fn a_new_import_is_refused_a_folder_windows_cannot_hold_and_nothing_is_copied() {
+    let mut imports = CellImportingArm::new();
+    let source = imports.arm.directory().display().to_string();
+    let refusal = imports
+        .cell
+        .repository
+        .add_dependency(&a_person(), None, &source, Some("aux"))
+        .unwrap_err();
+    assert!(
+        matches!(
+            refusal,
+            ProjectRepositoryRefusal::ImportFolderRefused { .. }
+        ),
+        "{refusal}"
+    );
+    assert!(
+        imports
+            .cell
+            .repository
+            .project_file()
+            .dependencies
+            .is_empty()
+    );
+    assert!(!imports.cell.directory().join("imports/aux").exists());
+}
+
+#[test]
+fn a_module_named_as_windows_names_a_device_is_imported_beside_that_name() {
+    let mut imports = CellImportingArm::new();
+    // Windows 10 makes no folder named `Con`, so only the project is named so.
+    let module =
+        ProjectWithOneComp::created_at(&imports.root.path().join("modules/console"), "Con");
+    imports
+        .cell
+        .repository
+        .add_dependency(
+            &a_person(),
+            None,
+            &module.directory().display().to_string(),
+            None,
+        )
+        .unwrap()
+        .into_applied_transaction();
+    assert_eq!(
+        imports
+            .cell
+            .repository
+            .import(module.project())
+            .unwrap()
+            .folder,
+        "con-module"
     );
 }

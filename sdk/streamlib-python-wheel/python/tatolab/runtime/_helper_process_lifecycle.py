@@ -77,6 +77,7 @@ from tatolab.runtime._hosted_node import (
     construct_hosted_node,
     the_inputs_their_sources_write_as_they_set_up,
     unwire_link_data_access,
+    warn_of_each_value_stored_on_a_removed_input,
     wire_link_data_access,
 )
 
@@ -345,6 +346,9 @@ class HelperProcessLifecycle:
     def _setup(self, command: "dict[str, Any]") -> None:
         try:
             input_values = command.get("input_values") or {}
+            warn_of_each_value_stored_on_a_removed_input(
+                self._node_class, input_values, node_run_id=self._node_run_id
+            )
             configuration = the_settings_a_node_the_wheel_builds_takes(self._node_class, input_values)
             if self._node_class is FunctionNodePool:
                 self._runs_the_function_node_pool = True
@@ -577,6 +581,16 @@ class HelperProcessLifecycle:
         self._tell_the_parent_when_process_starts_or_stops_raising(raising_because)
         self._tell_the_parent_when_a_function_node_starts_or_stops_raising()
         self._tell_the_parent_whether_the_node_is_ready()
+
+    def wait_for_room_for_another_frame(self) -> None:
+        """Wait until the GPU has room for this node's next frame, which the engine's scheduling
+        loop asks for once a run leaves the node as many frames there as may keep its next from
+        running. A wait the parent refuses or does not answer holds nothing up: the next frame is
+        prepared, and dropped where there is still no room."""
+        try:
+            self._bridge.request_from_parent({"op": "wait_for_room_for_another_frame"})
+        except EscalateRequestError as refusal:
+            log.debug("the parent did not wait for room for a frame", error=str(refusal))
 
     def between_two_frames_of_the_scheduling_loop(self) -> None:
         """Do what must not run inside a frame. The engine's scheduling loop calls it on each pass,

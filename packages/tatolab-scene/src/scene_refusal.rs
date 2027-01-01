@@ -21,6 +21,9 @@ pub enum SceneRefusal {
     /// The file is there but is not a scene the parser reads.
     #[error("the scene file {} could not be read: {reason}", path.display())]
     Unreadable { path: PathBuf, reason: String },
+    /// A sound file does not decode.
+    #[error("the sound file {} could not be read: {reason}", path.display())]
+    SoundUnreadable { path: PathBuf, reason: String },
     /// The override layer's text is not USDA the parser reads.
     #[error("the scene's override layer could not be read: {reason}")]
     OverridesUnreadable { reason: String },
@@ -58,6 +61,8 @@ pub enum SceneRefusal {
         type_name: String,
     },
     /// An edit sets a material input of a prim bound to no Preview Surface.
+    #[error("the prim {path} draws through no MaterialX document, so it has no {input} to set")]
+    NoMaterialXDocument { path: String, input: String },
     #[error("the prim {path} is bound to no Preview Surface material, so it has no {input} to set")]
     NoBoundSurface { path: String, input: String },
     /// An edit sets a material input a texture feeds, which a value set on it would not change.

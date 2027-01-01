@@ -19,14 +19,14 @@ use super::super::handle_lifecycle::{
 use super::frame_program_delta_layout::{
     FRAME_PROGRAM_DELTA_LAYOUT_VERSION, FrameProgramDeltaLayout, lay_out_the_arena,
 };
+use super::frame_program_ops::{
+    OneTickAnswered, OneTickDropped, OneTickRefused, PassListRun, WhatRefusedATick, run_one_tick,
+};
 use super::frame_program_resolved::{
     FrameProgramResolved, RegistrationReleased, resolve_a_frame_program,
 };
 use super::imported_versions_leased::{
     ImportedVersionsLeasedByEachSlot, VersionsNotedOfTheLatestTick, VersionsTheLatestTickRead,
-};
-use super::linux_and_macos::{
-    OneTickAnswered, OneTickDropped, OneTickRefused, PassListRun, WhatRefusedATick, run_one_tick,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestDeclareFrameProgram;
@@ -41,6 +41,7 @@ use crate::iceoryx2::{
     FrameProgramChannelServiceNames, FrameProgramDelta, FrameProgramTickAnswered,
     FrameProgramTickOutcome, FrameProgramTickRefusal,
 };
+use crate::vulkan::rhi::record_the_frames_in_flight_of_this_threads_node;
 
 mod answers_of_the_ticks_that_ran;
 mod gpu_times_an_answer_carries;
@@ -60,6 +61,9 @@ pub(crate) struct FrameProgramsOfOneHelper {
     names_held_by_program_id: Mutex<HashMap<u64, Vec<String>>>,
     ticks_failed_once_answered: TicksFailedOnceAnswered,
     submits_the_tick_under_way: WhatSubmitsTheTickUnderWay,
+    /// Held by a tick answered ahead of its submission that touches a one-off
+    /// it reserved no value on, until it is submitted.
+    one_offs_a_tick_is_yet_to_touch: Mutex<()>,
     versions_noted_of_the_latest_tick: VersionsNotedOfTheLatestTick,
 }
 
@@ -194,6 +198,21 @@ impl FrameProgramsOfOneHelper {
     ) -> MutexGuard<'held, Held> {
         self.submits_the_tick_under_way
             .lock_what_it_holds(held_by_a_tick)
+    }
+
+    /// Hold the helper's other requests back from its one-offs until the
+    /// guard drops, for a tick answered ahead of its submission.
+    pub(super) fn hold_the_one_offs_until_the_tick_is_submitted(&self) -> MutexGuard<'_, ()> {
+        self.one_offs_a_tick_is_yet_to_touch
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Return once no tick answered already is yet to touch a one-off of the
+    /// helper, for a request that may: the tick is submitted without the
+    /// members its compile waits for.
+    pub(crate) fn have_a_tick_answered_submitted_ahead_of_a_request(&self) {
+        drop(self.lock_what_a_tick_holds(&self.one_offs_a_tick_is_yet_to_touch));
     }
 
     /// Take what was noted of the versions of imported frames the helper's
@@ -687,14 +706,18 @@ pub(crate) fn run_a_frame_program_tick(
         }
         host_waits.count_those_so_far();
         answered.host_waits_on_gpu_work_ns = registry.take_its_host_waits_on_gpu_work_ns();
-        let frames_in_flight = registry
+        match registry
             .pass_lists_of_the_helper()
             .frames_in_flight(sandbox.host_inner())
-            .unwrap_or_else(|failure| {
+        {
+            Ok(frames_in_flight) => {
+                answered.frames_in_flight = u32::try_from(frames_in_flight).unwrap_or(u32::MAX);
+                record_the_frames_in_flight_of_this_threads_node(answered.frames_in_flight);
+            }
+            Err(failure) => {
                 tracing::warn!(tick = delta.tick, %failure, "the frames in flight were not read");
-                0
-            });
-        answered.frames_in_flight = u32::try_from(frames_in_flight).unwrap_or(u32::MAX);
+            }
+        }
         answered
     };
     let mut answered_at_its_collection = None;

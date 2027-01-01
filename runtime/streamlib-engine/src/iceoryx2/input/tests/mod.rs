@@ -17,6 +17,7 @@ mod link_removal_and_payload_bounds;
 mod listener_fan_in_and_link_losses;
 mod member_of_a_bundle_put_at_the_read;
 mod member_of_a_bundle_taken_at_the_read;
+mod messages_a_recording_follows;
 mod reads_borrows_and_quotas;
 mod texture_member_held_claims_its_frame;
 mod the_ordered_messages_a_step_began_with;
