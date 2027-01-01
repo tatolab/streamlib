@@ -169,12 +169,11 @@ def test_a_scenes_files_are_each_held_once_and_those_of_a_scene_before_are_kept(
     a_wav(tmp_path / "two.wav", numpy.stack([a_tone(300.0), a_tone(600.0)]))
     first = heard_in(tmp_path, a_sound("One", "./one.wav"), a_sound("Again", "./one.wav"), a_sound("Two", "./two.wav"))
     one, two = first.files.values()
-    assert [list(one.held), list(two.held)] == [[0], [2]], "only the rows that are heard"
     later = heard_in(tmp_path, a_sound("One", "./one.wav"), files=first.files)
     assert list(later.files.values()) == [one, two]
     held = later._held._bands
-    assert all(numpy.shares_memory(held[band], row[band]) for file in (one, two) for row in file.held.values() for band in range(3))
-    assert sum(map(len, held)) == sum(len(band) for file in (one, two) for row in file.held.values() for band in row)
+    assert all(numpy.shares_memory(held[band], row[band]) for file in (one, two) for row in file.held for band in range(3))
+    assert sum(map(len, held)) == sum(len(band) for file in (one, two) for row in file.held for band in row)
 
 
 def test_a_sound_no_longer_heard_from_a_place_is_heard_as_it_was_recorded(tmp_path: Path):

@@ -86,24 +86,21 @@ class SceneSoundRow:
         return not self.loops or self.stops_at_the_end_time
 
     @property
-    def heard_rows(self) -> "tuple[int | None, int | None]":
-        """What the left and the right ear read of its file: one heard from a place all its channels as one, and any
-        other the ear's own."""
+    def ears(self) -> "tuple[int | None, int | None]":
+        """Whose channel of its file the left and the right ear read: `None`, all of them as one, for a sound heard
+        from a place, and the ear's own for any other."""
         return (None, None) if self.spatial else (0, 1)
 
 
 def _read_into(files: "dict[str, SoundInBands]", sounds: "Iterable[SceneSoundRow]") -> "dict[str, str]":
     """Add to `files` each that `sounds` play and it does not hold yet, and say why for each that does not decode.
     They are read side by side, as a scene may have a hundred."""
-    heard: "dict[str, set[int | None]]" = {}
-    for sound in sounds:
-        heard.setdefault(sound.file, set()).update(sound.heard_rows)
-    missing = {file: rows for file, rows in heard.items() if file not in files or not files[file].holds(rows)}
+    missing = list(dict.fromkeys(sound.file for sound in sounds if sound.file not in files))
     refused: "dict[str, str]" = {}
     if not missing:
         return refused
     with ThreadPoolExecutor(min(len(missing), os.cpu_count() or 1), "scene-sound-files") as readers:
-        reading = {file: readers.submit(SoundInBands, file, rows) for file, rows in missing.items()}
+        reading = {file: readers.submit(SoundInBands, file) for file in missing}
         for file, read in reading.items():
             try:
                 files[file] = read.result()
@@ -205,7 +202,7 @@ class SceneSoundHeard:
         self.sounds = [sound for sound in sounds_of_the_stage if sound.file in self.files]
         sounds = [(sound, self.files[sound.file]) for sound in self.sounds]
         self._held = SoundsHeld(
-            self.files.values(), [(file, file.row_of(ear)) for sound, file in sounds for ear in sound.heard_rows]
+            self.files.values(), [(file, file.row_of(ear)) for sound, file in sounds for ear in sound.ears]
         )
         self._loops = numpy.array([sound.loops for sound in self.sounds], bool)
         self._timed = numpy.array([sound.follows_the_time_line for sound in self.sounds], bool)

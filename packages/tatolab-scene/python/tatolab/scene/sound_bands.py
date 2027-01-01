@@ -55,12 +55,12 @@ def _share_below(frequencies: Samples, crossover: float) -> Samples:
 
 
 class SoundInBands:
-    """One file's channels, each split in three bands, which add up to it. Each of `heard` is the ear its channel is
-    for, or `None` for all its channels as one: only those rows are held."""
+    """One file's channels, each split in three bands, which add up to it."""
 
-    def __init__(self, path: str, heard: "Iterable[int | None]") -> None:
+    def __init__(self, path: str) -> None:
         rate, channels, decoded = _native.sound_samples(path)
         samples = numpy.frombuffer(decoded, "<f4").reshape(-1, channels).T.astype(numpy.float64)
+        # Its channels, then all of them as one, which is what is heard from a place.
         self._channels = channels
         rows = numpy.concatenate([samples, samples.mean(0, keepdims=True)]) if channels > 1 else samples
         rows = at_the_sample_rate(rows, rate)
@@ -78,9 +78,8 @@ class SoundInBands:
         bands = (*dull, bright)
         #: How loud each band gets in any of its rows.
         self.peaks = [max(float(numpy.abs(band).max()), 1e-9) for band in bands]
-        #: Each held row's bands: silence, the samples, and the first again, to go round to.
-        self.held = {row: [self._as_held(band[row], peak) for band, peak in zip(bands, self.peaks)]
-                     for row in sorted({self.row_of(ear) for ear in heard})}  # fmt: skip
+        #: Each row's bands as they are held: silence, the samples, and the first again, to go round to.
+        self.held = [[self._as_held(band[row], peak) for band, peak in zip(bands, self.peaks)] for row in range(len(rows))]
 
     @staticmethod
     def _as_held(samples: Samples, peak: float) -> Samples:
@@ -97,10 +96,6 @@ class SoundInBands:
             return 0
         return self._channels if ear is None else min(ear, self._channels - 1)
 
-    def holds(self, heard: "Iterable[int | None]") -> bool:
-        """Whether it holds every row of `heard`."""
-        return all(self.row_of(ear) in self.held for ear in heard)
-
 
 class SoundsHeld:
     """Every row a set of files holds, end to end, read at any places between samples at once."""
@@ -108,7 +103,7 @@ class SoundsHeld:
     def __init__(self, files: "Iterable[SoundInBands]", channels: "Sequence[tuple[SoundInBands, int]]") -> None:
         """Takes over what `files` hold, which then look into it, so that each sample is in memory once. `channels`
         are the ones read: a file's sound and which of its rows."""
-        rows = [(sound, row) for sound in files for row in sound.held]
+        rows = [(sound, row) for sound in files for row in range(len(sound.held))]
         where = {channel: at for at, channel in enumerate(rows)}
         self._bands = [self._end_to_end(rows, band) for band in range(BANDS)]
         #: What a held number of each channel's bands stands for.
@@ -128,7 +123,7 @@ class SoundsHeld:
         for sound, row in rows:
             here = together[begins : begins + len(sound.held[row][band])]
             here[:] = sound.held[row][band]
-            # Each is let go of as it is copied, so no more than one is ever held twice.
+            # Each is let go of as it is copied, so files just read are not all held twice.
             sound.held[row][band] = here
             begins += len(here)
         return together

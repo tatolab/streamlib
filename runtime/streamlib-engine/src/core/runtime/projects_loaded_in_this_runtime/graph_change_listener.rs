@@ -77,13 +77,16 @@ impl GraphChangeListener {
         let compiler = Arc::clone(&self.compiler);
         runtime_context.tokio_handle().spawn(async move {
             tokio::time::sleep(wait).await;
-            let still_the_same_failure = state.current() == NodeState::Error
-                && state.made_anew_so_far() == made_anew_when_planned;
-            if !still_the_same_failure || *status.lock() != RuntimeStatus::Started {
-                return;
-            }
-            compiler.log_that_each_failed_node_is_made_anew([&node_run_id]);
-            commit_the_graph_once_started(&status, &runtime_context_slot, &compiler);
+            // Off the async runtime too, as it waits for the graph's lock.
+            tokio::task::spawn_blocking(move || {
+                let still_the_same_failure = state.current() == NodeState::Error
+                    && state.made_anew_so_far() == made_anew_when_planned;
+                if !still_the_same_failure || *status.lock() != RuntimeStatus::Started {
+                    return;
+                }
+                compiler.log_that_each_failed_node_is_made_anew([&node_run_id]);
+                commit_the_graph_once_started(&status, &runtime_context_slot, &compiler);
+            });
         });
     }
 
