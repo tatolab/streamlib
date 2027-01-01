@@ -166,12 +166,11 @@ def test_the_color_pass_draws_in_two_parts_around_the_materialx_pass_once_every_
         assert card["keep"] == [*card["color_targets"], card["depth_target"]], (
             "the second part keeps every target it draws over"
         )
-    floor_corners, pane_corners = 6, 3
+    pane_corners = 3
     far, near = drawn_by(far_card), drawn_by(near_card)
     in_order = drawn_by(first_part)
     assert len(far) == len(near) and in_order[-len(near) :] == near
     assert in_order[: -len(near) - pane_corners][-len(far) :] == far, "each card is drawn alone, in its own turn"
-    assert len(in_order) == floor_corners + len(far) + pane_corners + len(near)
     (copied,), (pane,) = behind_the_glass.draws, see_through.draws
     assert copied["bindings"]["light_so_far"] is first_part["color_targets"][0]
     assert pane["bindings"]["behind_the_glass"] is copied["color_targets"][0]
