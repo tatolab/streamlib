@@ -10,7 +10,9 @@ three bands. Numpy alone does it, a block at a time."""
 from __future__ import annotations
 
 import math
+import os
 from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import numpy
@@ -82,6 +84,32 @@ class SceneSoundRow:
     def follows_the_time_line(self) -> bool:
         """Whether it plays at one time of the scene, not all through it."""
         return not self.loops or self.stops_at_the_end_time
+
+    @property
+    def heard_rows(self) -> "tuple[int | None, int | None]":
+        """What the left and the right ear read of its file: one heard from a place all its channels as one, and any
+        other the ear's own."""
+        return (None, None) if self.spatial else (0, 1)
+
+
+def _read_into(files: "dict[str, SoundInBands]", sounds: "Iterable[SceneSoundRow]") -> "dict[str, str]":
+    """Add to `files` each that `sounds` play and it does not hold yet, and say why for each that does not decode.
+    They are read side by side, as a scene may have a hundred."""
+    heard: "dict[str, set[int | None]]" = {}
+    for sound in sounds:
+        heard.setdefault(sound.file, set()).update(sound.heard_rows)
+    missing = {file: rows for file, rows in heard.items() if file not in files or not files[file].holds(rows)}
+    refused: "dict[str, str]" = {}
+    if not missing:
+        return refused
+    with ThreadPoolExecutor(min(len(missing), os.cpu_count() or 1), "scene-sound-files") as readers:
+        reading = {file: readers.submit(SoundInBands, file, rows) for file, rows in missing.items()}
+        for file, read in reading.items():
+            try:
+                files[file] = read.result()
+            except ValueError as why:
+                refused[file] = str(why)
+    return refused
 
 
 @dataclass
@@ -170,27 +198,14 @@ class SceneSoundHeard:
         self._codes_per_second, self._meters = _native.time_and_length_units(stage)
         #: Each file decoded, which another of these may be given to not decode it again.
         self.files = {} if files is None else files
-        self.sounds: "list[SceneSoundRow]" = []
-        refused: "set[str]" = set()
         self._rows = _native.sounds_of(stage)
-        for row in self._rows:
-            sound = SceneSoundRow(**row)
-            if sound.file not in self.files and sound.file not in refused:
-                try:
-                    self.files[sound.file] = SoundInBands(sound.file)
-                except ValueError as why:
-                    refused.add(sound.file)
-                    cannot_read(sound.file, str(why))
-            if sound.file in self.files:
-                self.sounds.append(sound)
+        sounds_of_the_stage = [SceneSoundRow(**row) for row in self._rows]
+        for file, why in _read_into(self.files, sounds_of_the_stage).items():
+            cannot_read(file, why)
+        self.sounds = [sound for sound in sounds_of_the_stage if sound.file in self.files]
         sounds = [(sound, self.files[sound.file]) for sound in self.sounds]
-        # A sound heard from a place reads one row in both ears, and any other its own channel in each.
         self._held = SoundsHeld(
-            [
-                (file, (file.channels if file.channels > 1 else 0) if sound.spatial else min(ear, file.channels - 1))
-                for sound, file in sounds
-                for ear in (0, 1)
-            ]
+            self.files.values(), [(file, file.row_of(ear)) for sound, file in sounds for ear in sound.heard_rows]
         )
         self._loops = numpy.array([sound.loops for sound in self.sounds], bool)
         self._timed = numpy.array([sound.follows_the_time_line for sound in self.sounds], bool)

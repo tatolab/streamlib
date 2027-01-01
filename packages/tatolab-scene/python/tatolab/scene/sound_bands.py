@@ -7,7 +7,8 @@ the air dulls is a gain on each."""
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+import mmap
+from collections.abc import Iterable, Sequence
 
 import numpy
 
@@ -54,13 +55,13 @@ def _share_below(frequencies: Samples, crossover: float) -> Samples:
 
 
 class SoundInBands:
-    """One file's channels, each split in three bands, which add up to it."""
+    """One file's channels, each split in three bands, which add up to it. Each of `heard` is the ear its channel is
+    for, or `None` for all its channels as one: only those rows are held."""
 
-    def __init__(self, path: str) -> None:
-        rate, channels, held = _native.sound_samples(path)
-        samples = numpy.frombuffer(held, "<f4").reshape(-1, channels).T.astype(numpy.float64)
-        # Its channels, then all of them as one, which is what is heard from a place.
-        self.channels = channels
+    def __init__(self, path: str, heard: "Iterable[int | None]") -> None:
+        rate, channels, decoded = _native.sound_samples(path)
+        samples = numpy.frombuffer(decoded, "<f4").reshape(-1, channels).T.astype(numpy.float64)
+        self._channels = channels
         rows = numpy.concatenate([samples, samples.mean(0, keepdims=True)]) if channels > 1 else samples
         rows = at_the_sample_rate(rows, rate)
         self.length = rows.shape[1]
@@ -75,36 +76,62 @@ class SoundInBands:
         ]  # fmt: skip
         bright = numpy.fft.irfft(spectrum * (1.0 - below_high), self.length)
         bands = (*dull, bright)
-        #: How loud each band gets.
+        #: How loud each band gets in any of its rows.
         self.peaks = [max(float(numpy.abs(band).max()), 1e-9) for band in bands]
-        #: Each band's rows as they are held: silence, the samples, and the first again, to go round to.
-        self.held = [
-            numpy.pad(numpy.rint(band * (_FULL_SCALE / peak)).astype(numpy.int16), ((0, 0), (SILENT_LEAD, 1)))
-            for band, peak in zip(bands, self.peaks)
-        ]
-        for band in self.held:
-            band[:, -1] = band[:, SILENT_LEAD]
+        #: Each held row's bands: silence, the samples, and the first again, to go round to.
+        self.held = {row: [self._as_held(band[row], peak) for band, peak in zip(bands, self.peaks)]
+                     for row in sorted({self.row_of(ear) for ear in heard})}  # fmt: skip
+
+    @staticmethod
+    def _as_held(samples: Samples, peak: float) -> Samples:
+        # Mapped alone, it goes back to the system when let go of. Among the allocator's blocks it would leave a hole.
+        mapped = mmap.mmap(-1, (SILENT_LEAD + len(samples) + 1) * numpy.dtype(numpy.int16).itemsize)
+        held = numpy.frombuffer(mapped, numpy.int16)
+        held[SILENT_LEAD:-1] = numpy.rint(samples * (_FULL_SCALE / peak))
+        held[-1] = held[SILENT_LEAD]
+        return held
+
+    def row_of(self, ear: "int | None") -> int:
+        """The row an ear hears, or with `None` the one of all its channels together."""
+        if self._channels == 1:
+            return 0
+        return self._channels if ear is None else min(ear, self._channels - 1)
+
+    def holds(self, heard: "Iterable[int | None]") -> bool:
+        """Whether it holds every row of `heard`."""
+        return all(self.row_of(ear) in self.held for ear in heard)
 
 
 class SoundsHeld:
-    """Every channel a set of sounds plays, each once, end to end, read at any places between samples at once."""
+    """Every row a set of files holds, end to end, read at any places between samples at once."""
 
-    def __init__(self, channels: "Sequence[tuple[SoundInBands, int]]") -> None:
-        """Holds each of `channels`, a file's sound and which of its rows."""
-        each_once = list(dict.fromkeys(channels))
-        self._bands = [
-            numpy.concatenate([sound.held[band][row] for sound, row in each_once] or [numpy.zeros(1, numpy.int16)])
-            for band in range(BANDS)
-        ]
+    def __init__(self, files: "Iterable[SoundInBands]", channels: "Sequence[tuple[SoundInBands, int]]") -> None:
+        """Takes over what `files` hold, which then look into it, so that each sample is in memory once. `channels`
+        are the ones read: a file's sound and which of its rows."""
+        rows = [(sound, row) for sound in files for row in sound.held]
+        where = {channel: at for at, channel in enumerate(rows)}
+        self._bands = [self._end_to_end(rows, band) for band in range(BANDS)]
         #: What a held number of each channel's bands stands for.
         self.scales = numpy.array(
             [[peak / _FULL_SCALE for peak in sound.peaks] for sound, _ in channels], numpy.float32
         ).reshape(-1, BANDS)
         self.lengths = numpy.array([sound.length for sound, _ in channels], numpy.int64)
-        lengths = numpy.array([sound.length for sound, _ in each_once], numpy.int64).reshape(-1, 1)
+        lengths = numpy.array([sound.length for sound, _ in rows], numpy.int64).reshape(-1, 1)
         sizes = lengths // numpy.array([DULL_STEP, 1], numpy.int64) + SILENT_LEAD + 1
         starts = numpy.concatenate([numpy.zeros((1, 2), numpy.int64), numpy.cumsum(sizes, 0)])
-        self._starts = starts[[each_once.index(channel) for channel in channels]].reshape(-1, 2)
+        self._starts = starts[[where[channel] for channel in channels]].reshape(-1, 2)
+
+    @staticmethod
+    def _end_to_end(rows: "Sequence[tuple[SoundInBands, int]]", band: int) -> Samples:
+        together = numpy.empty(sum(len(sound.held[row][band]) for sound, row in rows) or 1, numpy.int16)
+        begins = 0
+        for sound, row in rows:
+            here = together[begins : begins + len(sound.held[row][band])]
+            here[:] = sound.held[row][band]
+            # Each is let go of as it is copied, so no more than one is ever held twice.
+            sound.held[row][band] = here
+            begins += len(here)
+        return together
 
     def read(self, which: Samples, loops: Samples, first: Samples, last: Samples, ramp: Samples) -> "list[Samples]":
         """The three bands of the channels `which`, each read from its sample number `first` towards `last` by `ramp`:
