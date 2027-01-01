@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::core::context::PooledTextureHandle;
-use crate::core::rhi::PIXELS_ACROSS_A_TILE_OF_ONE_SHADING_RATE;
+use crate::core::rhi::{PIXELS_ACROSS_A_TILE_OF_ONE_SHADING_RATE, TextureDescriptor};
 use crate::host_rhi::HostGpuDeviceExt;
 
 const SIDE: u32 = 64;
@@ -111,11 +111,11 @@ fn a_block_of_pixels_shaded_once_holds_one_color() {
         for x in 0..SIDE {
             if serves_rates && x < SIDE / 2 {
                 let block = (x / 2 * 2, y / 2 * 2);
-                assert_eq!(
-                    color_at(x, y),
-                    color_at(block.0, block.1),
-                    "block at {block:?}"
-                );
+                let shaded_at = color_at(x, y);
+                assert_eq!(shaded_at, color_at(block.0, block.1), "block at {block:?}");
+                // Somewhere within its own block, so no coarser than asked for.
+                let within = [shaded_at[0] as u32 / 2 * 2, shaded_at[1] as u32 / 2 * 2];
+                assert_eq!(within, [block.0, block.1], "block at {block:?}");
             } else {
                 assert_eq!(color_at(x, y), [x as u8, y as u8], "pixel {x}, {y}");
             }
@@ -152,4 +152,22 @@ fn a_texture_holding_no_rate_for_some_tile_or_of_another_format_is_refused() {
         );
     }
     drop((held, other, few));
+}
+
+/// Fail-without-fix: an image in three dimensions, or a cube, made to hold
+/// shading rates is one Vulkan does not define.
+#[test]
+fn shading_rates_in_a_volume_or_a_cube_are_refused() {
+    let flat = TextureDescriptor::new(4, 4, TextureFormat::R8Unorm)
+        .with_usage(TextureUsages::STORAGE_BINDING | TextureUsages::SHADING_RATE);
+    assert!(
+        flat.refuse_a_mip_level_count_or_shape_the_texture_cannot_have()
+            .is_ok()
+    );
+    for held in [flat.clone().with_volume_depth(2), flat.with_cube_faces()] {
+        let refusal = held
+            .refuse_a_mip_level_count_or_shape_the_texture_cannot_have()
+            .expect_err("rates are of one picture's tiles");
+        assert!(refusal.to_string().contains("shading rates"), "{refusal}");
+    }
 }

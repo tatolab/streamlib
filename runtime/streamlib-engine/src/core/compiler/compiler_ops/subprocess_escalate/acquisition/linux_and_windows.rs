@@ -65,6 +65,7 @@ pub(super) fn allocate_registered_texture_for_helper(
             );
             if importability == TextureCrossProcessImportability::NotImportable
                 && !device_capabilities.exports_dma_buf
+                && !parsed_usage.contains(TextureUsages::SHADING_RATE)
                 && !texture_never_crosses_a_process(parsed_format, mip_level_count, shape)
             {
                 return Err(crate::core::error::Error::NotSupported(format!(
@@ -325,7 +326,8 @@ impl TextureExportCapabilitiesOfTheDevice {
 /// multi-plane registration ships one fd against N plane offsets, which
 /// every consumer import rejects. A depth texture never crosses: only the
 /// draw that attaches it reads it, and a mip chain or a cube never crosses:
-/// only the parent's kernels sample and fill it. Everything else keeps the
+/// only the parent's kernels sample and fill it. Nor does a texture of shading
+/// rates, which only the parent's draws read. Everything else keeps the
 /// non-importable allocation, which the acquisition refuses where DMA-BUF is
 /// absent and a later cross-process import refuses by naming the flavor
 /// elsewhere.
@@ -336,7 +338,9 @@ pub(super) fn derive_texture_cross_process_importability(
     shape: TextureShape,
     device: TextureExportCapabilitiesOfTheDevice,
 ) -> TextureCrossProcessImportability {
-    if texture_never_crosses_a_process(format, mip_level_count, shape) {
+    if usage.contains(TextureUsages::SHADING_RATE)
+        || texture_never_crosses_a_process(format, mip_level_count, shape)
+    {
         return TextureCrossProcessImportability::NotImportable;
     }
     let format_is_single_plane = format.plane_count() == 1;

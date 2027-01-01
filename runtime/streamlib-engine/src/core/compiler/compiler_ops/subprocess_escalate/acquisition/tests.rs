@@ -543,6 +543,30 @@ fn a_depth_texture_is_not_importable_on_any_device() {
     }
 }
 
+/// Only the parent's draws read shading rates, so they are device-local on
+/// every device: no exportable image holds them.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_texture_of_shading_rates_is_not_importable_on_any_device() {
+    let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::SHADING_RATE;
+    for device in [
+        A_DMA_BUF_DEVICE_WITH_A_RENDER_TARGET_MODIFIER,
+        A_DMA_BUF_DEVICE_WITHOUT_A_RENDER_TARGET_MODIFIER,
+        THE_SOFTWARE_DEVICE,
+    ] {
+        assert_eq!(
+            derive_texture_cross_process_importability(
+                TextureFormat::R8Unorm,
+                usage,
+                1,
+                TextureShape::Flat,
+                device
+            ),
+            TextureCrossProcessImportability::NotImportable,
+        );
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn a_mip_chained_texture_is_not_importable_on_any_device() {

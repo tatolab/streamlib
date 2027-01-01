@@ -779,11 +779,12 @@ impl TexturePool {
                 self.inner.device.create_texture_local(&texture_desc)?
             }
             TextureCrossProcessImportability::NotImportable
-                if texture_never_crosses_a_process(
-                    desc.format,
-                    desc.mip_level_count,
-                    desc.shape,
-                ) =>
+                if desc.usage.contains(TextureUsages::SHADING_RATE)
+                    || texture_never_crosses_a_process(
+                        desc.format,
+                        desc.mip_level_count,
+                        desc.shape,
+                    ) =>
             {
                 self.inner.device.create_texture_local(&texture_desc)?
             }
