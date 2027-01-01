@@ -8,6 +8,7 @@
 
 mod alike_materials;
 pub(crate) mod blend_shapes;
+mod built_in_shapes;
 mod camera_cards;
 mod decoded_textures;
 mod drawn_materials;
@@ -30,6 +31,7 @@ use openusd::{gf, sdf, usd};
 
 pub use blend_shapes::DrawnBlendShapes;
 pub(crate) use blend_shapes::blend_shape_weights_of;
+pub(crate) use built_in_shapes::is_drawn_as_a_mesh;
 pub(crate) use drawn_materials::{
     CLEARCOAT, CLEARCOAT_ROUGHNESS, DIFFUSE_COLOR, EDITABLE_INPUTS, EMISSIVE_COLOR, EditableInput,
     IOR, METALLIC, NORMAL, OCCLUSION, OPACITY, ROUGHNESS, SPECULAR_COLOR, TRANSLATED_FROM,
@@ -733,9 +735,8 @@ fn up_axis_of(stage: &usd::Stage) -> UpAxis {
     }
 }
 
-/// The prim types a drawing holds something of.
+/// The prim types a drawing holds something of, beside those drawn as a mesh.
 pub(crate) const DRAWN_TYPES: &[&str] = &[
-    "Mesh",
     "CameraCard",
     "CameraBackground",
     "HeadOccluder",
@@ -780,7 +781,7 @@ struct MeshTriangles {
     point_count: usize,
 }
 
-/// Read what a renderer draws of `stage`: every defined, active and visible prim's mesh, the
+/// Read what a renderer draws of `stage`: every defined, active and visible mesh and USD shape, the
 /// materials and textures they read, the lights, the camera cards, camera backgrounds and head
 /// occluders, and the cameras. Each texture is decoded once into
 /// `decoded` and taken from it after, and each mesh's blend shapes and skin are read once into
@@ -823,11 +824,12 @@ pub(crate) fn drawing_of_the_stage(
         drawing.holds_a_face_anchor |= type_name == FACE_ANCHOR;
         // A prim of a type nothing draws, such as a character's many blend shapes, is passed
         // over before its visibility is looked up through every prim above it.
-        if !DRAWN_TYPES.contains(&type_name.as_str()) || drawn_meshes::is_invisible(stage, &path)? {
+        let is_drawn = is_drawn_as_a_mesh(&type_name) || DRAWN_TYPES.contains(&type_name.as_str());
+        if !is_drawn || drawn_meshes::is_invisible(stage, &path)? {
             continue;
         }
         match type_name.as_str() {
-            "Mesh" => {
+            mesh if is_drawn_as_a_mesh(mesh) => {
                 let shared = meshes_in_instances::shared_path(&prim)?;
                 if shared != path.as_str() {
                     in_instances.push((prim, shared));
