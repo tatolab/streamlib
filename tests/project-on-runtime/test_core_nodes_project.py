@@ -729,6 +729,8 @@ def test_each_live_fire_of_an_unwired_event_reaches_every_node_wired_to_it_once(
     )
     project_id = tatolabd.await_the_latest_project_loaded(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
     local_api = tatolabd.local_api_client()
+    # A node runs once its helper is set up with its links, before which a fire is refused or unheard.
+    local_api.await_every_node_running(project=project_id, timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
     for _ in range(FIRES_OF_THE_EVENT):
         local_api.call_tool(
             "set_node_input_value",

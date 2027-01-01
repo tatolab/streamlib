@@ -249,6 +249,19 @@ def test_each_fire_of_an_unwired_trigger_reads_as_one_message_at_the_time_it_was
     assert reset.read_message() is None
 
 
+def test_a_fire_waiting_as_a_wire_is_made_into_its_trigger_still_reads_as_one_message():
+    tinter = LevelTinterOnARealDataPlane({})
+    _engine.queue_a_fire_of_each_trigger_input(link_data_access=tinter.data_plane, fired=["reset"])
+    tinter.wire_a_source_into("reset")
+
+    fire = tinter.pins["reset"].read_message()
+
+    assert fire is not None
+    assert (fire.payload, fire.inbound_link) == (True, "")
+    assert tinter.pins["reset"].read_message() is None
+    assert not tinter.data_plane.any_input_port_has_data()
+
+
 def test_a_value_input_holds_its_wires_newest_value_and_its_set_value_again_once_the_wire_is_gone():
     tinter = LevelTinterOnARealDataPlane({"gain": 2.0})
     assert tinter.what_its_inputs_hold()["gain"] == 2.0

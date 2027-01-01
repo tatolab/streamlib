@@ -18,8 +18,8 @@ use streamlib::sdk::iceoryx2::{
     ArrayFrameAttributeResidency, ArrayFrameDescriptorBody, ChannelsBlockDescriptorBody,
     DataChannelPayloadDescriptor, DataChannelPayloadDescriptorKind, GpuPoolSlotFrameDescriptorBody,
     IMAGE_FRAME_NAMES_NO_COLOR_SPACE, ImageFrameDescriptorBody, ImageFrameH273Color,
-    InboundLinkName, InputMailboxesInner, InputPortMessagePayload, MessageGroupBoundary,
-    MessageReadFromInputPort, PacketsUnitDescriptorBody, array_frame_attribute_table_of,
+    InboundLinkName, InputPortMessagePayload, MessageGroupBoundary, MessageReadFromInputPort,
+    PacketsUnitDescriptorBody, array_frame_attribute_table_of,
 };
 use streamlib::sdk::rhi::TextureFormat;
 
@@ -144,7 +144,9 @@ impl PythonNodeLinkDataAccess {
         let Some(input_mailboxes) = self.input_mailboxes_reaching(port_name)? else {
             return Ok(None);
         };
-        let read = next_message_and_any_link_it_arrived_on(python, &input_mailboxes, port_name)?;
+        let read = python
+            .detach(|| input_mailboxes.read_raw_with_any_inbound_link(port_name))
+            .map_err(|read_failure| PyRuntimeError::new_err(read_failure.to_string()))?;
         read.map(|(message, inbound_link_name)| {
             let value = value_carried_by(&message)?;
             let inbound_link = inbound_link_name
@@ -175,7 +177,9 @@ impl PythonNodeLinkDataAccess {
         let Some(input_mailboxes) = self.input_mailboxes_reaching(port_name)? else {
             return Ok(None);
         };
-        let read = next_message_and_any_link_it_arrived_on(python, &input_mailboxes, port_name)?;
+        let read = python
+            .detach(|| input_mailboxes.read_raw_with_any_inbound_link(port_name))
+            .map_err(|read_failure| PyRuntimeError::new_err(read_failure.to_string()))?;
         let Some((mut message, inbound_link_name)) = read else {
             return Ok(None);
         };
@@ -241,27 +245,6 @@ impl PythonNodeLinkDataAccess {
             .detach(|| input_mailboxes.read_raw(port_name))
             .map_err(|refusal| PyRuntimeError::new_err(refusal.to_string()))
     }
-}
-
-/// The next message on `port_name` with the inbound link it arrived on, `None` for one no link
-/// brought: a fire or a value set on an unlinked port, or what a function node island feeds.
-fn next_message_and_any_link_it_arrived_on(
-    python: Python<'_>,
-    input_mailboxes: &InputMailboxesInner,
-    port_name: &str,
-) -> PyResult<Option<(MessageReadFromInputPort, Option<InboundLinkName>)>> {
-    python
-        .detach(|| {
-            if input_mailboxes.inbound_link_names(port_name).is_empty() {
-                let read = input_mailboxes.read_raw(port_name)?;
-                return Ok(read.map(|message| (message, None)));
-            }
-            let read = input_mailboxes.read_raw_from_inbound_link(port_name)?;
-            Ok(read.map(|(message, inbound_link_name)| (message, Some(inbound_link_name))))
-        })
-        .map_err(|refusal: streamlib::sdk::error::Error| {
-            PyRuntimeError::new_err(refusal.to_string())
-        })
 }
 
 /// `message` as the `tatolab.sdk.Message` a node's `read_message()` returns: `payload`, and the
