@@ -23,6 +23,10 @@ from .scene_render_shadows import SHADOW_VIEWS_BINDING
 from .scene_render_traced_shadow_shaders import FIRST_BINDING_PAST_THE_SURFACES, PICKING_A_LIGHT_SLANG
 from .scene_render_traced_shadows_read import TRACED_SHADOWS_READ_SLANG
 
+#: TRIAL, never merged: how many lights are added up at a point a ray meets: 64 is every one at hand
+#: and the picture as it is; 12 gives a wrong picture, and the least time a list of 12 for each place could take.
+LIGHTS_ADDED_UP_WHERE_A_RAY_MEETS = 64
+
 RAYS_SCENE_BINDING = "rays_scene"
 RAYS_VIEW_BINDING = "rays_view"
 RAYS_NEARNESS_BINDING = "rays_nearness"
@@ -393,7 +397,7 @@ PickedLight a_light_of(float3 p, float3 n, uint2 traced, out float3 way) {{
     picked.weight = 0.0;
     picked.number = numbers.x;
     picked.light = 0u;
-    for (uint light = 0u; light < min(view.light_count, MOST_LIGHTS_AT_HAND); light++) {{
+    for (uint light = 0u; light < min(view.light_count, {LIGHTS_ADDED_UP_WHERE_A_RAY_MEETS}u); light++) {{
         meet_scattered<LightsAtHand>(light, p, n, t1, t2, picked);
     }}
     for (uint light = MOST_LIGHTS_AT_HAND; light < view.light_count; light++) {{

@@ -148,9 +148,9 @@ class TracedBounce:
         across, down = (max(side >> halvings, 1) for side in extent)
         groups = Groups((-(-across // RAYS_GROUP), -(-down // RAYS_GROUP), 1))
 
-        def dispatched(kernel: Any, bindings: "dict[str, Any]") -> FramePass:
+        def dispatched(name: str, kernel: Any, bindings: "dict[str, Any]") -> FramePass:
             return FramePass(
-                BouncedLight.PART,
+                f"bounced light {name}",
                 kernel,
                 {
                     "bindings": {RAYS_SCENE_BINDING: surfaces_met.structure, **surfaces, **bindings},
@@ -170,9 +170,9 @@ class TracedBounce:
             **surfaces_met.bindings,
         }
         passes = [
-            dispatched(self._rays, {RAYS_MET_BINDING: held.met}),
+            dispatched("rays", self._rays, {RAYS_MET_BINDING: held.met}),
             FramePass(
-                BouncedLight.PART,
+                "bounced light met",
                 self._met,
                 {
                     # Only what its shader reads, as the kernel refuses the rest.
@@ -185,6 +185,7 @@ class TracedBounce:
                 BouncedLight.FLAG,
             ),
             dispatched(
+                "light rays",
                 self._light_rays,
                 {
                     RAYS_MET_BINDING: held.met,

@@ -167,9 +167,9 @@ class ReflectionsOfAFrame:
         across, down = (max(side >> halvings, 1) for side in self.extent)
         groups = Groups((-(-across // RAYS_GROUP), -(-down // RAYS_GROUP), 1))
 
-        def dispatched(kernel: Any, bindings: "dict[str, Any]") -> FramePass:
+        def dispatched(name: str, kernel: Any, bindings: "dict[str, Any]") -> FramePass:
             return FramePass(
-                SceneReflections.PART,
+                f"reflections {name}",
                 kernel,
                 {
                     "bindings": {RAYS_SCENE_BINDING: surfaces_met.structure, **surfaces, **bindings},
@@ -179,11 +179,11 @@ class ReflectionsOfAFrame:
                 SceneReflections.FLAG,
             )
 
-        def drawing(kernel: Any, bindings: "dict[str, Any]", targets: "list[Any]", halved: int, **arguments: Any) -> FramePass:
+        def drawing(name: str, kernel: Any, bindings: "dict[str, Any]", targets: "list[Any]", halved: int, **arguments: Any) -> FramePass:
             # Only what its shader reads, as the kernel refuses the rest.
             read = set(kernel.binding_names)
             return FramePass(
-                SceneReflections.PART,
+                f"reflections {name}",
                 kernel,
                 {
                     "bindings": {each: bound for each, bound in bindings.items() if each in read},
@@ -196,8 +196,9 @@ class ReflectionsOfAFrame:
             )
 
         return [
-            dispatched(kernels._rays, {RAYS_MET_BINDING: held.met, REFLECTIONS_MARCHED_BINDING: marched}),
+            dispatched("rays", kernels._rays, {RAYS_MET_BINDING: held.met, REFLECTIONS_MARCHED_BINDING: marched}),
             drawing(
+                "met",
                 kernels._met,
                 {
                     **self.scene_bindings,
@@ -214,6 +215,7 @@ class ReflectionsOfAFrame:
                 push_constants=self.constants,
             ),
             dispatched(
+                "light rays",
                 kernels._light_rays,
                 {
                     RAYS_MET_BINDING: held.met,
@@ -223,6 +225,7 @@ class ReflectionsOfAFrame:
                 },
             ),
             drawing(
+                "filled",
                 kernels._filled,
                 {
                     REFLECTIONS_RAYS_VIEW_BINDING: numbers,
