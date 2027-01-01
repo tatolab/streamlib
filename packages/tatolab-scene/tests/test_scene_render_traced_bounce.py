@@ -246,7 +246,6 @@ def test_the_passes_compile(tmp_path: Path, stage: str, source: str):
 SKY_HARNESS = """
 struct Cube { float4 light; float4 SampleLevel(float3 way, float level) { return light; } };
 static Cube environment_specular, environment_irradiance, dome_suns_specular, dome_suns_irradiance;
-static float4 from_the_domes_images = float4(0.5, 0.5, 0.5, 0.0);
 struct View { uint light_count; };
 static View view;
 static float holds_a_sun;
@@ -276,4 +275,4 @@ def test_the_sky_a_ray_sees_is_told_without_the_suns_their_shadows_tell(tmp_path
         tmp_path, SKY_HARNESS.replace("THE_SKY", sky), [(1.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 0.0)], 2
     )
 
-    assert with_a_sun[:2] == pytest.approx([1.0, 1.0]) and without[:2] == pytest.approx([4.0, 4.0])
+    assert with_a_sun[:2] == pytest.approx([2.0, 2.0]) and without[:2] == pytest.approx([8.0, 8.0])

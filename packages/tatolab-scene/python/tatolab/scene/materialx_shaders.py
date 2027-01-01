@@ -731,6 +731,13 @@ def _lit_by_the_scene(
     )
 
 
+#: How much of the dome's reflected light a surface that reads no occlusion of its own takes: what the
+#: surfaces around it leave, but where the traced reflections show, which find what is in the way.
+DOME_REFLECTION_LEFT_BY_THE_BOUNCE = (
+    "lerp(specular_occlusion(NdotV, scene_bounced_light.a, avgAlpha), 1.0, share_shown_by(sqrt(avgAlpha)))"
+)
+
+
 def scene_render_fragment(
     shader: GeneratedMaterialShader,
     image_of_texture: "Mapping[str, int | str]",
@@ -738,7 +745,7 @@ def scene_render_fragment(
     bindings: SceneRenderBindings,
     declarations: str = "",
     entry_lines: str = "",
-    dome_reflection_occlusion: str = "specular_occlusion(NdotV, scene_bounced_light.a, avgAlpha)",
+    dome_reflection_occlusion: str = DOME_REFLECTION_LEFT_BY_THE_BOUNCE,
     dome_scatter_occlusion: str = "1.0",
     tint: "str | None" = None,
     second_coordinates: "str | None" = None,
@@ -750,7 +757,7 @@ def scene_render_fragment(
     light's radiance, the dome's reflected light dimmed by `dome_reflection_occlusion`, Slang in
     the terms of MaterialX's prefiltered reflection, and the light it scatters by
     `dome_scatter_occlusion` and by what the surfaces bouncing light onto it fill of the
-    hemisphere, the light of the dome's suns by their shadows where those dim it more, and
+    hemisphere, the light of the dome's suns by their shadows instead, and
     the reflected light giving way to the scene's own, left whole,
     by the share the scene's reflections found at the fragment, the
     light loop reading the scene's lights and their shadows in place

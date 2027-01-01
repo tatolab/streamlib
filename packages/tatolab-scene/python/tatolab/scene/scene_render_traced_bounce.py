@@ -20,6 +20,7 @@ from .scene_render_bounce import BOUNCE_FORMAT, BRIGHTEST_BOUNCED, BouncedLight,
 from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, HDR_BRIGHTEST, NEARNESS, NORMALS, FramePass, ProgramTargets
 from .scene_render_frame_program import ExtentOf, Groups, PerFrame, ProgramTexture
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG, IMAGE_SAMPLERS
+from .scene_render_lights_at_hand import LIGHTS_AT_HAND_BINDING
 from .scene_render_shaders import SCENE_RENDER_PUSH_CONSTANT_SIZE
 from .scene_render_traced_bounce_shaders import (
     BOUNCE_LIGHT_RAYS_SLANG,
@@ -201,6 +202,7 @@ class TracedBounce:
             averaged_from={
                 RAYS_BROUGHT_BACK_BINDING: held.brought_back,
                 BOUNCE_MOTION_BINDING: motion,
+                LIGHTS_AT_HAND_BINDING: scene_bindings[LIGHTS_AT_HAND_BINDING],
                 **dict(zip(BOUNCE_SO_FAR_BINDINGS, (each.previous for each in held.so_far))),
             },
             kept=[each.current for each in held.so_far],

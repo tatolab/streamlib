@@ -29,6 +29,7 @@ from .scene_render_bounce import (
     bounce_shared_slang,
 )
 from .scene_render_frame_passes import HDR_BRIGHTEST
+from .scene_render_lights_at_hand import LIGHTS_AT_HAND_BINDING
 from .scene_render_what_rays_meet import (
     RAYS_BROUGHT_BACK_BINDING,
     RAYS_MET_BINDING,
@@ -126,7 +127,7 @@ Met main(float4 position : SV_Position) {{
     float3 along = way_out(uint2(traced), leaves);
     if (met.x == 0.0) {{
         // The surface takes its share of the sky as if it saw all of it alike: what the sky sends from
-        // where it is seen, more or less than that.
+        // where it is seen, more or less than that, before the dome's color and intensity.
         if (any(from_the_domes_images.rgb > 0.0)) result.sent.rgb = image_seen_along(along) - image_over(leaves);
         return result;
     }}
@@ -162,9 +163,9 @@ BOUNCE_SO_FAR_BINDINGS = ("bounce_so_far", "bounce_sky_and_frames_so_far")
 BOUNCE_MOTION_BINDING = "bounce_motion"
 #: The most frames the light is averaged over: few, as a lamp may move and a video light a room.
 MOST_FRAMES_AVERAGED = 8
-#: The same of where the sky is seen, which changes only as things move: more, as few of the rays find a
-#: small window.
-MOST_FRAMES_OF_THE_SKY = 32
+#: The same of where the sky is seen, which no lamp changes, nor the dome's own brightness: more, as few of
+#: the rays find a small window, but not so many that the shade under what moves trails behind it.
+MOST_FRAMES_OF_THE_SKY = 16
 
 #: The share of its hemisphere a surface leaves to the dome from which on it is less and less lit by
 #: where it sees the sky, and takes it as if it saw all of it.
@@ -179,6 +180,9 @@ BOUNCE_OVER_THE_FRAMES_FRAGMENT_SLANG = (
 [[vk::binding(5, 0)]] Sampler2D {BOUNCE_MOTION_BINDING};
 [[vk::binding(6, 0)]] Sampler2D {BOUNCE_SO_FAR_BINDINGS[0]};
 [[vk::binding(7, 0)]] Sampler2D {BOUNCE_SO_FAR_BINDINGS[1]};
+[[vk::binding(8, 0)]] cbuffer {LIGHTS_AT_HAND_BINDING} {{
+    float4 from_the_domes_images;
+}};
 {GLOWING_OBJECTS_READ_SLANG}
 {ORDER_IN_ITS_BLOCK_SLANG}
 struct OverTheFrames {{
@@ -251,7 +255,7 @@ OverTheFrames main(float4 position : SV_Position) {{
     found.so_far = float4(light, sky.r);
     found.sky_and_frames_so_far = float4(sky.gb, depth, 2.0 * (frames + 1.0) + min(sky.a, 1.0));
     // A surface seeing the whole sky takes it smoothly as it is.
-    float3 from_the_sky = sky.rgb * (1.0 - smoothstep({SEES_MOST_OF_THE_SKY}, 1.0, sky.a));
+    float3 from_the_sky = from_the_domes_images.rgb * sky.rgb * (1.0 - smoothstep({SEES_MOST_OF_THE_SKY}, 1.0, sky.a));
 
     float3 v = direction.w > 0.5 ? normalize(origin.xyz - p) : -normalize(direction.xyz);
     float3 shine;

@@ -46,7 +46,13 @@ from tatolab.scene.scene_render_lights_casting_shadows import (
     casting_shadows,
     counting_for,
 )
-from tatolab.scene.scene_render_shadows import JITTER_PHASE_SHIFT, SHADOW_VIEWS_BINDING, TEXELS_PER_DOME_SUN
+from tatolab.scene.scene_render_shadows import (
+    FIRST_TILE_AFTER_THE_LIGHTS,
+    JITTER_PHASE_SHIFT,
+    SHADOW_VIEWS_BINDING,
+    TEXELS_PER_DOME_SUN,
+    orthographic_tile,
+)
 
 WIDTH, HEIGHT = 64, 32
 #: Where the bright patch lies on the image: rows and columns.
@@ -514,50 +520,74 @@ def test_a_thin_caster_shadows_every_point_under_it_from_a_dome_s_sun(tmp_path: 
     assert card.min() == 1.0, "a card's shadow keeps its strength where the card blocks every sample"
 
 
-#: A dome sun's shadow on a wall leaning away from it, 4 deeper a texel, evaluated on the CPU: of a roof
-#: 400 before all of the wall, and of the wall itself.
-LEANING_HARNESS = (
-    SHAFT_HARNESS[: SHAFT_HARNESS.index("struct Shaft")]
-    + """
-static float before_the_wall;
-struct Shaft {
-    float stored(int across) { return 1.0 / (1.0 + 2000.0 + 4.0 * float(across - 512) - before_the_wall); }
-    float4 Load(int3 at) { return float4(stored(at.x), 0.0, 0.0, 0.0); }
+#: A dome sun's shadow evaluated on the CPU, on a plane through the middle of a scene 10 in radius, facing
+#: each case's first three numbers: of a roof the fourth number before all of it, as the sun sees it.
+LEANING_HARNESS = """
+struct View { uint flags; uint light_count; };
+static View view;
+static const float PI = 3.14159265358979;
+float4 row_of_the_tile(uint row) {
+    float4 rows[6] = { THE_TILE };
+    return rows[row];
+}
+static float3 faces;
+static float roof;
+struct Views { float4 Load(int3 at) { return 0.0; } };
+struct Atlas {
+    // How deep the roof is where the sun sees it at a texel: its rows are ten times a unit long and square.
+    float stored(float2 texel) {
+        float2 at = (texel + 0.5) / 1024.0 * 2.0 - 1.0;
+        float3 forward = row_of_the_tile(4u).xyz;
+        float3 beside = 100.0 * (at.x * row_of_the_tile(0u).xyz + at.y * row_of_the_tile(1u).xyz);
+        return 1.0 / (1.0 + 10.0 - dot(beside, faces) / dot(forward, faces) - roof);
+    }
+    float4 Load(int3 at) { return float4(stored(float2(at.xy)), 0.0, 0.0, 0.0); }
     float4 Gather(float2 uv) {
-        int across = int(floor(uv.x * SHADOW_ATLAS_SIZE + 0.5));
-        return float4(stored(across - 1), stored(across), stored(across), stored(across - 1));
+        float2 corner = floor(uv * SHADOW_ATLAS_SIZE + 0.5) - 1.0;
+        return float4(stored(corner + float2(0.0, 1.0)), stored(corner + float2(1.0, 1.0)),
+                      stored(corner + float2(1.0, 0.0)), stored(corner));
     }
     void GetDimensions(out uint width, out uint height) { width = 1u; height = 1u; }
 };
-static Shaft shadow_views;
-static Shaft shadow_atlas;
-static Shaft card_shadow_atlas;
-float4 texel_of(Shaft data, uint index) { return 0.0; }
+static Views shadow_views;
+static Atlas shadow_atlas;
+static Atlas card_shadow_atlas;
+float4 texel_of(Views data, uint index) { return index == 0u ? float4(0.0, 1.0, 0.1, 1.0) : row_of_the_tile(index - THE_FIRST_TILE); }
 THE_SHADOW_READ
 RWStructuredBuffer<float4> cases;
 RWStructuredBuffer<float4> results;
 [numthreads(1, 1, 1)]
 void evaluate(uint3 id : SV_DispatchThreadID) {
+    view.flags = view.light_count = 0u;
     for (int at = 0; at < THE_COUNT; at++) {
-        before_the_wall = cases[at].x;
+        faces = cases[at].xyz;
+        roof = cases[at].w;
         spiral_turn = spiral_turn_at(float2(float(at), 0.0));
-        float lit = soft_shadow_over(false, 0u, float2(0.5, 0.5), 2000.0, 0.1, 5.0, 1.0, 4.0, 1.0 / 1024.0, 0.2,
-                                     false, true, float2(4.0 * 1024.0, 0.0));
-        results[at] = float4(lit, 0.0, 0.0, 0.0);
+        float3 origin = float3(0.0, 0.0, 0.0);
+        results[at] = float4(shadow_reaching_of(true, 0u, origin, faces, -row_of_the_tile(4u).xyz, origin), 0.0, 0.0, 0.0);
     }
 }
 """
-)
 
 
 def test_a_dome_s_sun_neither_lights_a_leaning_wall_through_a_roof_nor_shadows_it_by_itself(tmp_path: Path):
     reading = "\n".join(
         line for line in SCENE_RENDER_SHADOW_READ_SLANG.splitlines() if not line.startswith("[[vk::binding")
     )
-    slang = LEANING_HARNESS.replace("THE_SHADOW_READ", reading)
-    results = evaluated_on_the_cpu(tmp_path, slang, [(before, 0.0, 0.0, 0.0) for before in (400.0, 400.0, 0.0, 0.0)], 4)
+    forward = numpy.array([-0.6, -0.64, -0.48])
+    tile = orthographic_tile(forward, (numpy.zeros(3), 10.0))
+    rows = ", ".join(f"float4({', '.join(repr(float(number)) for number in row)})" for row in tile)
+    across, up = (numpy.array(tile[row][:3]) * 10.0 for row in (0, 1))
+    cases = []
+    for leaning in (across, -across, up, -up, (across - up) / math.sqrt(2.0)):
+        # Leaning by 70 degrees.
+        normal = math.cos(math.radians(70.0)) * -forward + math.sin(math.radians(70.0)) * leaning
+        cases += [(*normal.tolist(), 1.0), (*normal.tolist(), 0.0)]
+    slang = LEANING_HARNESS.replace("THE_SHADOW_READ", reading).replace("THE_TILE", rows)
+    slang = slang.replace("THE_FIRST_TILE", f"{FIRST_TILE_AFTER_THE_LIGHTS}u")
+    results = evaluated_on_the_cpu(tmp_path, slang, cases, len(cases))
 
-    assert [lit for lit, *_ in results] == [0.0, 0.0, 1.0, 1.0]
+    assert [lit for lit, *_ in results] == [0.0, 1.0] * 5
 
 
 def test_the_scene_s_flags_count_the_frames_of_the_jitter(tmp_path: Path):

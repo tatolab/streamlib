@@ -406,14 +406,14 @@ float3 light_of_the_suns(float4 suns) {{
     return light;
 }}
 
-// The light the dome's image sends from the `way`, and over the hemisphere about `n`, without its
-// suns, whose light arrives by their shadows.
+// What the dome's image sends from the `way`, and over the hemisphere about `n`, before its color and
+// intensity, without its suns, whose light arrives by their shadows.
 float3 image_seen_along(float3 way) {{
-    return from_the_domes_images.rgb * max({SPECULAR_BINDING}.SampleLevel(way, LEVEL_A_RAY_SEES).rgb
+    return max({SPECULAR_BINDING}.SampleLevel(way, LEVEL_A_RAY_SEES).rgb
         - light_of_the_suns({SUNS_SPECULAR_BINDING}.SampleLevel(way, LEVEL_A_RAY_SEES)), 0.0);
 }}
 float3 image_over(float3 n) {{
-    return from_the_domes_images.rgb * max({IRRADIANCE_BINDING}.SampleLevel(n, 0.0).rgb
+    return max({IRRADIANCE_BINDING}.SampleLevel(n, 0.0).rgb
         - light_of_the_suns({SUNS_IRRADIANCE_BINDING}.SampleLevel(n, 0.0)), 0.0);
 }}
 
@@ -444,14 +444,14 @@ PickedLight a_light_of(float3 p, float3 n, uint2 traced, out float3 way) {{
         meet(picked, THE_DOMES_FIRST_SUN - sun, irradiance * saturate(dot(n, towards)) / PI);
     }}
     float3 dome = from_every_way.rgb;
-    if (holds_an_image) dome += image_over(n);
+    if (holds_an_image) dome += from_the_domes_images.rgb * image_over(n);
     meet(picked, THE_DOME, dome);
     if (picked.weight <= 0.0) return picked;
     if (picked.light == THE_DOME) {{
         float across = sqrt(numbers.z);
         float around = 2.0 * PI * numbers.w;
         way = FAR_AWAY * (t1 * (across * cos(around)) + t2 * (across * sin(around)) + n * sqrt(max(1.0 - numbers.z, 1e-4)));
-        if (holds_an_image) picked.color *= min((from_every_way.rgb + image_seen_along(normalize(way))) / max(dome, 1e-6), MOST_OVER_THE_AVERAGE);
+        if (holds_an_image) picked.color *= min((from_every_way.rgb + from_the_domes_images.rgb * image_seen_along(normalize(way))) / max(dome, 1e-6), MOST_OVER_THE_AVERAGE);
         return picked;
     }}
     if (picked.light >= view.light_count) {{
