@@ -149,7 +149,7 @@ from .scene_render_instances import CopiesDrawn, mesh_and_copy_drawn_at
 from .scene_render_cameras import CAMERA_DESCRIPTION, DEPTH_IN_FOCUS_DESCRIPTION, FOCUS_DISTANCE_DESCRIPTION, LENS_BLUR_DESCRIPTION, CamerasOfTheScene
 from .scene_render_lights_seen import LightsSeen
 from .scene_render_picked import PickedInTheView
-from .scene_render_particles import ParticlesOfAFrame
+from .scene_render_particles import ParticlesOfAFrame, any_fall_in_the_open
 from .scene_render_push_constants import push_constants
 from .scene_render_traced_light import TracedLight
 from .scene_render_targets import (
@@ -892,7 +892,7 @@ def SceneRender(
             copies_shadows.take_up(gpu, instanced_copies, scene_shadows)
             # A project's own shadows are read from the atlas, for every light.
             shadows_traced = materialx.matte.own_shader.kernel is None
-            wanted |= traced_light.follow(gpu, drawing_textures, drawn_from["vertex_buffers"][0], instanced_copies, shadows.get(), shadows_traced, bounced_light.get(), reflections.get())
+            wanted |= traced_light.follow(gpu, drawing_textures, drawn_from["vertex_buffers"][0], instanced_copies, shadows.get(), shadows_traced, bounced_light.get(), reflections.get(), any_fall_in_the_open(newest.particles, drawing_textures.z_up))
             # Every draw of the scene reads its instance's row after its corners.
             drawn_this_frame["vertex_buffers"] = [*drawn_from["vertex_buffers"], instanced_copies.instances_buffer]
             through = scene_cameras.looked_through(drawing_textures, camera.get())

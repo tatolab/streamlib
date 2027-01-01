@@ -157,6 +157,7 @@ class FrameParts:
         owned.update({texture.name: PictureFinish.ANTI_ALIASING for texture in finish.anti_aliasing_textures})
         owned.update({texture.name: LightWrap.PART for texture in self.wrap.steps})
         owned.update({name: Haze.PART for name in self.haze.names()})
+        owned.update({name: ParticlesDrawn.PART for name in self.particles.names()})
         return owned
 
     def refused(self, part: str, extent: "tuple[int, int]", reason: str) -> None:
@@ -174,6 +175,8 @@ class FrameParts:
             self.wrap.refused(extent, reason)
         elif part == Haze.PART:
             self.haze.refused(extent, reason)
+        elif part == ParticlesDrawn.PART:
+            self.particles.refused(extent, reason)
         else:
             self.finish.refused(part, extent, reason)
 
@@ -419,6 +422,10 @@ def lay_out_the_frame(
         parts.materialx_values,
     )
     haze_passes = parts.haze.passes(targets, extent, view, frame.haze, scene_bindings, constants) if hazed else []
+    # Planned first, as the passes drawing them read which are covered.
+    covering_passes = parts.particles.covering_passes(
+        gpu, frame.particles, parts.traced.structure, targets[NEARNESS], extent, view, constants
+    )
     # Over the finished light, as they are gone too soon for the anti-aliasing to follow.
     particle_passes = parts.particles.passes(
         gpu, frame.particles, targets, finished_light.light, targets[NEARNESS] if rebuilt_at is None else finish.enlarged_nearness,
@@ -481,6 +488,7 @@ def lay_out_the_frame(
             else []
         ),
         *occlusion_passes,
+        *covering_passes,
         *parts.particles.ripple_passes(gpu, frame.particles, targets, targets[NEARNESS], extent, whole, view, scene_bindings, constants),
         *reflection_passes,
         *bounce_passes,
