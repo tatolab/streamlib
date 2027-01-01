@@ -35,6 +35,7 @@ from .scene_render_particles_shaders import (
     SPLASHES_VERTEX_SLANG,
     leaving_out_the_covered,
 )
+from .scene_render_pass_names import RIPPLES_PASS
 from .scene_render_shaders import SCENE_RENDER_PUSH_CONSTANT_SIZE
 from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_SAMPLER
 from .scene_render_targets import COLOR_BLEND
@@ -106,7 +107,7 @@ class ParticlesDrawn:
             numbers = PerFrame(numbers_of(each, frame.time_ns, rays_view(view, extent, 1, 0), 0.0, frame.z_up, self.covered.told_from.get(each.name, 0)))
             drawn.append(
                 FramePass(
-                    self.PART,
+                    RIPPLES_PASS,
                     kernel,
                     {
                         "bindings": _read_by(kernel, {**scene_bindings, PARTICLES_BINDING: numbers, PARTICLES_NEARNESS_BINDING: nearness, PARTICLES_COVERED_BINDING: self.covered.told}),
