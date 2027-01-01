@@ -5,7 +5,7 @@
 //! is fused into that reader's island, which one evaluator runs on the node
 //! whose Image leaves it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -15,7 +15,8 @@ use super::running_node_restart::RunningNodesALiveEditRestarts;
 use super::shader_node_island_program::{
     ShaderNodeIslandMember, ShaderNodeIslandMemberInput, ShaderNodeIslandProgram,
 };
-use super::shader_node_program::ShaderNodeInputValueType;
+use super::shader_node_native_evaluator::ShaderNodeKernelsPrepared;
+use super::shader_node_program::{ShaderNodeImageInputBacking, ShaderNodeInputValueType};
 use crate::core::descriptors::NodeKind;
 use crate::core::error::{Error, Result};
 use crate::core::graph::{
@@ -23,6 +24,10 @@ use crate::core::graph::{
     NodeFailureCause, NodeRunId, ShaderNodeFusedGroupComponent, ShaderNodeFusedGroupOfAnIsland,
     StateComponent, cast_exposed_name_to_url_safe,
 };
+use crate::core::rhi::TextureFormat;
+
+mod kernels_of_the_islands_an_edit_places;
+pub(crate) use kernels_of_the_islands_an_edit_places::the_kernels_of_the_islands_once_a_viewer_reads;
 
 /// The island a shader node evaluates, on the node whose Image leaves it, with where its
 /// evaluator, once running, takes the island placed on it anew.
@@ -39,23 +44,53 @@ pub(crate) struct ShaderNodeIslandWithItsFusedGroup {
     pub(crate) fused_group: Arc<ShaderNodeFusedGroupOfAnIsland>,
 }
 
-/// An island, with its fused group, handed to the evaluator that runs on its host, which takes
-/// it in place of the one it evaluates at its next read.
+/// What an island's host and the evaluator that runs on it share: an island, with its fused
+/// group, handed to the evaluator, which takes it in place of the one it evaluates at its next
+/// read, and what the evaluator last read.
 #[derive(Default)]
-pub(crate) struct ShaderNodeIslandHandedToItsEvaluator(
-    Mutex<Option<ShaderNodeIslandWithItsFusedGroup>>,
-);
+pub(crate) struct ShaderNodeIslandHandedToItsEvaluator {
+    island: Mutex<Option<ShaderNodeIslandWithItsFusedGroup>>,
+    /// The Image each input port of the host was last evaluated with.
+    images_last_read: Mutex<HashMap<String, ImageAShaderNodeReads>>,
+}
 
 impl ShaderNodeIslandHandedToItsEvaluator {
     /// Hand `handed_over` over, in place of any handed before and not taken.
     pub(crate) fn hand_over(&self, handed_over: ShaderNodeIslandWithItsFusedGroup) {
-        *self.0.lock() = Some(handed_over);
+        *self.island.lock() = Some(handed_over);
     }
 
     /// The island and fused group last handed over and not yet taken.
     pub(crate) fn take(&self) -> Option<ShaderNodeIslandWithItsFusedGroup> {
-        self.0.lock().take()
+        self.island.lock().take()
     }
+
+    /// Note the Image each input port of the host is evaluated with, when any differs from the
+    /// one it was last evaluated with.
+    pub(crate) fn note_the_images_read<'a>(
+        &self,
+        images: impl Iterator<Item = (&'a String, ImageAShaderNodeReads)>,
+    ) {
+        let mut last_read = self.images_last_read.lock();
+        for (input_port, image) in images {
+            if last_read.get(input_port) != Some(&image) {
+                last_read.insert(input_port.clone(), image);
+            }
+        }
+    }
+
+    /// The Image input port `input_port` of the host was last evaluated with.
+    fn the_image_last_read_at(&self, input_port: &str) -> Option<ImageAShaderNodeReads> {
+        self.images_last_read.lock().get(input_port).copied()
+    }
+}
+
+/// An Image a shader node reads, as far as it decides the kernel that reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ImageAShaderNodeReads {
+    pub(crate) backing: ShaderNodeImageInputBacking,
+    pub(crate) format: TextureFormat,
+    pub(crate) extent: (u32, u32),
 }
 
 /// On a shader node fused into the island another node evaluates.
@@ -69,6 +104,8 @@ pub(crate) struct ShaderNodeImageReadByViewersComponent {
     viewers: usize,
     /// The latest close of the last viewer, if one closed since the node was last read.
     last_viewer_closed: Option<TheLastViewerClosed>,
+    /// The kernels compiled for the islands the node's first viewer placed anew.
+    kernels_prepared: Option<ShaderNodeKernelsPrepared>,
 }
 
 /// One close of the last viewer reading a shader node's Image, named uniquely in this runtime, so
@@ -101,8 +138,44 @@ pub(crate) fn a_viewer_began_reading_the_image_of(graph: &mut Graph, node_id: &N
     node.insert_component_without_rendering_it(ShaderNodeImageReadByViewersComponent {
         viewers: 1,
         last_viewer_closed: None,
+        kernels_prepared: None,
     });
     true
+}
+
+/// Keep `kernels_prepared`, compiled for the islands the viewers of `node_id`'s Image place anew,
+/// for as long as the node counts as viewed.
+pub(crate) fn keep_the_kernels_prepared_while_it_is_viewed(
+    graph: &mut Graph,
+    node_id: &NodeRunId,
+    kernels_prepared: ShaderNodeKernelsPrepared,
+) {
+    if let Some(read_by_viewers) = graph
+        .traversal_mut()
+        .v(node_id)
+        .first_mut()
+        .and_then(|node| node.get_mut::<ShaderNodeImageReadByViewersComponent>())
+    {
+        read_by_viewers.kernels_prepared = Some(kernels_prepared);
+    }
+}
+
+/// How many kernels were prepared for the viewers of `node_id`'s Image.
+#[cfg(test)]
+pub(crate) fn how_many_kernels_were_prepared_for_the_viewers_of(
+    graph: &Graph,
+    node_id: &NodeRunId,
+) -> usize {
+    graph
+        .traversal()
+        .v(node_id)
+        .first()
+        .and_then(|node| {
+            node.get::<ShaderNodeImageReadByViewersComponent>()?
+                .kernels_prepared
+                .as_ref()
+        })
+        .map_or(0, ShaderNodeKernelsPrepared::count)
 }
 
 /// Count one viewer fewer reading the Image of shader node `node_id`; answers the close when it

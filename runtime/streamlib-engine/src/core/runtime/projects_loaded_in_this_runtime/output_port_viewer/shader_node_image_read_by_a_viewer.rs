@@ -11,9 +11,11 @@ use std::time::Duration;
 
 use crate::core::compiler::compiler_ops::shader_node_island::{
     a_viewer_began_reading_the_image_of, a_viewer_stopped_reading_the_image_of, is_a_shader_node,
-    is_fused_into_the_shader_node_island_of_another, the_last_viewer_closed_for_good,
+    is_fused_into_the_shader_node_island_of_another, keep_the_kernels_prepared_while_it_is_viewed,
+    the_kernels_of_the_islands_once_a_viewer_reads, the_last_viewer_closed_for_good,
     was_placed_fused_into_the_island_of_another,
 };
+use crate::core::compiler::compiler_ops::shader_node_native_evaluator::ShaderNodeKernelsPrepared;
 use crate::core::compiler::{Compiler, PendingOperation};
 use crate::core::context::RuntimeContext;
 use crate::core::error::Result;
@@ -39,27 +41,24 @@ impl ShaderNodeImageReadByAViewer {
     /// Count a viewer reading the Image of `node_run_id` when it is a shader node, and, when the
     /// node was fused into another's island, compile against `runtime_ctx` the island placed
     /// anew without it, so the node writes its Image by the time this answers; `None` for a node
-    /// that is no shader node.
+    /// that is no shader node. The kernels of the islands placed anew are compiled first, while
+    /// the island placed now goes on drawing.
     pub(super) fn began(
         compiler: &Arc<Compiler>,
         project: &LoadedProjectIdentity,
         runtime_ctx: &Arc<RuntimeContext>,
         node_run_id: &NodeRunId,
     ) -> Result<Option<Self>> {
-        let leaves_its_island = compiler.scope(|graph, tx| {
+        let leaves_its_island = compiler.scope(|graph, _tx| {
             if !is_a_shader_node(graph, node_run_id) {
                 return None;
             }
-            let leaves_its_island = a_viewer_began_reading_the_image_of(graph, node_run_id)
-                && was_placed_fused_into_the_island_of_another(graph, node_run_id);
-            if leaves_its_island {
-                tx.log(
-                    PendingOperation::PlaceAnewTheIslandOfAShaderNodeWhoseViewersChanged(
-                        node_run_id.clone(),
-                    ),
-                );
-            }
-            Some(leaves_its_island)
+            a_viewer_began_reading_the_image_of(graph, node_run_id);
+            // A viewer opened while another's kernels are compiled waits for the same commit.
+            Some(was_placed_fused_into_the_island_of_another(
+                graph,
+                node_run_id,
+            ))
         });
         let Some(leaves_its_island) = leaves_its_island else {
             return Ok(None);
@@ -70,6 +69,21 @@ impl ShaderNodeImageReadByAViewer {
             node_run_id: node_run_id.clone(),
         };
         if leaves_its_island {
+            let kernel_sources = compiler.scope_reading(|graph| {
+                the_kernels_of_the_islands_once_a_viewer_reads(graph, node_run_id)
+            });
+            let kernels_prepared =
+                ShaderNodeKernelsPrepared::of_the_sources(&runtime_ctx.gpu, &kernel_sources);
+            compiler.scope(|graph, tx| {
+                keep_the_kernels_prepared_while_it_is_viewed(graph, node_run_id, kernels_prepared);
+                if was_placed_fused_into_the_island_of_another(graph, node_run_id) {
+                    tx.log(
+                        PendingOperation::PlaceAnewTheIslandOfAShaderNodeWhoseViewersChanged(
+                            node_run_id.clone(),
+                        ),
+                    );
+                }
+            });
             compiler.commit(runtime_ctx)?;
         }
         Ok(Some(read_by_a_viewer))
