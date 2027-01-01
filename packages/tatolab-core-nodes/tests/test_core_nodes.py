@@ -25,6 +25,7 @@ NODE_MODULES = (
     "composite",
     "depth_of_field",
     "depth_to_points",
+    "event",
     "every_and_after",
     "filters",
     "generators",
@@ -73,7 +74,7 @@ DECLARED_NODES = every_declared_node()
 
 
 def test_the_project_declares_every_node_it_is_meant_to():
-    assert len(DECLARED_NODES) == 85
+    assert len(DECLARED_NODES) == 86
 
 
 def test_no_constant_is_declared_beside_the_runtimes_own():
