@@ -301,7 +301,8 @@ class UploadedDrawing:
         self._take_up_the_vertices_shared(textures)
         # After the corners laid out, which a draw of the whole drawing draws, those of its simpler meshes.
         indices = len(self._vertex_of.vertices)
-        for name in self._in_view:
+        # The index buffer of another view is its own to hold, so one refused leaves out that view alone.
+        for name in (INDICES, EDITOR_INDICES):
             self._hold_the_index_buffer(gpu, name, indices)
         record_texels = textures.records
         self._keep_the_records_drawn(record_texels)

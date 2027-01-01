@@ -567,7 +567,8 @@ class SceneReflections:
         )
         self.targets = ProgramTargets(REFLECTIONS_TARGETS)
         self.sparse_targets = ProgramTargets(SPARSE_TARGETS, shift=SPARSE_PICTURE_SHIFT)
-        self._nothing_reflected: "dict[str, Any] | None" = None
+        #: The stand-ins, held once they are first bound, which every camera of the node binds.
+        self.nothing_reflected: "dict[str, Any]" = {}
         self._refused_at: "tuple[int, int] | None" = None
         self._frames_traced = 0
         # Whether this frame's passes trace, which the next frame counts once this one is drawn.
@@ -676,22 +677,22 @@ class SceneReflections:
         they are `traced`,
         or of the stand-ins that leave the dome's reflected light whole; the stand-ins alone
         otherwise."""
-        if self._nothing_reflected is None:
-            self._nothing_reflected = {
+        if not self.nothing_reflected:
+            self.nothing_reflected.update({
                 name: gpu.acquire_texture(1, 1, texture_format, DRAWN_AND_READ_USAGE, stays_in_the_node=True)
                 for name, texture_format in (
                     (SCENE_REFLECTIONS_BINDING, REFLECTIONS_FORMAT),
                     (SCENE_REFLECTIONS_NEARNESS_BINDING, DEPTH_TEXTURE_FORMAT),
                 )
-            }
+            })
         if traced_for is None:
-            return self._nothing_reflected
+            return self.nothing_reflected
         return {
             SCENE_REFLECTIONS_BINDING: Choice(
-                (self.targets[REFLECTIONS], self._nothing_reflected[SCENE_REFLECTIONS_BINDING]), 0 if traced else 1
+                (self.targets[REFLECTIONS], self.nothing_reflected[SCENE_REFLECTIONS_BINDING]), 0 if traced else 1
             ),
             SCENE_REFLECTIONS_NEARNESS_BINDING: Choice(
-                (traced_for, self._nothing_reflected[SCENE_REFLECTIONS_NEARNESS_BINDING]),
+                (traced_for, self.nothing_reflected[SCENE_REFLECTIONS_NEARNESS_BINDING]),
                 0 if traced else 1,
             ),
         }

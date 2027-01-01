@@ -23,6 +23,9 @@ from tatolab.sdk import Color, Transform, performance
 #: The most textures of one shape a frame program copies into that one node may hold, as the
 #: engine counts them.
 TEXTURES_A_FRAME_PROGRAM_COPIES_INTO_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE = 40
+#: The most textures of one shape one node may hold beside those and the ones a frame program declares, as
+#: the engine counts them.
+TEXTURES_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE = 16
 
 A_ROOM_WITH_A_FLOOR_USDA = """#usda 1.0
 (
@@ -146,6 +149,7 @@ class TextureStandIn:
         # Whether it was acquired as a texture a frame program copies into.
         self.copied_into_by_a_frame_program = False
         self.stays_in_the_node = False
+        self.held_by_a_frame_program = False
 
     def lock(self, read_only: bool = True) -> None:
         assert self.mip_level_count == 1 and not self.cube, "a chained texture or cube has no CPU doors"
@@ -407,6 +411,7 @@ class GpuStandIn:
         cube: bool = False,
         copied_into_by_a_frame_program: bool = False,
         stays_in_the_node: bool = False,
+        held_by_a_frame_program: bool = False,
     ) -> TextureStandIn:
         if texture_format == self.refusing:
             self.refusing = None
@@ -423,9 +428,18 @@ class GpuStandIn:
             )
             if held >= TEXTURES_A_FRAME_PROGRAM_COPIES_INTO_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE:
                 raise RuntimeError(f"every texture a frame program copies into of {shape} the node may hold is held")
+        shape = (width, height, texture_format, tuple(usage), mip_level_count, cube)
+        held = sum(
+            (each.width, each.height, each.format, tuple(each.usage), each.mip_level_count, each.cube) == shape
+            for each in self.acquired
+            if not (each.copied_into_by_a_frame_program or each.held_by_a_frame_program or each.closed)
+        )
+        if not (copied_into_by_a_frame_program or held_by_a_frame_program) and held >= TEXTURES_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE:
+            raise RuntimeError(f"every texture of {shape} the node may hold is held")
         texture = TextureStandIn(width, height, texture_format, usage, mip_level_count, cube)
         texture.copied_into_by_a_frame_program = copied_into_by_a_frame_program
         texture.stays_in_the_node = stays_in_the_node
+        texture.held_by_a_frame_program = held_by_a_frame_program
         self.acquired.append(texture)
         return texture
 

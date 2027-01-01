@@ -16,7 +16,8 @@ import pytest
 from scene_render_frame_program_stand_in import FrameDroppedStandIn
 from scene_render_stand_ins import RecordingOutputPin, ValueInput, a_scene_render, kernel_labeled
 from tatolab.scene import SceneRender
-from tatolab.scene.scene_render_cameras_drawn import KernelsMadeOnce, PicturedCamera, log
+from tatolab.scene.scene_render_cameras_drawn import CameraDrawn, KernelsMadeOnce, PicturedCamera, log
+from tatolab.scene.scene_render_uploaded_drawing import UploadedDrawing
 from tatolab.scene.scene_state import SceneState
 from test_scene_render_cameras import a_scene_of_two_cameras
 from test_scene_render_shadows import the_lit_room
@@ -74,13 +75,29 @@ def test_the_scene_is_uploaded_and_its_shadows_drawn_once_however_many_cameras_s
     shadows = [len(kernel_labeled(ctx, "scene-render-shadows").draws) for ctx in (alone, several)]
     assert shadows[0] > 0 and shadows[0] == shadows[1]
     assert [bytes(each.data) for each in several_held] == [bytes(each.data) for each in alone_held]
-    held = [len([each for each in ctx.gpu_limited_access.acquired if not each.stays_in_the_node]) for ctx in (alone, several)]
+    # All a node holds but what is as large as a picture, which is a camera's own.
+    held = [
+        [(each.width, each.height, each.format) for each in ctx.gpu_limited_access.acquired
+         if not each.held_by_a_frame_program and size_of(each) != (64, 32)]
+        for ctx in (alone, several)
+    ]
     assert held[0] == held[1]
     assert len(several.gpu_full_access.kernels) == len(alone.gpu_full_access.kernels), "through the kernels of the first"
     programs = several.gpu_limited_access.frame_programs
     assert list(programs) == [FIRST, SECOND, THIRD]
     first, second = passes_named(programs[FIRST]), passes_named(programs[SECOND])
     assert [name for name in first if name not in second] and not [name for name in second if name not in first]
+
+
+@pytest.mark.parametrize("parts_on", [True, False])
+def test_many_cameras_hold_no_more_textures_of_one_shape_than_a_node_may(tmp_path: Path, parts_on: bool):
+    cameras = [a_camera("", 48 + number, 48) for number in range(7)]
+    parts = {name: ValueInput(parts_on) for name in ("ambient_occlusion", "reflections", "bounced_light")}
+    each_frame, ctx, states, render, _ = a_scene_render(more_cameras=ValueInput(cameras), **parts)
+    states.waiting.append(SceneState(the_lit_room(tmp_path)))
+    for _ in range(2):
+        each_frame(ctx)
+    assert [len(each.render.writes) for each in cameras] == [len(render.writes)] * 7 == [2] * 7
 
 
 def test_cameras_of_one_size_draw_through_the_same_textures_and_keep_histories_of_their_own(tmp_path: Path):
@@ -164,6 +181,67 @@ def test_a_camera_the_gpu_has_no_room_for_is_left_out_warned_about_once_and_the_
     assert len(render.writes) == 3 and not flat.render.writes and not ctx.not_ready  # type: ignore[attr-defined]
     left_out = [each for each in warned if "camera 2" in each]
     assert len(left_out) == 1 and "48x48" in left_out[0] and "no memory left" in left_out[0]
+
+
+def test_what_the_engine_refuses_while_a_camera_is_laid_out_leaves_out_that_camera_alone(tmp_path: Path, monkeypatch: Any):
+    warned: "list[str]" = []
+    monkeypatch.setattr(log, "warning", lambda message, **_: warned.append(message))
+    flat, wide = a_camera("/Flat", 48, 48), a_camera("/Wide")
+    each_frame, ctx, states, render, _ = a_scene_render(more_cameras=ValueInput([flat, wide]))
+    in_view = UploadedDrawing.in_view
+
+    def refused_for_the_second(uploaded: UploadedDrawing, gpu: Any, name: str, *rest: Any) -> Any:
+        if name.endswith(" of camera 2"):
+            raise RuntimeError("the GPU has no memory left")
+        return in_view(uploaded, gpu, name, *rest)
+
+    monkeypatch.setattr(UploadedDrawing, "in_view", refused_for_the_second)
+    states.waiting.append(a_scene_of_two_cameras(tmp_path))
+    for _ in range(2):
+        each_frame(ctx)
+    assert [len(each.writes) for each in (render, flat.render, wide.render)] == [2, 0, 2]  # type: ignore[attr-defined]
+    assert len(warned) == 1 and "camera 2" in warned[0] and "no memory left" in warned[0]
+
+
+def test_a_new_scene_opens_where_only_another_camera_s_index_buffer_is_refused(tmp_path: Path, monkeypatch: Any):
+    warned: "list[str]" = []
+    monkeypatch.setattr(log, "warning", lambda message, **_: warned.append(message))
+    beside = a_camera()
+    each_frame, ctx, states, render, _ = a_scene_render(more_cameras=ValueInput([beside]))
+    states.waiting.append(a_scene_of_two_cameras(tmp_path))
+    each_frame(ctx)
+    hold = UploadedDrawing._hold_the_index_buffer
+
+    def refused_for_the_second(uploaded: UploadedDrawing, gpu: Any, name: str, *rest: Any) -> None:
+        if name.endswith(" of camera 2"):
+            raise RuntimeError("the GPU has no memory left")
+        hold(uploaded, gpu, name, *rest)
+
+    monkeypatch.setattr(UploadedDrawing, "_hold_the_index_buffer", refused_for_the_second)
+    (tmp_path / "room").mkdir()
+    states.waiting.append(SceneState(the_lit_room(tmp_path / "room")))
+    each_frame(ctx)
+    assert len(render.writes) == 2 and len(beside.render.writes) == 1 and not ctx.not_ready  # type: ignore[attr-defined]
+    assert len(warned) == 1 and "hold its index buffer" in warned[0]
+
+
+def test_a_frame_the_node_s_own_camera_drops_is_drawn_for_none_and_the_next_for_all(tmp_path: Path):
+    flat = a_camera("/Flat", 48, 48)
+    each_frame, ctx, states, render, _ = a_scene_render(more_cameras=ValueInput([flat]))
+    states.waiting.append(a_scene_of_two_cameras(tmp_path))
+    each_frame(ctx)
+    program = ctx.gpu_limited_access.frame_programs[FIRST]
+    ran = program.ran
+
+    def every_picture_is_held(_: Any) -> None:
+        raise FrameDroppedStandIn("every slot is held")
+
+    program.ran = every_picture_is_held
+    with pytest.raises(FrameDroppedStandIn):
+        each_frame(ctx)
+    program.ran = ran
+    each_frame(ctx)
+    assert len(render.writes) == len(flat.render.writes) == 2  # type: ignore[attr-defined]
 
 
 def test_a_camera_that_missed_a_frame_goes_on_from_none(tmp_path: Path):

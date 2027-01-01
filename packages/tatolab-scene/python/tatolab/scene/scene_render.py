@@ -445,7 +445,8 @@ def SceneRender(
 
     Each of `more_cameras` is drawn after the node's own, into pictures of its own size, from the
     one scene the node holds and with everything else the node is set to. One the engine refuses, or
-    whose readers hold every picture of its, is left out of that frame alone, the others drawn.
+    whose readers hold every picture of its, is left out of that frame alone, the others drawn. A frame
+    the node's own camera cannot draw is drawn for none, as its passes draw what the others read.
     """
     kernel_arguments: "dict[str, Any]" = {
         "vertex_source": SCENE_RENDER_VERTEX_SLANG,

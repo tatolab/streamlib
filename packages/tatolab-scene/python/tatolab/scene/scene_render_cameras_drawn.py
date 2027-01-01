@@ -357,37 +357,41 @@ class CamerasDrawn:
         pictures on: the frames that ran, and the first raise of one dropped for want of room."""
         ran: "list[CameraFrame]" = []
         dropped: "BaseException | None" = None
-        for each, pictured in others:
+        for place, (each, pictured) in enumerate(others):
             each.parts.traced.follow_as(self.first.parts.traced)
             if not anti_aliased:
                 each.parts.finish.turned_off_anti_aliasing()
             try:
                 inputs = each.look(gpu, seen, pictured, first=False)
                 frame = each.draw(gpu, inputs, seen.wanted, copies_together)
+                if frame is None:
+                    each.missed_a_frame()
+                    continue
+                ran.append(frame)
+                each.hand_on(pictured, seen, inputs, None, timestamp_ns)
+                each.played.the_frame_was_published()
             except CameraNotDrawn as refusal:
                 each.missed_a_frame(str(refusal))
-                continue
+            except RuntimeError as refusal:  # What the engine refuses a buffer or a texture with.
+                each.missed_a_frame(f"draw its frame: {refusal}")
             except (Exception, KeyboardInterrupt, SystemExit):
-                each.missed_a_frame()
+                for left_out, _ in others[place:]:
+                    left_out.missed_a_frame()
                 raise
             except BaseException as raised:
                 # Its readers hold every picture of its: a drop, which is no `Exception`, of this camera alone.
                 each.missed_a_frame()
                 dropped = dropped or raised
-                continue
-            if frame is None:
-                each.missed_a_frame()
-                continue
-            ran.append(frame)
-            each.hand_on(pictured, seen, inputs, None, timestamp_ns)
-            each.played.the_frame_was_published()
         return ran, dropped
 
     def _parts_of_another(self, apart: str) -> FrameParts:
         """What draws one more camera, sharing with the first what is of the scene."""
         first, gpu = self.first.parts, self._gpu
-        occlusion, bounced = AmbientOcclusion(gpu, self._project_directory), BouncedLight(gpu)
+        occlusion, bounced, reflections = AmbientOcclusion(gpu, self._project_directory), BouncedLight(gpu), SceneReflections(gpu)
         occlusion.own_shader, bounced.glowing_objects = first.occlusion.own_shader, first.bounced.glowing_objects
+        # A node may hold only so many textures of one shape, which the stand-ins of all are.
+        occlusion.nothing_occluded, bounced.nothing_bounced = first.occlusion.nothing_occluded, first.bounced.nothing_bounced
+        reflections.nothing_reflected = first.reflections.nothing_reflected
 
         def another(export: ProgramExport) -> ProgramExport:
             return ProgramExport(NodeOutputTextureRing(export.ring.texture_format, export.ring.texture_usage))
@@ -396,7 +400,7 @@ class CamerasDrawn:
             first,
             motion=SceneMotion(gpu),
             occlusion=occlusion,
-            reflections=SceneReflections(gpu),
+            reflections=reflections,
             bounced=bounced,
             traced=TracedLight(gpu, self._frame_gpu, first.traced),
             finish=PictureFinish(gpu),

@@ -38,6 +38,7 @@ class TracedLight:
             self._bent = BentMeshesPosed(frame_gpu) if self.shadows.served else None
         else:
             self._bent = beside._bent
+            self.shadows.nothing_traced = beside.shadows.nothing_traced
         self._warned = False
         #: Whether this frame's rays find every shadow of the rect and disk lights that the picture shows.
         self.finds_every_shadow = False
