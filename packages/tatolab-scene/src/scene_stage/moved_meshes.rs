@@ -199,9 +199,10 @@ enum PlacedUnder {
 }
 
 impl MovedPrims {
-    /// The prims `driven` moves in `stage`, as `played` has them where an animation does, `bound`
-    /// holding the meshes drawn, and those `waiting` places where it has them, or `None` where one is or holds something only a drawing of the
-    /// stage places.
+    /// The prims of `stage` that `driven` moves and those `waiting` places, each where an animation
+    /// being `played` or `waiting` has it. Under them are found those `drawn`, whose meshes `bound`
+    /// holds the skins of. `None` where one of them is something only a drawing of the stage
+    /// places.
     fn of(
         stage: &usd::Stage,
         driven: &[(String, String)],
@@ -331,11 +332,10 @@ impl MovedPrims {
 impl SceneStage {
     /// Where each mesh, light and camera stands now that is at or under a prim `driven` names, as
     /// `(prim, attribute)`, a transform operation of, or the order of those; a skinned mesh where
-    /// its skeleton does; how each
-    /// skeleton a joint or an animation `driven` names moves poses its meshes; and how much each
-    /// blend shape weighs of the meshes `driven` weighs any of; and the lens of each camera `driven`
-    /// changes it of. Those that moved with these before
-    /// may be among them. `None` where one of those attributes does something else, or one of those
+    /// its skeleton does; how each skeleton a joint or an animation `driven` names moves poses its
+    /// meshes; how much each blend shape weighs of the meshes `driven` weighs any of; and the lens
+    /// of each camera `driven` changes it of. Those that moved with these before may be among them.
+    ///  `None` where one of those attributes does something else, or one of those
     /// prims is or holds a face anchor, or a dome light or another prim a drawing draws, which only
     /// a drawing of the stage places.
     pub fn prims_moved(
@@ -347,19 +347,22 @@ impl SceneStage {
         }) {
             return Ok(None);
         }
-        let stage = self.stage_to_place(driven.iter().map(|(path, _)| path.as_str()))?;
-        let mut kept = self.moved_prims.borrow_mut();
         // Those that moved for a picture before and rest in this one are read with the others.
         let holds_them_all = |kept: &MovedPrims| {
             (driven.iter()).all(|(path, attribute)| kept.are_moved_by(path, attribute))
         };
-        if !kept.as_ref().is_some_and(holds_them_all) {
+        let are_kept = (self.moved_prims.borrow().as_ref()).is_some_and(holds_them_all);
+        if !are_kept {
+            // Read only here, as the stage takes in what an animation plays to be read.
+            let stage = self.stage_to_place(driven.iter().map(|(path, _)| path.as_str()))?;
             let played = self.played_animations.borrow();
             let waiting = self.places_waiting.borrow();
             let bound = self.bound_geometry.borrow();
             let drawn = self.drawn_prims_of(stage)?;
-            *kept = MovedPrims::of(stage, driven, &played, &waiting, &bound, &drawn)?;
+            let moved = MovedPrims::of(stage, driven, &played, &waiting, &bound, &drawn)?;
+            self.moved_prims.replace(moved);
         }
+        let kept = self.moved_prims.borrow();
         let Some(moved) = &*kept else {
             return Ok(None);
         };

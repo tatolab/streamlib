@@ -28,7 +28,7 @@ const CONNECTIONS_FIELD: &str = "connectionPaths";
 
 const VALUE_FIELD: &str = "default";
 
-const VALUE_TYPE_FIELD: &str = "typeName";
+pub(super) const VALUE_TYPE_FIELD: &str = "typeName";
 
 /// The fields of an attribute that holds one value, whatever the time.
 const FIELDS_OF_ONE_VALUE: [&str; 4] = ["custom", VALUE_FIELD, VALUE_TYPE_FIELD, "variability"];
@@ -120,9 +120,18 @@ impl LayerOpinions {
 
     /// The value `attribute` of the prim at `path` has whatever the time, where the layer says it.
     pub(super) fn value_of(&self, path: &str, attribute: &str) -> Option<&vt::Value> {
+        self.field_of(path, attribute, VALUE_FIELD)
+    }
+
+    /// The type of value the layer declares `attribute` of the prim at `path` to hold.
+    pub(super) fn value_type_of(&self, path: &str, attribute: &str) -> Option<&vt::Value> {
+        self.field_of(path, attribute, VALUE_TYPE_FIELD)
+    }
+
+    fn field_of(&self, path: &str, attribute: &str, field: &str) -> Option<&vt::Value> {
         (self.of_each_spec.get(&format!("{path}.{attribute}"))?)
             .fields
-            .get(VALUE_FIELD)
+            .get(field)
     }
 
     /// Whether the prims both `self` and `other` list are in one order.

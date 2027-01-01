@@ -67,7 +67,8 @@ struct AnimatedAttribute {
     matrix: MatrixPlayed,
 }
 
-/// The matrix of a transform operation being played or moved by an override layer: `None` while the stage says it.
+/// The matrix of a transform operation an animation plays or an override layer moves a prim by:
+/// `None` while the stage says it.
 pub(super) type MatrixPlayed = Rc<Cell<Option<Mat4d>>>;
 
 /// The value an attribute is played to: `None` while the stage says it.

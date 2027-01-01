@@ -777,10 +777,10 @@ struct MeshTriangles {
     point_count: usize,
 }
 
-/// Read what a renderer draws of `prims`, those of `stage` that [`prims_drawn`] finds: every mesh and USD shape, the
-/// materials and textures they read, the lights, the camera cards, camera backgrounds and head
-/// occluders, and the cameras. Each texture is decoded once into
-/// `decoded` and taken from it after, and each mesh's blend shapes and skin are read once into
+/// Read what a renderer draws of `prims`, those of `stage` that [`prims_drawn`] finds: every mesh
+/// and USD shape, the materials and textures they read, the lights, the camera cards, camera
+/// backgrounds and head occluders, and the cameras. Each texture is decoded once into `decoded`
+/// and taken from it after, and each mesh's blend shapes and skin are read once into
 /// `bound` while the stage's geometry stays at `geometry_generation`, a number no other stage's
 /// geometry has. The meshes inside instances past `most_triangles` in all are left out.
 pub(crate) fn drawing_of_the_stage(

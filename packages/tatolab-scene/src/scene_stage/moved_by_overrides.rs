@@ -119,11 +119,11 @@ impl SceneStage {
         let candidate = self.candidate_override_layer(overrides_usda)?;
         refuse_an_unreadable_override_layer(layer_path(&candidate)?)?;
         self.keep_as_the_override_layers_file(&candidate)?;
-        // The new layer says every place the last one did.
-        self.forget_the_places_waiting();
         let layer = self.held_override_layer()?;
         let before = LayerOpinions::of(&layer.borrow())?;
         layer.reload(true).map_err(SceneRefusal::stage)?;
+        // It says every place the last one did.
+        self.forget_the_places_waiting();
         let now = LayerOpinions::of(&layer.borrow())?;
         if !now.differs_in_no_geometry_from(&before) {
             self.geometry_generation.set(a_new_geometry_generation());
@@ -157,19 +157,32 @@ impl SceneStage {
         let Some(wanted) = LayerOpinions::of_the_file(&candidate)? else {
             return Ok(None);
         };
-        let places = match self.places_waiting.borrow().overrides() {
-            Some(newest) => wanted.places_differing_from(newest),
-            None => wanted.places_differing_from(&self.override_opinions_the_stage_holds()?),
-        };
-        let Some(places) = places else {
+        match self.places_waiting.borrow().overrides() {
+            Some(newest) => self.places_alone_differing(&wanted, newest),
+            None => {
+                self.places_alone_differing(&wanted, &self.override_opinions_the_stage_holds()?)
+            }
+        }
+    }
+
+    /// Each `(prim, attribute)` that places a prim an override layer saying `wanted` has otherwise
+    /// than one saying `other`; `None` where anything else differs, or one of those prims does not
+    /// stand alone.
+    pub(super) fn places_alone_differing(
+        &self,
+        wanted: &LayerOpinions,
+        other: &LayerOpinions,
+    ) -> Result<Option<Vec<(String, String)>>, SceneRefusal> {
+        let Some(places) = wanted.places_differing_from(other) else {
             return Ok(None);
         };
         Ok(self.stand_alone(&places)?.then_some(places))
     }
 
-    /// Whether the stage defines each prim `places` names, as `(prim, attribute)`, no animation
-    /// plays where it stands and no other prim composes it.
-    pub(super) fn stand_alone(&self, places: &[(String, String)]) -> Result<bool, SceneRefusal> {
+    /// Whether the stage defines each prim `places` names, as `(prim, attribute)`, takes opinions of
+    /// it, as it does of none inside an instance, no animation plays where it stands and no other
+    /// prim composes it.
+    fn stand_alone(&self, places: &[(String, String)]) -> Result<bool, SceneRefusal> {
         let stage = self.stage_but_for_places_waiting()?;
         let moved: HashSet<&str> = places.iter().map(|(prim, _)| prim.as_str()).collect();
         for path in moved {
@@ -178,7 +191,11 @@ impl SceneStage {
                 Err(SceneRefusal::NoSuchPrim { .. }) => return Ok(false),
                 Err(refusal) => return Err(refusal),
             };
-            if has_animated_operations(&prim)? || self.is_shared(prim.path())? {
+            let is_in_an_instance = prim.is_instance_proxy().map_err(SceneRefusal::stage)?;
+            if is_in_an_instance
+                || has_animated_operations(&prim)?
+                || self.is_shared(prim.path())?
+            {
                 return Ok(false);
             }
         }

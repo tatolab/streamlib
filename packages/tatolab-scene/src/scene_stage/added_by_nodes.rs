@@ -4,7 +4,7 @@
 //! What nodes down the scene wire add to a stage and drive of it: objects, parts,
 //! lights, cameras and materials.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::{SceneStage, a_new_geometry_generation};
 use crate::scene_refusal::SceneRefusal;
@@ -25,7 +25,7 @@ impl SceneStage {
         parts: &[DrivenPart],
     ) -> Result<Vec<String>, SceneRefusal> {
         self.forget_the_moved_prims();
-        let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
+        let folder = self.scratch_folder();
         let added = {
             let mut converted = self.added_files.borrow_mut();
             usda_of_the_added_objects(objects, folder, &mut converted)?
@@ -68,7 +68,7 @@ impl SceneStage {
     /// each light's prim, in order.
     pub fn replace_added_lights(&self, lights: &[AddedLight]) -> Result<Vec<String>, SceneRefusal> {
         self.forget_the_moved_prims();
-        let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
+        let folder = self.scratch_folder();
         self.forget_the_drawn_prims();
         let (usda, paths) = usda_of_the_added_lights(lights)?;
         self.layers_in_memory.replace(
@@ -88,9 +88,9 @@ impl SceneStage {
         cameras: &[AddedCamera],
     ) -> Result<Vec<String>, SceneRefusal> {
         self.forget_the_moved_prims();
-        let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
+        let folder = self.scratch_folder();
         let (usda, paths) = usda_of_the_added_cameras(cameras)?;
-        self.forget_the_drawn_prims_without(&paths);
+        self.forget_the_drawn_prims_unless_they_add(&paths);
         self.layers_in_memory.replace(
             self.stage_but_for_places_waiting()?,
             folder,
@@ -108,7 +108,7 @@ impl SceneStage {
         materials: &[AddedMaterial],
     ) -> Result<Vec<String>, SceneRefusal> {
         self.forget_the_moved_prims();
-        let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
+        let folder = self.scratch_folder();
         let (usda, paths) = {
             let mut converted = self.added_files.borrow_mut();
             usda_of_the_added_materials(materials, folder, &mut converted)?
