@@ -48,6 +48,7 @@ with program.declare(extent=(64, 32)) as declaration:
         push_constants=bytes(16),
         viewport_scissor=viewport,
         name="trail",
+        draws=("Chrome", "Brass"),
     )
     declaration.copy(trail_current, exported, enabled_by="bloom")
     unfilled = raised(lambda: declaration.fill_mip_chain(half, enabled_by="bloom"))
@@ -106,6 +107,7 @@ assert draw["viewport"] == {{"x": 0.0, "y": 0.0, "width": 64.0, "height": 32.0, 
 assert draw["scissor"] == {{"x": 0, "y": 0, "width": 64, "height": 32}}, draw
 assert draw["render_area"] == {{"fixed": {{"width": 64, "height": 32}}}}, draw
 assert "enable_bit" not in draw, draw
+assert draw["draws"] == ["Chrome", "Brass"], draw
 assert {{key: copy[key] for key in ("kind", "source", "destination", "enable_bit")}} == {{"kind": "copy", "source": 3, "destination": 0, "enable_bit": 0}}, copy
 assert op["selectors"] == [{{
     "name": "trail-or-camera",

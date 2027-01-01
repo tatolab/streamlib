@@ -652,7 +652,8 @@ impl PythonFrameProgramDeclaration {
     /// binding a per-frame value of bytes, a binding, color target or depth
     /// target a selector, `draw_counts` a per-frame value of a draw's counts
     /// and `viewport_scissor` one of a viewport and scissor; run only in a
-    /// frame that enables `enabled_by` where it names an enable flag.
+    /// frame that enables `enabled_by` where it names an enable flag. `draws`
+    /// names what the pass draws, such as its materials, for a recording.
     #[pyo3(signature = (
         kernel,
         bindings,
@@ -681,6 +682,7 @@ impl PythonFrameProgramDeclaration {
         range_count = None,
         first_range = 0,
         shading_rates = None,
+        draws = None,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -716,6 +718,7 @@ impl PythonFrameProgramDeclaration {
         range_count: Option<u32>,
         first_range: u32,
         shading_rates: Option<&Bound<'_, PyAny>>,
+        draws: Option<Vec<String>>,
     ) -> PyResult<()> {
         let _running = self.a_builder_runs(PassKind::Draw)?;
         let mut taken = TakenByThePass::of_the_pass(self.list.get().passes_recorded());
@@ -816,6 +819,9 @@ impl PythonFrameProgramDeclaration {
             enabled_by,
             taken,
             |entry, slots| {
+                if let Some(draws) = draws.filter(|draws| !draws.is_empty()) {
+                    entry.set_item("draws", draws)?;
+                }
                 if let Some(shift) = follows_the_extent {
                     entry.set_item("render_area", of_the_extent_rule_wire_entry(python, shift)?)?;
                 }

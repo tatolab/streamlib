@@ -80,6 +80,8 @@ pub(crate) struct LoweredComputePass {
 /// while it records says.
 pub(crate) struct LoweredPassNamed {
     pub(crate) name: String,
+    /// What it draws, as its declaration states it.
+    pub(crate) draws: Option<Arc<str>>,
     pub(crate) pass: LoweredPass,
     /// Every access the pass makes, which its barriers are planned from: a
     /// raster pass's targets last, the color ones in the order it draws them.

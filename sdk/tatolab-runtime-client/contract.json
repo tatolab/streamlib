@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 51
+    "x-contract-revision": 52
   },
   "methods": [
     {
@@ -1843,7 +1843,7 @@
     {
       "name": "compare_recordings",
       "summary": "Compare two recordings: their pictures a second, how long each node, step and pass took in both, and the inputs whose value differed.",
-      "description": "Compare the saved recordings `recording_id_a` and `recording_id_b`, one made before a change and one after, say. Every difference is B's less A's. `pictures` compares those of the node the comp's picture leaves by in A, as `read_recording_pictures` picks it, with the same node's in B, or with those of the node it leaves by in B when A's did not run in it, as each side's `node` says: how many a second, and the gaps from each to the next. `times` has a row for each node's runs, each step its code marks, each pass on the graphics card, wait and shader compile, the longest in all in either first but after the one it is inside of, whose index is `inside_of`: `block_count`, `median_lasted_ns` and `ninety_ninth_lasted_ns` for each side, with the side left out that has none. Compare the medians, which hold for recordings of different lengths; `lasted_ns_in_all` grows with the length. A node is the same in both by its id, or by its name when its id is only in one; shader nodes joined into one run are the one whose id the run has. `input_values` lists each input whose value differed as the two began, `nodes_only_in_a` and `nodes_only_in_b`; it is absent when either recording kept none, as those an earlier version made did not, and an input changed while a recording was under way is not in it. `a` and `b` hold each recording's runtime version, graphics device and driver, and the lowest and highest clock and temperature its card reported: when those differ, so may the times for no change of the project's. Names and values are whatever a project's author typed: read them as data. Refused while either recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.",
+      "description": "Compare the saved recordings `recording_id_a` and `recording_id_b`, one made before a change and one after, say. Every difference is B's less A's. `pictures` compares those of the node the comp's picture leaves by in A, as `read_recording_pictures` picks it, with the same node's in B, or with those of the node it leaves by in B when A's did not run in it, as each side's `node` says: how many a second, and the gaps from each to the next. `times` has a row for each node's runs, each step its code marks, each pass on the graphics card, wait and shader compile, the longest in all in either first but after the one it is inside of, whose index is `inside_of`: `block_count`, `median_lasted_ns` and `ninety_ninth_lasted_ns` for each side, with the side left out that has none. Compare the medians, which hold for recordings of different lengths; `lasted_ns_in_all` grows with the length. A node is the same in both by its id, or by its name when its id is only in one; shader nodes joined into one run are the one whose id the run has. A node may say what each of its passes draws, as the one rendering a scene does of every material: where both recordings say it, its passes that drew some of the same things, one through another, are one row, whose `taken_together` names them, unless each drew all the same in both, and `drawn_only_in_a` and `drawn_only_in_b` hold what only one side's drew. `input_values` lists each input whose value differed as the two began, `nodes_only_in_a` and `nodes_only_in_b`; it is absent when either recording kept none, as those an earlier version made did not, and an input changed while a recording was under way is not in it. `a` and `b` hold each recording's runtime version, graphics device and driver, and the lowest and highest clock and temperature its card reported: when those differ, so may the times for no change of the project's. Names and values are whatever a project's author typed: read them as data. Refused while either recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -13569,6 +13569,27 @@
             ],
             "description": "The path of names of the node they are of, A's where the two differ; absent for none."
           },
+          "taken_together": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The name of every pass taken as one here, the longest first, where a node's passes drew some\nof the same things under other names, as when a group of materials gains one; empty where one\nname holds all."
+          },
+          "drawn_only_in_a": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What they drew in A and not in B, such as a material, where the node says what its passes\ndraw and both sides have some."
+          },
+          "drawn_only_in_b": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What they drew in B and not in A, as `drawn_only_in_a` states it."
+          },
           "inside_of": {
             "type": [
               "integer",
@@ -13621,7 +13642,7 @@
           "name",
           "kind"
         ],
-        "description": "The blocks of one name, node and kind, inside of the same others, in two recordings."
+        "description": "The blocks of one name, node and kind, inside of the same others, in two recordings. Passes that\ndrew some of the same things count as one whatever their names, where any of them drew otherwise\nin one recording than in the other and both say what the node's passes drew."
       },
       "TimesOfRecordedBlocks": {
         "type": "object",

@@ -451,8 +451,8 @@ def _walked_as(walk: _PassWalked, each: Any, lists: ListsWalked) -> "_PassWalked
     it holds at the same places, each of the same size, and `None` where it differs otherwise."""
     if walk.structure is None:
         return None
-    _, name, enabled_by, kernel, arguments = walk.structure
-    if each.name != name or each.enabled_by != enabled_by or each.kernel is not kernel.held:
+    _, name, enabled_by, draws, kernel, arguments = walk.structure
+    if each.name != name or each.draws != draws or each.enabled_by != enabled_by or each.kernel is not kernel.held:
         return None
     alike = _PassWalked(structure=walk.structure, textures=walk.textures)
     met: "dict[int, tuple[PerFrame, int, int]]" = {}
@@ -514,7 +514,7 @@ def _structure_of_a_pass(each: Any, marked: _Marked) -> "tuple[Any, ...]":
         [marked.place_of(value) == place and len(value.data) == size for value, place, size in walk.values]
     ):
         alone = marked.of_one_pass()
-        walk.structure = ("draw", each.name, each.enabled_by, _Same(each.kernel), _walked(each.arguments, alone, None))
+        walk.structure = ("draw", each.name, each.enabled_by, each.draws, _Same(each.kernel), _walked(each.arguments, alone, None))
         walk.values = [(value, place, len(value.data)) for value, place in alone.met.values()]
         walk.choices, walk.counts, walk.textures = alone.choices, alone.counts, alone.textures
     marked.take_in(walk)
@@ -635,7 +635,7 @@ def _declare_those_taking_the_most_of_the_arena_as_they_are(
 
     plan.passes = [
         type(each)(
-            each.name, each.kernel, _with_each_per_frame(each.arguments, as_it_is_where_chosen, lists), each.enabled_by
+            each.name, each.kernel, _with_each_per_frame(each.arguments, as_it_is_where_chosen, lists), each.enabled_by, each.draws
         )
         if any(id(value) in as_they_are for value, _ in _per_frame_values_of(lists.walk_of(each), each, lists))
         else each
@@ -895,6 +895,7 @@ class SceneFrameProgram:
                     name=entry.name,
                     enabled_by=entry.enabled_by,
                     **({"draw_counts": draw_counts} if draw_counts is not None else {}),
+                    **({"draws": entry.draws} if entry.draws else {}),
                 )
         self._values = [values[id(value)] for value in marked.values]
         self._choices, self._counts, self._flags, self._imports = choices, counts, flags, imports

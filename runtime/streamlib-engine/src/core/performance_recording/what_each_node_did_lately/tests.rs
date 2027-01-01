@@ -350,6 +350,7 @@ fn a_helpers_run_and_its_graphics_work_are_kept_though_the_project_is_not_record
     });
     let began_at_ns = MediaClock::now().as_nanos() as u64;
     submission.record_its_passes(&WhenGraphicsPassesRan {
+        what_each_draws: Vec::new(),
         queue: QueueARecordedPassRanOn::Graphics,
         names: vec!["shadows".into(), "lighting".into()],
         started_then_finished_at_ns: vec![began_at_ns, began_at_ns + 2 * MS, began_at_ns + 5 * MS],

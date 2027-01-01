@@ -391,7 +391,7 @@ impl HelperProcessGpuExchangeClient {
     /// chain or shape.
     pub(crate) fn texture_an_acquire_answered(
         self: &Arc<Self>,
-        python: Python<'_>,
+        _python: Python<'_>,
         answered: AcquireAnswered<'_, '_>,
         node_output_pool: Option<NodeOutputPoolRequest<'_>>,
     ) -> PyResult<HelperAcquiredTexture> {
@@ -409,8 +409,7 @@ impl HelperProcessGpuExchangeClient {
         // hands the pool slot back rather than stranding it. Bound before the
         // format is read below, so a malformed answer still pays the release
         // — the same ordering `acquire_pixel_buffer` documents.
-        let release_to_parent =
-            self.release_debt_unless_pooled(python, node_output_pool, &surface_id);
+        let release_to_parent = self.release_debt_unless_pooled(node_output_pool, &surface_id);
         let format = TextureFormat::from_wire_name(format_wire_name).ok_or_else(|| {
             PyRuntimeError::new_err(format!(
                 "the texture the parent's acquire answered is in an unknown format \

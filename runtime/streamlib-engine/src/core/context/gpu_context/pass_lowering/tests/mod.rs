@@ -129,6 +129,7 @@ fn full_screen_raster_pass(
     pass_of(
         name,
         PassKind::Raster(RasterPass {
+            draws: None,
             kernel: DeclaredKernel {
                 kernel_id: kernel_id.to_owned(),
                 interface: Arc::new(KernelInterface::default()),

@@ -11,6 +11,8 @@ use pyo3::prelude::*;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use crate::python_cuda_pixel_exchange::CudaStreamsWritingOneSurface;
 use crate::python_helper_process_pixel_exchange::HelperCheckedOutSurface;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use crate::python_helper_process_pixel_exchange::HelperCpuReadbackExport;
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use super::pending_staged_write_back_to_surface::PendingStagedWriteBackToSurface;
@@ -25,6 +27,11 @@ use super::pending_staged_write_back_to_surface::PendingStagedWriteBackToSurface
 /// still holding.
 pub(crate) struct GpuSurfaceOwnedMemory {
     pub(super) checked_out_surface: HelperCheckedOutSurface,
+    /// The readback staging whose mapping this surface's host views address,
+    /// kept as long as they are: another handle over the surface can let go
+    /// of it first.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub(super) cpu_readback_export: std::sync::OnceLock<Arc<HelperCpuReadbackExport>>,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(super) minted_surface_id: Option<String>,
     /// The one staged edit outstanding against this surface, whichever
@@ -65,6 +72,8 @@ impl GpuSurfaceOwnedMemory {
     ) -> Arc<Self> {
         Arc::new(Self {
             checked_out_surface,
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            cpu_readback_export: std::sync::OnceLock::new(),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             minted_surface_id,
             #[cfg(any(target_os = "linux", target_os = "windows"))]

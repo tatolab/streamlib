@@ -40,6 +40,7 @@ fn passes_that_ran<'names>(
     WhenGraphicsPassesRan {
         queue,
         names: named.iter().map(|(name, _)| (*name).into()).collect(),
+        what_each_draws: Vec::new(),
         started_then_finished_at_ns,
         clocks_off_by_at_most_ns: 1_500,
         work_counted: Vec::new(),
@@ -434,5 +435,13 @@ fn passes_the_card_timed_as_one_did_the_work_of_both() {
             ("sky, lighting", Some("7"), Some("64")),
             ("bloom, glare, grain", Some("3"), None),
         ]
+    );
+}
+
+#[test]
+fn passes_the_card_timed_as_one_drew_what_both_did_whatever_it_is_called() {
+    assert_eq!(
+        &*super::both_arrays_as_one(r#"["a]"]"#, r#"["[b","c"]"#),
+        r#"["a]","[b","c"]"#
     );
 }

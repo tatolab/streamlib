@@ -23,6 +23,8 @@ use crate::vulkan::rhi::naming_whose_work_this_thread_submits;
 const NODE: &str = "counted_pass_node";
 const SIDE: u32 = 64;
 const INSTANCES: u32 = 3;
+/// What the draw says it draws.
+const WHAT_IS_DRAWN: [&str; 2] = ["Chrome", "Panel, \"left\""];
 
 /// The names of every count, as the file states them.
 const COUNTS: [&str; 12] = [
@@ -60,6 +62,7 @@ fn passes_recorded(counts_graphics_work: bool) -> Option<Vec<SliceOfAFile>> {
     let _doubled = a_doubled_tensor(&helper, "counted-doubled");
     let mut draw = a_draw(&helper.paint, 0, None, Some(GREEN), a_fixed_square(SIDE));
     draw.draw.instance_count = INSTANCES;
+    draw.draws = WHAT_IS_DRAWN.map(str::to_owned).to_vec();
     let double = a_compute_kernel(&helper, DOUBLE_THE_POINTS_SLANG);
     let kept = helper.declare_ok(a_program(
         "counted passes",
@@ -204,7 +207,12 @@ fn a_recording_not_asked_to_count_holds_no_count() {
     let Some(passes) = passes_recorded(false) else {
         return;
     };
-    assert!(!passes.is_empty());
+    assert_eq!(
+        passes[0].fact("what_it_draws"),
+        Some(r#"["Chrome","Panel, \"left\""]"#),
+        "whether it counts or not"
+    );
+    assert_eq!(passes.last().unwrap().fact("what_it_draws"), None);
     assert!(
         passes.iter().all(|pass| counts_of(pass).is_empty()),
         "{passes:?}"
