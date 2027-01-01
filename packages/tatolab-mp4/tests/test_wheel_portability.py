@@ -6,9 +6,8 @@
 An extension wheel is installed beside the engine wheel on machines this
 project never sees, so it owes the same promise: everything it needs is inside
 the artifact, bar the handful of libraries manylinux lets a wheel leave to the
-host. A `libopus.so` on the `NEEDED` list would turn `pip install
-tatolab-mp4` into an import error on whichever machine happens not to have
-the version it was built against.
+host. Any other library on the `NEEDED` list would turn `pip install tatolab-mp4`
+into an import error on whichever machine happens not to have it.
 
 On macOS the promise is the one the engine's macOS wheel keeps: every library
 the Mach-O loads is one macOS itself supplies, under `/usr/lib/` or `/System/`.
@@ -168,12 +167,3 @@ def test_the_native_extension_links_nothing_the_host_may_not_supply():
         f"{beyond_the_host} would have to be installed on the user's machine "
         "for `import tatolab.mp4` to work"
     )
-
-
-def test_libopus_is_inside_the_artifact():
-    """`opusic-sys` builds libopus from its bundled sources and links it
-    statically; a system `libopus.so` on this list would tie the wheel to
-    whichever version the build machine happened to have."""
-    needed = dynamic_libraries_needed_by(the_native_extension())
-
-    assert not [library for library in needed if "opus" in library]
