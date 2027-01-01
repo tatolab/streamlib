@@ -23,7 +23,7 @@ impl GpuContext {
             .depth_stencil()
             .depth_a_never_written_target_clears_to();
         let mut draw_bindings = kernel.begin_draw();
-        let mut bound_textures = Vec::new();
+        let mut storage_images_written = Vec::new();
         let mut bound_storage_buffers = Vec::new();
         let mut geometry_buffers = Vec::new();
         let mut depth_target = None;
@@ -43,20 +43,15 @@ impl GpuContext {
                         element,
                         registration.texture(),
                     )?;
-                    bound_textures.push(LoweredBoundTexture {
-                        registration: registration.clone(),
-                        written: false,
-                    });
                 }
                 (
                     AccessUsage::StorageImage { binding, .. },
                     BoundResource::Texture(registration),
                 ) => {
                     draw_bindings.set_storage_image(binding, registration.texture())?;
-                    bound_textures.push(LoweredBoundTexture {
-                        registration: registration.clone(),
-                        written: access.usage.writes(),
-                    });
+                    if access.usage.writes() {
+                        storage_images_written.push(registration.clone());
+                    }
                 }
                 (
                     AccessUsage::StorageBuffer { binding, .. },
@@ -154,7 +149,7 @@ impl GpuContext {
         }
         Ok(LoweredRasterPass {
             draw_bindings,
-            bound_textures,
+            storage_images_written,
             bound_storage_buffers,
             geometry_buffers,
             color_targets,

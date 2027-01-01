@@ -20,6 +20,9 @@ use std::sync::Arc;
 /// One access a lowered pass makes, of the resource it is bound to.
 pub(crate) struct LoweredAccess {
     bound: Arc<ResourceBoundUnderItsSurfaceId>,
+    /// The place in the list's table of the resource, which alone names it;
+    /// `None` for a temporal history, whose two views share one place.
+    pub(crate) place_in_the_list: Option<usize>,
     pub(crate) kind: GraphAccessKind,
     pub(crate) shader_stages: VulkanStage,
     pub(crate) levels: Range<u32>,
@@ -88,6 +91,7 @@ pub(super) fn the_accesses_of(
         let kind = kind_of_the_access(access, pass_kind);
         lowered.push(LoweredAccess {
             bound: Arc::clone(bound_to),
+            place_in_the_list: access.history.is_none().then_some(resource_index),
             kind,
             shader_stages: shader_stages_of(access.stages),
             levels,

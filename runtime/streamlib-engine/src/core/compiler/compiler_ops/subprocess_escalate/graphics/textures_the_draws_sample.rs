@@ -33,20 +33,20 @@ struct TextureSampled {
 pub(in super::super) struct TexturesSampledByPlace(Vec<Option<TextureSampled>>);
 
 impl TexturesSampledByPlace {
-    /// The texture the resource `plan` samples is this tick, resolved through
-    /// `textures_resolved` and bound in `bound` the first time any draw
+    /// Resolve the texture the resource `plan` samples is this tick through
+    /// `textures_resolved`, and bind it in `bound`, the first time any draw
     /// samples that resource.
-    fn sampled_by<'list>(
+    fn resolve_the_texture_of<'list>(
         &mut self,
         host_gpu_context: &GpuContext,
         plan: &KernelBindingPlannedOverTheListsResources,
         surface_id_of: &dyn Fn(u32) -> Result<&'list str>,
         textures_resolved: &mut TexturesResolvedOnce,
         bound: &mut PassListBoundForOneSubmission,
-    ) -> Result<TextureSampled> {
+    ) -> Result<()> {
         let place = plan.target as usize;
-        if let Some(Some(sampled)) = self.0.get(place) {
-            return Ok(sampled.clone());
+        if let Some(Some(_)) = self.0.get(place) {
+            return Ok(());
         }
         let surface_id = surface_id_of(plan.target)?;
         let resolved = resolve_surface_bound_kernel_binding_resource(
@@ -68,33 +68,39 @@ impl TexturesSampledByPlace {
         if self.0.len() <= place {
             self.0.resize(place + 1, None);
         }
-        self.0[place] = Some(sampled.clone());
-        Ok(sampled)
+        self.0[place] = Some(sampled);
+        Ok(())
     }
 
     /// The texture each of `plans` samples this tick, all of them one draw's.
-    pub(super) fn sampled_by_one_draw<'plan, 'list>(
-        &mut self,
+    pub(super) fn sampled_by_one_draw<'draw, 'list>(
+        &'draw mut self,
         host_gpu_context: &GpuContext,
-        plans: Vec<&'plan KernelBindingPlannedOverTheListsResources>,
+        plans: Vec<&'draw KernelBindingPlannedOverTheListsResources>,
         surface_id_of: &dyn Fn(u32) -> Result<&'list str>,
         textures_resolved: &mut TexturesResolvedOnce,
         bound: &mut PassListBoundForOneSubmission,
-    ) -> Result<TexturesOneDrawSamples<'plan>> {
-        plans
-            .into_iter()
-            .map(|plan| {
-                self.sampled_by(
-                    host_gpu_context,
-                    plan,
-                    surface_id_of,
-                    textures_resolved,
-                    bound,
-                )
-                .map(|sampled| (plan, sampled))
-            })
-            .collect::<Result<_>>()
-            .map(TexturesOneDrawSamples)
+    ) -> Result<TexturesOneDrawSamples<'draw>> {
+        for plan in &plans {
+            self.resolve_the_texture_of(
+                host_gpu_context,
+                plan,
+                surface_id_of,
+                textures_resolved,
+                bound,
+            )?;
+        }
+        Ok(TexturesOneDrawSamples {
+            plans,
+            sampled: self,
+        })
+    }
+
+    /// The texture `plan` samples, resolved before.
+    fn of(&self, plan: &KernelBindingPlannedOverTheListsResources) -> &TextureSampled {
+        self.0[plan.target as usize]
+            .as_ref()
+            .expect("the texture of each binding of a draw is resolved before it is read")
     }
 }
 
@@ -115,41 +121,39 @@ pub(super) fn textures_sampled_and_the_rest(
     })
 }
 
-/// The textures one draw samples, each with the binding sampling it, in the
-/// order its kernel's bindings are planned in.
-pub(super) struct TexturesOneDrawSamples<'plan>(
-    Vec<(
-        &'plan KernelBindingPlannedOverTheListsResources,
-        TextureSampled,
-    )>,
-);
+/// The textures one draw samples, by the bindings sampling them, in the order
+/// its kernel's bindings are planned in.
+pub(super) struct TexturesOneDrawSamples<'draw> {
+    plans: Vec<&'draw KernelBindingPlannedOverTheListsResources>,
+    sampled: &'draw TexturesSampledByPlace,
+}
 
-impl<'plan> TexturesOneDrawSamples<'plan> {
+impl<'draw> TexturesOneDrawSamples<'draw> {
     /// The first binding sampling a texture `is_it` tells.
     pub(super) fn sampling_one_that(
         &self,
         is_it: impl Fn(&SurfaceBoundKernelBindingResource) -> bool,
-    ) -> Option<&'plan KernelBindingPlannedOverTheListsResources> {
-        let mut sampled = self.0.iter();
-        sampled
-            .find(|(_, sampled)| is_it(&sampled.texture))
-            .map(|(plan, _)| *plan)
+    ) -> Option<&'draw KernelBindingPlannedOverTheListsResources> {
+        let mut plans = self.plans.iter().copied();
+        plans.find(|plan| is_it(&self.sampled.of(plan).texture))
     }
 
     /// The draw's reading of each, in the stages `stages_reading` tells of a
-    /// binding.
+    /// binding, with room after them for `more` accesses.
     pub(super) fn read_in(
         &self,
         stages_reading: &dyn Fn(u32) -> PassStages,
+        more: usize,
     ) -> Vec<ResourceAccess> {
-        let mut accesses = Vec::with_capacity(self.0.len());
+        let mut accesses = Vec::with_capacity(self.plans.len() + more);
         for of_one_binding in self
-            .0
-            .chunk_by(|(one, _), (next, _)| one.binding_slot == next.binding_slot)
+            .plans
+            .chunk_by(|one, next| one.binding_slot == next.binding_slot)
         {
-            let binding = of_one_binding[0].0.binding_slot;
+            let binding = of_one_binding[0].binding_slot;
             let stages = stages_reading(binding);
-            accesses.extend(of_one_binding.iter().map(|(plan, sampled)| {
+            accesses.extend(of_one_binding.iter().map(|plan| {
+                let sampled = self.sampled.of(plan);
                 let element = plan.element;
                 let usage = AccessUsage::SampledRead { binding, element };
                 ResourceAccess::of(sampled.resource, usage, stages)

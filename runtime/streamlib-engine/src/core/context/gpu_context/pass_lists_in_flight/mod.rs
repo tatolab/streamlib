@@ -146,13 +146,7 @@ impl SurfacesAPassListWrites {
                                     .iter()
                                     .map(|target| &target.registration),
                             )
-                            .chain(
-                                raster
-                                    .bound_textures
-                                    .iter()
-                                    .filter(|bound| bound.written)
-                                    .map(|bound| &bound.registration),
-                            ),
+                            .chain(&raster.storage_images_written),
                     );
                     for bound in &raster.bound_storage_buffers {
                         writes.note_a_bound_storage_buffer(
