@@ -457,7 +457,7 @@ def SceneRender(
         "vertex_source": SCENE_RENDER_VERTEX_SLANG,
         "push_constant_size": SCENE_RENDER_PUSH_CONSTANT_SIZE,
         "vertex_input": VERTEX_INPUT,
-        "depth_test": "less",
+        "depth_test": "greater",
         "cull_mode": "none",
         "samplers": IMAGE_SAMPLERS,
     }
@@ -517,7 +517,7 @@ def SceneRender(
     tone_map_kernel = create_tone_map_kernel(ctx.gpu_full_access, RENDER_TEXTURE_FORMAT)
     dome_suns, copies_together = DomeSuns(), CopiesSubmittedTogether()
     casts_shadows = {
-        **kernel_arguments,
+        **kernel_arguments, "depth_test": "less",
         "color_attachment_formats": [SHADOW_ATLAS_FORMAT],
         "vertex_source": SCENE_RENDER_SHADOW_VERTEX_SLANG,
         "fragment_source": SCENE_RENDER_SHADOW_FRAGMENT_SLANG,
@@ -893,7 +893,7 @@ def SceneRender(
             # The copies cast their shadows where they are now.
             scene_shadows.copies_stale |= instanced_copies.take_up(gpu, drawing_textures, opened.state.added, card_images.copies_drawn)
             labels.take_up(drawing_textures, opened.state.added, card_images.copies_drawn)
-            copies_shadows.take_up(gpu, instanced_copies, scene_shadows)
+            copies_shadows.take_up(gpu, drawing_textures, instanced_copies, scene_shadows)
             # A project's own shadows are read from the atlas, for every light.
             shadows_traced = materialx.matte.own_shader.kernel is None
             wanted |= traced_light.follow(gpu, drawing_textures, drawn_from["vertex_buffers"][0], instanced_copies, shadows.get(), shadows_traced, bounced_light.get(), reflections.get(), any_fall_in_the_open(newest.particles, drawing_textures.z_up))

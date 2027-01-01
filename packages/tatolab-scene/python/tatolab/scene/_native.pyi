@@ -19,6 +19,7 @@ __all__ = [
     "JOINT_POSE_NAMESPACE",
     "DrawingTextures",
     "SceneStage",
+    "boxes_laid_out",
     "default_prim_of",
     "editable_material_inputs",
     "first_visible_camera",
@@ -192,6 +193,13 @@ class SceneStage:
     def replace_overrides(self, overrides_usda: str) -> None:
         """Replace the override layer with `overrides_usda` without reading the scene file again.
         Raises `ValueError` for a broken layer, and the stage keeps the one it had."""
+
+    def prims_alone_moved_by_overrides(self, overrides_usda: str) -> list[tuple[str, str]] | None:
+        """Each `(prim, attribute)` that places a prim `overrides_usda` has otherwise than the
+        override layer the stage holds, where that is all it changes of the stage. `None` where it
+        changes anything else, moves a prim the stage does not define, one an animation moves or one
+        that other prims compose too, or is a broken layer."""
+
     def replace_added(
         self, objects: "list[tuple[str, str, tuple[float, ...] | None, bool, str | None, bool, str | None]]"
     ) -> list[str]:
@@ -476,6 +484,10 @@ class DrawingTextures:
         """The path of the mesh whose corners name `index`, as the pick pass draws `index + 1`;
         `None` for an index no mesh has."""
 
+
+def boxes_laid_out(textures: DrawingTextures) -> bytes:
+    """The box each mesh `textures` lays out fills in its own space, in order, as its pose holds it: 24
+    bytes each, the lowest and then the highest corner, three `float32`s each."""
 
 def meshes_laid_out(
     textures: DrawingTextures, named_before: "DrawingTextures | None" = None

@@ -205,7 +205,7 @@ def a_scene_render_s_materials(gpu: StandInGpu) -> MaterialXMaterials:
             "vertex_source": "vertex",
             "push_constant_size": 4,
             "vertex_input": [],
-            "depth_test": "less",
+            "depth_test": "greater",
             "cull_mode": "none",
             "samplers": {"images": {"filter": "linear"}, "clamped_images": {}},
         },

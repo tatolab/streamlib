@@ -32,6 +32,11 @@ pub(crate) fn is_a_transform_operation(attribute: &str) -> bool {
         .is_some_and(|rest| rest.starts_with(':'))
 }
 
+/// Whether `attribute` does nothing but place its prim: a transform operation, or their order.
+pub(crate) fn places_a_prim(attribute: &str) -> bool {
+    attribute == XFORM_OP_ORDER || is_a_transform_operation(attribute)
+}
+
 /// The entry of an `xformOpOrder` that drops every parent's transform.
 pub(crate) const RESET_XFORM_STACK: &str = "!resetXformStack!";
 

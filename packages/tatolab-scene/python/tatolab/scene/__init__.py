@@ -153,6 +153,13 @@ _WHAT_AN_EDIT_TAKES = (
 )
 
 
+def _pose_properties_of(stage: _native.SceneStage, path: str) -> "dict[str, Any]":
+    """The translate, rotate and scale of the prim at `path`, by name; none for one with no
+    transform of its own."""
+    pose = stage.pose_of(path)
+    return {} if pose is None else {name: list(part) for name, part in zip(POSE_PROPERTIES, pose)}
+
+
 def rows_of_the_prims(
     stage: _native.SceneStage,
     document_inputs: "Callable[[str, str | None], Mapping[str, DocumentInput]]" = lambda *_: {},
@@ -178,11 +185,7 @@ def rows_of_the_prims(
     rows: "list[NodeContentsRow]" = []
     for path, type_name in prims:
         row: NodeContentsRow = {"path": path, "kind": type_name}
-        properties: "dict[str, Any]" = {}
-        pose = stage.pose_of(path)
-        if pose is not None:
-            for name, part in zip(POSE_PROPERTIES, pose):
-                properties[name] = list(part)
+        properties = _pose_properties_of(stage, path)
         for name, weight in stage.blend_shape_weights_of(path):
             properties[f"{BLEND_SHAPE_WEIGHT_NAMESPACE}:{name}"] = weight
         for attribute, numbers in stage.joint_poses_of(path):
@@ -208,6 +211,31 @@ def rows_of_the_prims(
             row["properties"] = properties
         rows.append(row)
     return rows
+
+
+class _PrimsRead:
+    """The prims of a stage as a `Scene` hands them on: each one's row and line, parents before
+    their children."""
+
+    def __init__(self, rows: "list[NodeContentsRow]") -> None:
+        self.rows = rows
+        self.lines = [line_of_the_prim(row) for row in rows]
+        self._index_of = {row["path"]: index for index, row in enumerate(rows)}
+
+    def with_poses_read_again(self, stage: _native.SceneStage, moved: "set[str]") -> "_PrimsRead":
+        """These with the pose of each prim `moved` names as `stage` has it now, where nothing
+        else of the stage changed: a scene of many prims takes long to read whole."""
+        again = _PrimsRead.__new__(_PrimsRead)
+        again.rows, again.lines, again._index_of = [*self.rows], [*self.lines], self._index_of
+        for path in moved:
+            index = self._index_of[path]
+            row = self.rows[index].copy()
+            others = {name: value for name, value in row.pop("properties", {}).items() if name not in POSE_PROPERTIES}
+            properties = {**_pose_properties_of(stage, path), **others}
+            if properties:
+                row["properties"] = properties
+            again.rows[index], again.lines[index] = row, line_of_the_prim(row)
+        return again
 
 
 class PrimEdit(NamedTuple):
@@ -267,15 +295,15 @@ def the_edit_of_a_prim(
     return PrimEdit(path, pose, material, document)
 
 
-def line_of_the_prim(row: NodeContentsRow, bound: bool) -> str:
+def line_of_the_prim(row: NodeContentsRow) -> str:
     """A prim's row as `<path> <type>`, with ` <name>=<value>` for each part of its pose that
-    does something, such as ` translate=(x, y, z)`; the material inputs of a prim `bound` to a
-    Preview Surface, and those of a material's MaterialX document, are left to its row."""
+    does something, such as ` translate=(x, y, z)`; the inputs of the Preview Surface it is bound
+    to, and those of a material's MaterialX document, are left to its row."""
     line = f"{row['path']} {row['kind'] or 'typeless'}"
     properties = row.get("properties", {})
     described = row.get("described", {})
     for name, value in properties.items():
-        if name in described or (bound and name in MATERIAL_PROPERTIES) or _POSE_IDENTITY.get(name) == value:
+        if name in described or name in MATERIAL_PROPERTIES or _POSE_IDENTITY.get(name) == value:
             continue
         shown = (
             "(" + ", ".join(f"{component:g}" for component in value) + ")"
@@ -394,8 +422,10 @@ def Scene(
     opened_from: "_OpenedFrom | None" = None
     # The open stage, and its scratch folder until a newer opening replaces it.
     opened: "_OpenedScene | None" = None
-    # Whether an edit changed the open stage since its prims were last handed on.
-    edited_since_the_prims_were_handed_on = False
+    # The open stage's prims as they were last handed on, and the paths of those moved since;
+    # `None` in place of either has every prim read again.
+    handed_on: "_PrimsRead | None" = None
+    moved_since: "set[str] | None" = set()
     # While the value sets of edits made on the open stage are on their way, the `overrides`
     # texts the input passes through to catch up with the stage, oldest first: the text from
     # before the first edit, then each answered. The input showing any of them at or after the
@@ -404,8 +434,9 @@ def Scene(
     # Until when the input is given to catch up, from the last edit answered.
     on_their_way_until = 0.0
     editor_named = False
-    # The scene file's own animation.
+    # The scene file's own animation, and whether its span is the open stage's as it stands.
     animation = FileAnimation()
+    span_is_read = False
     # The inputs of the MaterialX documents the stage's materials draw through.
     documents = DocumentsInputs(log.warning)
     # The context of the last look, which an edit finding the stage behind the inputs opens
@@ -416,30 +447,35 @@ def Scene(
     last_looked_at = -math.inf
     last_looked_for: "_OpenedFrom | None" = None
 
-    def open_from(ctx: RuntimeContextLimitedAccess, wanted: _OpenedFrom) -> "tuple[_OpenedScene, str]":
-        """The stage `wanted` opens to and the scene file's path; raises `ValueError` or
-        `LookupError` saying why it cannot open."""
-        source = ctx.asset_content_path(wanted.scene.asset, wanted.scene.from_project)
-        return _OpenedScene(source, wanted.overrides), source
-
-    def stage_following(ctx: RuntimeContextLimitedAccess, wanted: _OpenedFrom) -> "tuple[_OpenedScene, str]":
-        """The stage as `wanted` says, and the scene file's path: the open one
-        under its override layer where the scene and its file are the same, so changing one prim
-        reads no scene file again, or else one newly opened. Raises as `open_from` does, the open stage keeping
-        the override layer it had."""
+    def stage_following(ctx: RuntimeContextLimitedAccess, wanted: _OpenedFrom) -> _OpenedScene:
+        """The stage as `wanted` says: the open one under its override layer where the scene and
+        its file are the same, so changing one prim reads no scene file again, or else one newly
+        opened. Notes which prims that moved. Raises `ValueError` or `LookupError` saying why it
+        cannot open, the open stage keeping the override layer it had."""
         if (
             opened is None
             or opened_from is None
             or wanted.scene != opened_from.scene
             or not opened.reads_its_file_as_it_is()
         ):
-            opening = open_from(ctx, wanted)
+            source = ctx.asset_content_path(wanted.scene.asset, wanted.scene.from_project)
+            opening = _OpenedScene(source, wanted.overrides)
+            note_moved(None)
             return opening
+        moved = opened.stage.prims_alone_moved_by_overrides(wanted.overrides)
         opened.stage.replace_overrides(wanted.overrides)
-        return opened, opened.source
+        note_moved(None if moved is None else {prim for prim, _ in moved})
+        return opened
+
+    def note_moved(prims_moved: "set[str] | None") -> None:
+        """Have the prims at `prims_moved` read again before they are next handed on, or every
+        prim and the span of the file's animation for `None`."""
+        nonlocal moved_since, span_is_read
+        span_is_read = span_is_read and prims_moved is not None
+        moved_since = None if moved_since is None or prims_moved is None else moved_since | prims_moved
 
     def edit_the_contents(edit: "dict[str, Any]") -> "dict[str, Any]":
-        nonlocal opened, opened_from, edited_since_the_prims_were_handed_on, on_their_way_until
+        nonlocal opened, opened_from, on_their_way_until
         chosen = scene.get()
         if chosen is None or context_of_the_last_look is None:
             raise ValueError("Scene has no scene open, so it edits no prim")
@@ -449,12 +485,14 @@ def Scene(
         wanted = _OpenedFrom(chosen, overrides.get())
         editing = opened
         if editing is None or wanted != opened_from:
-            editing, _ = stage_following(context_of_the_last_look, wanted)
+            editing = stage_following(context_of_the_last_look, wanted)
             # It follows the inputs, so an edit refused below leaves the stage what they say.
             opened, opened_from = editing, wanted
             overrides_on_their_way.clear()
-            edited_since_the_prims_were_handed_on = True
         apply_the_edit(editing.stage, the_edit_of_a_prim(edit, partial(document_inputs_on, editing.stage)))
+        # What undoing the edit would move is what it moved.
+        moved_back = editing.stage.prims_alone_moved_by_overrides(wanted.overrides)
+        note_moved(None if moved_back is None else {prim for prim, _ in moved_back})
         overrides_after_the_edit = editing.stage.overrides_usda()
         # The stage already holds the edit, so the value set it comes back as opens nothing
         # again, nor does any text the input passes through on its way there.
@@ -463,7 +501,6 @@ def Scene(
         overrides_on_their_way.append(overrides_after_the_edit)
         on_their_way_until = monotonic() + SCENE_WAITS_FOR_AN_EDIT_TO_REACH_ITS_INPUT_S
         opened_from = wanted._replace(overrides=overrides_after_the_edit)
-        edited_since_the_prims_were_handed_on = True
         return {"overrides": overrides_after_the_edit}
 
     def document_inputs_on(stage: _native.SceneStage, path: str) -> "Mapping[str, DocumentInput]":
@@ -501,13 +538,26 @@ def Scene(
         overrides_on_their_way.clear()
         return False
 
-    def hand_on_the_prims(
-        ctx: RuntimeContextLimitedAccess, stage: _native.SceneStage, rows: "list[NodeContentsRow]"
-    ) -> "list[str]":
-        lines = [line_of_the_prim(row, stage.material_inputs_of(row["path"]) is not None) for row in rows]
-        prims.write(lines)
-        ctx.report_contents(rows)
-        return lines
+    def prims_read(stage: _native.SceneStage) -> _PrimsRead:
+        """The prims of `stage` as it stands, those alone read again that moved since they were
+        last handed on where nothing else of it changed."""
+        if handed_on is not None and moved_since is not None:
+            return handed_on.with_poses_read_again(stage, moved_since)
+        # Asked once for each document, as inputs read between two materials' rows would be told of to one.
+        return _PrimsRead(rows_of_the_prims(stage, cache(documents.of)))
+
+    def read_the_span(stage: _native.SceneStage) -> None:
+        """Have the animation play the span `stage` has, where that may have changed since."""
+        nonlocal span_is_read
+        if not span_is_read:
+            animation.of(stage.animation_span())
+            span_is_read = True
+
+    def hand_on_the_prims(ctx: RuntimeContextLimitedAccess, read: _PrimsRead) -> None:
+        nonlocal handed_on, moved_since
+        handed_on, moved_since = read, set()
+        prims.write(read.lines)
+        ctx.report_contents(read.rows)
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal last_looked_at, last_looked_for
@@ -528,17 +578,12 @@ def Scene(
         animation.send(animation_time, animation_length)
 
     def look(ctx: RuntimeContextLimitedAccess) -> None:
-        nonlocal opened_from, opened, edited_since_the_prims_were_handed_on, editor_named
-        nonlocal context_of_the_last_look
+        nonlocal opened_from, opened, editor_named, context_of_the_last_look, handed_on, moved_since
         context_of_the_last_look = ctx
         if not editor_named:
             ctx.edit_contents_with(edit_the_contents)
             editor_named = True
         chosen = scene.get()
-
-        def rows_of(stage: _native.SceneStage) -> "list[NodeContentsRow]":
-            # Asked once for each document, as inputs read between two materials' rows would be told of to one.
-            return rows_of_the_prims(stage, cache(documents.of))
 
         if chosen is None:
             if opened is not None:
@@ -560,38 +605,42 @@ def Scene(
             # once they land, so an edit whose transaction is refused is never shown.
             return
         if wanted == opened_from:
-            if opened is not None and (
-                edited_since_the_prims_were_handed_on
-                or documents.some_became_ready()
-            ):
-                hand_on_the_prims(ctx, opened.stage, rows_of(opened.stage))
-                edited_since_the_prims_were_handed_on = False
+            if documents.some_became_ready():
+                moved_since = None
+            if opened is not None and moved_since != set():
+                read_the_span(opened.stage)
+                hand_on_the_prims(ctx, prims_read(opened.stage))
             return
         try:
-            opening, source = stage_following(ctx, wanted)
-            rows = rows_of(opening.stage)
-            lacked = opening.stage.overridden_prims_the_scene_lacks()
-            span = opening.stage.animation_span()
+            opening = stage_following(ctx, wanted)
+            if moved_since == set():
+                # The prims stand as they were last handed on.
+                opened_from = wanted
+                overrides_on_their_way.clear()
+                return
+            read = prims_read(opening.stage)
+            # Moves alone leave the prims the edits lack as they were.
+            lacked = [] if moved_since is not None else opening.stage.overridden_prims_the_scene_lacks()
+            read_the_span(opening.stage)
         except (ValueError, LookupError) as failure:
             if opened is not None:
                 ctx.report_contents(None)
             # Forgotten, so going back to the inputs it last opened with opens them again.
-            opened_from, opened = None, None
+            opened_from, opened, moved_since = None, None, None
             overrides_on_their_way.clear()
             ctx.report_not_ready(f"Scene cannot open: {failure}")
             return
         opened, opened_from = opening, wanted
-        animation.of(span)
-        edited_since_the_prims_were_handed_on = False
         overrides_on_their_way.clear()
-        lines = hand_on_the_prims(ctx, opening.stage, rows)
+        hand_on_the_prims(ctx, read)
+        lines = read.lines
         logged = lines[:MOST_PRIMS_LOGGED]
         if len(lines) > len(logged):
             logged.append(f"and {len(lines) - len(logged)} more")
-        log.info(f"Scene opened {Path(source).name} with {len(lines)} prims:\n" + "\n".join(logged))
+        log.info(f"Scene opened {Path(opening.source).name} with {len(lines)} prims:\n" + "\n".join(logged))
         if lacked:
             log.warning(
-                f"Scene keeps its edits of {', '.join(lacked)}, which {Path(source).name} lacks: they "
+                f"Scene keeps its edits of {', '.join(lacked)}, which {Path(opening.source).name} lacks: they "
                 "stay in its overrides and apply again to a scene that has those prims. Clear "
                 "overrides to drop them."
             )

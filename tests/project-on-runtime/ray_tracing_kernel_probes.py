@@ -652,7 +652,13 @@ def SceneOfMeshesMovedProbe(*, ctx: RuntimeContextFullAccess) -> None:
                 return {"ray_tracing_unavailable": str(refusal)}
             raise
         scene = gpu.build_scene_of_triangle_meshes(
-            vertices, 4 * CORNER_FLOATS, [(0, 6)], _the_left_half_moved(0.0), position_offset=12
+            vertices, 4 * CORNER_FLOATS, [(0, 6)], _the_left_half_moved(0.0), position_offset=12,
+            boxes=struct.pack("<6f", -1.0, -1.0, 0.0, 0.0, 1.0, 0.0),
+        )
+        a_corner_alone = _refusal_of(
+            lambda: gpu.build_scene_of_triangle_meshes(
+                vertices, 4 * CORNER_FLOATS, [(0, 6)], _the_left_half_moved(0.0), position_offset=12, boxes=bytes(12)
+            )
         )
         vertices = None
         hit_in_each_frame = []
@@ -672,6 +678,7 @@ def SceneOfMeshesMovedProbe(*, ctx: RuntimeContextFullAccess) -> None:
             "hit_in_each_frame": hit_in_each_frame,
             "more_than_it_holds": _refusal_of(lambda: scene.place(2 * _the_left_half_moved(0.0))),
             "half_a_record": _refusal_of(lambda: scene.place(b"half")),
+            "a_corner_alone": a_corner_alone,
         }
 
     _report(observe)

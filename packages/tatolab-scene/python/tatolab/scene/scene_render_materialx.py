@@ -68,7 +68,7 @@ class MaterialXMaterials:
     def __init__(self, gpu: Any, project_directory: str, kernel_arguments: "dict[str, Any]") -> None:
         kernel_arguments = {
             **kernel_arguments,
-            "depth_test": "less_or_equal",
+            "depth_test": "greater_or_equal",
             "depth_write": False,
             # Only what the stages read: a sampler for a binding neither declares is refused.
             "samplers": {
