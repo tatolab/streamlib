@@ -127,6 +127,9 @@ impl ControlOperationDispatcher {
         remove_project_request: OneProjectByItsDirectoryRequest,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         let OneProjectByItsDirectoryRequest { project_directory } = remove_project_request;
+        let project = self
+            .the_project_whose_remote_events_end_with(&project_directory)
+            .await;
         let queued = self
             .a_project_action_queued_by(
                 project_directory,
@@ -135,16 +138,7 @@ impl ControlOperationDispatcher {
                 },
             )
             .await?;
-        let external_controls = &self.external_controls;
-        if let Some(project) = external_controls
-            .the_project_of_remote_events_at(&queued.project_directory)
-            .await
-            && let Err(not_kept) = external_controls.turn_remote_events_off(project).await
-        {
-            tracing::warn!(
-                "a project removed takes events again once the runtime restarts: {not_kept}"
-            );
-        }
+        self.end_the_remote_events_of(project).await;
         Ok(ControlOperationAnswer::RemoveProject(
             RemoveProjectToolResult {
                 action: queued.action_id,

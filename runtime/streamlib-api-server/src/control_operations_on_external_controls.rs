@@ -3,21 +3,22 @@
 
 //! The operations on what a person moves or presses outside a project.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use streamlib_control_contract::{
     ControlOperation, DEFAULT_SECONDS_A_CONTROL_IS_LEARNED_FOR,
-    LONGEST_SECONDS_A_CONTROL_IS_LEARNED_FOR, LearnExternalControlRequest, ListExternalControls,
-    ListExternalControlsRequest, RemoveExternalControlBinding, RemoveExternalControlBindingRequest,
-    ReportExternalControlMoveRequest, SetExternalControlBinding, SetExternalControlBindingRequest,
-    SetOscListeningRequest, SetRemoteEvents, SetRemoteEventsRequest,
+    LONGEST_SECONDS_A_CONTROL_IS_LEARNED_FOR, LearnExternalControl, LearnExternalControlRequest,
+    ListExternalControls, ListExternalControlsRequest, RemoveExternalControlBinding,
+    RemoveExternalControlBindingRequest, ReportExternalControlMoveRequest,
+    SetExternalControlBinding, SetExternalControlBindingRequest, SetOscListeningRequest,
+    SetRemoteEvents, SetRemoteEventsRequest,
 };
 use streamlib_external_control_devices::{ExternalControlMove, the_midi_devices_connected};
 use streamlib_project_repository::{
     AppliedProjectTransaction, ProjectOperation, ProjectSettingsAction, ProjectSettingsOperation,
-    ProjectTransactionAuthor,
+    ProjectTransactionAuthor, TatolabProjectFile,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ExternalControl, ExternalControlBinding, ExternalControlBindingListed,
@@ -25,6 +26,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     ListExternalControlsToolResult, ReportExternalControlMoveToolResult, SetOscListeningToolResult,
     SetRemoteEventsToolResult,
 };
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use uuid::Uuid;
 
@@ -231,7 +233,10 @@ impl ControlOperationDispatcher {
 
     pub(crate) async fn learn_external_control(
         &self,
-        LearnExternalControlRequest { seconds }: LearnExternalControlRequest,
+        LearnExternalControlRequest {
+            seconds,
+            project_directory,
+        }: LearnExternalControlRequest,
     ) -> Result<LearnExternalControlToolResult, ControlOperationRefusal> {
         let seconds = seconds.unwrap_or(DEFAULT_SECONDS_A_CONTROL_IS_LEARNED_FOR);
         if !(1..=LONGEST_SECONDS_A_CONTROL_IS_LEARNED_FOR).contains(&seconds) {
@@ -240,9 +245,20 @@ impl ControlOperationDispatcher {
                  {LONGEST_SECONDS_A_CONTROL_IS_LEARNED_FOR} seconds"
             )));
         }
+        let in_project = match project_directory {
+            Some(project_directory) => Some(
+                self.a_project_repository_call_off_the_async_runtime(
+                    LearnExternalControl::METHOD_NAME,
+                    project_directory,
+                    |project_repository| Ok(project_repository.project_file().project),
+                )
+                .await?,
+            ),
+            None => None,
+        };
         Ok(self
             .external_controls
-            .learn_a_control(Duration::from_secs(seconds.into()))
+            .learn_a_control(in_project, Duration::from_secs(seconds.into()))
             .await)
     }
 
@@ -316,8 +332,7 @@ impl ControlOperationDispatcher {
             Err(refusal) if taking => return Err(refusal),
             // One that is gone or does not read is turned off all the same.
             Err(refusal) => self
-                .external_controls
-                .the_project_of_remote_events_at(&project_directory)
+                .the_project_whose_remote_events_end_with(&project_directory)
                 .await
                 .ok_or(refusal)?,
         };
@@ -341,6 +356,45 @@ impl ControlOperationDispatcher {
             "the change of who sends events",
         ))?
         .map_err(|not_taken| ControlOperationRefusal::failed(not_taken.to_string()))
+    }
+
+    /// The project that takes remote events at `project_directory`, by its project file, or by
+    /// where it was once that file is gone. Asked before the project is removed or deleted.
+    pub(crate) async fn the_project_whose_remote_events_end_with(
+        &self,
+        project_directory: &Path,
+    ) -> Option<Uuid> {
+        let read_from = project_directory.to_path_buf();
+        let (resolved, project) = tokio::task::spawn_blocking(move || {
+            let project = TatolabProjectFile::read_from_project_directory(&read_from)
+                .ok()
+                .map(|project_file| project_file.project);
+            (
+                resolve_every_link_in(&read_from).unwrap_or(read_from),
+                project,
+            )
+        })
+        .await
+        .ok()?;
+        match project {
+            Some(project) => Some(project),
+            None => {
+                self.external_controls
+                    .the_project_of_remote_events_at(&resolved)
+                    .await
+            }
+        }
+    }
+
+    /// Take no event of `project` from here on, as it was removed or deleted.
+    pub(crate) async fn end_the_remote_events_of(&self, project: Option<Uuid>) {
+        if let Some(project) = project
+            && let Err(not_kept) = self.external_controls.turn_remote_events_off(project).await
+        {
+            tracing::warn!(
+                "a project that is gone takes events again once the runtime restarts: {not_kept}"
+            );
+        }
     }
 
     pub(crate) async fn set_osc_listening(

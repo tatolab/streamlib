@@ -390,18 +390,24 @@ async fn another_program_sends_an_event_the_project_listens_for_and_no_other() {
     let sends = what_sends_events_to(port, token);
 
     assert_eq!(sends("another").await, 404);
-    let (learned, ()) = tokio::join!(
-        served.control_call("learn_external_control", json!({})),
-        async {
-            while sends("another").await == 404 {
-                tokio::time::sleep(Duration::from_millis(20)).await;
+    let learns_from = json!({ "seconds": 120, "project_directory": project.path() });
+    let (learned, ()) = tokio::time::timeout(Duration::from_secs(60), async {
+        tokio::join!(
+            served.control_call("learn_external_control", learns_from),
+            async {
+                while sends("another").await == 404 {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
             }
-        }
-    );
+        )
+    })
+    .await
+    .expect("an event is taken while a control is learned");
     assert_eq!(
         learned["result"]["control"],
         json!({ "kind": "event", "name": "another" })
     );
+    assert_eq!(sends("another").await, 404, "nothing is learned any more");
     assert_eq!(sends("goal%20scored").await, 204);
     engine
         .the_mixer_reads(&project_id, "frame_width", json!(1920))
@@ -415,6 +421,51 @@ async fn another_program_sends_an_event_the_project_listens_for_and_no_other() {
         .await;
     assert_eq!(listed["result"]["remote_events"]["taking"], true);
     assert!(listed["result"]["remote_events"]["token"].is_null());
+}
+
+/// The project is turned on and removed through a link to its folder, whose path is not the one
+/// the runtime lists it under.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn removing_a_project_ends_its_remote_events_whatever_its_path_was() {
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_whose_main_comp_holds_a_mixer();
+    let (_, served) = engine
+        .the_comp_main_of_the_project_started_and_served(&project)
+        .await;
+    let links = tempfile::tempdir().expect("a temporary folder");
+    let linked = links.path().join("linked");
+    std::os::unix::fs::symlink(project.path(), &linked).expect("the link is made");
+    let port = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .and_then(|listener| listener.local_addr())
+        .expect("a loopback port binds")
+        .port();
+    let turned_on = served
+        .control_call(
+            "set_remote_events",
+            json!({ "project_directory": linked, "taking": true, "port": port }),
+        )
+        .await;
+    assert_eq!(turned_on["result"]["remote_events"]["taking"], true);
+    for operation in ["close_project", "remove_project"] {
+        tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap_or_else(|refused| panic!("before {operation}: {refused}"));
+        let queued = served
+            .control_call(operation, json!({ "project_directory": linked }))
+            .await;
+        the_project_action_once_finished(
+            &engine.operations_on_the_loaded_projects(),
+            queued["result"]["action"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{queued}")),
+        )
+        .await;
+    }
+    tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .expect_err("nothing listens once the project is removed");
 }
 
 /// Sends the event of a name to `port` under `token`, answering the status.

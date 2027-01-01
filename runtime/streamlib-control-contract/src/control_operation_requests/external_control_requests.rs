@@ -46,6 +46,12 @@ pub struct LearnExternalControlRequest {
         description = "How many seconds it waits for a control to be moved or pressed, from 1 to 120; 30 when absent."
     )]
     pub seconds: Option<u32>,
+    /// The project the control is learned for.
+    #[serde(default)]
+    #[schemars(
+        description = "The folder of the project the control is learned for. Of the keys and events told to a project only its own are then heard, an event no binding names yet among them. Every project's are heard when absent."
+    )]
+    pub project_directory: Option<PathBuf>,
 }
 
 /// `report_external_control_move`'s params.

@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     DEFAULT_REMOTE_EVENTS_PORT, RemoteEventsOnTheWire, SetRemoteEventsToolResult,
 };
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 use tokio::net::TcpListener;
 use uuid::Uuid;
 
@@ -63,7 +64,8 @@ struct RemoteEventsKept {
 #[derive(Clone, Serialize, Deserialize)]
 struct ProjectKept {
     token: String,
-    /// Where it was as it was turned on, so it can be turned off once it is there no more.
+    /// Where it was as it was turned on, every link resolved, so it can be turned off once it is
+    /// there no more.
     project_directory: PathBuf,
 }
 
@@ -161,7 +163,8 @@ impl RemoteEvents {
             project,
             ProjectKept {
                 token: token.clone(),
-                project_directory,
+                project_directory: resolve_every_link_in(&project_directory)
+                    .unwrap_or(project_directory),
             },
         );
         let changed = match self.serve_what_is_asked_for(external_controls).await {
@@ -179,14 +182,18 @@ impl RemoteEvents {
         })
     }
 
-    /// Take no event of `project` from here on, whatever becomes of the others' port. Refused, it
-    /// is off for this run alone.
+    /// Take no event of `project` from here on, whatever becomes of the others' port. Once no
+    /// project takes any, other machines are let in only when asked for again. Refused, it is off
+    /// for this run alone.
     pub(super) async fn turn_off(
         &mut self,
         project: Uuid,
         external_controls: &Arc<ExternalControlsOfThisRuntime>,
     ) -> Result<SetRemoteEventsToolResult, RemoteEventsNotTaken> {
         let was_taking = self.asked_for.projects.remove(&project).is_some();
+        if self.asked_for.projects.is_empty() {
+            self.asked_for.from_other_machines = false;
+        }
         self.take_them_as_it_was_left(external_controls).await;
         if was_taking {
             self.keep_what_is_asked_for()?;

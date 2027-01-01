@@ -73,7 +73,7 @@ struct MovesHeard {
 
 impl MovesHeard {
     fn take(&self, moved: ExternalControlMove, in_project: Option<Uuid>) {
-        self.controls_being_learned.take_a_move(&moved);
+        self.controls_being_learned.take_a_move(&moved, in_project);
         if self.moves_waiting.let_one_in(moved.position) {
             self.tell_the_bindings(HeardByTheBindings::Moved { moved, in_project });
         }
@@ -268,7 +268,7 @@ impl ExternalControlsOfThisRuntime {
     }
 
     /// Whether the project `project` joins the event `name` to anything, as all heard before
-    /// leaves it, or a learn waits for a control, which an event is too.
+    /// leaves it, or a learn of that project waits for a control, which an event is too.
     async fn whether_an_event_is_listened_for(
         &self,
         project: Uuid,
@@ -286,7 +286,10 @@ impl ExternalControlsOfThisRuntime {
             });
         match answered.await {
             Ok(WhetherAnEventIsListenedFor::No)
-                if self.moves_heard.controls_being_learned.is_any_waiting() =>
+                if self
+                    .moves_heard
+                    .controls_being_learned
+                    .is_one_waiting_in(project) =>
             {
                 WhetherAnEventIsListenedFor::Yes
             }
@@ -295,12 +298,17 @@ impl ExternalControlsOfThisRuntime {
         }
     }
 
-    /// The first control moved or pressed on purpose within `at_most`, whichever way it arrives.
+    /// The first control moved or pressed on purpose within `at_most`, whichever way it arrives, a
+    /// key or an event only from `in_project` when it names one.
     pub(crate) async fn learn_a_control(
         self: &Arc<Self>,
+        in_project: Option<Uuid>,
         at_most: Duration,
     ) -> LearnExternalControlToolResult {
-        let mut learned = self.moves_heard.controls_being_learned.learn_one();
+        let mut learned = self
+            .moves_heard
+            .controls_being_learned
+            .learn_one(in_project);
         let opens_the_devices = Arc::clone(self);
         let _midi_wanted = tokio::task::spawn_blocking(move || opens_the_devices.want_midi_heard())
             .await

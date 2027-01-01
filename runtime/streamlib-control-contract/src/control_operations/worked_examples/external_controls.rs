@@ -40,7 +40,7 @@ pub(in crate::control_operations) const LIST_EXTERNAL_CONTROLS: ControlOperation
 
 pub(in crate::control_operations) const LEARN_EXTERNAL_CONTROL: ControlOperationExample =
     ControlOperationExample {
-        params: || json!({ "seconds": 20 }),
+        params: || json!({ "seconds": 20, "project_directory": PROJECT_DIRECTORY }),
         answer: Some(|| {
             json!({
                 "control": {

@@ -12,6 +12,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     ExternalControl, LearnExternalControlToolResult, MidiControlMessageKind,
 };
 use tokio::sync::mpsc;
+use uuid::Uuid;
 
 /// How far a control moves from where it was first heard before it counts as moved on purpose:
 /// three steps of the 127 a MIDI knob has.
@@ -98,6 +99,8 @@ const MODIFIER_KEY_CODES: [&str; 8] = [
 ];
 
 struct OneLearn {
+    /// The project whose keys and events alone are heard; `None` hears every project's.
+    in_project: Option<Uuid>,
     heard: ControlsHeardSinceALearnBegan,
     answers: mpsc::Sender<LearnExternalControlToolResult>,
 }
@@ -109,10 +112,12 @@ pub(super) struct ControlsBeingLearned {
 }
 
 impl ControlsBeingLearned {
-    /// Follow every control heard from now on until one is moved on purpose.
-    pub(super) fn learn_one(self: &Arc<Self>) -> ControlBeingLearned {
+    /// Follow every control heard from now on until one is moved on purpose, and of the keys and
+    /// events told to a project only those of `in_project`, when it names one.
+    pub(super) fn learn_one(self: &Arc<Self>, in_project: Option<Uuid>) -> ControlBeingLearned {
         let (answers, answer) = mpsc::channel(1);
         self.learns.lock().push(OneLearn {
+            in_project,
             heard: ControlsHeardSinceALearnBegan::default(),
             answers,
         });
@@ -122,22 +127,31 @@ impl ControlsBeingLearned {
         }
     }
 
-    /// Answer each learn that `moved` is the first deliberate move of.
-    pub(super) fn take_a_move(&self, moved: &ExternalControlMove) {
-        self.learns
-            .lock()
-            .retain_mut(|learn| match learn.heard.the_control_learned_from(moved) {
+    /// Answer each learn that `moved` is the first deliberate move of. `told_to` is the one project
+    /// it was told to, `None` for a control every project hears.
+    pub(super) fn take_a_move(&self, moved: &ExternalControlMove, told_to: Option<Uuid>) {
+        self.learns.lock().retain_mut(|learn| {
+            if let (Some(in_project), Some(told_to)) = (learn.in_project, told_to)
+                && in_project != told_to
+            {
+                return true;
+            }
+            match learn.heard.the_control_learned_from(moved) {
                 Some(learned) => {
                     let _ = learn.answers.try_send(learned);
                     false
                 }
                 None => true,
-            });
+            }
+        });
     }
 
-    /// Whether a learn waits for a control now.
-    pub(super) fn is_any_waiting(&self) -> bool {
-        !self.learns.lock().is_empty()
+    /// Whether a learn that names `project` waits for a control now.
+    pub(super) fn is_one_waiting_in(&self, project: Uuid) -> bool {
+        self.learns
+            .lock()
+            .iter()
+            .any(|learn| learn.in_project == Some(project))
     }
 
     #[cfg(test)]

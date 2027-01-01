@@ -137,7 +137,21 @@ async fn a_token_opens_its_own_project_until_it_is_replaced_or_events_are_turned
         .write_all(b"POST /events/goal HTTP/1.1\r\n")
         .await
         .expect("half a request is sent");
-    turn_off(other).await;
+    let let_in_others = RemoteEventsAsked {
+        from_other_machines: Some(true),
+        ..ON
+    };
+    assert!(
+        set(other, let_in_others)
+            .await
+            .remote_events
+            .from_other_machines
+    );
+    let turned_off = turn_off(other).await.remote_events;
+    assert!(
+        !turned_off.from_other_machines,
+        "the next project turned on is not reached from other machines unasked"
+    );
     TcpStream::connect(("127.0.0.1", port))
         .await
         .expect_err("nothing listens once no project takes events");

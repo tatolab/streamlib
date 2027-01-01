@@ -10,10 +10,11 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 use tokio::net::UdpSocket;
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
-use super::control_learned::ControlsHeardSinceALearnBegan;
+use super::control_learned::{ControlsBeingLearned, ControlsHeardSinceALearnBegan};
 use super::{ExternalControlsOfThisRuntime, OscListeningAsked, WhereExternalControlsAreKept};
 
 fn a_midi_move(message: MidiControlMessageKind, number: u8, sent: u8) -> ExternalControlMove {
@@ -43,6 +44,34 @@ fn learned_from(moves: &[ExternalControlMove]) -> Option<(u8, bool)> {
             other => panic!("learned {other:?}"),
         }
     })
+}
+
+#[tokio::test]
+async fn a_learn_for_a_project_hears_its_own_events_and_every_midi_control() {
+    let learns = Arc::new(ControlsBeingLearned::default());
+    let (one, other) = (Uuid::new_v4(), Uuid::new_v4());
+    let goal = ExternalControlMove {
+        control: ExternalControl::Event {
+            name: "goal".to_owned(),
+        },
+        position: 1.0,
+        is_a_press_with_no_release: true,
+        source: None,
+    };
+    let mut for_one = learns.learn_one(Some(one));
+    assert!(learns.is_one_waiting_in(one) && !learns.is_one_waiting_in(other));
+    learns.take_a_move(&goal, Some(other));
+    assert_eq!(learns.how_many(), 1, "another project's event is not its");
+    learns.take_a_move(&goal, Some(one));
+    let learned = for_one.learned().await.expect("its own event is learned");
+    assert_eq!(learned.control, Some(goal.control.clone()));
+
+    let _for_one_again = learns.learn_one(Some(one));
+    let _for_any = learns.learn_one(None);
+    learns.take_a_move(&goal, Some(other));
+    assert_eq!(learns.how_many(), 1, "one that names no project hears each");
+    learns.take_a_move(&a_midi_move(MidiControlMessageKind::Note, 1, 127), None);
+    assert_eq!(learns.how_many(), 0);
 }
 
 #[test]
@@ -178,7 +207,7 @@ async fn an_osc_fader_is_learned_once_osc_is_turned_on() {
 
     let learns = Arc::clone(&external_controls);
     let learning =
-        tokio::spawn(async move { learns.learn_a_control(Duration::from_secs(30)).await });
+        tokio::spawn(async move { learns.learn_a_control(None, Duration::from_secs(30)).await });
     while external_controls
         .moves_heard
         .controls_being_learned
@@ -220,7 +249,7 @@ async fn a_learn_answers_no_control_when_its_time_is_up_or_the_runtime_stops() {
         .await
         .expect("a free port is listened on");
     let learned = external_controls
-        .learn_a_control(Duration::from_millis(1))
+        .learn_a_control(None, Duration::from_millis(1))
         .await;
     assert_eq!(learned.control, None);
     assert_eq!(
@@ -233,7 +262,7 @@ async fn a_learn_answers_no_control_when_its_time_is_up_or_the_runtime_stops() {
 
     stopping.cancel();
     let learned = external_controls
-        .learn_a_control(Duration::from_secs(600))
+        .learn_a_control(None, Duration::from_secs(600))
         .await;
     assert_eq!(learned.control, None);
 }

@@ -3062,6 +3062,10 @@ export interface LearnExternalControlRequest {
    * How many seconds it waits for a control to be moved or pressed, from 1 to 120; 30 when absent.
    */
   seconds?: number | null;
+  /**
+   * The folder of the project the control is learned for. Of the keys and events told to a project only its own are then heard, an event no binding names yet among them. Every project's are heard when absent.
+   */
+  project_directory?: string | null;
 }
 
 /**
@@ -11485,7 +11489,7 @@ export interface ControlOperations {
   /**
    * Wait for a person to move a control, and answer which one it was.
    *
-   * Ask the person to turn a knob, move a fader or press a pad or a button, then call this: it answers the first `control` moved or pressed within `seconds`, `null` when none was. A knob or a fader is answered once it has moved a little, so one that only trembles is not. OSC messages are heard only once `set_osc_listening` turned them on, and a key or an event once a program reports it with `report_external_control_move`, as Studio does for its keys. Nothing is changed. Nothing is heard from a MIDI device while `list_external_controls` says why MIDI is unavailable.
+   * Ask the person to turn a knob, move a fader or press a pad or a button, then call this: it answers the first `control` moved or pressed within `seconds`, `null` when none was. A knob or a fader is answered once it has moved a little, so one that only trembles is not. OSC messages are heard only once `set_osc_listening` turned them on, and a key or an event once a program reports it with `report_external_control_move`, as Studio does for its keys. Name the `project_directory` the control is for, so another project's keys and events are not taken for it. Nothing is changed. Nothing is heard from a MIDI device while `list_external_controls` says why MIDI is unavailable.
    *
    * Since contract version 7, experimental.
    */
@@ -11540,7 +11544,7 @@ export interface ControlOperations {
   /**
    * Turn taking a project's events from other programs on or off.
    *
-   * No project takes events from other programs until a person turns this on, so ask before you do. Once on, a program sends an event with one HTTP request, `POST http://<this machine>:<port>/events/<name>` with the header `Authorization: Bearer <token>`, and is answered 204. Only an event a binding of the open project names, or any while `learn_external_control` waits, is taken, and nothing else can be read or changed: 401 is a wrong token, 404 an event no binding names, 409 a project that is not open, and 429 more than 60 events a second. The `token` is the project's password: show it to the person alone, and never write it in a project's files. Programs on other machines are heard only with `from_other_machines`, over plain HTTP, so use it on a network the person trusts. It holds from now on and across the runtime's restarts; turning it off refuses every request at once, and so does removing the project. Answers `remote_events` as it stands, with the `token` while it is on. Refused when the port cannot be listened on, such as one another program holds, leaving it as it was.
+   * No project takes events from other programs until a person turns this on, so ask before you do. Once on, a program sends an event with one HTTP request, `POST http://<this machine>:<port>/events/<name>` with the header `Authorization: Bearer <token>`, and is answered 204. Only an event a binding of the open project names, or any while `learn_external_control` waits for a control of that project, is taken, and nothing else can be read or changed: 401 is a wrong token, 404 an event no binding names, 409 a project that is not open, and 429 more than 60 events a second. The `token` is the project's password: show it to the person alone, and never write it in a project's files. Programs on other machines are heard only with `from_other_machines`, over plain HTTP, so use it on a network the person trusts. It holds from now on and across the runtime's restarts; turning it off refuses every request at once, and so does removing or deleting the project. Once no project takes events, `from_other_machines` is off until it is asked for again. Answers `remote_events` as it stands, with the `token` while it is on. Refused when the port cannot be listened on, such as one another program holds, leaving it as it was.
    *
    * Since contract version 7, experimental.
    */
