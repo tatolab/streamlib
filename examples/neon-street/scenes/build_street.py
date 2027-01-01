@@ -638,12 +638,12 @@ def movement(street: Street):
         t = code / 60
         swept.Set(Gf.Vec3f(-62 + 9 * math.sin(0.8 * t), 15 * math.sin(0.55 * t), 0), code)
     blown_papers(street)
-    # Who crosses ahead of the motorbike as it slows, who crosses further on, and who goes along the pavements.
+    # Who crosses ahead of the motorbike as it slows, who crosses further on, and who goes along the pavements, one in a hurry.
     walkers = [
         ("hooded", "umbrellaclear", "Neutral", [(-6.3, -8.5), (5.8, -8.9), (7.2, -10.4), (7.2, -45)], 1.0, 0.1), ("runner", None, "Proud", [(-7.4, -9.2), (6.4, -9.5), (7.6, -8), (7.6, 30)], 0.98, 0.55),
         ("plain_sand", "umbrellateal", "HandsInPockets", [(5.4, -10.6), (-6.0, -10.3), (-7.3, -12), (-7.3, -50)], 1.03, 0.3), ("suited", "umbrellared", "Strutting", [(3.7, -11.8), (-6.0, -11.6), (-7.0, -10), (-7.0, 25)], 0.98, 0.8),
         ("plain_red", "umbrellablack", "Heavyset", [(-7.3, 0.4), (-7.0, -40)], 1.0, 0.0), ("hooded_teal", "umbrellared", "Proud", [(7.0, 1.0), (7.3, -40)], 0.98, 0.4),
-        ("masked_sand", None, "Rushed", [(-7.6, -21.0), (-7.2, 30)], 1.02, 0.2), ("suited_pink", "umbrellablack", "Strutting", [(7.4, -20.0), (7.2, 10)], 1.0, 0.7),
+        ("masked_sand", None, "Proud", [(-7.6, -21.0), (-7.2, 30)], 1.02, 0.2, 1.49), ("suited_pink", "umbrellablack", "Strutting", [(7.4, -20.0), (7.2, 10)], 1.0, 0.7),
         ("hooded_red", "umbrellaclear", "HandsInPockets", [(-6.8, -18.0), (-7.4, -60)], 0.97, 0.9), ("runner_yellow", None, "SwingShoulders", [(6.9, -13.5), (7.4, -50)], 1.0, 0.5),
         ("hooded", "umbrellablack", "Depressed", [(-7.7, -31.0), (-7.2, 10)], 1.0, 0.15), ("masked", None, "OnPhoneRight", [(7.5, -33.0), (6.9, 10)], 1.04, 0.35),
         ("hooded_teal", "umbrellaclear", "Neutral", [(6.8, -40.0), (7.2, 10)], 0.99, 0.25), ("runner", None, "Neutral", [(-6.9, -42.0), (-7.2, 10)], 1.0, 0.65),
@@ -653,7 +653,7 @@ def movement(street: Street):
         ("suited", "umbrellateal", "Neutral", [(-7.2, -60.0), (-7.2, 10)], 1.0, 0.75), ("plain_sand", "umbrellared", "LookUp", [(7.0, -58.0), (7.0, 10)], 0.96, 0.5),
         ("hooded", "umbrellaclear", "Proud", [(6.4, -56.0), (-6.2, -56.4), (-7.0, -58), (-7.0, -100)], 1.01, 0.1),
     ]  # fmt: skip
-    return {f"Walker{i}": person(street, f"Walker{i}", who, umbrella, walk, points, height, first) for i, (who, umbrella, walk, points, height, first) in enumerate(walkers)}
+    return {f"Walker{i}": person(street, f"Walker{i}", who, umbrella, walk, points, height, first, *haste) for i, (who, umbrella, walk, points, height, first, *haste) in enumerate(walkers)}
 
 
 def build(downloads: Path):

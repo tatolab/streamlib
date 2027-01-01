@@ -872,8 +872,7 @@ def SceneRender(
             ctx.report_ready()
         if opened is None or drawing_textures is None:
             return False
-        frame_width, frame_height = width.get(), height.get()
-        picture_extent = (frame_width, frame_height)
+        frame_width, frame_height = picture_extent = (width.get(), height.get())
         extent = finish.extent_drawn(picture_extent, drawn_size.get() if anti_aliasing.get() else 1.0)
         gpu = ctx.gpu_limited_access
         occlusion.own_shader.take_up(gpu, ambient_occlusion_shader.get())
@@ -906,6 +905,7 @@ def SceneRender(
             constants = PerFrame(push_constants(drawing_textures, view, card_slots, held_face_points.count, drawn_share=finish.drawn_share))
             draw_arguments = {**drawn_this_frame, "index_buffer": uploaded.index_buffer_for("indices", drawing_textures, view)}
             materialx.meshes.take_up(drawing_textures)
+            materialx.meshes.picture_height = frame_height
             scene_shadows.draw_in_turns(gpu, drawing_textures, materialx.meshes, traced_light.finds_every_shadow)
             in_view = uploaded.in_view(gpu, "indices", materialx.meshes, view)
             scene_motion.take_up(

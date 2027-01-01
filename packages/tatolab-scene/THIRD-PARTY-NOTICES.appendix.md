@@ -10,8 +10,40 @@ These sections are kept by hand in `THIRD-PARTY-NOTICES.appendix.md` and appende
 - The `exr` crate, compiled into the native module: its licence file carries the copyright
   notices of the OpenEXR project and of the exrs project, which the generated half above
   gives only as the BSD 3-Clause template
+- Through the `meshopt` crate, compiled into the native module: meshoptimizer, whose C++ sources
+  the crate carries
 - In `label_glyphs.npz`, the outlines Scene Render draws labels with, which
   `scripts/outline_label_glyphs.py` cuts from the font's Medium weight: Inter
+
+### meshoptimizer (MIT)
+
+Upstream: <https://github.com/zeux/meshoptimizer>, through
+<https://github.com/gwihlidal/meshopt-rs>
+
+````text
+Copyright (c) 2016-2026 Arseny Kapoulkine
+
+Permission is hereby granted, free of charge, to any person
+obtaining a copy of this software and associated documentation
+files (the "Software"), to deal in the Software without
+restriction, including without limitation the rights to use,
+copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.
+````
 
 ### OpenUSD schema definitions (Tomorrow Open Source Technology License 1.0)
 
