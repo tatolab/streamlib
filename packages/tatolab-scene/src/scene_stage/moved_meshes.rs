@@ -17,13 +17,14 @@ use super::moved_poses::{MovedPoses, WhatMoves, can_pose, only_poses};
 use super::places_waiting::PlacesWaiting;
 use super::played_animation::{MatrixPlayed, PlayedAnimations};
 use crate::drawing_textures::PrimsMoved;
+use crate::scene_drawing::lights_and_camera::{drawn_light, says_how_a_light_shines};
 use crate::scene_drawing::{
-    BoundGeometry, HEAD_TRANSFORM, OrderEntry, PrimDrawn, VISIBILITY, ancestors_and_self,
-    as_it_applies, is_at_or_under, is_drawn_as_a_mesh, local_transform_in_order, operation_matrix,
-    places_a_prim, world_transform,
+    BoundGeometry, DrawnLight, DrawnLightKind, HEAD_TRANSFORM, OrderEntry, PrimDrawn, VISIBILITY,
+    ancestors_and_self, as_it_applies, is_at_or_under, is_drawn_as_a_mesh, is_invisible,
+    local_transform_in_order, operation_matrix, places_a_prim, world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
-use crate::scene_stage_layers::defined_prim;
+use crate::scene_stage_layers::{ADDED_LIGHTS_PRIM_NAME, defined_prim, is_under_the_prim_of};
 
 /// The prim types, beside those drawn as a mesh, a move leaves as they are but for where they stand. A dome light's image turns
 /// with it.
@@ -38,6 +39,12 @@ const PLACED_BY_THEIR_WORLD: [&str; 5] = [
 /// Whether a move of a prim of the type `type_name` leaves it as it is but for where it stands.
 fn is_placed_by_its_world(type_name: &str) -> bool {
     is_drawn_as_a_mesh(type_name) || PLACED_BY_THEIR_WORLD.contains(&type_name)
+}
+
+/// Whether `attribute` of the prim at `path`, where that is a light, is of the light alone: it says how it
+/// shines, or anything of one a Light node added, which has nothing under it.
+fn is_of_a_light_alone(path: &str, attribute: &str) -> bool {
+    says_how_a_light_shines(attribute) || is_under_the_prim_of(path, ADDED_LIGHTS_PRIM_NAME)
 }
 
 /// The prims some wires or an animation move and every prim under them, as they are read once and
@@ -364,6 +371,20 @@ impl SceneStage {
         &self,
         driven: &[(String, String)],
     ) -> Result<Option<PrimsMoved>, SceneRefusal> {
+        let shining = match self.lights_that_shine_otherwise(driven)? {
+            Some(shining) => shining,
+            None => return Ok(None),
+        };
+        let driven: Vec<(String, String)> = (driven.iter())
+            .filter(|(path, attribute)| !is_of_a_light_alone(path, attribute))
+            .cloned()
+            .collect();
+        if driven.is_empty() && !shining.is_empty() {
+            return Ok(Some(PrimsMoved {
+                shining,
+                ..PrimsMoved::default()
+            }));
+        }
         if !(driven.iter()).all(|(_, attribute)| {
             places_a_prim(attribute)
                 || can_pose(attribute)
@@ -384,7 +405,7 @@ impl SceneStage {
             let waiting = self.places_waiting.borrow();
             let bound = self.bound_geometry.borrow();
             let drawn = self.drawn_prims_of(stage)?;
-            let moved = MovedPrims::of(stage, driven, &played, &waiting, &bound, &drawn)?;
+            let moved = MovedPrims::of(stage, &driven, &played, &waiting, &bound, &drawn)?;
             self.moved_prims.replace(moved);
         }
         let kept = self.moved_prims.borrow();
@@ -401,7 +422,37 @@ impl SceneStage {
             joints: moved.poses.joints()?,
             weights: moved.poses.weights()?,
             lenses: moved.lenses.now()?,
+            shining,
         }))
+    }
+
+    /// Each light `driven` names, as `(prim, attribute)`, with an attribute that says how it shines, or any of one a
+    /// Light node added, as the stage has it now but for its image, and whether it is hidden.
+    /// `None` where a prim so named is no light a drawing can have shine otherwise alone: a dome's
+    /// image is laid out with it.
+    fn lights_that_shine_otherwise(
+        &self,
+        driven: &[(String, String)],
+    ) -> Result<Option<HashMap<String, (DrawnLight, bool)>>, SceneRefusal> {
+        let mut shining = HashMap::new();
+        for (path, attribute) in driven {
+            if !is_of_a_light_alone(path, attribute) || shining.contains_key(path) {
+                continue;
+            }
+            // Where it stands goes by what the stage says, so that takes in what waits.
+            let stage = self.stage()?;
+            let prim = defined_prim(stage, path)?;
+            let type_name = prim.type_name().map_err(SceneRefusal::stage)?;
+            let type_name = type_name.as_ref().map(tf::Token::as_str);
+            let light = drawn_light(stage, &prim, type_name.unwrap_or_default())?;
+            let Some(light) =
+                light.filter(|light| !matches!(light.kind, DrawnLightKind::Dome { .. }))
+            else {
+                return Ok(None);
+            };
+            shining.insert(path.clone(), (light, is_invisible(stage, prim.path())?));
+        }
+        Ok(Some(shining))
     }
 
     /// Read the prims that move again, after an edit that may add, take or place any prim.

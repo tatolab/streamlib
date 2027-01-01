@@ -150,8 +150,8 @@ impl SceneStage {
         Ok(())
     }
 
-    /// Each `(prim, attribute)` that places, hides or shows a prim `overrides_usda` has otherwise than the override
-    /// layer the stage holds, where that is all it changes of the stage; `None` where it changes
+    /// Each `(prim, attribute)` that places, hides or shows a prim, or says how a light shines, `overrides_usda`
+    /// has otherwise than the override layer the stage holds, where that is all it changes of the stage; `None` where it changes
     /// anything else, moves a prim the stage does not define, one that an animation plays or one
     /// that others compose too, or does not open.
     pub fn prims_alone_moved_by_overrides(

@@ -14,12 +14,13 @@ use openusd::gf::{Mat4d, Range3d, Vec3d};
 use super::drawn_grid_kind::{DRAWN_ONCE, number_of_no_object};
 use super::glow_a_light_stands_on::GlowToStandOn;
 use super::light_records::{
-    FIRST_PLACED_LIGHT_TEXEL, PLACED_LIGHT_TEXELS, TEXELS_PER_LIGHT, placed_light_texels,
+    FIRST_PLACED_LIGHT_TEXEL, PLACED_LIGHT_TEXELS, TEXELS_PER_LIGHT, light_named,
+    placed_light_texels,
 };
 use super::posed_meshes::{PoseHeld, write_the_pose};
 use super::{DrawingTextures, TEXELS_PER_MESH, TRANSFORM_TEXELS, transform_texels};
-use crate::scene_drawing::is_at_or_under;
 use crate::scene_drawing::lights_and_camera::LENS_ATTRIBUTES;
+use crate::scene_drawing::{DrawnLight, is_at_or_under};
 
 /// What of a drawing moved, each by its prim's path.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -34,6 +35,8 @@ pub struct PrimsMoved {
     pub lenses: HashMap<String, [f32; LENS_ATTRIBUTES.len()]>,
     /// Whether each mesh and light is hidden.
     pub hidden: HashMap<String, bool>,
+    /// Each light that shines otherwise, by its path, without its image, and whether it is hidden.
+    pub shining: HashMap<String, (DrawnLight, bool)>,
 }
 
 /// Where a draw of the scene shows a mesh record's grid.
@@ -161,6 +164,13 @@ impl DrawingTextures {
         (hidden.iter()).any(|(path, is_hidden)| !is_hidden && !held.contains(path))
     }
 
+    /// Whether `shining` has a light shown that this holds no record of.
+    fn lacks_any_that_shines(&self, shining: &HashMap<String, (DrawnLight, bool)>) -> bool {
+        (shining.iter()).any(|(path, (_, is_hidden))| {
+            !is_hidden && !self.lights.iter().any(|(held, _)| held == path)
+        })
+    }
+
     /// Each instanced object's prim, its meshes' first corner and how many they have, in
     /// `instanced`'s order.
     pub fn instanced_corners(&self) -> Vec<(String, usize, usize)> {
@@ -246,6 +256,7 @@ impl DrawingTextures {
             weights,
             lenses,
             hidden,
+            shining,
         } = prims;
         if self.mesh_paths.len() != self.placed_records.len() {
             return None;
@@ -266,7 +277,7 @@ impl DrawingTextures {
         }
         let mut bounds = Range3d::EMPTY;
         let (records, _) = moved.records.texels.as_chunks_mut::<4>();
-        for (index, ((path, _), placed)) in
+        for (index, ((path, kind), placed)) in
             (self.lights.iter().zip(&mut moved.placed_lights)).enumerate()
         {
             if let Some(world) = worlds.get(path) {
@@ -285,12 +296,20 @@ impl DrawingTextures {
                 let record = records.get_mut(first..)?.first_chunk_mut()?;
                 placed.hide_or_show(is_hidden, record);
             }
+            if let Some((light, is_hidden)) = shining.get(path) {
+                if light_named(light).1 != *kind {
+                    return None;
+                }
+                let first = self.first_light_texel + index * TEXELS_PER_LIGHT;
+                let record = records.get_mut(first..)?.first_chunk_mut()?;
+                placed.shine_as(light, *is_hidden, record);
+            }
         }
-        if self.lacks_any_shown(hidden) {
+        if self.lacks_any_shown(hidden) || self.lacks_any_that_shines(shining) {
             return None;
         }
         // Where no light is left a layout lights the scene otherwise.
-        if !hidden.is_empty()
+        if !(hidden.is_empty() && shining.is_empty())
             && !moved.placed_lights.is_empty()
             && moved.placed_lights.iter().all(|light| light.is_hidden)
         {

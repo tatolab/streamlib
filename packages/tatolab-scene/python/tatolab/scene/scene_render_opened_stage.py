@@ -21,6 +21,21 @@ PLACE_OF_AN_OBJECT = "xformOp:transform:placement"
 #: The attribute that places a camera a node added.
 PLACE_OF_A_CAMERA = "xformOp:transform"
 
+#: The attribute each value of a light a node added sets.
+ATTRIBUTE_OF_A_LIGHT = {
+    "placement": PLACE_OF_A_CAMERA,
+    "visible": "visibility",
+    "color": "inputs:color",
+    "intensity": "inputs:intensity",
+    "width": "inputs:width",
+    "height": "inputs:height",
+    "angle": "inputs:angle",
+    "cone_angle": "inputs:shaping:cone:angle",
+    "cone_softness": "inputs:shaping:cone:softness",
+    "casts_shadow": "inputs:shadow:enable",
+    "shadow_softness": "inputs:shadow:softness",
+}
+
 #: The prim every other of a stage is under, which the scene file's own animation plays from.
 THE_WHOLE_SCENE = "/"
 
@@ -75,13 +90,13 @@ class OpenedStage:
 
     def values_alone_changed_by(self, state: SceneState) -> "list[tuple[str, str]] | None":
         """Each `(prim, attribute)` `state` sets to another value, the place of an object or a camera,
-        what a file's animation moves and what the override layer places, hides or shows among them, where that is all
+        what a Light node sets of its light, what a file's animation moves and what the override layer places, hides or shows among them, where that is all
         it changes of the state the stage follows; `None` where it changes anything else, which only a
         drawing of the whole stage takes up."""
         held = self.state
-        if (state.source, state.lights, state.materials) != (held.source, held.lights, held.materials) or (
-            len(state.added), len(state.cameras)
-        ) != (len(held.added), len(held.cameras)):
+        if (state.source, state.materials) != (held.source, held.materials) or (
+            len(state.added), len(state.cameras), len(state.lights)
+        ) != (len(held.added), len(held.cameras), len(held.lights)):
             return None
         changed: "set[tuple[str, str]]" = set()
         times = [(THE_WHOLE_SCENE, held.animated_at, state.animated_at)]
@@ -108,6 +123,15 @@ class OpenedStage:
             if replace(camera_now, placement=camera_was.placement) != camera_was or camera_was.placement is None or camera_now.placement is None:
                 return None
             changed.add((prim["path"], PLACE_OF_A_CAMERA))
+        for light_was, light_now, prim in zip(held.lights, state.lights, self._prims_of_the_lights):
+            values = {value: getattr(light_was, value) for value in ATTRIBUTE_OF_A_LIGHT}
+            if replace(light_now, node=light_was.node, **values) != light_was:
+                return None
+            changed.update(
+                (prim["path"], attribute)
+                for value, attribute in ATTRIBUTE_OF_A_LIGHT.items()
+                if getattr(light_now, value) != values[value]
+            )
         for under, before_it, now_it in times:
             if (before_it is None) != (now_it is None):
                 return None
