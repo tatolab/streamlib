@@ -36,6 +36,9 @@ _DOME = 4
 #: from every way. For a stage that declares the records texture and the view.
 LIGHT_RECORDS_SLANG = f"""
 static const uint MOST_LIGHTS_AT_HAND = {MOST_LIGHTS_AT_HAND}u;
+// Whether the scene may hold lights past those, and disk lights.
+static const bool LIGHTS_PAST_THOSE_AT_HAND = true;
+static const bool DISK_LIGHTS = true;
 [[vk::binding({BOUNCED_LIGHT_BINDING_NUMBER + 4}, 0)]] cbuffer {LIGHTS_AT_HAND_BINDING} {{
     float4 from_the_domes_images;
     float4 from_every_way;

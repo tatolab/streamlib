@@ -134,6 +134,11 @@ def a_document_s_row(document: Path, **changed: Any) -> "dict[str, Any]":
     }
 
 
+#: What a drawing of a scene without lights says of them: each one's path and kind, the corners of
+#: its cards' shadows' casters and its dome's image.
+NO_LIGHTS: "dict[str, Any]" = {"lights": [], "card_shadow_casters": (0, 0), "environment": None}
+
+
 class StandInTextures:
     """A drawing holding the material of `document` alone."""
 
@@ -144,6 +149,7 @@ class StandInTextures:
         self.images_read: "tuple[list[list[int]], list[int]]" = ([[], [], [], [2, 5]], [])
         self.see_through = [mesh for row in self.materialx_materials for mesh in row["see_through"]]
         self.meshes_shown = SHOWN_ANYWHERE
+        self.__dict__.update(NO_LIGHTS)
 
 
 DRAW_ARGUMENTS = {
