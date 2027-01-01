@@ -11,7 +11,6 @@ use crate::core::error::Result;
 use crate::core::graph::{
     Graph, GraphNodeWithComponents, NodeRunId, ObservableNodeState, StateComponent,
 };
-use crate::core::logging::polled_in_a_project_log_route_entry;
 use crate::core::nodes::NodeState;
 use crate::core::pubsub::{Event, EventListener, RuntimeEvent};
 
@@ -41,7 +40,7 @@ impl GraphChangeListener {
 }
 
 impl GraphChangeListener {
-    /// Compile the project's graph on the async runtime, once the project is started.
+    /// Compile the project's graph off this thread, once the project is started.
     fn commit_the_graph_once_started(&self) {
         commit_the_graph_once_started(&self.status, &self.runtime_context, &self.compiler);
     }
@@ -78,13 +77,16 @@ impl GraphChangeListener {
         let compiler = Arc::clone(&self.compiler);
         runtime_context.tokio_handle().spawn(async move {
             tokio::time::sleep(wait).await;
-            let still_the_same_failure = state.current() == NodeState::Error
-                && state.made_anew_so_far() == made_anew_when_planned;
-            if !still_the_same_failure || *status.lock() != RuntimeStatus::Started {
-                return;
-            }
-            compiler.log_that_each_failed_node_is_made_anew([&node_run_id]);
-            commit_the_graph_once_started(&status, &runtime_context_slot, &compiler);
+            // Off the async runtime too, as it waits for the graph's lock.
+            tokio::task::spawn_blocking(move || {
+                let still_the_same_failure = state.current() == NodeState::Error
+                    && state.made_anew_so_far() == made_anew_when_planned;
+                if !still_the_same_failure || *status.lock() != RuntimeStatus::Started {
+                    return;
+                }
+                compiler.log_that_each_failed_node_is_made_anew([&node_run_id]);
+                commit_the_graph_once_started(&status, &runtime_context_slot, &compiler);
+            });
         });
     }
 
@@ -121,7 +123,8 @@ fn the_state_of_the_node(
         .map(StateComponent::clone_inner)
 }
 
-/// Compile the project's graph `compiler` holds on the async runtime, once the project is started.
+/// Compile the project's graph `compiler` holds on one of the async runtime's blocking threads,
+/// once the project is started.
 fn commit_the_graph_once_started(
     status: &Mutex<RuntimeStatus>,
     runtime_context: &Mutex<Option<Arc<RuntimeContext>>>,
@@ -137,16 +140,13 @@ fn commit_the_graph_once_started(
     };
     let compiler = Arc::clone(compiler);
     let runtime_context_for_the_commit = Arc::clone(&runtime_context);
-    runtime_context
-        .tokio_handle()
-        .spawn(polled_in_a_project_log_route_entry(
-            Arc::clone(runtime_context.this_projects_log_route()),
-            async move {
-                if let Err(e) = compiler.commit(&runtime_context_for_the_commit) {
-                    tracing::error!("[GraphChangeListener] Commit failed: {}", e);
-                }
-            },
-        ));
+    let log_route = Arc::clone(runtime_context.this_projects_log_route());
+    runtime_context.tokio_handle().spawn_blocking(move || {
+        let _entered_this_projects_log_route = log_route.enter_on_this_thread();
+        if let Err(e) = compiler.commit(&runtime_context_for_the_commit) {
+            tracing::error!("[GraphChangeListener] Commit failed: {}", e);
+        }
+    });
 }
 
 impl EventListener for GraphChangeListener {

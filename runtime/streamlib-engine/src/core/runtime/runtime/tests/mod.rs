@@ -20,6 +20,7 @@ use serial_test::serial;
 
 mod a_failed_node_made_anew_in_place_tests;
 mod a_follower_told_its_beat_links_by_each_compile_tests;
+mod a_graph_change_compiled_off_the_async_runtime_tests;
 mod a_node_failed_for_each_cause_tests;
 mod a_port_following_its_device_switched_live_tests;
 mod a_start_refused_for_each_cause_tests;
