@@ -79,7 +79,6 @@ pub(in super::super) struct GraphicsDrawResolvedOnce {
     pub(in super::super) extent: (u32, u32),
     push_constants: Vec<u8>,
     uniform_buffers: Vec<UniformBufferFill>,
-    /// What it draws, as [`RasterPass::draws`] states it.
     draws: Option<Arc<str>>,
 }
 
@@ -584,10 +583,7 @@ pub(in super::super) fn resolve_one_graphics_draw<'list>(
         extent: (render_area.width, render_area.height),
         push_constants,
         uniform_buffers,
-        draws: (!draws.is_empty())
-            .then(|| serde_json::to_string(&draws).map(Arc::from))
-            .transpose()
-            .map_err(|refusal| Error::GpuError(format!("what the draw draws: {refusal}")))?,
+        draws: (!draws.is_empty()).then(|| serde_json::json!(draws).to_string().into()),
     })
 }
 
