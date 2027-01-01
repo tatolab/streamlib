@@ -69,6 +69,9 @@ fn a_comparison() -> CompareRecordingsToolResult {
                 b: Some(times(3_500_000)),
                 median_lasted_ns_difference: Some(-500_000),
                 ninety_ninth_lasted_ns_difference: Some(0),
+                taken_together: vec![],
+                drawn_only_in_a: vec![],
+                drawn_only_in_b: vec![],
             },
             ComparedTimesOfRecordedBlocks {
                 name: "sort\u{1b}[2J".to_owned(),
@@ -79,6 +82,9 @@ fn a_comparison() -> CompareRecordingsToolResult {
                 b: Some(times(1_000_000)),
                 median_lasted_ns_difference: None,
                 ninety_ninth_lasted_ns_difference: None,
+                taken_together: vec![],
+                drawn_only_in_a: vec![],
+                drawn_only_in_b: vec![],
             },
         ],
         more_times: false,
@@ -93,6 +99,33 @@ fn a_comparison() -> CompareRecordingsToolResult {
             nodes_only_in_b: vec!["titles".to_owned(), "logo".to_owned()],
             more: false,
         }),
+        packages_that_differ: Some(vec![
+            PackageThatDiffers {
+                name: "acme-blur".to_owned(),
+                a: None,
+                b: Some(a_package("2.0.0")),
+            },
+            PackageThatDiffers {
+                name: "tatolab-scene".to_owned(),
+                a: Some(a_package("0.68.1")),
+                b: Some(PackageOfARecording {
+                    commit: Some("0123456789abcdef0123".to_owned()),
+                    changed_since_its_commit: true,
+                    folder: Some("/src/tatolab-scene".into()),
+                    ..a_package("0.68.1")
+                }),
+            },
+        ]),
+    }
+}
+
+fn a_package(version: &str) -> PackageOfARecording {
+    PackageOfARecording {
+        name: "tatolab-scene".to_owned(),
+        version: version.to_owned(),
+        commit: None,
+        changed_since_its_commit: false,
+        folder: None,
     }
 }
 
@@ -120,6 +153,10 @@ render     node  render  4.000 ms  3.500 ms  -0.500 ms   6.000 ms  6.000 ms  +0.
 NODE    INPUT       A    B
 render  draw_scale  1.0  0.67
 Only in B: titles, logo
+
+PACKAGE        A       B
+acme-blur              2.0.0
+tatolab-scene  0.68.1  0.68.1 at 0123456789ab with changes in /src/tatolab-scene
 "
     );
 }
@@ -133,9 +170,12 @@ fn input_values_that_did_not_differ_or_were_not_kept_are_said_to() {
         nodes_only_in_b: vec![],
         more: false,
     });
+    compared.packages_that_differ = Some(vec![]);
     let printed = rendered_comparison(&compared);
     assert!(
-        printed.ends_with("\nNo input's value differed as they began.\n"),
+        printed.ends_with(
+            "\nNo input's value differed as they began.\n\nBoth ran the same packages.\n"
+        ),
         "{printed}"
     );
     if let Some(input_values) = &mut compared.input_values {
@@ -148,6 +188,11 @@ fn input_values_that_did_not_differ_or_were_not_kept_are_said_to() {
         "{printed}"
     );
     compared.input_values = None;
+    compared.packages_that_differ = None;
     let printed = rendered_comparison(&compared);
     assert!(printed.contains("kept no input values"), "{printed}");
+    assert!(
+        printed.contains("What packages one of the two ran is not known."),
+        "{printed}"
+    );
 }

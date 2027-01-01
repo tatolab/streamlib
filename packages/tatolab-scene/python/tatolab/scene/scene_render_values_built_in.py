@@ -199,6 +199,8 @@ class ValuesBuiltIn:
         if left_out != self._left_out or self._drawing is not textures:
             if left_out != self._left_out:
                 self._said_left_out, self._any_drawn, self._frames_without_it = False, False, 0
+                if left_out == "nothing":
+                    log.info("Scene Render leaves nothing out of its surfaces from this frame on")
             self._drawing, self._left_out = textures, left_out
             part = {PARTS[left_out].constant} if left_out != "nothing" else set()
             self._missing = what_it_is_without(textures) | part

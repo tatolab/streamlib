@@ -170,6 +170,10 @@ def test_what_falls_under_a_roof_is_found_before_any_of_it_is_drawn(tmp_path: Pa
     each_frame(ctx)
 
     (covering,) = finding_the_covered(ctx)
+    (program,) = ctx.gpu_limited_access.frame_programs.values()
+    named = {kernel: name for _, kernel, _, name, _ in program.declarations[-1].entries}
+    assert named[covering] == "particles covered", "a recording tells it from what draws them"
+    assert {label: named[kernel] for label, kernel in told.items()} == {RAIN: "particles", SPLASHES: "particles", RIPPLES: "ripples"}
     order = ctx.gpu_limited_access.batches[-1]
     assert max(at for at, each in enumerate(order) if each is covering) < min(order.index(each) for each in told.values())
     of_the_rain, of_the_hail = covering.dispatches[-2:]

@@ -16,6 +16,7 @@ use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
 use super::what_each_node_did_lately::{HowASubmissionEnded, WhatEachNodeDidLately};
 use super::work_counted_in_a_pass::work_of_both;
 use crate::core::media_clock::MediaClock;
+use crate::vulkan::rhi::MeshCountedInAPass;
 
 /// The queue of the graphics card a node's passes ran on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -34,6 +35,9 @@ pub(super) struct FinishedGraphicsPass {
     pub(super) elapsed_ns: u64,
     /// What it did, where the recording knows.
     pub(super) work_counted: Option<WorkOfAGraphicsPass>,
+    /// What it drew, each by the name its node calls it, as a JSON array of strings, where the
+    /// node said.
+    pub(super) draws: Option<Arc<str>>,
 }
 
 /// The passes one submission of a node's ran, in the order the card ran them.
@@ -72,11 +76,15 @@ pub(crate) struct WhenGraphicsPassesRan<'names> {
     pub(crate) queue: QueueARecordedPassRanOn,
     /// Each pass, in the order the card ran them.
     pub(crate) names: Vec<Cow<'names, str>>,
+    /// What each pass drew, as a JSON array of strings; empty where nothing is known of any.
+    pub(crate) what_each_draws: Vec<Option<Arc<str>>>,
     /// When the first began and then when each finished, on the machine's monotonic clock.
     pub(crate) started_then_finished_at_ns: Vec<u64>,
     pub(crate) clocks_off_by_at_most_ns: u64,
     /// What each pass did; empty where nothing is known of any.
     pub(crate) work_counted: Vec<WorkOfAGraphicsPass>,
+    /// What was counted of each mesh in each pass; empty where no mesh was counted by itself.
+    pub(crate) meshes_counted: Vec<Vec<MeshCountedInAPass>>,
 }
 
 impl WhenGraphicsPassesRan<'_> {
@@ -91,6 +99,7 @@ impl WhenGraphicsPassesRan<'_> {
             .enumerate()
         {
             let work_counted = self.work_counted.get(place).copied();
+            let draws = self.what_each_draws.get(place).cloned().flatten();
             let elapsed_ns = ran[1].saturating_sub(ran[0]);
             match bars.last_mut().filter(|_| elapsed_ns == 0) {
                 Some(timed_with) => {
@@ -100,17 +109,32 @@ impl WhenGraphicsPassesRan<'_> {
                         .work_counted
                         .zip(work_counted)
                         .map(|(one, other)| work_of_both(&one, &other));
+                    timed_with.draws = match (timed_with.draws.take(), draws) {
+                        (Some(one), Some(other)) => Some(both_arrays_as_one(&one, &other)),
+                        (one, other) => one.or(other),
+                    };
                 }
                 None => bars.push(FinishedGraphicsPass {
                     name: name.to_string(),
                     began_at_ns: ran[0],
                     elapsed_ns,
                     work_counted,
+                    draws,
                 }),
             }
         }
         bars
     }
+}
+
+/// The JSON arrays `one` and `other`, neither of them empty, one after the other as one.
+fn both_arrays_as_one(one: &str, other: &str) -> Arc<str> {
+    format!(
+        "{},{}",
+        one.trim_end_matches(']'),
+        other.trim_start_matches('[')
+    )
+    .into()
 }
 
 /// The run of a node graphics work is about to be submitted for, or what a thread does for the node
@@ -213,6 +237,12 @@ impl SubmissionForARun {
         self.made_for.counts_the_work_of_passes()
     }
 
+    /// Whether the recording that waits for it counts each mesh of a pass by itself.
+    pub(crate) fn counts_each_mesh(&self) -> bool {
+        let finished_events = self.made_for.finished_events.as_ref();
+        finished_events.is_some_and(|finished_events| finished_events.counts_each_mesh())
+    }
+
     /// The submission, now with the graphics card: one the card `times` that is dropped before its
     /// passes are recorded is lost.
     pub(crate) fn submitted(mut self, times: WhetherTheCardTimesASubmission) -> Self {
@@ -248,6 +278,7 @@ impl SubmissionForARun {
         let Some(finished_events) = &self.made_for.finished_events else {
             return;
         };
+        finished_events.add_the_meshes_counted(self.made_for.row, ran);
         let passes = ran.as_bars();
         if !passes.is_empty() {
             finished_events.hold(FinishedEventOfARecording::GraphicsPasses(Box::new(

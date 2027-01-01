@@ -725,6 +725,9 @@ fn a_load_lists_the_node_types_installed_modules_declare_before_a_graph_names_on
         &crate::core::nodes::InstalledModuleOfANodeType {
             distribution: "tatolab-blur".to_string(),
             distribution_version: "1.2.3".to_string(),
+            distribution_commit: None,
+            distribution_changed_since_its_commit: false,
+            distribution_folder: None,
             entry_point: "Blur".to_string(),
         }
     );
@@ -919,3 +922,5 @@ fn a_project_whose_interpreter_describes_every_describe_as(
     };
     (project_directory, project_environment)
 }
+
+mod packages_a_recording_keeps_tests;

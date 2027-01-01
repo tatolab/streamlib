@@ -138,6 +138,7 @@ pub(super) fn a_dispatch(name: &str, source: u32, destination: u32) -> EscalateR
 /// `render_area`.
 fn a_draw(target: u32, render_area: EscalateRequestExtentRule) -> EscalateRequestDrawPass {
     EscalateRequestDrawPass {
+        draws: Vec::new(),
         name: Some("paint".to_string()),
         kernel_id: "a kernel no test resolves".to_string(),
         bindings: Vec::new(),

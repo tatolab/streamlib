@@ -4,6 +4,7 @@
 //! The passes of a list, told to the run of the node that submitted it.
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use super::gpu_times_of_a_pass_list::name_a_pass_is_shown_by;
 use super::*;
@@ -21,6 +22,7 @@ impl PassListInFlight {
             record_the_passes_of_a_list(
                 *submitted_for,
                 &self.names_of_the_timed_passes,
+                &self.what_the_timed_passes_draw,
                 recorder,
                 submitted,
             );
@@ -34,11 +36,13 @@ impl PassListInFlight {
 }
 
 /// Record when each pass of a list ran, in the order marked, `submitted_for` its run: `recorder`,
-/// which ran it as `submitted`, has completed it. `names_of_the_timed_passes` are the list's. Where
+/// which ran it as `submitted`, has completed it. `names_of_the_timed_passes` and
+/// `what_the_timed_passes_draw` are the list's. Where
 /// the times cannot be told, the submission is counted lost.
 pub(super) fn record_the_passes_of_a_list(
     submitted_for: SubmissionForARun,
     names_of_the_timed_passes: &[String],
+    what_the_timed_passes_draw: &[Option<Arc<str>>],
     recorder: &RhiCommandRecorder,
     submitted: &PassListSubmitted,
 ) {
@@ -57,6 +61,11 @@ pub(super) fn record_the_passes_of_a_list(
         })
         .collect();
     if ran.at_ns.len() == names.len() + 1 {
+        let meshes_counted = if submitted_for.counts_each_mesh() {
+            recorder.meshes_counted_in_the_latest_submission()
+        } else {
+            Vec::new()
+        };
         submitted_for.record_its_passes(&WhenGraphicsPassesRan {
             queue: if recorder.submits_to_the_compute_queue() {
                 QueueARecordedPassRanOn::Compute
@@ -64,9 +73,15 @@ pub(super) fn record_the_passes_of_a_list(
                 QueueARecordedPassRanOn::Graphics
             },
             names,
+            what_each_draws: submitted
+                .timed_passes_in_the_order_marked
+                .iter()
+                .map(|place| what_the_timed_passes_draw.get(*place)?.clone())
+                .collect(),
             started_then_finished_at_ns: ran.at_ns,
             clocks_off_by_at_most_ns: ran.off_by_at_most_ns,
             work_counted: recorder.work_of_each_pass_of_the_latest_submission(),
+            meshes_counted,
         });
     } else {
         tracing::warn!(

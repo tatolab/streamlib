@@ -8,7 +8,8 @@
 use super::pass_lowering::{BoundResource, LoweredPass, LoweredPassNamed};
 use super::*;
 use crate::vulkan::rhi::{
-    HostVulkanQueueSubmissionsSnapshot, RewritesHeldBackWhileSubmitting, RhiCommandRecorder,
+    HostVulkanQueueSubmissionsSnapshot, PassesToCount, RewritesHeldBackWhileSubmitting,
+    RhiCommandRecorder,
 };
 
 /// Recorders built for batches of passes and not in use by one, by the queue
@@ -106,10 +107,20 @@ impl GpuContext {
         if let Err(no_room) = recorder.time_each_recording_on_the_gpu(timed_passes) {
             tracing::warn!(%no_room, "a list's passes past the room there is go untimed");
         }
-        let counted_passes = counts_their_work.then_some(timed_passes);
+        let to_count = counts_their_work.then(|| PassesToCount {
+            passes: timed_passes,
+            parts: passes
+                .iter()
+                .filter(|named| named.pass.is_timed_on_its_own())
+                .map(|named| match &named.pass {
+                    LoweredPass::Raster(raster) => raster.draw_bindings.parts_counted_apart(),
+                    _ => 1,
+                })
+                .sum(),
+        });
         if let Err(no_room) = recorder
             .host_inner_mut()
-            .count_the_work_of_each_pass(counted_passes)
+            .count_the_work_of_each_pass(to_count)
         {
             tracing::warn!(%no_room, "a recording lacks what the passes of a list did");
         }

@@ -16,7 +16,9 @@ use streamlib::sdk::nodes::NODE_REGISTRY;
 use streamlib::sdk::runtime::Runner;
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
-use streamlib::sdk::runtime::{BlockOfARecordingAskedFor, StretchAskedFor, WhichBlockFound};
+use streamlib::sdk::runtime::{
+    BlockOfARecordingAskedFor, GraphicsWorkToCount, StretchAskedFor, WhichBlockFound,
+};
 use streamlib_engine::core::{Result, RuntimeContextLimitedAccess};
 use streamlib_project_repository::ProjectTransactionAuthor;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
@@ -128,7 +130,8 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
         std::thread::sleep(Duration::from_millis(10));
     }
 
-    let started = runner.start_recording(project.project_id(), Some(30), false)?;
+    let started =
+        runner.start_recording(project.project_id(), Some(30), GraphicsWorkToCount::Nothing)?;
     let runs_before = RUNS_OF_THE_SOURCE.load(Ordering::Relaxed);
     std::thread::sleep(Duration::from_secs(2));
     let runs_while_recorded = RUNS_OF_THE_SOURCE.load(Ordering::Relaxed) - runs_before;

@@ -31,6 +31,7 @@ mod project_code_check_wire_types;
 mod project_condition_wire_types;
 mod project_wire_types;
 mod recorded_graphics_work_wire_type;
+mod recorded_meshes_wire_types;
 mod recording_comparison_wire_types;
 mod recording_stretch_wire_types;
 mod runtime_health_wire_types;
@@ -136,8 +137,8 @@ pub use performance_recording_wire_types::{
     EventsOfASavedRecording, ExportRecordingToolResult, GraphicsCardDuringARecording,
     GraphicsDeviceOfARecording, HowThreadsWereSeenOnTheirCores, ListRecordedRunsToolResult,
     ListRecordingsToolResult, LowestAndHighestReading, MOST_ROWS_A_RECORDING_ANSWERS,
-    QueryRecordingToolResult, RecordedRun, RecordedRunsOfANode, RecordingLimits,
-    RecordingUnderWaySoFar, SavedRecordingOnTheWire, StartRecordingToolResult,
+    PackageOfARecording, QueryRecordingToolResult, RecordedRun, RecordedRunsOfANode,
+    RecordingLimits, RecordingUnderWaySoFar, SavedRecordingOnTheWire, StartRecordingToolResult,
     StopRecordingToolResult, TotalRecordedRunsByNodeToolResult, WhatARecordedTickCountsOnTheWire,
     WhyARecordingEndedOnTheWire,
 };
@@ -180,10 +181,11 @@ pub use project_wire_types::{
     SuggestedOperationCall, UpdateDependencyToolResult,
 };
 pub use recorded_graphics_work_wire_type::WorkOfAGraphicsPass;
+pub use recorded_meshes_wire_types::{TotalOfARecordedMesh, TotalRecordedMeshesToolResult};
 pub use recording_comparison_wire_types::{
     CompareRecordingsToolResult, ComparedInputValues, ComparedPictures,
-    ComparedTimesOfRecordedBlocks, InputValueThatDiffers, PicturesOfANodeTogether,
-    TimesOfRecordedBlocks,
+    ComparedTimesOfRecordedBlocks, InputValueThatDiffers, PackageThatDiffers,
+    PicturesOfANodeTogether, TimesOfRecordedBlocks,
 };
 pub use recording_stretch_wire_types::{
     BlockAtTheOtherEndOfMessages, BlockFoundInARecording, FindRecordedBlockToolResult,

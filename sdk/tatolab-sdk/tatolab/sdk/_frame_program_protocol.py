@@ -341,12 +341,15 @@ class FrameProgramDeclaration(Protocol):
         range_count: int | None = None,
         first_range: int = 0,
         shading_rates: GpuSurfaceHandle | PassListTexture | str | None = None,
+        draws: Sequence[str] | None = None,
     ) -> None:
         """A draw, as `PassList.draw` records it: `extent` may be the rule `of_the_extent`
         answers, `push_constants` and a uniform-buffer binding a per-frame value of bytes, a
         binding, color target or depth target a selector, `draw_counts` a per-frame value of a
         draw's counts and `viewport_scissor` one of a viewport and scissor; run only in a frame
-        that enables `enabled_by` where it names an enable flag."""
+        that enables `enabled_by` where it names an enable flag. `draws` names what the pass
+        draws, such as each of its materials, which a recording keeps beside the pass's name, so
+        that two recordings compare it where that name changes."""
         ...
 
 

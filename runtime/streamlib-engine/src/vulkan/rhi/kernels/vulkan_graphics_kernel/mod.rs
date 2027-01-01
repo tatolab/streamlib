@@ -26,7 +26,7 @@ use std::ffi::c_void;
 
 use crate::core::rhi::{
     BufferUsages, DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsBindingSpec,
-    GraphicsKernelDescriptor, GraphicsPipelineState, IndexRange, IndexType, Texture,
+    GraphicsKernelDescriptor, GraphicsPipelineState, IndexRange, IndexType, MeshesOfADraw, Texture,
     VertexInputState, VulkanLayout,
 };
 use crate::core::{Error, Result};
@@ -87,6 +87,9 @@ pub(crate) struct PendingState {
     /// The stretches of the index buffer an indexed draw reads in place of
     /// the one its call names, one draw of each in order.
     index_ranges: Option<Arc<[IndexRange]>>,
+    /// The indexed draw taken apart by the meshes it draws, recorded so where
+    /// each is counted.
+    meshes: Option<Arc<MeshesOfADraw>>,
     /// The view the draw reads the rate it shades each tile at through.
     shading_rates: Option<vk::ImageView>,
 }
@@ -99,6 +102,7 @@ impl PendingState {
             vertex_buffers: HashMap::new(),
             index_buffer: None,
             index_ranges: None,
+            meshes: None,
             shading_rates: None,
         }
     }
@@ -106,6 +110,12 @@ impl PendingState {
     /// Have an indexed draw read `ranges` of the index buffer.
     pub(crate) fn read_the_index_ranges(&mut self, ranges: Arc<[IndexRange]>) {
         self.index_ranges = Some(ranges);
+    }
+
+    /// Count each of `meshes` of an indexed draw by itself, where the
+    /// recorder counts.
+    pub(crate) fn count_apart(&mut self, meshes: Arc<MeshesOfADraw>) {
+        self.meshes = Some(meshes);
     }
 
     /// Have the draw shade each tile at the rate `view` holds of it.
@@ -235,7 +245,7 @@ mod spirv_validation;
 mod staged_graphics_draw_bindings;
 
 use crate::vulkan::rhi::kernels::kernel_pipeline_shared_by_its_descriptor_rings::KernelPipelineSharedByItsDescriptorRings;
-pub(crate) use offscreen_drawing::OffscreenPassChecked;
+pub(crate) use offscreen_drawing::{DrawCountedByItsMeshes, OffscreenPassChecked};
 pub use staged_graphics_draw_bindings::StagedGraphicsDrawBindings;
 
 impl VulkanGraphicsKernelInner {
@@ -658,6 +668,17 @@ impl VulkanGraphicsKernel {
     /// construction.
     pub(crate) fn topology(&self) -> crate::core::rhi::PrimitiveTopology {
         self.host_inner().pipeline_state.topology
+    }
+
+    /// Whether triangles drawn in another order may draw another picture: what is nearest is seen
+    /// whatever comes first only where each writes its depth and blends with nothing.
+    pub(crate) fn draws_by_the_order_of_its_triangles(&self) -> bool {
+        let pipeline_state = &self.host_inner().pipeline_state;
+        !pipeline_state.depth_stencil.writes_depth()
+            || matches!(
+                pipeline_state.color_blend,
+                crate::core::rhi::ColorBlendState::Enabled(_)
+            )
     }
 
     /// The depth test the pipeline runs, as declared at construction.

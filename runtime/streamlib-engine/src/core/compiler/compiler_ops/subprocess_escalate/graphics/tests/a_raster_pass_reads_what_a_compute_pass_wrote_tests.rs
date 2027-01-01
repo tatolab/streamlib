@@ -161,6 +161,7 @@ fn a_raster_pass_reads_a_storage_image_an_earlier_compute_pass_wrote() {
             bound.push(PassDeclaration {
                 name: "draw".to_owned(),
                 kind: PassKind::Raster(RasterPass {
+                    draws: None,
                     kernel: DeclaredKernel {
                         kernel_id: graphics_kernel_id.clone(),
                         interface: Arc::new(KernelInterface::of_graphics_kernel_bindings(
@@ -176,6 +177,7 @@ fn a_raster_pass_reads_a_storage_image_an_earlier_compute_pass_wrote() {
                         scissor: None,
                     }),
                     index_ranges: None,
+                    meshes: None,
                     extent: (PICTURE_SIDE, PICTURE_SIDE),
                     push_constants: Vec::new(),
                     uniform_buffers: Vec::new(),
@@ -360,6 +362,7 @@ fn the_first_raster_pass_fetches_vertices_an_earlier_compute_pass_wrote() {
             bound.push(PassDeclaration {
                 name: "draw the vertices".to_owned(),
                 kind: PassKind::Raster(RasterPass {
+                    draws: None,
                     kernel: DeclaredKernel {
                         kernel_id: graphics_kernel_id.clone(),
                         interface: Arc::new(KernelInterface::of_graphics_kernel_bindings(
@@ -375,6 +378,7 @@ fn the_first_raster_pass_fetches_vertices_an_earlier_compute_pass_wrote() {
                         scissor: None,
                     }),
                     index_ranges: None,
+                    meshes: None,
                     extent: (PICTURE_SIDE, PICTURE_SIDE),
                     push_constants: Vec::new(),
                     uniform_buffers: Vec::new(),

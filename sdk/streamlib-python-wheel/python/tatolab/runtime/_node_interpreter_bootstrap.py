@@ -274,12 +274,19 @@ def describe_node_classes_onto_stdout(import_paths: "list[str]") -> int:
     return 1 if refused_node_types else 0
 
 
-def node_classes_installed_distributions_declare() -> "list[dict[str, str]]":
+def node_classes_installed_distributions_declare() -> "list[dict[str, Any]]":
     """Every `tatolab.nodes` entry point an installed distribution declares,
     once per import path, in the order `importlib.metadata` finds them."""
     from importlib import metadata
 
-    installed_modules: "list[dict[str, str]]" = []
+    from tatolab.runtime._where_a_distribution_was_installed_from import (
+        SECONDS_GIT_MAY_TAKE_IN_ALL,
+        where_a_distribution_was_installed_from,
+    )
+
+    installed_modules: "list[dict[str, Any]]" = []
+    ask_git_until = time.monotonic() + SECONDS_GIT_MAY_TAKE_IN_ALL
+    where_each_came_from: "dict[str, dict[str, Any]]" = {}
     seen_import_paths: "set[str]" = set()
     for entry_point in metadata.entry_points(group=INSTALLED_MODULE_NODES_ENTRY_POINT_GROUP):
         import_path = entry_point.value.split("[", 1)[0].strip().replace(" ", "")
@@ -287,6 +294,10 @@ def node_classes_installed_distributions_declare() -> "list[dict[str, str]]":
             continue
         seen_import_paths.add(import_path)
         distribution = entry_point.dist
+        if distribution is not None and distribution.name not in where_each_came_from:
+            where_each_came_from[distribution.name] = where_a_distribution_was_installed_from(
+                distribution, ask_git_until
+            )
         installed_modules.append(
             {
                 "import_path": import_path,
@@ -295,6 +306,7 @@ def node_classes_installed_distributions_declare() -> "list[dict[str, str]]":
                 "distribution_version": (
                     distribution.version if distribution is not None else ""
                 ),
+                **(where_each_came_from[distribution.name] if distribution is not None else {}),
             }
         )
     return installed_modules
@@ -326,7 +338,8 @@ def describe_installed_modules_onto_stdout() -> int:
     Wire contract with the engine: the `--describe` document, plus
     `"installed_modules": [{"import_path": ..., "entry_point": ...,
     "distribution": ..., "distribution_version": ...}]` naming where each
-    described or refused installed class came from, and `"project_node_types":
+    described or refused installed class came from, with what
+    `where_a_distribution_was_installed_from` knows of its distribution, and `"project_node_types":
     [import_path, ...]` naming each described or refused class of the project's
     own code.
     """

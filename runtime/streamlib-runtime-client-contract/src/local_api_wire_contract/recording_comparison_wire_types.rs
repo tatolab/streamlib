@@ -3,7 +3,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{KindOfARecordedRow, SavedRecordingOnTheWire, WorkOfAGraphicsPass};
+use super::{
+    KindOfARecordedRow, PackageOfARecording, SavedRecordingOnTheWire, WorkOfAGraphicsPass,
+};
 
 /// The `compare_recordings` operation's result: two recordings side by side. Each difference is
 /// B's less A's.
@@ -26,6 +28,25 @@ pub struct CompareRecordingsToolResult {
     /// an earlier version made did not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_values: Option<ComparedInputValues>,
+    /// Each package that is not the same in both, by name, and each installed from a folder whose
+    /// code neither a commit tells nor anything else, which may differ though both sides read
+    /// alike; absent when either recording does not know its packages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub packages_that_differ: Option<Vec<PackageThatDiffers>>,
+}
+
+/// A package of two recorded projects that is not the same in both, or may not be.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct PackageThatDiffers {
+    /// Its name.
+    pub name: String,
+    /// What it was in A; absent when none of A's nodes come from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a: Option<PackageOfARecording>,
+    /// What it was in B, as `a` states it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub b: Option<PackageOfARecording>,
 }
 
 /// The pictures of a node of one recording beside those of a node of another.
@@ -70,7 +91,9 @@ pub struct PicturesOfANodeTogether {
     pub longest_gap_ns: u64,
 }
 
-/// The blocks of one name, node and kind, inside of the same others, in two recordings.
+/// The blocks of one name, node and kind, inside of the same others, in two recordings. Passes that
+/// drew some of the same things count as one whatever their names, where any of them drew otherwise
+/// in one recording than in the other and both say what the node's passes drew.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct ComparedTimesOfRecordedBlocks {
@@ -81,6 +104,18 @@ pub struct ComparedTimesOfRecordedBlocks {
     /// The path of names of the node they are of, A's where the two differ; absent for none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node: Option<String>,
+    /// The name of every pass taken as one here, the longest first, where a node's passes drew some
+    /// of the same things under other names, as when a group of materials gains one; empty where one
+    /// name holds all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub taken_together: Vec<String>,
+    /// What they drew in A and not in B, such as a material, where the node says what its passes
+    /// draw and both sides have some.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drawn_only_in_a: Vec<String>,
+    /// What they drew in B and not in A, as `drawn_only_in_a` states it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drawn_only_in_b: Vec<String>,
     /// The index in `times` of those they are inside of, which is before them; absent for none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inside_of: Option<u32>,

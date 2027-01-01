@@ -141,6 +141,7 @@ fn request_id(op: &EscalateRequest) -> Option<&str> {
         EscalateRequest::ReadInboundLinkStreamFacts(p) => Some(&p.request_id),
         EscalateRequest::RefillDeviceExportStaging(p) => Some(&p.request_id),
         EscalateRequest::RefillGeometryBuffer(p) => Some(&p.request_id),
+        EscalateRequest::NameTheMeshesOfAVertexBuffer(p) => Some(&p.request_id),
         EscalateRequest::CopyDeviceExportStagingBackToSurface(p) => Some(&p.request_id),
         EscalateRequest::RegisterComputeKernel(p) => Some(&p.request_id),
         EscalateRequest::RegisterGraphicsKernel(p) => Some(&p.request_id),
@@ -199,6 +200,7 @@ fn asks_for_the_gpu(op: &EscalateRequest) -> bool {
         | EscalateRequest::DecideTheBeatTickOfADeviceFrame(_)
         | EscalateRequest::FailTheNode(_)
         | EscalateRequest::Log(_)
+        | EscalateRequest::NameTheMeshesOfAVertexBuffer(_)
         | EscalateRequest::ReadInboundLinkStreamFacts(_)
         | EscalateRequest::ReadNodeStoreKey(_)
         | EscalateRequest::ReadSharedNativeServiceLeaseState(_)
@@ -435,6 +437,9 @@ pub(crate) fn handle_escalate_op(
         ),
         EscalateRequest::RefillGeometryBuffer(req) => Some(
             graphics::handle_refill_geometry_buffer(sandbox, registry, rid, req),
+        ),
+        EscalateRequest::NameTheMeshesOfAVertexBuffer(req) => Some(
+            graphics::handle_name_the_meshes_of_a_vertex_buffer(registry, rid, req),
         ),
         EscalateRequest::OrderAStorageBufferRewrite(req) => Some(
             graphics::handle_order_a_storage_buffer_rewrite(sandbox, registry, rid, req),

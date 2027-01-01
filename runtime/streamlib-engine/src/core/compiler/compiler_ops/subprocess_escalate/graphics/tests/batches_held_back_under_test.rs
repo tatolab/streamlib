@@ -260,6 +260,7 @@ impl AHelperReadingATensor {
             .push(PassDeclaration {
                 name: "read the tensor".to_string(),
                 kind: PassKind::Raster(RasterPass {
+                    draws: None,
                     kernel: DeclaredKernel {
                         kernel_id,
                         interface: Arc::new(KernelInterface::of_graphics_kernel_bindings(
@@ -275,6 +276,7 @@ impl AHelperReadingATensor {
                         scissor: None,
                     }),
                     index_ranges: None,
+                    meshes: None,
                     extent: (SIDE, SIDE),
                     push_constants: Vec::new(),
                     uniform_buffers: Vec::new(),

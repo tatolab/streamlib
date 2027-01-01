@@ -74,6 +74,7 @@ fn full_screen_raster_pass(
     PassDeclaration {
         name: name.to_owned(),
         kind: PassKind::Raster(RasterPass {
+            draws: None,
             kernel,
             draw: RasterDraw::Draw(DrawCall {
                 vertex_count: 3,
@@ -84,6 +85,7 @@ fn full_screen_raster_pass(
                 scissor: None,
             }),
             index_ranges: None,
+            meshes: None,
             extent: (64, 64),
             push_constants: Vec::new(),
             uniform_buffers: Vec::new(),

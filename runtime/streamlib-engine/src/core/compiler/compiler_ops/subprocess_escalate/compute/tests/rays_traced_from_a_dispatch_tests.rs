@@ -15,8 +15,8 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestCreateGeometryBuffer, EscalateRequestPlaceTheMeshesOfAScene,
 };
 use crate::vulkan::rhi::{
-    KernelOverASharedPipeline, RhiCommandRecorder, TlasInstanceDesc, VulkanComputeKernel,
-    WhatAPassWasGiven,
+    KernelOverASharedPipeline, PassesToCount, RhiCommandRecorder, TlasInstanceDesc,
+    VulkanComputeKernel, WhatAPassWasGiven,
 };
 
 /// Casts one ray per pixel down `-Z` and paints what it finds: white for a
@@ -209,7 +209,10 @@ fn a_pass_counts_the_rays_its_shader_traced_in_the_recordings_that_ask() {
     let mut rays_of = |counts: bool, passes: &[(&VulkanComputeKernel, [u32; 2])]| {
         recorder
             .host_inner_mut()
-            .count_the_work_of_each_pass(counts.then_some(passes.len() as u32))
+            .count_the_work_of_each_pass(counts.then_some(PassesToCount {
+                passes: passes.len() as u32,
+                parts: passes.len(),
+            }))
             .unwrap();
         recorder.begin().unwrap();
         for (kernel, [across, down]) in passes {

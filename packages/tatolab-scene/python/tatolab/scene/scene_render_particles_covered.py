@@ -38,6 +38,7 @@ from .scene_render_particles_shaders import (
     WHERE_THEY_ARE_SLANG,
     WHERE_THEY_FALL_SLANG,
 )
+from .scene_render_pass_names import FINDING_THE_COVERED_PARTICLES_PASS
 from .scene_render_shaders import FLAG_Z_UP
 from .scene_render_texels_copied_in_on_the_gpu import COPIED_INTO_AND_SAMPLED_USAGE, TexelsCopiedInOnTheGpu
 from .scene_render_what_rays_meet import RAYS_VIEW_FIELDS, SURFACE_OF_A_PIXEL_SLANG
@@ -230,7 +231,7 @@ class CoveredParticles:
             told_from += held
             found.append(
                 FramePass(
-                    self.PART,
+                    FINDING_THE_COVERED_PARTICLES_PASS,
                     kernel,
                     {
                         "bindings": {
