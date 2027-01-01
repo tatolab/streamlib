@@ -145,13 +145,13 @@ impl PassListsOfOneHelper {
         self.depth_in_its_latest_tick = depth;
     }
 
-    /// The node's frames counted against its project's budget, and the depth
-    /// its latest ran at in its tick of the beat; `None` before its first.
+    /// The node's frames counted against its project's budget, `None` before
+    /// one is admitted, and the depth its latest ran at, or was dropped at, in
+    /// its tick of the beat.
     pub(crate) fn frames_counted_and_the_depth_of_the_latest(
         &self,
-    ) -> Option<(Arc<GraphicsFramesInFlightOfOneNode>, Option<u32>)> {
-        let frames = self.frames_in_flight.as_ref()?;
-        Some((Arc::clone(frames), self.depth_in_its_latest_tick))
+    ) -> (Option<Arc<GraphicsFramesInFlightOfOneNode>>, Option<u32>) {
+        (self.frames_in_flight.clone(), self.depth_in_its_latest_tick)
     }
 
     /// Whether a batch of the node's frame `frame_number` was admitted already;

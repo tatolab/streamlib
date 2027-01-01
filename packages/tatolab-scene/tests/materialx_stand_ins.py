@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import numpy
 from tatolab.scene.scene_render_frame_passes import (
     BEHIND_THE_GLASS,
     DEPTH_ATTACHMENT,
@@ -116,6 +117,8 @@ class StandInGpu:
 
 #: Every corner of a drawing one mesh's, shown anywhere, as `DrawingTextures.meshes_shown` hands it on.
 SHOWN_ANYWHERE = [bytes(4), bytes([1]), bytes(48), bytes(8)]
+#: What a drawing whose corners are each a vertex of their own says of them.
+NO_VERTEX_SHARED = {"vertices_generation": 1, "vertex_of_each_corner": numpy.arange(4096, dtype="<u4").tobytes()}
 
 
 def a_document_s_row(document: Path, **changed: Any) -> "dict[str, Any]":
@@ -149,6 +152,7 @@ class StandInTextures:
         self.images_read: "tuple[list[list[int]], list[int]]" = ([[], [], [], [2, 5]], [])
         self.see_through = [mesh for row in self.materialx_materials for mesh in row["see_through"]]
         self.meshes_shown = SHOWN_ANYWHERE
+        self.__dict__.update(NO_VERTEX_SHARED)
         self.__dict__.update(NO_LIGHTS)
 
 

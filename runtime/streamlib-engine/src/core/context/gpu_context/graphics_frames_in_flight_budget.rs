@@ -376,7 +376,8 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
     }
 
     /// Wait until `node` may have another frame admitted, up to `longest_wait`:
-    /// until fewer of its frames than the budget still run, and where its
+    /// until fewer of its frames than the budget still run, `None` where none
+    /// was admitted yet, and where its
     /// latest was a member of a tick of the beat at `depth_in_its_tick`, fewer
     /// ticks at that depth and deeper. A node that waits here before it
     /// prepares a frame prepares none to have it dropped. Returns at once while
@@ -388,12 +389,14 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
     pub(crate) fn wait_until_another_frame_may_run(
         &self,
         gpu: &GpuContext,
-        node: &Arc<GraphicsFramesInFlightOfOneNode>,
+        node: Option<&Arc<GraphicsFramesInFlightOfOneNode>>,
         depth_in_its_tick: Option<u32>,
         longest_wait: Duration,
     ) -> Result<()> {
         let waiting_since = Instant::now();
-        let counted: Vec<_> = std::iter::once(Arc::clone(node))
+        let counted: Vec<_> = node
+            .cloned()
+            .into_iter()
             .chain(depth_in_its_tick.into_iter().flat_map(|depth| {
                 self.ticks_of_the_beat_at_each_depth
                     .lock()

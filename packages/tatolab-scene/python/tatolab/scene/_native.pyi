@@ -377,6 +377,10 @@ class DrawingTextures:
         """Image `index`'s texels, row by row from the top, in the format `image` names, a
         float's little-endian. Raises `IndexError` for an index past the images."""
     @property
+    def vertex_of_each_corner(self) -> bytes:
+        """The vertex each corner is drawn as, a `uint32` each by the corner's index: the first
+        corner that holds all a draw reads of it."""
+    @property
     def vertices_generation(self) -> int:
         """A number no other vertices have, the same as the drawing before's when this drawing
         kept its vertices, so a reader that uploaded those need not upload them again."""
