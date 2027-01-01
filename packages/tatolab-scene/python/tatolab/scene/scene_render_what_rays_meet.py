@@ -13,13 +13,15 @@ from .scene_render_area_lights import AREA_LIGHT_FACES_SLANG
 from .scene_render_color_pass_bindings import (
     AREA_LIGHT_TABLE_BINDING_NUMBER,
     ENVIRONMENT_FIRST_BINDING,
+    SUNS_SPECULAR_BINDING_NUMBER,
     SHADOW_VIEWS_BINDING_NUMBER,
 )
-from .scene_render_environment import IRRADIANCE_BINDING
+from .scene_render_dome_suns import MOST_DOME_SUNS, SUNS_IRRADIANCE_BINDING, SUNS_SPECULAR_BINDING
+from .scene_render_environment import IRRADIANCE_BINDING, SPECULAR_BINDING
 from .scene_render_frame_passes import SURFACE_ALPHA_SLANG
 from .scene_render_lights_at_hand import LIGHT_RECORDS_SLANG
 from .scene_render_shaders import A_LIGHT_STANDS_ON_IT_SLANG, SCENE_RENDER_SHARED_SLANG
-from .scene_render_shadows import SHADOW_VIEWS_BINDING
+from .scene_render_shadows import SHADOW_VIEWS_BINDING, TEXELS_PER_DOME_SUN
 from .scene_render_traced_shadow_shaders import FIRST_BINDING_PAST_THE_SURFACES, PICKING_A_LIGHT_SLANG
 from .scene_render_traced_shadows_read import TRACED_SHADOWS_READ_SLANG
 
@@ -232,7 +234,10 @@ WHAT_RAYS_MEET_SLANG = (
 [[vk::binding({_FIRST + 6}, 0)]] Sampler2D {RAYS_PLACED_BINDING};
 [[vk::binding({_FIRST + 7}, 0)]] StructuredBuffer<float> {RAYS_POSED_BINDING};
 [[vk::binding({SHADOW_VIEWS_BINDING_NUMBER}, 0)]] Sampler2D {SHADOW_VIEWS_BINDING};
+[[vk::binding({ENVIRONMENT_FIRST_BINDING}, 0)]] SamplerCube {SPECULAR_BINDING};
 [[vk::binding({ENVIRONMENT_FIRST_BINDING + 1}, 0)]] SamplerCube {IRRADIANCE_BINDING};
+[[vk::binding({SUNS_SPECULAR_BINDING_NUMBER}, 0)]] SamplerCube {SUNS_SPECULAR_BINDING};
+[[vk::binding({SUNS_SPECULAR_BINDING_NUMBER + 1}, 0)]] SamplerCube {SUNS_IRRADIANCE_BINDING};
 {LIGHT_RECORDS_SLANG}
 {SURFACE_ALPHA_SLANG}
 {SURFACE_OF_A_PIXEL_SLANG}
@@ -375,10 +380,42 @@ void meet_scattered<Records : LightRecords>(uint light, float3 p, float3 n, floa
     meet(picked, light, reaching.intensity * saturate(dot(n, reaching.direction)) / PI);
 }}
 
-// The dome's light, among the lights picked from.
+// The dome's light, among the lights picked from, and its suns', each before the one ahead of it.
 static const uint THE_DOME = 0xffffffffu;
+static const uint THE_DOMES_FIRST_SUN = THE_DOME - 1u;
 // Longer than any scene, for a light that is nowhere in it.
 static const float FAR_AWAY = 1e6;
+
+// How many times what the dome sends on average one ray to it may bring, or a pixel would glitter.
+static const float MOST_OVER_THE_AVERAGE = 8.0;
+// How blurred the dome's image is read along one ray, which stands for the ways around it.
+static const float LEVEL_A_RAY_SEES = 2.0;
+
+uint dome_sun_told_at(uint sun) {{
+    return view.light_count + sun * {TEXELS_PER_DOME_SUN}u;
+}}
+
+// The light of the dome's suns, each one's brightness in its own channel of `suns`.
+float3 light_of_the_suns(float4 suns) {{
+    float3 light = float3(0.0, 0.0, 0.0);
+    for (uint sun = 0u; sun < {MOST_DOME_SUNS}u; sun++) {{
+        if (texel_of({SHADOW_VIEWS_BINDING}, dome_sun_told_at(sun)).w < 0.5) continue;
+        float3 irradiance = texel_of({SHADOW_VIEWS_BINDING}, dome_sun_told_at(sun) + 2u).rgb;
+        light += suns[sun] * irradiance / max(dot(irradiance, float3(0.2126, 0.7152, 0.0722)), 1e-12);
+    }}
+    return light;
+}}
+
+// The light the dome's image sends from the `way`, and over the hemisphere about `n`, without its
+// suns, whose light arrives by their shadows.
+float3 image_seen_along(float3 way) {{
+    return from_the_domes_images.rgb * max({SPECULAR_BINDING}.SampleLevel(way, LEVEL_A_RAY_SEES).rgb
+        - light_of_the_suns({SUNS_SPECULAR_BINDING}.SampleLevel(way, LEVEL_A_RAY_SEES)), 0.0);
+}}
+float3 image_over(float3 n) {{
+    return from_the_domes_images.rgb * max({IRRADIANCE_BINDING}.SampleLevel(n, 0.0).rgb
+        - light_of_the_suns({SUNS_IRRADIANCE_BINDING}.SampleLevel(n, 0.0)), 0.0);
+}}
 
 // One of the lights reaching the point `p` of a surface facing `n`, picked by what each sends it, and
 // the `way` to a point of it, none where nothing in its way hides it.
@@ -399,13 +436,26 @@ PickedLight a_light_of(float3 p, float3 n, uint2 traced, out float3 way) {{
     for (uint light = MOST_LIGHTS_AT_HAND; light < view.light_count; light++) {{
         meet_scattered<LightsInTheTexture>(light, p, n, t1, t2, picked);
     }}
-    float3 dome = from_every_way.rgb + from_the_domes_images.rgb * {IRRADIANCE_BINDING}.SampleLevel(n, 0.0).rgb;
-    meet(picked, THE_DOME, max(dome, 0.0));
+    bool holds_an_image = any(from_the_domes_images.rgb > 0.0);
+    for (uint sun = 0u; sun < (holds_an_image ? {MOST_DOME_SUNS}u : 0u); sun++) {{
+        if (texel_of({SHADOW_VIEWS_BINDING}, dome_sun_told_at(sun)).w < 0.5) continue;
+        float3 towards = texel_of({SHADOW_VIEWS_BINDING}, dome_sun_told_at(sun) + 1u).xyz;
+        float3 irradiance = from_the_domes_images.rgb * texel_of({SHADOW_VIEWS_BINDING}, dome_sun_told_at(sun) + 2u).rgb;
+        meet(picked, THE_DOMES_FIRST_SUN - sun, irradiance * saturate(dot(n, towards)) / PI);
+    }}
+    float3 dome = from_every_way.rgb;
+    if (holds_an_image) dome += image_over(n);
+    meet(picked, THE_DOME, dome);
     if (picked.weight <= 0.0) return picked;
     if (picked.light == THE_DOME) {{
         float across = sqrt(numbers.z);
         float around = 2.0 * PI * numbers.w;
         way = FAR_AWAY * (t1 * (across * cos(around)) + t2 * (across * sin(around)) + n * sqrt(max(1.0 - numbers.z, 1e-4)));
+        if (holds_an_image) picked.color *= min((from_every_way.rgb + image_seen_along(normalize(way))) / max(dome, 1e-6), MOST_OVER_THE_AVERAGE);
+        return picked;
+    }}
+    if (picked.light >= view.light_count) {{
+        way = FAR_AWAY * texel_of({SHADOW_VIEWS_BINDING}, dome_sun_told_at(THE_DOMES_FIRST_SUN - picked.light) + 1u).xyz;
         return picked;
     }}
     float4 kind_intensity_cone_size = LightsInTheTexture::texel(picked.light, 0u);

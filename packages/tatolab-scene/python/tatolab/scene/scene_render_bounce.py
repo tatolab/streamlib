@@ -58,7 +58,8 @@ from .scene_render_targets import DEPTH_TEXTURE_FORMAT
 from .scene_render_texels_copied_in_on_the_gpu import CopiesSubmittedTogether
 
 #: Each pixel's bounced light, linear and unscaled by exposure, in rgb, and in alpha the share of
-#: its hemisphere the surfaces sending it leave to the dome.
+#: its hemisphere the surfaces sending it leave to the dome. Below 0 where that share shows a darker
+#: part of the dome's image than the average the surface takes of it.
 BOUNCE_FORMAT = "rgba16_float"
 #: The names the bounce's `ProgramTargets` hold it under: as the scan gathers it and averaged over
 #: each block, both at half the picture's size, and spread over the whole picture.
@@ -541,7 +542,7 @@ Found main(float4 position : SV_Position) : SV_Target0 {{
             weights += weight;
         }}
     }}
-    if (weights > 0.05) return found_of(max(sum / weights, 0.0), max(shine / weights, 0.0));
+    if (weights > 0.05) return found_of(sum / weights, max(shine / weights, 0.0));
     // An edge or a thing thinner than the light's pixels may have none of its own beside it: it
     // takes that of the pixels a step farther out on its surface, as along the edge, and where
     // there are none, that of the one most like it in depth and facing.
@@ -568,8 +569,8 @@ Found main(float4 position : SV_Position) : SV_Target0 {{
             }}
         }}
     }}
-    if (weights <= 0.05) return found_of(max(likest, 0.0), max(likest_shine, 0.0));
-    return found_of(max(sum / weights, 0.0), max(shine / weights, 0.0));
+    if (weights <= 0.05) return found_of(likest, max(likest_shine, 0.0));
+    return found_of(sum / weights, max(shine / weights, 0.0));
 }}
 """
 )
@@ -618,7 +619,8 @@ bool bounce_was_found_for(float4 position, float depth, out int2 at) {{
 }}
 
 // The light bounced onto that surface, and in alpha the share of its hemisphere the surfaces
-// sending it leave to the dome: no light, and all of it, where none was found.
+// sending it leave to the dome: no light, and all of it, where none was found. It may be below 0,
+// and is light only together with the dome's.
 float4 bounced_light_reaching(float4 position, float depth) {{
     int2 at;
     if (!bounce_was_found_for(position, depth, at)) return float4(0.0, 0.0, 0.0, 1.0);

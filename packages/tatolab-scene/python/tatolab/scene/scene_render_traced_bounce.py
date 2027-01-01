@@ -61,7 +61,7 @@ class _Held:
         self.brought_back = held("light brought back", BOUNCE_FORMAT, stored)
         self.so_far = (
             held("light so far", BOUNCE_FORMAT, DRAWN_AND_READ_USAGE, True),
-            held("frames so far", _FLOATS_FORMAT, DRAWN_AND_READ_USAGE, True),
+            held("sky and frames so far", _FLOATS_FORMAT, DRAWN_AND_READ_USAGE, True),
         )
 
     def names(self) -> "list[str]":

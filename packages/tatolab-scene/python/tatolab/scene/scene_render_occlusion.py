@@ -380,21 +380,13 @@ float ambient_occlusion_reaching(float4 position, float depth, float albedo) {{
     float2 found = {AMBIENT_OCCLUSION_BINDING}.Load(int3(int2(position.xy), 0)).xy;
     if (abs(found.y - depth) > 0.02 * depth + 1e-3) return left_by_the_bounce;
     float visible = found.x;
+    dome_suns_let_through = visible;
     if (left_by_the_bounce < 1.0) return min(visible, left_by_the_bounce);
     // The light the occluded surfaces around it scatter back, by Jimenez's fit to its color.
     float a = 2.0404 * albedo - 0.3324;
     float b = -4.7951 * albedo + 0.6417;
     float c = 2.7552 * albedo + 0.6903;
     return max(visible, ((visible * a + b) * visible + c) * visible);
-}}
-
-// How much of the dome's light a surface `visible` of the sky reflects towards the eye, seen at
-// `n_dot_v` with GGX's `alpha`, the roughness squared: a glossy reflection's lobe mostly passes
-// above what occludes the sky around it, so it is dimmed less than the light the surface
-// scatters, the less the smoother the surface and the more squarely it is seen (Lagarde and de
-// Rousiers, "Moving Frostbite to Physically Based Rendering", 2014), and never more.
-float specular_occlusion(float n_dot_v, float visible, float alpha) {{
-    return max(visible, saturate(pow(saturate(n_dot_v) + visible, exp2(-16.0 * alpha - 1.0)) - 1.0 + visible));
 }}
 """
 

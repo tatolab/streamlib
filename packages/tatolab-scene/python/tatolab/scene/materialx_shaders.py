@@ -436,7 +436,7 @@ _IRRADIANCE_LOOKUP = "mx_latlong_map_lookup(N, u_envMatrix, 0.0, u_envIrradiance
 #: Where that lighting hands back the light a surface reflects, and the light it scatters, dimmed or
 #: not by the share of the sky the surface sees.
 _RADIANCE_RETURNED = "    return Li * FG * u_envLightIntensity;\n}"
-_IRRADIANCE_RETURNED = re.compile(r"(    return Li \* u_envLightIntensity(?: \* sky_visible)?);\n\}")
+_IRRADIANCE_RETURNED = re.compile(r"    return (Li \* u_envLightIntensity(?: \* sky_visible)?);\n\}")
 
 
 #: The light the scene's dome lights send, read from `LIGHT_RECORDS_SLANG` and from the prefiltered cube each
@@ -447,6 +447,15 @@ DOME_READ_SLANG = """
 // Whether what surrounds a surface lights it, the dome and the scene's other surfaces:
 // `scene_render_left_out`.
 static const bool THE_SURROUNDINGS_LIGHT = true;
+
+// How much of the dome's light a surface `visible` of the sky reflects towards the eye, seen at
+// `n_dot_v` with GGX's `alpha`, the roughness squared: a glossy reflection's lobe mostly passes
+// above what occludes the sky around it, so it is dimmed less than the light the surface
+// scatters, the less the smoother the surface and the more squarely it is seen (Lagarde and de
+// Rousiers, "Moving Frostbite to Physically Based Rendering", 2014), and never more.
+float specular_occlusion(float n_dot_v, float visible, float alpha) {
+    return max(visible, saturate(pow(saturate(n_dot_v) + visible, exp2(-16.0 * alpha - 1.0)) - 1.0 + visible));
+}
 
 float3 domes_reflected(SamplerCube prefiltered, float3 way, float level, float occlusion) {
     if (!THE_SURROUNDINGS_LIGHT) return float3(0.0, 0.0, 0.0);
@@ -695,7 +704,7 @@ def _lit_by_the_scene(
     if _names(source, "u_lightData"):
         raise MaterialXShaderNotGenerated("the generated shader reads its lights otherwise than Scene Render expects")
     source, scattered = _IRRADIANCE_RETURNED.subn(
-        r"\1 + scene_bounced_light.rgb + area_lights_reaching(N, N, -1.0);\n}", source
+        r"    return max(\1 + scene_bounced_light.rgb, 0.0) + area_lights_reaching(N, N, -1.0);\n}", source
     )
     if scattered != 1 or source.count(_RADIANCE_RETURNED) != 1:
         raise MaterialXShaderNotGenerated("the generated shader hands back its environment's light otherwise than Scene Render expects")
@@ -729,7 +738,7 @@ def scene_render_fragment(
     bindings: SceneRenderBindings,
     declarations: str = "",
     entry_lines: str = "",
-    dome_reflection_occlusion: str = "1.0",
+    dome_reflection_occlusion: str = "specular_occlusion(NdotV, scene_bounced_light.a, avgAlpha)",
     dome_scatter_occlusion: str = "1.0",
     tint: "str | None" = None,
     second_coordinates: "str | None" = None,
