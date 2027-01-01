@@ -29,19 +29,18 @@ pub(super) fn handle_wait_for_room_for_another_frame(
 ) -> EscalateResponse {
     let EscalateRequestWaitForRoomForAnotherFrame { request_id: _ } = request;
     // Let go of before the wait, which the helper's other requests go on beside.
-    let counted = registry
+    let (frames, depth_in_its_tick) = registry
         .pass_lists_of_the_helper()
         .frames_counted_and_the_depth_of_the_latest();
     let gpu = sandbox.host_inner();
-    let waited = counted.map_or(Ok(()), |(frames, depth_in_its_tick)| {
-        gpu.graphics_frames_in_flight_budget()
-            .wait_until_another_frame_may_run(
-                gpu,
-                &frames,
-                depth_in_its_tick,
-                LONGEST_WAIT_FOR_ROOM,
-            )
-    });
+    let waited = gpu
+        .graphics_frames_in_flight_budget()
+        .wait_until_another_frame_may_run(
+            gpu,
+            frames.as_ref(),
+            depth_in_its_tick,
+            LONGEST_WAIT_FOR_ROOM,
+        );
     match waited {
         Ok(()) => EscalateResponse::Ok(EscalateResponseOk {
             request_id: rid,

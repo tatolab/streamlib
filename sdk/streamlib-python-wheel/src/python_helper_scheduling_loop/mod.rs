@@ -368,6 +368,19 @@ impl NodeSchedulingLoopHostInThisHelper {
     }
 }
 
+/// Whether the loop asks for room after a call, which the node's next frame
+/// needs. A node on an interval of its own never waits; nor does one whose
+/// call a step is counted by, as the next step waits for the GPU itself. A
+/// reactive node has each of its calls counted, though no step is taken where
+/// the project's clock runs on real time.
+fn a_call_is_followed_by_a_wait_for_room(
+    counted_on_the_step_ledger: bool,
+    project_clock_may_step: bool,
+    keeps_time_of_its_own: bool,
+) -> bool {
+    !keeps_time_of_its_own && !(counted_on_the_step_ledger && project_clock_may_step)
+}
+
 impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
     fn process(&mut self, counted_on_the_step_ledger: bool) {
         let board = self
@@ -375,6 +388,11 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
             .loss_count_board_writer_of_this_helper();
         let step_ledger =
             board.filter(|_| counted_on_the_step_ledger && self.project_clock_may_step);
+        let waits_for_room = a_call_is_followed_by_a_wait_for_room(
+            counted_on_the_step_ledger,
+            self.project_clock_may_step,
+            self.keeps_time_of_its_own,
+        );
         if let Some(step_ledger) = step_ledger {
             step_ledger.note_a_callback_started();
         }
@@ -402,10 +420,7 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
             Err(raised) => {
                 self.stop_on(raised);
             }
-            // Behind the step barrier the next step waits for the GPU itself.
-            Ok(()) if !counted_on_the_step_ledger && !self.keeps_time_of_its_own => {
-                self.wait_for_room_for_another_frame();
-            }
+            Ok(()) if waits_for_room => self.wait_for_room_for_another_frame(),
             Ok(()) => {}
         }
     }

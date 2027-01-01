@@ -197,16 +197,23 @@ impl EngineResourcesSharedByEveryProject {
     ///
     /// Waits [`HOW_LONG_AN_ENGINE_WAITS_ON_KERNEL_BUILDS`] on the builds first.
     pub(super) fn outlive_every_abandoned_thread_still_running(self: &Arc<Self>) {
-        let kernel_builds_still_running = self
-            .kernel_builds_left_running
-            .how_many_still_run_after(HOW_LONG_AN_ENGINE_WAITS_ON_KERNEL_BUILDS);
+        let builds_still_running = |longest_wait| {
+            self.kernel_builds_left_running
+                .how_many_still_run_after(longest_wait)
+        };
+        let mut kernel_builds_still_running =
+            builds_still_running(HOW_LONG_AN_ENGINE_WAITS_ON_KERNEL_BUILDS);
         if kernel_builds_still_running == 0
             && !self
                 .threads_ended_projects_abandoned
                 .lock()
                 .may_one_still_run()
         {
-            return;
+            // A thread that ended since the first count may have left a build.
+            kernel_builds_still_running = builds_still_running(std::time::Duration::ZERO);
+            if kernel_builds_still_running == 0 {
+                return;
+            }
         }
         tracing::warn!(
             kernel_builds_still_running,
