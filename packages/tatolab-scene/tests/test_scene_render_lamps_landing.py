@@ -110,17 +110,17 @@ RWStructuredBuffer<float4> results;
 void evaluate(uint3 id : SV_DispatchThreadID) {
     VertexToFragment fragment;
     fragment.clip_position = float4(0.0, 0.0, 0.0, 1.0);
-    fragment.camera_depth = 1.0;
+    fragment.camera_depth = 2.5;
     fragment.world_position = float3(0.0, 0.0, 0.0);
     // A film is left as its brightness alone, which a colored tint would color.
     fragment.tint = float3(0.6, 0.6, 0.6);
-    reflections_found = 0.0;
+    reflections_found = 0.5;
     results[0] = float4(DRAWN);
 }
 """
 LANDED_BY_HAND = """
 float3 landed(Drawn drawn) {
-    float2 roughness = unpacked(drawn.left_by.w);
+    float3 roughness = unpacked_three(drawn.left_by.w);
     float3 v = normalize(u_viewPosition);
     float3 stone = unpacked_way(drawn.left_by.x);
     return drawn.light.rgb + drawn.left_scattered.rgb * area_lights_reaching(stone, stone, -1.0)
@@ -168,6 +168,9 @@ def test_what_a_surface_leaves_is_what_its_lamps_would_have_lit_it_with(tmp_path
     with_what_lands = drawn(leaving, "landed(main(fragment)), 1.0", tmp_path)
 
     assert with_what_lands == pytest.approx(itself, rel=1e-3)
+    # Its own depth, as what the picture's depth is of may be a cut-out it lies behind.
+    left = "main(fragment).left_mirrored.a, unpacked_three(main(fragment).left_by.w).z, 0.0, 0.0"
+    assert drawn(leaving, left, tmp_path) == pytest.approx([2.5, 0.5, 0.0], abs=0.005)
     assert all(left < whole for left, whole in zip(alone, itself))
     assert leaving.count("area_lights_reaching(") == LANDED_BY_HAND.count("area_lights_reaching("), "it adds none of them up"
 

@@ -438,18 +438,17 @@ def lay_out_the_frame(
     landing = parts.traced.landing if they_land else None
     built_in = parts.materialx.surfaces.values_built_in
     built_in.leave_the_lamps_in(tuple(landing.left.held.values()) if landing is not None else ())
-    opaque_nearness = targets[NEARNESS_BEHIND_THE_GLASS if surfaces.some_glass_hides_its_depth else NEARNESS]
     surface_passes = with_wired_values_per_frame(
         surfaces.passes(
             gpu, surface_draw_arguments, targets, whole, color_constants, {**frame.lit_by, **found_ahead}, view[1],
-            copies.of_each_object, opaque_nearness,
+            copies.of_each_object, targets[NEARNESS_BEHIND_THE_GLASS if surfaces.some_glass_hides_its_depth else NEARNESS],
             cards_laid_over(kernels.color, targets, whole, laid_over_constants, scene_draw_arguments),
         ),
         parts.materialx_values,
     )
     if landing is not None and built_in.lamps_are_left:
         read = {**scene_bindings, **found_ahead, **parts.traced.shadows.seen}
-        lands = landing.passes(read, targets, opaque_nearness, parts.traced.shadows.halvings, constants)
+        lands = landing.passes(read, targets, parts.traced.shadows.halvings, constants)
         surface_passes[surfaces.opaque_drawn:surfaces.opaque_drawn] = lands
         surface_passes.insert(0, landing.leaving_nothing(whole))
     haze_passes = parts.haze.passes(targets, extent, view, frame.haze, scene_bindings, constants) if hazed else []

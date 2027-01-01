@@ -29,7 +29,8 @@ REST_BINDINGS = ("rest_scattered", "rest_mirrored")
 # Past those the passes finding the traced shadows bind.
 _FIRST_BINDING = TRACED_SHADOWS_BINDING_NUMBER + 5
 
-#: Two numbers from 0 to 1 in one float, 12 bits each, which it holds whole, and a way folded into two.
+#: Two numbers from 0 to 1 in one float, 12 bits each, which it holds whole, a way folded into two, and
+#: three: both roughnesses, and the share the scene's reflections found.
 PACKING_SLANG = """
 float packed(float2 pair) {
     float2 steps = round(saturate(pair) * 4095.0);
@@ -39,6 +40,16 @@ float packed(float2 pair) {
 float2 unpacked(float both) {
     float high = floor(both / 4096.0);
     return float2(high, both - high * 4096.0) / 4095.0;
+}
+
+float packed_three(float3 three) {
+    float3 steps = round(saturate(three) * float3(511.0, 255.0, 127.0));
+    return (steps.x * 256.0 + steps.y) * 128.0 + steps.z;
+}
+
+float3 unpacked_three(float all) {
+    uint whole = uint(all + 0.5);
+    return float3(float(whole >> 15u), float((whole >> 7u) & 255u), float(whole & 127u)) / float3(511.0, 255.0, 127.0);
 }
 
 float packed_way(float3 n) {
@@ -77,24 +88,27 @@ bool left_at(int2 pixel) {{
     float4 mirrored = {LEFT_BINDINGS[1]}.Load(int3(pixel, 0));
     if (all(scattered <= 0.0) && all(mirrored.rgb <= 0.0)) return false;
     float4 by = {LEFT_BINDINGS[2]}.Load(int3(pixel, 0));
-    float2 roughness = unpacked(by.w);
+    float3 roughness_and_found = unpacked_three(by.w);
     sends_on[0] = scattered.rgb;
     sends_on[1] = mirrored.rgb;
     sends_on[2] = scattered.aaa;
     for (uint way = 0u; way < WAYS; way++) facing[way] = unpacked_way(by[way]);
     rough[0] = -1.0;
-    rough[1] = roughness.x;
-    rough[2] = roughness.y;
-    reflections_found = mirrored.a;
+    rough[1] = roughness_and_found.x;
+    rough[2] = roughness_and_found.y;
+    reflections_found = roughness_and_found.z;
     return true;
 }}
 
 static float3 along_the_view;
 static float depth_there;
 
-// Begins with the surface drawn at `pixel`.
+// Begins with the surface that left its light at `pixel`. It may lie behind what the picture's depth is
+// of, a cut-out such as a railing or glass: its own depth, rounder, is then the one it left.
 void begin_at(int2 pixel) {{
     depth_there = depth_of({TRACED_NEARNESS_BINDING}.Load(int3(pixel, 0)).r);
+    float left_at_depth = {LEFT_BINDINGS[1]}.Load(int3(pixel, 0)).a;
+    if (abs(depth_there - left_at_depth) > 0.002 * left_at_depth) depth_there = left_at_depth;
     float3 p = point_at(pixel, depth_there);
     along_the_view = normalize(ray_origin.w > 0.5 ? view.eye - p : -view.forward);
     float3 n = normalize({TRACED_NORMALS_BINDING}.Load(int3(pixel, 0)).xyz);
@@ -188,7 +202,7 @@ FewLights main(float4 position : SV_Position) {{
 
 def _in_the_shadows_of_the_atlas(slang: str) -> str:
     """`slang`, which finds rays' shares of light and so leaves its shadows out, reading them as the
-    surfaces do: no ray was traced for what lies behind glass, or came into sight this frame."""
+    surfaces do: no ray was traced for what lies behind glass or a cut-out."""
     views = f"[[vk::binding({SHADOW_VIEWS_BINDING_NUMBER}, 0)]] Sampler2D {SHADOW_VIEWS_BINDING};\n"
     first = slang.index("// The shares are of the light before its shadow.")
     reading_none = slang[first : slang.index("}\n", first) + 2]
@@ -247,7 +261,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     float found_rough[WAYS] = rough;
     bool found_on[WAYS] = {{any(sends_on[0] > 0.0), any(sends_on[1] > 0.0), any(sends_on[2] > 0.0)}};
     if (!left_at(pixel)) discard;
-    // What lies behind glass, whose normal is the one held.
+    // What lies behind glass or a cut-out, whose normal is the one held.
     if (traced_faces == NO_FACE_TRACED) lit_surface_normal = facing[any(sends_on[0] > 0.0) ? 0 : 1];
     uint3 few = held_in({FEW_BINDINGS[0]}.Load(int3(at, 0))), more = held_in({FEW_BINDINGS[1]}.Load(int3(at, 0)));
     uint2 few_of[WAYS] = {{few.xy, uint2(few.z, more.x), more.yz}};
