@@ -8,6 +8,7 @@ reports how many of Scene Render's pictures differ."""
 import hashlib
 import json
 import os
+import time
 import traceback
 from typing import Annotated, Callable
 
@@ -43,6 +44,22 @@ PICTURES_OF_THE_FINAL_STRETCH = 20
 VIDEO_WIDTH = 64
 VIDEO_HEIGHT = 36
 VIDEO_COLORS = ((230, 40, 40, 255), (40, 230, 40, 255), (40, 40, 230, 255))
+#: How long a picture is waited for: lavapipe compiles kernels as the first frame runs them, for
+#: longer than the engine waits on one read.
+A_PICTURE_IS_DRAWN_WITHIN_SECONDS = 60.0
+
+
+def pixels_once_drawn(frame: Texture) -> numpy.ndarray:
+    """A copy of the pixels of `frame`, read again each time the engine's wait for the GPU to draw
+    it runs out, for `A_PICTURE_IS_DRAWN_WITHIN_SECONDS` at most."""
+    deadline = time.monotonic() + A_PICTURE_IS_DRAWN_WITHIN_SECONDS
+    while True:
+        try:
+            with frame.cpu() as pixels:
+                return numpy.array(pixels, order="C")
+        except RuntimeError as refusal:
+            if "timed out after" not in str(refusal) or time.monotonic() >= deadline:
+                raise
 
 
 @node(execution="reactive")
@@ -67,11 +84,10 @@ def ReportsEachSteadyPicture(
         if frame is None or failed:
             return
         try:
-            with frame.cpu() as pixels:
-                held = numpy.ascontiguousarray(pixels)
-                if not held.any():
-                    return
-                seen = (tuple(held.shape), hashlib.sha256(held.tobytes()).hexdigest())
+            held = pixels_once_drawn(frame)
+            if not held.any():
+                return
+            seen = (tuple(held.shape), hashlib.sha256(held.tobytes()).hexdigest())
         except BaseException:  # noqa: BLE001 — reported for the asserting test
             failed = True
             report({"failure": traceback.format_exc()})
@@ -133,11 +149,10 @@ def ReportsHowManyPicturesDiffer(
         if frame is None or done:
             return
         try:
-            with frame.cpu() as pixels:
-                held = numpy.ascontiguousarray(pixels)
-                if not held.any():
-                    return
-                hashes.append(hashlib.sha256(held.tobytes()).hexdigest())
+            held = pixels_once_drawn(frame)
+            if not held.any():
+                return
+            hashes.append(hashlib.sha256(held.tobytes()).hexdigest())
         except BaseException:  # noqa: BLE001 — reported for the asserting test
             done = True
             report({"failure": traceback.format_exc()})

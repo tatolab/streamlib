@@ -222,7 +222,7 @@ class SceneStage:
         does not read, or a value no input takes, and the stage keeps the ones it had. Hands back
         the path of each one's prim, in order."""
 
-    def drawing_textures(self, told_apart: list[str] = []) -> DrawingTextures:
+    def drawing_textures(self, told_apart: list[str] = ...) -> DrawingTextures:
         """What a renderer draws of the stage, laid out as Scene Render's shaders read it, the
         materials drawn alike as one but those at the paths `told_apart`. Raises `ValueError` for a
         scene with more to draw than a Scene Render draws."""

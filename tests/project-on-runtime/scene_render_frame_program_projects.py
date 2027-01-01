@@ -51,7 +51,10 @@ HEIGHT = 180
 
 def the_stand_in_scene_drawn(comp_builder: CompBuilder, width: int, **input_values: object) -> Any:
     """The stand-in scene into Scene Render at `width`, its picture neither anti-aliased nor
-    reflecting, each of which moves it from frame to frame, with `input_values` besides."""
+    reflecting, each of which moves it from frame to frame, with `input_values` besides.
+
+    Its light does not bounce: a device tracing rays on the CPU takes seconds over the first frames
+    that trace them, longer than a frame program's answer and a CPU read of a picture are waited for."""
     scene = comp_builder.add(Scene, name="scene", input_values={"scene": Asset(STAND_IN_SCENE_ASSET)})
     scene_render = comp_builder.add(
         SceneRender,
@@ -61,6 +64,7 @@ def the_stand_in_scene_drawn(comp_builder: CompBuilder, width: int, **input_valu
             "height": HEIGHT,
             "anti_aliasing": False,
             "reflections": False,
+            "bounced_light": False,
             **input_values,
         },
     )
@@ -69,11 +73,10 @@ def the_stand_in_scene_drawn(comp_builder: CompBuilder, width: int, **input_valu
 
 
 def the_stand_in_scene_held_steady(comp_builder: CompBuilder, width: int) -> None:
-    """The stand-in scene drawn at `width` into the node that reports each steady picture.
-
-    Its light does not bounce: with no anti-aliasing, whose history the frame program holds, the
-    bounce reads a picture the node keeps, which a new size replaces with a request."""
-    scene_render = the_stand_in_scene_drawn(comp_builder, width, bounced_light=False)
+    """The stand-in scene drawn at `width` into the node that reports each steady picture. With no
+    anti-aliasing, whose history the frame program holds, bounced light would read a picture the node
+    keeps, which a new size replaces with a request."""
+    scene_render = the_stand_in_scene_drawn(comp_builder, width)
     steady = comp_builder.add(ReportsEachSteadyPicture, name="steady")
     comp_builder.connect(scene_render.output("render"), steady.input("picture"))
 
@@ -158,7 +161,7 @@ FIFTY_MATERIALS_CAMERA_ORBITING = (
 VIRTUAL_SET_SCENES = Path(__file__).resolve().parents[2] / "examples/virtual-set/scenes"
 VIRTUAL_SET_SCENE_ASSET = "17a9acc7-80bd-4da7-ad14-61cfa9e5f153"
 #: The size the orbiting camera's frames are drawn at.
-ORBITING_WIDTH, ORBITING_HEIGHT = 960, 540
+ORBITING_WIDTH, ORBITING_HEIGHT = 320, 180
 
 
 def the_overrides_of_the_fifty_materials() -> str:
@@ -172,7 +175,8 @@ def the_overrides_of_the_fifty_materials() -> str:
 @graph_generator
 def the_fifty_materials_from_an_orbiting_camera(comp_builder: CompBuilder) -> None:
     """The virtual set with 50 cubes of Preview Surfaces of their own, drawn by Scene Render from
-    its camera orbiting the desk, a new time code each frame."""
+    its camera orbiting the desk, a new time code each frame. It is drawn small and its light does
+    not bounce, as a device drawing on the CPU draws less than a frame a second of it larger."""
     scene = comp_builder.add(
         Scene,
         name="scene",
@@ -185,6 +189,7 @@ def the_fifty_materials_from_an_orbiting_camera(comp_builder: CompBuilder) -> No
             "width": ORBITING_WIDTH,
             "height": ORBITING_HEIGHT,
             "play_camera_time_samples": True,
+            "bounced_light": False,
         },
     )
     comp_builder.connect(scene.output("stage"), scene_render.input("scene"))
