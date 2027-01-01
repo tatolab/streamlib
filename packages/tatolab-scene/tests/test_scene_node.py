@@ -698,6 +698,26 @@ def test_moves_read_again_the_prims_they_moved_alone(
     ], "each report stays as it was made"
 
 
+def test_what_a_document_says_is_handed_on_while_every_look_brings_a_move(
+    tmp_path: Path, logged: "list[str]", read_whole: "list[int]", monkeypatch: pytest.MonkeyPatch
+):
+    """An object dragged without a rest must not keep the materials from showing their inputs."""
+    became_ready = [False, True]
+    monkeypatch.setattr(
+        tatolab.scene.DocumentsInputs, "some_became_ready", lambda _: became_ready.pop(0) if became_ready else False
+    )
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    each_frame, _, overrides, _ = a_scene_node(ROOM_ASSET, overrides=CHAIR_MOVED_OVERRIDES)
+    each_frame(ctx)
+    for x in (1, 2):
+        overrides.value = CHAIR_MOVED_OVERRIDES.replace("(0, 2.5, -1)", f"({x}, 2.5, -1)")
+        each_frame(ctx)
+
+    assert read_whole == [2, 2], "every prim is read again once, as the document is read"
+
+
 def test_an_animation_an_edit_was_first_to_read_still_plays(tmp_path: Path, logged: "list[str]"):
     """An edit that lands before the node looks at new overrides follows them itself."""
     room = tmp_path / "room.usda"
