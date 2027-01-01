@@ -368,17 +368,10 @@ impl RhiCommandRecorderInner {
     }
 
     /// What the GPU counted of each mesh in each pass that draws of the latest submission, in the
-    /// order recorded, one that draws nothing holding none. Empty where no pass of it counts its
-    /// meshes apart, and where [`Self::work_counted_in_the_latest_submission`] is.
+    /// order recorded, one that draws nothing holding none. Empty where
+    /// [`Self::work_counted_in_the_latest_submission`] is.
     pub(crate) fn meshes_counted_in_the_latest_submission(&self) -> Vec<Vec<MeshCountedInAPass>> {
-        let counts_any_apart = self.work_counts.as_ref().is_some_and(|counts| {
-            let mut passes = counts.passes_of_the_latest_submission.iter();
-            passes.any(|pass| pass.meshes.is_some())
-        });
-        let Some((counts, read)) = counts_any_apart
-            .then(|| self.counts_read_of_the_latest_submission())
-            .flatten()
-        else {
+        let Some((counts, read)) = self.counts_read_of_the_latest_submission() else {
             return Vec::new();
         };
         counts

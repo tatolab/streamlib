@@ -237,6 +237,12 @@ impl SubmissionForARun {
         self.made_for.counts_the_work_of_passes()
     }
 
+    /// Whether the recording that waits for it counts each mesh of a pass by itself.
+    pub(crate) fn counts_each_mesh(&self) -> bool {
+        let finished_events = self.made_for.finished_events.as_ref();
+        finished_events.is_some_and(|finished_events| finished_events.counts_each_mesh())
+    }
+
     /// The submission, now with the graphics card: one the card `times` that is dropped before its
     /// passes are recorded is lost.
     pub(crate) fn submitted(mut self, times: WhetherTheCardTimesASubmission) -> Self {

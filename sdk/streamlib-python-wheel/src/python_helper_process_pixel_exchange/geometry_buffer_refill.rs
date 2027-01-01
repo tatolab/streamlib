@@ -39,6 +39,24 @@ impl HelperProcessGpuExchangeClient {
         response_field(&response, "handle_id")?.extract()
     }
 
+    /// Have the parent keep the names of the meshes the geometry buffer `surface_id` holds, one for
+    /// each of `first_vertices`.
+    pub(crate) fn name_the_meshes_of_a_vertex_buffer(
+        &self,
+        python: Python<'_>,
+        surface_id: &str,
+        first_vertices: &[u32],
+        names: &[String],
+    ) -> PyResult<()> {
+        let op = PyDict::new(python);
+        op.set_item("op", "name_the_meshes_of_a_vertex_buffer")?;
+        op.set_item("surface_id", surface_id)?;
+        op.set_item("first_vertices", first_vertices)?;
+        op.set_item("names", names)?;
+        escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
+        Ok(())
+    }
+
     /// Write `data` into the geometry buffer `surface_id` from byte `offset`
     /// on, a staging's worth at a time.
     ///

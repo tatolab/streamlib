@@ -473,6 +473,12 @@ class DrawingTextures:
         `None` for an index no mesh has."""
 
 
+def meshes_laid_out(
+    textures: DrawingTextures, named_before: "DrawingTextures | None" = None
+) -> "tuple[list[int], list[str]] | None":
+    """The first corner of each mesh `textures` lays out, in order, and the mesh's prim path: `None`
+    where `named_before`, the drawing those were last asked of, holds the same."""
+
 def sounds_of(stage: SceneStage) -> "list[dict[str, Any]]":
     """Each sound of `stage`, its `SpatialAudio` prims that name a file, in prim order: its `path`,
     `file`, whether it is `spatial`, `loops`, is played `from_the_stage_start` and

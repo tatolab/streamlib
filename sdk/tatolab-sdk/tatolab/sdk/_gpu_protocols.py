@@ -939,6 +939,17 @@ class GeometryBuffer(Protocol):
         """
         ...
 
+    def name_the_meshes(self, first_vertices: list[int], names: list[str]) -> None:
+        """Name the meshes this vertex buffer holds, one after another from its first vertex.
+
+        `first_vertices` are where each begins, counted from where a draw binds
+        the buffer, in order from 0, and `names` has one for each. A recording
+        asked to count each mesh counts an indexed draw of triangles by these
+        names, in place of those given before; two empty lists forget them. What
+        is drawn stays the same. Allowed while a frame runs.
+        """
+        ...
+
 
 @runtime_backed_protocol
 class RayTracingKernel(Protocol):

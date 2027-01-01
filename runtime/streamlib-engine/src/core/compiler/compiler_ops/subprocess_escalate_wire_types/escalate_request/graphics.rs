@@ -752,15 +752,15 @@ pub(crate) struct EscalateRequestRefillGeometryBuffer {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequestNameTheMeshesOfAVertexBuffer {
-    /// Correlates request with response. UUID string.
-    pub(crate) request_id: String,
-
     /// The first vertex of each mesh, counted from where a draw binds the
     /// buffer, in order from vertex 0.
     pub(crate) first_vertices: Vec<u32>,
 
     /// The name of each mesh, one for each of `first_vertices`.
     pub(crate) names: Vec<String>,
+
+    /// Correlates request with response. UUID string.
+    pub(crate) request_id: String,
 
     /// The surface id of the vertex buffer.
     pub(crate) surface_id: String,

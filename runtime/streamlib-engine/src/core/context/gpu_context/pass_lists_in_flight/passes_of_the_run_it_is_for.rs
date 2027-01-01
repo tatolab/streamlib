@@ -61,6 +61,11 @@ pub(super) fn record_the_passes_of_a_list(
         })
         .collect();
     if ran.at_ns.len() == names.len() + 1 {
+        let meshes_counted = if submitted_for.counts_each_mesh() {
+            recorder.meshes_counted_in_the_latest_submission()
+        } else {
+            Vec::new()
+        };
         submitted_for.record_its_passes(&WhenGraphicsPassesRan {
             queue: if recorder.submits_to_the_compute_queue() {
                 QueueARecordedPassRanOn::Compute
@@ -76,7 +81,7 @@ pub(super) fn record_the_passes_of_a_list(
             started_then_finished_at_ns: ran.at_ns,
             clocks_off_by_at_most_ns: ran.off_by_at_most_ns,
             work_counted: recorder.work_of_each_pass_of_the_latest_submission(),
-            meshes_counted: recorder.meshes_counted_in_the_latest_submission(),
+            meshes_counted,
         });
     } else {
         tracing::warn!(

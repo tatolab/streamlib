@@ -991,6 +991,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         gltf_scene_layer::BLEND_SHAPE_WEIGHT_NAMESPACE,
     )?;
     module.add("JOINT_POSE_NAMESPACE", scene_drawing::JOINT_POSE_NAMESPACE)?;
+    bytes_handed_to_python::add_to(module)?;
     sounds_for_python::add_to(module)?;
     module.add_class::<PySceneStage>()?;
     module.add_class::<PyDrawingTextures>()?;
