@@ -4,6 +4,7 @@
 //! The one service that hears what a person moves or presses outside a project, whichever way it
 //! arrives: this machine's MIDI devices, and the OSC messages sent to the port a person turned on.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
@@ -20,7 +21,7 @@ use streamlib_project_repository::{
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     LearnExternalControlToolResult, OscListeningOnTheWire,
 };
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, oneshot};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -83,7 +84,6 @@ pub(crate) struct ExternalControlsOfThisRuntime {
     moves_heard: MovesHeard,
     /// Taken by what applies the moves, once.
     heard_by_the_bindings: Mutex<Option<mpsc::Receiver<HeardByTheBindings>>>,
-    bindings: Arc<Mutex<BindingsOfTheOpenProjects>>,
     local_api_stopping_token: CancellationToken,
 }
 
@@ -101,7 +101,6 @@ impl ExternalControlsOfThisRuntime {
                 tells_the_bindings,
             },
             heard_by_the_bindings: Mutex::new(Some(heard_by_the_bindings)),
-            bindings: Arc::default(),
             midi_devices: Mutex::default(),
             osc: tokio::sync::Mutex::new(OscListening::kept_at(osc_listening_kept_at)),
             local_api_stopping_token,
@@ -128,7 +127,7 @@ impl ExternalControlsOfThisRuntime {
             heard,
             tells: self.moves_heard.tells_the_bindings.clone(),
             external_controls: Arc::downgrade(self),
-            bindings: Arc::clone(&self.bindings),
+            bindings: BindingsOfTheOpenProjects::default(),
             operations_on_the_loaded_projects: Arc::downgrade(operations_on_the_loaded_projects),
             project_repositories: Arc::downgrade(project_repositories),
             async_runtime: async_runtime.clone(),
@@ -145,16 +144,28 @@ impl ExternalControlsOfThisRuntime {
         Ok(())
     }
 
-    /// Why the input of the binding `binding` of the project `project` does not follow its
-    /// control; `None` while it does. It waits while moves are applied.
-    pub(crate) fn why_the_input_does_not_follow(
+    /// Take up what the project `project` saves now.
+    pub(crate) fn read_the_bindings_of(&self, project: Uuid) {
+        self.moves_heard
+            .tell_the_bindings(HeardByTheBindings::TheProjectFileChanged(project));
+    }
+
+    /// Why the input of each binding of the project `project` does not follow its control, by the
+    /// binding's UUID, `None` where it does; empty for a project that is not open.
+    pub(crate) async fn why_each_input_does_not_follow(
         &self,
         project: Uuid,
-        binding: Uuid,
-    ) -> Option<String> {
-        self.bindings
-            .lock()
-            .why_the_input_does_not_follow(project, binding)
+    ) -> HashMap<Uuid, Option<String>> {
+        if self.heard_by_the_bindings.lock().is_some() {
+            return HashMap::new();
+        }
+        let (answer, answered) = oneshot::channel();
+        self.moves_heard
+            .tell_the_bindings(HeardByTheBindings::AskedWhyEachInputDoesNotFollow {
+                project,
+                answer,
+            });
+        answered.await.unwrap_or_default()
     }
 
     fn send_to_a_midi_device(&self, device: &str, message: MidiMessageBytes) {

@@ -4,7 +4,7 @@
 //! The bindings of every open project, each moving its input as its control moves and showing the
 //! input's value back on a motor fader or a lit pad.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Weak, mpsc};
 
 use parking_lot::Mutex;
@@ -25,11 +25,16 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     ExternalControl, ExternalControlBehavior, ExternalControlBinding, ExternalControlTarget,
     GraphOnTheWire,
 };
+use tokio::sync::oneshot;
 use uuid::Uuid;
 
 use super::input_a_control_moves::{InputAControlMoves, InputNamed, the_value_in};
 use super::what_a_control_did::{WhoHoldsEachTarget, WhoPressesAControl, is_the_control_moved};
 use super::{ExternalControlsOfThisRuntime, MidiDevicesWantedHeard};
+
+/// Why the input of each binding of an open project does not follow its control, by the binding's
+/// UUID; `None` where it does.
+pub(super) type WhyEachInputDoesNotFollow = HashMap<Uuid, Option<String>>;
 
 /// What the bindings hear of, in the order it happened.
 pub(super) enum HeardByTheBindings {
@@ -58,6 +63,11 @@ pub(super) enum HeardByTheBindings {
     },
     /// A MIDI device was plugged in or unplugged.
     TheMidiDevicesChanged,
+    /// Someone asks why the inputs of the project do not follow, as all heard before leaves them.
+    AskedWhyEachInputDoesNotFollow {
+        project: Uuid,
+        answer: oneshot::Sender<WhyEachInputDoesNotFollow>,
+    },
     TheRuntimeStops,
 }
 
@@ -206,28 +216,23 @@ pub(super) struct BindingsOfTheOpenProjects {
 }
 
 impl BindingsOfTheOpenProjects {
-    /// Why the input of the binding `binding` of the project `project` does not follow its
-    /// control; `None` while it does.
-    pub(super) fn why_the_input_does_not_follow(
-        &self,
-        project: Uuid,
-        binding: Uuid,
-    ) -> Option<String> {
-        let at_work = self
-            .projects
+    /// Why the input of each binding of the project `project` does not follow its control; empty
+    /// for a project that is not open.
+    fn why_each_input_does_not_follow(&self, project: Uuid) -> WhyEachInputDoesNotFollow {
+        self.projects
             .values()
             .filter(|open| open.location.project == project)
             .flat_map(|open| &open.bindings)
-            .find(|at_work| at_work.saved.binding == binding);
-        match at_work {
-            None => Some("the project is not open, or the binding was saved only now".to_owned()),
-            Some(at_work) => at_work
-                .input
-                .as_ref()
-                .err()
-                .or(at_work.refused_because.as_ref())
-                .cloned(),
-        }
+            .map(|at_work| {
+                let why = at_work
+                    .input
+                    .as_ref()
+                    .err()
+                    .or(at_work.refused_because.as_ref())
+                    .cloned();
+                (at_work.saved.binding, why)
+            })
+            .collect()
     }
 }
 
@@ -237,7 +242,7 @@ pub(super) struct WhatMovesTheBoundInputs {
     pub(super) heard: mpsc::Receiver<HeardByTheBindings>,
     pub(super) tells: mpsc::Sender<HeardByTheBindings>,
     pub(super) external_controls: Weak<ExternalControlsOfThisRuntime>,
-    pub(super) bindings: Arc<Mutex<BindingsOfTheOpenProjects>>,
+    pub(super) bindings: BindingsOfTheOpenProjects,
     pub(super) operations_on_the_loaded_projects:
         Weak<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     pub(super) project_repositories: Weak<ProjectRepositoriesOpenInThisRuntime>,
@@ -246,7 +251,7 @@ pub(super) struct WhatMovesTheBoundInputs {
 
 impl WhatMovesTheBoundInputs {
     /// Apply everything heard until the runtime stops.
-    pub(super) fn run(self) {
+    pub(super) fn run(mut self) {
         let mut midi_wanted = None;
         while let Ok(first) = self.heard.recv() {
             let mut values_to_set = BTreeMap::new();
@@ -273,7 +278,7 @@ impl WhatMovesTheBoundInputs {
 
     /// Take in `heard`; `None` once the runtime is gone.
     fn take(
-        &self,
+        &mut self,
         heard: HeardByTheBindings,
         values_to_set: &mut BTreeMap<String, ValuesToSetLive>,
     ) -> Option<()> {
@@ -288,7 +293,7 @@ impl WhatMovesTheBoundInputs {
                 member,
                 value,
             } => {
-                let mut bindings = self.bindings.lock();
+                let bindings = &mut self.bindings;
                 for at_work in bindings
                     .projects
                     .get_mut(&project_id)
@@ -314,7 +319,7 @@ impl WhatMovesTheBoundInputs {
                 self.find_what_each_binding_moves(&project_id)?;
             }
             HeardByTheBindings::ChangesWereLost(project_id) => {
-                if let Some(open) = self.bindings.lock().projects.get_mut(&project_id) {
+                if let Some(open) = self.bindings.projects.get_mut(&project_id) {
                     for at_work in &mut open.bindings {
                         at_work.own_sets_unheard = 0;
                     }
@@ -324,12 +329,19 @@ impl WhatMovesTheBoundInputs {
             HeardByTheBindings::TheMidiDevicesChanged => {
                 for at_work in self
                     .bindings
-                    .lock()
                     .projects
                     .values_mut()
                     .flat_map(|open| &mut open.bindings)
                 {
                     at_work.shown = None;
+                }
+            }
+            HeardByTheBindings::AskedWhyEachInputDoesNotFollow { project, answer } => {
+                if answer
+                    .send(self.bindings.why_each_input_does_not_follow(project))
+                    .is_err()
+                {
+                    tracing::debug!("whoever asked about the bindings of a project left");
                 }
             }
             HeardByTheBindings::TheRuntimeStops => return None,
@@ -338,14 +350,14 @@ impl WhatMovesTheBoundInputs {
     }
 
     fn move_what_the_control_is_bound_to(
-        &self,
+        &mut self,
         moved: &ExternalControlMove,
         in_project: Option<Uuid>,
         values_to_set: &mut BTreeMap<String, ValuesToSetLive>,
     ) -> Option<()> {
         let mut presses = Vec::new();
         {
-            let mut bindings = self.bindings.lock();
+            let bindings = &mut self.bindings;
             for (project_id, open) in &mut bindings.projects {
                 if in_project.is_some_and(|project| project != open.location.project) {
                     continue;
@@ -396,7 +408,7 @@ impl WhatMovesTheBoundInputs {
     }
 
     fn set_every_value_waiting(
-        &self,
+        &mut self,
         values_to_set: &mut BTreeMap<String, ValuesToSetLive>,
     ) -> Option<()> {
         for (project_id, waiting) in values_to_set {
@@ -406,7 +418,7 @@ impl WhatMovesTheBoundInputs {
     }
 
     fn set_the_values_waiting(
-        &self,
+        &mut self,
         project_id: &str,
         waiting: &mut ValuesToSetLive,
     ) -> Option<()> {
@@ -432,7 +444,7 @@ impl WhatMovesTheBoundInputs {
             // One refused set leaves every other unset.
             Some(_) => sets.chunks(1).map(refused_of).collect(),
         };
-        let mut bindings = self.bindings.lock();
+        let bindings = &mut self.bindings;
         let Some(open) = bindings.projects.get_mut(project_id) else {
             return Some(());
         };
@@ -446,7 +458,7 @@ impl WhatMovesTheBoundInputs {
     }
 
     /// Follow each project open now that has bindings.
-    fn read_the_open_projects(&self) -> Option<()> {
+    fn read_the_open_projects(&mut self) -> Option<()> {
         let operations = self.operations_on_the_loaded_projects.upgrade()?;
         let mut loaded_now = BTreeSet::new();
         for listing in operations.list_open_projects() {
@@ -459,12 +471,11 @@ impl WhatMovesTheBoundInputs {
             loaded_now.insert(listing.project_id.clone());
             let is_followed = self
                 .bindings
-                .lock()
                 .projects
                 .get(&listing.project_id)
                 .is_some_and(|open| open.loaded == loaded);
             if !is_followed {
-                self.bindings.lock().projects.insert(
+                self.bindings.projects.insert(
                     listing.project_id.clone(),
                     OpenProjectWithBindings {
                         loaded,
@@ -478,17 +489,15 @@ impl WhatMovesTheBoundInputs {
             }
         }
         self.bindings
-            .lock()
             .projects
             .retain(|project_id, _| loaded_now.contains(project_id));
         Some(())
     }
 
     /// Read again the bindings of the project `project`, or of every open one.
-    fn read_the_bindings_again(&self, project: Option<Uuid>) -> Option<()> {
+    fn read_the_bindings_again(&mut self, project: Option<Uuid>) -> Option<()> {
         let open: Vec<String> = self
             .bindings
-            .lock()
             .projects
             .iter()
             .filter(|(_, open)| project.is_none_or(|project| open.location.project == project))
@@ -500,10 +509,9 @@ impl WhatMovesTheBoundInputs {
         Some(())
     }
 
-    fn read_the_bindings_of(&self, project_id: &str) -> Option<()> {
+    fn read_the_bindings_of(&mut self, project_id: &str) -> Option<()> {
         let Some(location) = self
             .bindings
-            .lock()
             .projects
             .get(project_id)
             .map(|open| open.location.clone())
@@ -512,7 +520,7 @@ impl WhatMovesTheBoundInputs {
         };
         let saved = self.the_bindings_saved_in(&location)?;
         {
-            let mut bindings = self.bindings.lock();
+            let bindings = &mut self.bindings;
             let Some(open) = bindings.projects.get_mut(project_id) else {
                 return Some(());
             };
@@ -545,7 +553,7 @@ impl WhatMovesTheBoundInputs {
                 open._listener_kept_subscribed = None;
             } else if open._listener_kept_subscribed.is_none() {
                 open._listener_kept_subscribed =
-                    self.the_listener_of(&open.loaded).inspect_err(|failure| {
+                    Self::listen_to_a_project(&open.loaded, self.tells.clone()).inspect_err(|failure| {
                         tracing::warn!(project_id, "the project's changes are not heard, so its controls may show an old value: {failure}");
                     }).ok();
             }
@@ -579,23 +587,22 @@ impl WhatMovesTheBoundInputs {
         }
     }
 
-    fn the_listener_of(
-        &self,
+    fn listen_to_a_project(
         loaded: &LoadedProjectIdentity,
+        tells: mpsc::Sender<HeardByTheBindings>,
     ) -> StreamlibResult<Arc<Mutex<dyn EventListener>>> {
         let listener: Arc<Mutex<dyn EventListener>> =
             Arc::new(Mutex::new(ChangesOfAProjectToldToTheBindings {
                 project_id: loaded.project_id.clone(),
-                tells: self.tells.clone(),
+                tells,
             }));
         PUBSUB.subscribe(&topics::loaded_project(loaded), Arc::clone(&listener))?;
         Ok(listener)
     }
 
-    fn find_what_each_binding_moves(&self, project_id: &str) -> Option<()> {
+    fn find_what_each_binding_moves(&mut self, project_id: &str) -> Option<()> {
         let has_bindings = self
             .bindings
-            .lock()
             .projects
             .get(project_id)
             .is_some_and(|open| !open.bindings.is_empty());
@@ -611,7 +618,7 @@ impl WhatMovesTheBoundInputs {
                 serde_json::from_value::<GraphOnTheWire>(graph)
                     .map_err(|failure| format!("the project's graph does not read: {failure}"))
             });
-        if let Some(open) = self.bindings.lock().projects.get_mut(project_id) {
+        if let Some(open) = self.bindings.projects.get_mut(project_id) {
             for at_work in &mut open.bindings {
                 at_work.find_what_it_moves(&graph);
             }
@@ -626,7 +633,6 @@ impl WhatMovesTheBoundInputs {
     ) {
         let is_wanted = self
             .bindings
-            .lock()
             .projects
             .values()
             .flat_map(|open| &open.bindings)
@@ -643,10 +649,12 @@ impl WhatMovesTheBoundInputs {
         }
     }
 
-    fn show_each_value_on_its_control(&self, external_controls: &ExternalControlsOfThisRuntime) {
+    fn show_each_value_on_its_control(
+        &mut self,
+        external_controls: &ExternalControlsOfThisRuntime,
+    ) {
         let to_show: Vec<(String, MidiMessageBytes)> = self
             .bindings
-            .lock()
             .projects
             .values_mut()
             .flat_map(|open| &mut open.bindings)

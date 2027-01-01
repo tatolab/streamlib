@@ -107,25 +107,6 @@ async fn the_bindings_listed(
         .unwrap_or_else(|| panic!("{answered}"))
 }
 
-/// Wait until every binding of the project follows its control.
-async fn every_binding_follows(
-    served: &ControlServedWithAnMcpClient,
-    project: &ProjectWithGraphDocuments,
-) {
-    let deadline = Instant::now() + FOLLOWS_WITHIN;
-    loop {
-        let bindings = the_bindings_listed(served, project).await;
-        if bindings.iter().all(|binding| {
-            binding["control_is_heard"] == true
-                && binding["input_does_not_follow_because"].is_null()
-        }) {
-            return;
-        }
-        assert!(Instant::now() < deadline, "{bindings:?}");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-}
-
 impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
     async fn the_mixer_reads(&self, project_id: &str, input: &str, value: Value) {
         let deadline = Instant::now() + FOLLOWS_WITHIN;
@@ -171,7 +152,13 @@ async fn an_input_follows_the_osc_fader_bound_to_it_until_the_binding_is_removed
         json!({ "behavior": "hold", "low": 640, "high": 1920 }),
     )
     .await;
-    every_binding_follows(&served, &project).await;
+    for listed in the_bindings_listed(&served, &project).await {
+        assert_eq!(listed["control_is_heard"], true, "{listed}");
+        assert!(
+            listed["input_does_not_follow_because"].is_null(),
+            "{listed}"
+        );
+    }
     let loaded_project = engine
         .operations_on_the_loaded_projects()
         .loaded_project_identity_of_the_project_a_call_names(&project_id)
@@ -233,20 +220,13 @@ async fn a_binding_says_why_its_input_does_not_follow_and_is_refused_when_it_doe
         ),
     ] {
         let saved = bound(&served, &project, "/fader", (node, input), follow.clone()).await;
-        let deadline = Instant::now() + FOLLOWS_WITHIN;
-        loop {
-            let listed = the_bindings_listed(&served, &project)
-                .await
-                .into_iter()
-                .find(|listed| listed["binding"] == saved["binding"])
-                .expect("the binding is listed");
-            if listed["input_does_not_follow_because"] == why {
-                assert_eq!(listed["control_is_heard"], false, "OSC is off");
-                break;
-            }
-            assert!(Instant::now() < deadline, "{listed}");
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        let listed = the_bindings_listed(&served, &project)
+            .await
+            .into_iter()
+            .find(|listed| listed["binding"] == saved["binding"])
+            .expect("the binding is listed");
+        assert_eq!(listed["input_does_not_follow_because"], why, "{listed}");
+        assert_eq!(listed["control_is_heard"], false, "OSC is off");
     }
 
     let refused = served
