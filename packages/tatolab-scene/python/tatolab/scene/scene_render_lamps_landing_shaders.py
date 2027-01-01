@@ -156,7 +156,7 @@ FewLights main(float4 position : SV_Position) {{
         lands[way] = uint2(0u, 0u);
         if (all(sends_on[way] <= 0.0)) continue;
         float3x3 to_the_cosine = turned_to(way);
-        find_the_faces_landing_on(facing[way]);
+        if (any(landing_on != facing[way])) find_the_faces_landing_on(facing[way]);
         for (uint word = 0u; word < WORDS_AT_HAND; word++) {{
             lands[way][word] = landing_at_hand[word];
             uint left = landing_at_hand[word];
@@ -274,7 +274,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
                   && abs(rough[way] - found_rough[way]) < 0.1;
         uint2 to_add = few_of[way];
         if (!alike) {{
-            find_the_faces_landing_on(facing[way]);
+            if (any(landing_on != facing[way])) find_the_faces_landing_on(facing[way]);
             to_add = uint2(landing_at_hand[0], landing_at_hand[1]);
         }}
         light += sends_on[way] * landing(way, to_add, alike ? rest_of[way] : float3(0.0, 0.0, 0.0));
