@@ -33,7 +33,7 @@ def a_png_of(width: int, height: int, blue: int = 0) -> bytes:
 
 def a_render_of(scene: Path, refusing: "str | None" = None) -> "tuple[Any, ContextStandIn, Any]":
     each_frame, ctx, states, _, _ = a_scene_render()
-    ctx.gpu_full_access.refusing = refusing
+    ctx.gpu_limited_access.refusing = refusing
     states.waiting.append(SceneState(str(scene)))
     each_frame(ctx)
     return each_frame, ctx, states
@@ -48,7 +48,7 @@ def test_an_eight_bit_image_is_sampled_from_its_blocks_with_every_level_copied_i
     assert (image.writes, image.fills) == (1, 0), "one copy fills the chain"
     assert any(image.blocks)
     assert not image_copy_draws(ctx), "nothing is drawn into it"
-    (staged,) = [held for held in ctx.gpu_full_access.pixel_buffers.values() if held.surface_id == image.copied_from]
+    (staged,) = [held for held in ctx.gpu_limited_access.pixel_buffers.values() if held.surface_id == image.copied_from]
     assert staged.closed, "what its blocks were written into is let go"
 
 
@@ -94,7 +94,7 @@ def test_a_refused_upload_holds_nothing_of_the_image(tmp_path: Path, refused: st
     each_frame, ctx, states = a_render_of(a_floor_reading(tmp_path, "plain.png", a_png_of(64, 64)))
     (drawn,) = the_bound_images(ctx)
 
-    gpu = ctx.gpu_full_access
+    gpu = ctx.gpu_limited_access
     before = len(gpu.acquired)
     gpu.refusing = refused
     states.waiting.append(SceneState(str(a_floor_reading(tmp_path, "other.png", a_png_of(64, 64, blue=9)))))

@@ -77,7 +77,7 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         Held until the handle closes. A node holds at most 16
         one-off textures of one width, height, format and usage at once: the
         17th raises, naming the shape, before anything is allocated. A texture
-        with a mip chain or a cube's faces is not capped, as it is never
+        with a mip chain, a cube's faces or a block-compressed format is not capped, as it is never
         published: a node holds one for each image it reads. Past the
         device's memory budget the call raises, naming the heap (on macOS,
         Metal's working set). Neither refusal waits on another holder; the node
@@ -90,6 +90,13 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         `fill_mip_chain` fills the levels below 0 from level 0, and a kernel
         samples it through a sampler `samplers` chooses, but it has no pixels
         the CPU doors reach and is never published.
+
+        `bc7_unorm` and `bc5_unorm` are block-compressed: each 4x4 pixels in 16
+        bytes, a quarter of `rgba8_unorm`. Such a texture takes
+        `texture_binding` and the copy usages alone, stays in the engine as a
+        chained one does, and is refused on a card that samples no such
+        blocks. A pass list's `copy` fills it from a pixel buffer, as that
+        door says.
 
         `cube` makes the texture the six square faces of a cube, in the order
         +X, -X, +Y, -Y, +Z, -Z, each with the texture's levels; `width` and

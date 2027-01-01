@@ -479,7 +479,7 @@ class DrawingTextures:
 
 
 def compressed_images(
-    textures: DrawingTextures, indices: "list[int]", kept_in: "str | Path"
+    textures: DrawingTextures, indices: "list[int]", kept_in: str | PathLike[str]
 ) -> "list[tuple[int, int, bytes] | None]":
     """Each image of `textures` that `indices` name, compressed for a graphics card that samples
     BC7: `(blocks_across, rows_of_blocks, blocks)`, 16 bytes a block, every mip level's after the
