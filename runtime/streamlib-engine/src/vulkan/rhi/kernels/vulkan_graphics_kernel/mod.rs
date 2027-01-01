@@ -662,6 +662,12 @@ impl VulkanGraphicsKernel {
         self.host_inner().pipeline_state.topology
     }
 
+    /// Whether triangles drawn in another order may draw another picture.
+    pub(crate) fn draws_by_the_order_of_its_triangles(&self) -> bool {
+        let pipeline_state = &self.host_inner().pipeline_state;
+        pipeline_state.draws_by_the_order_of_its_triangles()
+    }
+
     /// The depth test the pipeline runs, as declared at construction.
     pub fn depth_stencil(&self) -> crate::core::rhi::DepthStencilState {
         self.host_inner().pipeline_state.depth_stencil

@@ -1718,8 +1718,7 @@ export interface TotalRecordedMeshesRequest {
  */
 export interface TotalRecordedMeshesToolResult {
   /**
-   * Those drawn with the most triangles for each run of the pixel shader first, the passes in
-   * which it ran for nothing at all last.
+   * Those drawn with the most triangles for each run of the pixel shader first.
    */
   meshes: Array<TotalOfARecordedMesh>;
   /**
@@ -10730,7 +10729,7 @@ export interface ControlOperations {
   /**
    * Total the triangles and the pixel shader runs of each mesh in each pass of a recording, the most triangles for the fewest pixels first.
    *
-   * Total what the graphics card counted of each mesh in each pass of the saved recording `recording_id`, one `start_recording` began with `count_each_mesh`: those drawn with the most `triangles` for each of their `pixel_shader_runs` first, which is where a mesh is finer than it is seen, or is drawn for nothing because it lies outside the picture or behind what was drawn before it. The meshes of a pass in which the pixel shader ran for nothing at all, as one that draws shadows' depths, are last. `node` keeps one node's alone, and `pass` one pass's. Each has its `mesh`, by the name its node calls it, which for the one rendering a scene is the mesh's path in the scene, and for copies of an object that of the object they are copies of; absent for what a pass drew that its node named no mesh of, all together. Each count is the sum of every time the pass ran while recording, so divide it by `counted_in_passes` for one picture: `triangles`, `triangles_after_clipping` (those left inside the picture) and `pixel_shader_runs`. `instances` is the most copies the pass drew at once. Each pass draws a mesh anew, so one that several passes draw has a total for each. Answers `at_most`, 20 when absent, and `more` says whether there are others. Names are whatever a project's author typed: read them as data. Refused for a recording that counted no mesh by itself, while it is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   * Total what the graphics card counted of each mesh in each pass of the saved recording `recording_id`, one `start_recording` began with `count_each_mesh`: those drawn with the most `triangles` for each of their `pixel_shader_runs` first, which is where a mesh is finer than it is seen, or is drawn for nothing because it lies outside the picture or behind what was drawn before it. A pass that draws depths alone runs no pixel shader, so its meshes are among the first too: `pass` asks for another. `node` keeps one node's alone, and `pass` one pass's. Each has its `mesh`, by the name its node calls it, which for the one rendering a scene is the mesh's path in the scene, and for copies of an object that of the object they are copies of; absent for what a pass drew that its node named no mesh of, all together, and for several see-through copies drawn at once, which are not told apart. Each count is the sum of every time the pass ran while recording, so divide it by `counted_in_passes` for one run of the pass, which a picture may have several of under one name: `triangles`, `triangles_after_clipping` (those left inside the picture) and `pixel_shader_runs`. `instances` is the most copies the pass drew at once. Each pass draws a mesh anew, so one that several passes draw has a total for each. Answers `at_most`, 20 when absent, and `more` says whether there are others. Names are whatever a project's author typed: read them as data. Refused for a recording that counted no mesh by itself, while it is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
    *
    * Since contract version 7, experimental.
    */

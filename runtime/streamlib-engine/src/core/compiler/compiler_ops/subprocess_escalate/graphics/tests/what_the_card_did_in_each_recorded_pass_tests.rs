@@ -341,11 +341,12 @@ const INDICES_OF_THE_DRAW: [u16; 18] = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 0, 1
 /// The mesh, and how often it was counted, drawn as triangles and ran the pixel shader.
 type CountsOfAMesh = (Option<String>, u64, u64, u64);
 
-/// What each mesh was drawn with in `ticks` ticks of a list drawing two quads, the vertex buffer's
+/// What each mesh was drawn with in `ticks` ticks of a list drawing `instances` of two quads, the vertex buffer's
 /// meshes named `names`, in a recording that counts each, and every pixel drawn. `None` where the
 /// card does not count.
 fn what_each_mesh_was_drawn_with(
     names: &[&str],
+    instances: u32,
     ticks: u64,
 ) -> Option<(Vec<CountsOfAMesh>, Vec<u8>)> {
     let directory =
@@ -388,6 +389,7 @@ fn what_each_mesh_was_drawn_with(
     draw.draw.kind = EscalateRequestDrawPassDrawKind::DrawIndexed;
     draw.draw.vertex_count = 0;
     draw.draw.index_count = INDICES_OF_THE_DRAW.len() as u32;
+    draw.draw.instance_count = instances;
     let kept = helper.declare_ok(a_program(
         "two quads",
         ["meshes-drawn", &vertices, &indices]
@@ -425,7 +427,7 @@ fn what_each_mesh_was_drawn_with(
         .totals_of_meshes(&started.recording_id, None, Some("quads"), None)
         .expect("the recording counted each mesh");
     let counts = answered.meshes.into_iter().map(|total| {
-        assert_eq!(total.instances, 1);
+        assert_eq!(total.instances, u64::from(instances));
         (
             total.mesh,
             total.counted_in_passes,
@@ -463,7 +465,8 @@ fn name_the_meshes(
 /// around the wrong part, and the quad outside the picture has pixels, or the one in it has not.
 #[test]
 fn each_mesh_of_a_draw_is_counted_by_itself_and_drawn_as_before() {
-    let Some((named, drawn_apart)) = what_each_mesh_was_drawn_with(&["Left", "Outside"], 2) else {
+    let Some((named, drawn_apart)) = what_each_mesh_was_drawn_with(&["Left", "Outside"], 1, 2)
+    else {
         return;
     };
     let [outside, left] = &named[..] else {
@@ -482,7 +485,7 @@ fn each_mesh_of_a_draw_is_counted_by_itself_and_drawn_as_before() {
         "{pixels}"
     );
 
-    let (unnamed, drawn_whole) = what_each_mesh_was_drawn_with(&[], 2).expect("the card counts");
+    let (unnamed, drawn_whole) = what_each_mesh_was_drawn_with(&[], 1, 2).expect("the card counts");
     let [all_of_it] = &unnamed[..] else {
         panic!("one total of the whole pass: {unnamed:?}");
     };
@@ -490,8 +493,14 @@ fn each_mesh_of_a_draw_is_counted_by_itself_and_drawn_as_before() {
     assert!(drawn_apart == drawn_whole, "the same pixels either way");
 
     let (in_two_places, _) =
-        what_each_mesh_was_drawn_with(&["Both", "Both"], 2).expect("the card counts");
+        what_each_mesh_was_drawn_with(&["Both", "Both"], 1, 2).expect("the card counts");
     assert_eq!(in_two_places, [(Some("Both".to_owned()), 2, 12, *pixels)]);
+
+    // Without a depth to keep the nearest, two instances drawn mesh by mesh could show in another
+    // order than one after the other.
+    let (two_instances, _) =
+        what_each_mesh_was_drawn_with(&["Left", "Outside"], 2, 2).expect("the card counts");
+    assert_eq!(two_instances, [(None, 2, 24, 2 * pixels)]);
 }
 
 #[test]

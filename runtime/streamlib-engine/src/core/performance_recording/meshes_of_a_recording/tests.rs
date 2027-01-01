@@ -29,15 +29,15 @@ fn counted(name: Option<&str>, triangles: u64, pixel_shader_runs: u64) -> MeshCo
     }
 }
 
-/// Fail-without-fix: order by the quotient where the shader never ran, or put a shadow's depths
-/// among what is seen, and the meshes drawn for nothing are not first.
+/// Fail-without-fix: order by the quotient where the shader never ran, or put a pass in which it
+/// ran for nothing after the others, and the meshes drawn for nothing are not first.
 #[test]
 fn the_meshes_drawn_with_the_most_triangles_for_the_fewest_pixels_are_first() {
     let mut so_far = MeshesCountedSoFar::default();
     let row = RowOfANodeInRecordings(0);
     so_far.add_a_pass(
         row,
-        "shadows",
+        "hidden copies",
         &[counted(Some("Road"), 9_000, 0), counted(Some("Sign"), 9, 0)],
     );
     so_far.add_a_pass(
@@ -61,14 +61,14 @@ fn the_meshes_drawn_with_the_most_triangles_for_the_fewest_pixels_are_first() {
         .map(|total| (total.pass, total.mesh))
         .collect();
     let expected = [
+        ("hidden copies", Some("Road")),
         ("materials", Some("Hidden crowd")),
         ("materials", Some("Hidden sign")),
+        ("hidden copies", Some("Sign")),
         ("materials", Some("Far lamp")),
         ("materials", Some("Road")),
         ("materials", None),
         ("materials", Some("Nothing")),
-        ("shadows", Some("Road")),
-        ("shadows", Some("Sign")),
     ];
     assert_eq!(
         in_order,

@@ -91,46 +91,43 @@ impl MeshesCountedSoFar {
     }
 
     /// Each mesh in each pass, its node as `node_of_the_row` names it, those drawn with the most
-    /// triangles for each run of the pixel shader first. Those of a pass in which it ran for
-    /// nothing, as one that draws shadows, are last.
+    /// triangles for each run of the pixel shader first.
     pub(super) fn totals(
         self,
         node_of_the_row: impl Fn(RowOfANodeInRecordings) -> Option<NodeOfARow>,
     ) -> Vec<TotalOfARecordedMesh> {
-        let mut totals: Vec<(bool, TotalOfARecordedMesh)> = self
+        let mut totals: Vec<TotalOfARecordedMesh> = self
             .of_each_pass
             .into_iter()
             .filter_map(|((row, pass), meshes)| {
                 let node = node_of_the_row(row)?;
-                let its_pixel_shader_ran =
-                    meshes.values().any(|counted| counted.pixel_shader_runs > 0);
-                Some(meshes.into_iter().map(move |(mesh, counted)| {
-                    let total = TotalOfARecordedMesh {
-                        mesh: mesh.map(|name| name.to_string()),
-                        pass: pass.clone(),
-                        node: node.row_name().to_owned(),
-                        node_id: node.node_uuid.map(|uuid| uuid.to_string()),
-                        counted_in_passes: counted.counted_in_passes,
-                        instances: counted.instances,
-                        triangles: counted.triangles,
-                        triangles_after_clipping: counted.triangles_after_clipping,
-                        pixel_shader_runs: counted.pixel_shader_runs,
-                    };
-                    (its_pixel_shader_ran, total)
-                }))
+                Some(
+                    meshes
+                        .into_iter()
+                        .map(move |(mesh, counted)| TotalOfARecordedMesh {
+                            mesh: mesh.map(|name| name.to_string()),
+                            pass: pass.clone(),
+                            node: node.row_name().to_owned(),
+                            node_id: node.node_uuid.map(|uuid| uuid.to_string()),
+                            counted_in_passes: counted.counted_in_passes,
+                            instances: counted.instances,
+                            triangles: counted.triangles,
+                            triangles_after_clipping: counted.triangles_after_clipping,
+                            pixel_shader_runs: counted.pixel_shader_runs,
+                        }),
+                )
             })
             .flatten()
             .collect();
-        totals.sort_by(|(one_ran, one), (other_ran, other)| {
-            other_ran
-                .cmp(one_ran)
-                .then_with(|| triangles_for_each_run(other).total_cmp(&triangles_for_each_run(one)))
+        totals.sort_by(|one, other| {
+            triangles_for_each_run(other)
+                .total_cmp(&triangles_for_each_run(one))
                 .then_with(|| other.triangles.cmp(&one.triangles))
                 .then_with(|| {
                     (&one.node, &one.pass, &one.mesh).cmp(&(&other.node, &other.pass, &other.mesh))
                 })
         });
-        totals.into_iter().map(|(_, total)| total).collect()
+        totals
     }
 }
 

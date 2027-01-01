@@ -23,7 +23,7 @@ use crate::core::error::{Error, Result};
 use crate::core::rhi::{IndexType, MeshesNamedInAVertexBuffer, StretchOfOneMesh};
 
 /// The most draws one index buffer keeps the meshes of: past them it starts over.
-const MOST_DRAWS_WHOSE_MESHES_ARE_KEPT: usize = 64;
+const MOST_DRAWS_WHOSE_MESHES_ARE_KEPT: usize = 4096;
 
 /// One index buffer's bytes as the GPU holds them, and the last range of
 /// them a draw was checked for since they last changed.

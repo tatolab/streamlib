@@ -36,8 +36,7 @@ pub struct TotalOfARecordedMesh {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct TotalRecordedMeshesToolResult {
-    /// Those drawn with the most triangles for each run of the pixel shader first, the passes in
-    /// which it ran for nothing at all last.
+    /// Those drawn with the most triangles for each run of the pixel shader first.
     pub meshes: Vec<TotalOfARecordedMesh>,
     /// Whether there are more than were asked for.
     pub more: bool,

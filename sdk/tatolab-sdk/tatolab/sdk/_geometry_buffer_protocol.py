@@ -42,7 +42,8 @@ class GeometryBuffer(Protocol):
         `first_vertices` are where each begins, counted from where a draw binds
         the buffer, in order from 0, and `names` has one for each. A recording
         asked to count each mesh counts an indexed draw of triangles by these
-        names, in place of those given before; two empty lists forget them. What
-        is drawn stays the same. Allowed while a frame runs.
+        names, in place of those given before; two empty lists forget them. Such
+        a recording draws each mesh by a draw of its own, in the same order, so
+        a shader reading `SV_PrimitiveID` counts from 0 in each. Allowed while a frame runs.
         """
         ...

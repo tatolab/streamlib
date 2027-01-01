@@ -20,7 +20,7 @@ use crate::core::error::Result;
 use crate::core::rhi::{
     BufferUsages, IndexRange, MeshesNamedInAVertexBuffer, MeshesOfADraw, PrimitiveTopology,
 };
-use crate::vulkan::rhi::VulkanBufferLike as _;
+use crate::vulkan::rhi::{VulkanBufferLike as _, VulkanGraphicsKernel};
 
 /// Keep the names of the meshes a vertex buffer the helper holds is filled with, in place of those
 /// it had; none forgets them.
@@ -60,18 +60,20 @@ pub(in super::super) fn handle_name_the_meshes_of_a_vertex_buffer(
 
 /// The draw of `geometry` reading by `counts`, taken apart by the meshes named in the vertex buffer
 /// it pulls from. `None` where the helper named none there, and for a draw that reads no indices or
-/// draws no separate triangles.
+/// draws no separate triangles. `None` too for several instances whose order shows: a draw draws
+/// every mesh of one instance before the next, and its parts every instance of one mesh.
 pub(super) fn meshes_of_one_draw<'list>(
     geometry_buffers: &mut HelperBuffersReadOrWritten,
     geometry: &GeometryBoundForOneDraw,
-    topology: PrimitiveTopology,
+    kernel: &VulkanGraphicsKernel,
     counts: DrawCountsForOneTick,
     surface_id_of: &dyn Fn(u32) -> Result<&'list str>,
 ) -> Result<Option<Arc<MeshesOfADraw>>> {
     let Some(index_buffer) = geometry
         .index_buffer
         .as_ref()
-        .filter(|_| topology == PrimitiveTopology::TriangleList)
+        .filter(|_| kernel.topology() == PrimitiveTopology::TriangleList)
+        .filter(|_| counts.instance_count <= 1 || !kernel.draws_by_the_order_of_its_triangles())
     else {
         return Ok(None);
     };

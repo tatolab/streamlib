@@ -106,7 +106,9 @@ impl PythonGeometryBuffer {
     /// Name the meshes this vertex buffer holds, one after another from its first vertex: the first
     /// vertex of each, counted from where a draw binds the buffer, and its name. A recording asked
     /// to count each mesh counts an indexed draw of triangles by these names, in place of those
-    /// given before; none forgets them. What is drawn stays the same. Allowed while a frame runs.
+    /// given before; none forgets them. Such a recording draws each mesh by a draw of its own, in
+    /// the same order, so a shader reading `SV_PrimitiveID` counts from 0 in each. Allowed while a
+    /// frame runs.
     fn name_the_meshes(
         &self,
         python: Python<'_>,

@@ -584,7 +584,7 @@ fn meshes_counted_apart_in_one_tick<'list>(
         checked.meshes = Some(meshes_of_one_draw(
             geometry_buffers,
             &checked.geometry,
-            resolved.kernel.topology(),
+            &resolved.kernel,
             checked.counts,
             surface_id_of,
         )?);
