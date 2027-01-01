@@ -810,6 +810,26 @@
         "node": "a3ba7b01-8a85-53f3-8417-f836480a0a2b",
         "port": "camera"
       }
+    },
+    {
+      "source": {
+        "node": "ed9f8c96-75de-54f3-8486-6cafbea822da",
+        "port": "result"
+      },
+      "target": {
+        "node": "be98ecb0-85bd-5a01-8c1b-eb618c946424",
+        "port": "video"
+      }
+    },
+    {
+      "source": {
+        "node": "be98ecb0-85bd-5a01-8c1b-eb618c946424",
+        "port": "encoded_video"
+      },
+      "target": {
+        "node": "8e11a20c-0037-5a86-be00-cc4dedd68f0b",
+        "port": "encoded_video"
+      }
     }
   ],
   "nodes": [
@@ -1883,6 +1903,38 @@
         ]
       },
       "type": "nodes.driving:TakeTheWheel"
+    },
+    {
+      "id": "be98ecb0-85bd-5a01-8c1b-eb618c946424",
+      "input_values": {
+        "fps": 60,
+        "bitrate_bps": 30000000
+      },
+      "name": "clip_encoder",
+      "studio": {
+        "contract": 1,
+        "position": [
+          2720,
+          420
+        ]
+      },
+      "type": "tatolab.h264:H264Encoder"
+    },
+    {
+      "id": "8e11a20c-0037-5a86-be00-cc4dedd68f0b",
+      "input_values": {
+        "take_name": "neon street",
+        "write_take": false
+      },
+      "name": "clip_writer",
+      "studio": {
+        "contract": 1,
+        "position": [
+          3020,
+          420
+        ]
+      },
+      "type": "tatolab.mp4:Mp4TakeWriter"
     }
   ]
 }

@@ -3,7 +3,7 @@
 A street at night after rain, built to push Scene Render's light and reflections: people with
 umbrellas, cars, flying cars and a motorbike move between neon, lit signs and a tower of advertisements that a wet
 road mirrors, and bloom, motion blur, a grade and film grain finish the picture. Each thing in it sounds from
-where it is, as the camera hears it. Nothing leaves the GPU.
+where it is, as the camera hears it. Only the encoded clip leaves the GPU.
 
 ## The comp
 
@@ -24,6 +24,8 @@ where it is, as the camera hears it. Nothing leaves the GPU.
 | `street_sound` | `SceneSound` (`tatolab-scene`) | Plays the sounds placed in the scene as `/Street/Shot` hears them. |
 | `speaker` | `SpeakerSink` (`tatolab-speaker`) | Plays `street_sound` on the default speakers. |
 | `preview` | Preview | Shows `film_finish`'s result. |
+| `clip_encoder` | `H264Encoder` (`tatolab-h264`) | Encodes `film_finish`'s result on the GPU. |
+| `clip_writer` | `Mp4TakeWriter` (`tatolab-mp4`) | Writes what `clip_encoder` sends to an MP4 while its `write_take` is on, which it is not to begin with. |
 
 `play` on `scene` also moves the camera. Turn it off and all of the street stands
 still, seen from its near end.
