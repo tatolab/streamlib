@@ -7,13 +7,16 @@
 //! material stays opaque whatever its alpha, a blended one takes its opacity from the base
 //! color's alpha and fades all of its light by it, a sampler's wrap modes reach each read, an
 //! image beside a .gltf is found by its escaped name, and a material's extensions reach the
-//! surface: its clearcoat, index of refraction, specular reflection and transmission.
+//! surface: its clearcoat, index of refraction, specular reflection and transmission. A volume's
+//! thickness is read from its texture, and each texture, the extensions' too, at the set of
+//! coordinates it names, placed as `KHR_texture_transform` says.
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 use _native::scene_drawing::{
-    DrawnMaterial, MaterialInput, OpacityMode, SceneDrawing, TextureChannel, TextureWrap,
+    DrawnMaterial, MaterialInput, OpacityMode, SceneDrawing, TextureChannel, TextureRead,
+    TextureWrap,
 };
 use _native::scene_stage::SceneStage;
 
@@ -311,5 +314,176 @@ fn a_clearcoat_naming_a_texture_the_file_lacks_is_refused() {
     assert!(
         refused.to_string().contains("clearcoatTexture"),
         "{refused}"
+    );
+}
+
+/// A .gltf in `folder` of one triangle with three sets of texture coordinates, a third of it apart
+/// from one another, drawn with `material`, whose texture 0 is an image beside the file.
+fn gltf_of_three_sets(folder: &Path, material: &str) -> PathBuf {
+    std::fs::write(folder.join("image.png"), a_green_over_white_png()).unwrap();
+    let buffer = little_endian(&[
+        0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, // where its corners are
+        0.0, 0.0, 1.0, 0.0, 0.0, 1.0, // set 0
+        0.25, 0.25, 0.5, 0.25, 0.25, 0.5, // set 1
+        0.75, 0.0, 1.0, 0.0, 0.75, 1.0, // set 2
+    ]);
+    std::fs::write(folder.join("shard.bin"), &buffer).unwrap();
+    let source = folder.join("shard.gltf");
+    let json = r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+"extensionsUsed":["KHR_texture_transform"],"extensionsRequired":["KHR_texture_transform"],
+"nodes":[{"name":"Shard","mesh":0}],
+"meshes":[{"primitives":[
+  {"attributes":{"POSITION":0,"TEXCOORD_0":1,"TEXCOORD_1":2,"TEXCOORD_2":3},"material":0}]}],
+"materials":[THE_MATERIAL],
+"textures":[{"source":0}],
+"images":[{"uri":"image.png"}],
+"accessors":[
+  {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},
+  {"bufferView":0,"byteOffset":36,"componentType":5126,"count":3,"type":"VEC2"},
+  {"bufferView":0,"byteOffset":60,"componentType":5126,"count":3,"type":"VEC2"},
+  {"bufferView":0,"byteOffset":84,"componentType":5126,"count":3,"type":"VEC2"}],
+"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":108}],
+"buffers":[{"byteLength":108,"uri":"shard.bin"}]}"#;
+    std::fs::write(&source, json.replace("THE_MATERIAL", material)).unwrap();
+    source
+}
+
+fn drawing_of_three_sets(material: &str) -> SceneDrawing {
+    let folder = tempfile::tempdir().unwrap();
+    let source = gltf_of_three_sets(folder.path(), material);
+    drawing_of(&source, &folder.path().join("scratch"))
+}
+
+fn texture_of<Value: std::fmt::Debug>(input: &MaterialInput<Value>) -> &TextureRead {
+    let MaterialInput::Texture(read) = input else {
+        panic!("not textured: {input:?}");
+    };
+    read
+}
+
+/// Where the corner of `drawing`'s one mesh at `corner` reads `read`, in glTF's own coordinates.
+fn read_in_gltf(drawing: &SceneDrawing, read: &TextureRead, corner: usize) -> [f32; 2] {
+    let mesh = &drawing.meshes[0];
+    let set = if read.coordinates.of_the_second_set {
+        mesh.second_texture_coordinates.as_ref().unwrap()
+    } else {
+        &mesh.texture_coordinates
+    };
+    let [s, t] = read
+        .coordinates
+        .placement
+        .unwrap_or_default()
+        .of(set[corner]);
+    [s, 1.0 - t]
+}
+
+fn assert_near(read: [f32; 2], expected: [f32; 2]) {
+    assert!(
+        (0..2).all(|axis| (read[axis] - expected[axis]).abs() < 1e-6),
+        "{read:?} is not {expected:?}"
+    );
+}
+
+#[test]
+fn a_volumes_thickness_is_read_from_its_textures_green_times_its_factor() {
+    let drawing = drawing_of_material(
+        r#"{"extensions":{"KHR_materials_transmission":{"transmissionFactor":1},
+"KHR_materials_volume":{"thicknessFactor":0.5,"thicknessTexture":{"index":0}}}}"#,
+    );
+
+    let gltf = drawing.materials[0].gltf_pbr().unwrap();
+    let transmitting = gltf.transmitting.as_ref().expect("it transmits light");
+    let thickness = texture_of(&transmitting.thickness);
+    assert_eq!(thickness.channel, TextureChannel::G);
+    assert_eq!((thickness.scale[1], thickness.bias[1]), (0.5, 0.0));
+    assert!(!thickness.srgb);
+}
+
+#[test]
+fn each_texture_is_read_at_the_set_of_coordinates_it_names() {
+    let drawing = drawing_of_three_sets(
+        r#"{"pbrMetallicRoughness":{"baseColorTexture":{"index":0},
+"metallicRoughnessTexture":{"index":0,"texCoord":1}},
+"extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":1,"clearcoatTexture":{"index":0,"texCoord":1}}}}"#,
+    );
+
+    let material = &drawing.materials[0];
+    assert!(drawing.unreadable_textures.is_empty());
+    assert_eq!(material.texture_coordinates_primvar, "st");
+    assert_eq!(
+        material.second_texture_coordinates_primvar.as_deref(),
+        Some("st1")
+    );
+    let base_color = texture_of(&material.base_color);
+    assert_near(read_in_gltf(&drawing, base_color, 1), [1.0, 0.0]);
+    for read in [&material.roughness, &material.specular.clearcoat].map(texture_of) {
+        assert_near(read_in_gltf(&drawing, read, 1), [0.5, 0.25]);
+        assert_near(read_in_gltf(&drawing, read, 2), [0.25, 0.5]);
+    }
+}
+
+#[test]
+fn each_texture_is_scaled_turned_and_moved_as_its_own_transform_says() {
+    // A core texture, the two whose infos the crate reads apart, and an extension's.
+    let drawing = drawing_of_three_sets(
+        r#"{"pbrMetallicRoughness":{"baseColorTexture":{"index":0,
+"extensions":{"KHR_texture_transform":{"offset":[0.25,0.125],"scale":[2,4]}}}},
+"normalTexture":{"index":0,"extensions":{"KHR_texture_transform":{"rotation":1.5707964}}},
+"occlusionTexture":{"index":0,"extensions":{"KHR_texture_transform":{"scale":[0.5,0.5]}}},
+"extensions":{"KHR_materials_transmission":{"transmissionFactor":1,
+"transmissionTexture":{"index":0,"texCoord":0,
+"extensions":{"KHR_texture_transform":{"texCoord":1,"offset":[0.5,0]}}}}}}"#,
+    );
+
+    let material = &drawing.materials[0];
+    assert_near(
+        read_in_gltf(&drawing, texture_of(&material.base_color), 2),
+        [0.25, 4.125],
+    );
+    // A turn of a quarter takes u to down the image, as the extension's own matrix does.
+    let normal = material.normal.as_ref().unwrap();
+    assert_near(read_in_gltf(&drawing, normal, 1), [0.0, -1.0]);
+    assert_near(read_in_gltf(&drawing, normal, 2), [1.0, 0.0]);
+    let occlusion = material.occlusion.as_ref().unwrap();
+    assert_near(read_in_gltf(&drawing, occlusion, 2), [0.0, 0.5]);
+    // The transform's own set takes the place of the texture's.
+    assert_near(
+        read_in_gltf(&drawing, texture_of(&material.opacity), 1),
+        [1.0, 0.25],
+    );
+}
+
+#[test]
+fn the_tangents_a_file_leaves_out_run_along_its_normal_map_as_it_is_turned() {
+    let drawing = drawing_of_three_sets(
+        r#"{"normalTexture":{"index":0,"extensions":{"KHR_texture_transform":{"rotation":1.5707964}}}}"#,
+    );
+
+    // Turned so, the image's u runs up the surface's own v, which runs along +Y.
+    let [x, y, z, _] = drawing.meshes[0].tangents[0];
+    assert!(
+        x.abs() < 1e-6 && (y - 1.0).abs() < 1e-6 && z == 0.0,
+        "{x} {y} {z}"
+    );
+}
+
+#[test]
+fn a_texture_at_a_third_set_of_coordinates_is_named_and_its_input_keeps_its_value() {
+    let drawing = drawing_of_three_sets(
+        r#"{"pbrMetallicRoughness":{"baseColorTexture":{"index":0},
+"metallicRoughnessTexture":{"index":0,"texCoord":1}},"emissiveFactor":[1,1,1],
+"emissiveTexture":{"index":0,"texCoord":2}}"#,
+    );
+
+    assert!(matches!(
+        drawing.materials[0].emissive,
+        MaterialInput::Value(_)
+    ));
+    let [unreadable] = drawing.unreadable_textures.as_slice() else {
+        panic!("{:?}", drawing.unreadable_textures);
+    };
+    assert!(
+        unreadable.reason.contains("sets of texture coordinates"),
+        "{unreadable:?}"
     );
 }
