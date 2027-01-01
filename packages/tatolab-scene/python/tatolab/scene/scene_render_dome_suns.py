@@ -210,6 +210,8 @@ SUNS_SPECULAR_BINDING = "dome_suns_specular"
 SUNS_IRRADIANCE_BINDING = "dome_suns_irradiance"
 
 _DOME_SUNS_READ_SLANG = f"""
+// Whether the dome's image may hold suns.
+static const bool THE_DOME_HOLDS_SUNS = true;
 static const float SMALLEST_VISIBLE_SUN_SHARE = {SMALLEST_VISIBLE_SUN_SHARE};
 [[vk::binding(THE_SUNS_SPECULAR_BINDING_NUMBER, 0)]] SamplerCube {SUNS_SPECULAR_BINDING};
 [[vk::binding(THE_SUNS_IRRADIANCE_BINDING_NUMBER, 0)]] SamplerCube {SUNS_IRRADIANCE_BINDING};
@@ -260,6 +262,7 @@ float3 dome_light_past_its_shadows(float3 dome, float4 suns, float occlusion) {{
 // The light of the prefiltered `dome` around `direction` at `level`, as much of it as reaches
 // the point past what blocks it, `occlusion` the share of the dome's own that does.
 float3 dome_reflection_reaching(SamplerCube dome, float3 direction, float level, float occlusion) {{
+    if (!THE_DOME_HOLDS_SUNS) return dome.SampleLevel(direction, level).rgb * occlusion;
     return dome_light_past_its_shadows(dome.SampleLevel(direction, level).rgb,
                                        {SUNS_SPECULAR_BINDING}.SampleLevel(direction, level), occlusion);
 }}
@@ -267,6 +270,7 @@ float3 dome_reflection_reaching(SamplerCube dome, float3 direction, float level,
 // The light the dome sends over the hemisphere about `n`, from its `dome` irradiance, as
 // `dome_reflection_reaching` reads its reflection.
 float3 dome_irradiance_reaching(SamplerCube dome, float3 n, float occlusion) {{
+    if (!THE_DOME_HOLDS_SUNS) return dome.SampleLevel(n, 0.0).rgb * occlusion;
     return dome_light_past_its_shadows(dome.SampleLevel(n, 0.0).rgb,
                                        {SUNS_IRRADIANCE_BINDING}.SampleLevel(n, 0.0), occlusion);
 }}

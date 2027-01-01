@@ -21,6 +21,7 @@ from pathlib import Path
 from collections.abc import Mapping
 from typing import Any
 
+from .scene_render_faces_as_points import FACES_AS_POINTS_SLANG
 from .scene_render_lights_at_hand import LIGHT_RECORDS_SLANG
 from .scene_render_reflections import ROUGHNESS_FADED_BY, ROUGHNESS_FADING_FROM
 from .scene_render_shadows import SHADOW_VIEWS_BINDING
@@ -535,7 +536,7 @@ void light_reaching(int index, float3 position, float3 surface_normal, float3 ey
 {
     if (view.light_count > 0u) {
         [branch]
-        if (uint(index) < MOST_LIGHTS_AT_HAND) scene_light<LightsAtHand>(index, position, surface_normal, eye, result);
+        if (!LIGHTS_PAST_THOSE_AT_HAND || uint(index) < MOST_LIGHTS_AT_HAND) scene_light<LightsAtHand>(index, position, surface_normal, eye, result);
         else scene_light<LightsInTheTexture>(index, position, surface_normal, eye, result);
         return;
     }
@@ -588,6 +589,11 @@ THE_TRACED_SHADOWS_READ
 static const float WORTH_ITS_SHADOW = 0.002;
 static float3 lit_position;
 static float3 lit_surface_normal;
+
+// Whether a rect or disk light of these numbers is a disk.
+bool is_a_disk(float4 kind_intensity_cone_size) {
+    return DISK_LIGHTS && kind_intensity_cone_size.x > 2.5;
+}
 
 bool shines_from_a_face(float4 kind_intensity_cone_size) {
     return kind_intensity_cone_size.x > 1.5 && kind_intensity_cone_size.x < 3.5;
@@ -648,32 +654,7 @@ void area_lights_reach(float3 position, float3 surface_normal) {
     last_scattered_by = float4(0.0, 0.0, 0.0, 0.0);
 }
 
-// The rect and disk lights at hand, a bit for each light, and those of them that land on a surface
-// facing `landing_on`: closures of one normal, a surface's scattering and its mirroring, find them
-// once.
-static const uint WORDS_AT_HAND = (MOST_LIGHTS_AT_HAND + 31u) / 32u;
-static uint faces_at_hand[WORDS_AT_HAND];
-static uint landing_at_hand[WORDS_AT_HAND];
-static float3 landing_on;
-
-void find_the_faces_landing_on(float3 n) {
-    uint past = min(view.light_count, MOST_LIGHTS_AT_HAND);
-    for (uint word = 0u; word < WORDS_AT_HAND; word++) {
-        uint faces = 0u;
-        uint landing = 0u;
-        for (uint light = word * 32u; light < min(past, word * 32u + 32u); light++) {
-            float4 kind_intensity_cone_size = LightsAtHand::texel(light, 0u);
-            if (!shines_from_a_face(kind_intensity_cone_size)) continue;
-            uint its_bit = 1u << (light & 31u);
-            faces |= its_bit;
-            if (!face_cannot_land<LightsAtHand>(light, kind_intensity_cone_size.x > 2.5, lit_position, n)) landing |= its_bit;
-        }
-        faces_at_hand[word] = faces;
-        landing_at_hand[word] = landing;
-    }
-    landing_on = n;
-}
-
+THE_FACES_AS_POINTS
 // Adds to `reaching` what the rect or disk light `light`, read from `Records`, sends a closure as
 // `area_lights_reaching` says, `kept_at` the rect and disk lights before it and `without_shadows`
 // what those not worth their shadow add up to, `to_the_cosine` taking a way to the cosine's space; to `traced` instead where rays found its shadow.
@@ -687,7 +668,7 @@ void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3x3 t
     }
     if (it_mirrors) light_sent *= Records::texel(light, 5u).w;
     if (all(light_sent <= 0.0)) return;
-    light_sent *= light_off(face_seen<Records>(light, kind_intensity_cone_size.x > 2.5, lit_position,
+    light_sent *= light_off(face_seen<Records>(light, is_a_disk(kind_intensity_cone_size), lit_position,
                                                 to_the_cosine[0], to_the_cosine[1], to_the_cosine[2]), SCATTERED);
     bool its_shadow_is_traced = is_traced<Records>(light);
     if (its_shadow_is_traced && !SHADOWS_ITSELF) {
@@ -731,8 +712,9 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
     // The turn into the fitted frame and what the table does there, as one matrix for every face.
     float3x3 to_the_cosine = float3x3(fitted.x * t1 + fitted.y * n, t2, fitted.z * t1 + fitted.w * n);
     if (any(landing_on != n)) find_the_faces_landing_on(n);
+    TakenFaces taken = taken_by(to_the_cosine, fitted);
     for (uint word = 0u; word < WORDS_AT_HAND; word++) {
-        uint to_add = landing_at_hand[word];
+        uint to_add = landing_at_hand[word] & ~points_added(word, taken, traced);
         while (to_add != 0u) {
             uint place = firstbitlow(to_add);
             to_add &= to_add - 1u;
@@ -742,12 +724,12 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
         faces += countbits(faces_at_hand[word]);
     }
     [branch]
-    if (view.light_count > MOST_LIGHTS_AT_HAND) {
+    if (LIGHTS_PAST_THOSE_AT_HAND && view.light_count > MOST_LIGHTS_AT_HAND) {
         for (uint light = MOST_LIGHTS_AT_HAND; light < view.light_count; light++) {
             float4 kind_intensity_cone_size = LightsInTheTexture::texel(light, 0u);
             if (!shines_from_a_face(kind_intensity_cone_size)) continue;
             uint kept_at = faces++;
-            if (face_cannot_land<LightsInTheTexture>(light, kind_intensity_cone_size.x > 2.5, lit_position, n)) continue;
+            if (face_cannot_land<LightsInTheTexture>(light, is_a_disk(kind_intensity_cone_size), lit_position, n)) continue;
             add_area_light<LightsInTheTexture>(light, kept_at, to_the_cosine, without_shadows, reaching, traced);
         }
     }
@@ -762,7 +744,7 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
     }
     return reaching;
 }
-""".replace("THE_TRACED_SHADOWS_READ", TRACED_SHADOWS_READ_SLANG).replace("THE_SHADOW_VIEWS", SHADOW_VIEWS_BINDING).replace(
+""".replace("THE_FACES_AS_POINTS", FACES_AS_POINTS_SLANG).replace("THE_TRACED_SHADOWS_READ", TRACED_SHADOWS_READ_SLANG).replace("THE_SHADOW_VIEWS", SHADOW_VIEWS_BINDING).replace(
     "FADING_FROM", repr(ROUGHNESS_FADING_FROM)
 ).replace("FADED_BY", repr(ROUGHNESS_FADED_BY))
 

@@ -10,6 +10,7 @@ import re
 import struct
 from types import SimpleNamespace
 
+import numpy
 import pytest
 
 from tatolab.scene import _native
@@ -22,6 +23,8 @@ from tatolab.scene.scene_render_lights_at_hand import (
 )
 
 TEXELS_PER_LIGHT = _native.DrawingTextures.TEXELS_PER_LIGHT
+#: A light's record, and the three texels of what it is as one point.
+TEXELS_AT_HAND_PER_LIGHT = TEXELS_PER_LIGHT + 3
 RECORDS_BEFORE = 5
 
 
@@ -42,9 +45,10 @@ def test_each_light_is_at_hand_as_the_records_hold_it_and_no_more_than_the_shade
 
     declared = re.search(r"float4 texels_at_hand\[(\d+)\]", LIGHT_RECORDS_SLANG)
     assert declared is not None and len(held) == 16 * (2 + int(declared[1]))
-    kept = min(lights, MOST_LIGHTS_AT_HAND) * TEXELS_PER_LIGHT * 4
-    numbers = struct.unpack(f"<{len(held) // 4}f", held)[8:]
-    assert list(numbers[:kept]) == of_the_lights[:kept] and not any(numbers[kept:])
+    kept = min(lights, MOST_LIGHTS_AT_HAND)
+    at_hand = numpy.frombuffer(held, dtype="<f4")[8:].reshape(MOST_LIGHTS_AT_HAND, -1, 4)
+    assert at_hand[:kept, :TEXELS_PER_LIGHT].ravel().tolist() == of_the_lights[: kept * TEXELS_PER_LIGHT * 4]
+    assert not at_hand[kept:].any()
 
 
 def of_a_kind(kind: float, intensity: float, color: "tuple[float, float, float]", from_the_image: bool) -> "list[float]":
@@ -108,6 +112,6 @@ def test_only_the_lights_that_change_take_of_what_a_frame_may_change() -> None:
     both_moved = at_hand.binding(lights_of(*[1.0] * 7, 4.0, 1.0, 5.0, *[1.0] * 30))[LIGHTS_AT_HAND_BINDING]
 
     assert isinstance(one, PerFrameAt) and len(one.value.data) == 16, "the one texel that changed"
-    assert isinstance(two, PerFrameAt) and len(two.value.data) == 2 * TEXELS_PER_LIGHT * 16 + 16
+    assert isinstance(two, PerFrameAt) and len(two.value.data) == 2 * TEXELS_AT_HAND_PER_LIGHT * 16 + 16
     assert both_moved is two, "declared again only as another light starts to change"
     assert two.written() == bytes_at_hand(lights_of(*[1.0] * 7, 4.0, 1.0, 5.0, *[1.0] * 30))

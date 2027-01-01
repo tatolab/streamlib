@@ -15,6 +15,7 @@ from typing import Any
 import numpy
 import pytest
 from materialx_stand_ins import (
+    NO_LIGHTS,
     NO_VERTEX_SHARED,
     StandInGpu,
     a_scene_render_s_materials,
@@ -127,6 +128,7 @@ def a_street(tmp_path: Path, materials: int = 12, meshes: int = 40) -> "tuple[An
             bytes(8 * len(see_through)),
         ],
         **NO_VERTEX_SHARED,
+        **NO_LIGHTS,
     )
     views = []
     for _ in range(12):
