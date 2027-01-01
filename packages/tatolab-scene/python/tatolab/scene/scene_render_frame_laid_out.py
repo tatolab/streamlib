@@ -49,6 +49,7 @@ from .scene_render_haze import Haze
 from .scene_render_particles import ParticlesDrawn
 from .scene_render_particles_numbers import ParticlesOfAFrame
 from .scene_render_labels import SceneLabels
+from .scene_render_lights_at_hand import MOST_LIGHTS_AT_HAND
 from .scene_render_light_wrap import LightWrap
 from .scene_render_motion import SceneMotion
 from .scene_render_bounce import BouncedLight
@@ -433,19 +434,22 @@ def lay_out_the_frame(
         )
         surface_draw_arguments = {**scene_draw_arguments, "shading_rates": parts.shading_rates.rates}
     parts.materialx_values.begin_a_frame()
-    landing = parts.traced.landing if traces and parts.traced.finds_every_shadow else None
+    they_land = traces and parts.traced.finds_every_shadow and len(frame.textures.lights) <= MOST_LIGHTS_AT_HAND
+    landing = parts.traced.landing if they_land else None
     built_in = parts.materialx.surfaces.values_built_in
     built_in.leave_the_lamps_in(tuple(landing.left.held.values()) if landing is not None else ())
+    opaque_nearness = targets[NEARNESS_BEHIND_THE_GLASS if surfaces.some_glass_hides_its_depth else NEARNESS]
     surface_passes = with_wired_values_per_frame(
         surfaces.passes(
             gpu, surface_draw_arguments, targets, whole, color_constants, {**frame.lit_by, **found_ahead}, view[1],
-            copies.of_each_object, targets[NEARNESS_BEHIND_THE_GLASS if surfaces.some_glass_hides_its_depth else NEARNESS],
+            copies.of_each_object, opaque_nearness,
             cards_laid_over(kernels.color, targets, whole, laid_over_constants, scene_draw_arguments),
         ),
         parts.materialx_values,
     )
     if landing is not None and built_in.lamps_are_left:
-        lands = landing.passes({**scene_bindings, **found_ahead, **parts.traced.shadows.seen}, targets, parts.traced.shadows.halvings, constants)
+        read = {**scene_bindings, **found_ahead, **parts.traced.shadows.seen}
+        lands = landing.passes(read, targets, opaque_nearness, parts.traced.shadows.halvings, constants)
         surface_passes[surfaces.opaque_drawn:surfaces.opaque_drawn] = lands
         surface_passes.insert(0, landing.leaving_nothing(whole))
     haze_passes = parts.haze.passes(targets, extent, view, frame.haze, scene_bindings, constants) if hazed else []

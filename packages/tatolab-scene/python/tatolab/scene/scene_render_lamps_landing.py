@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, HDR_COLOR, HDR_COLOR_FORMAT, NEARNESS, NORMALS, FramePass, ProgramTargets
+from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, HDR_COLOR, HDR_COLOR_FORMAT, NORMALS, FramePass, ProgramTargets
 from .scene_render_frame_program import ExtentOf, ProgramTexture
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_lamps_landing_shaders import (
@@ -59,65 +59,48 @@ struct BSDF {
     }
 };
 
-// Whether the lamps land on the fragment after it is drawn, and what was left for them: the normal it
-// scatters by, and that and the roughness of each skin it mirrors off.
-static bool lamps_land_later;
-static float3 way_to_the_eye;
+// What is left for the lamps: the normal the surface scatters by, and that and the roughness of each
+// skin it mirrors off. None of their light is added here in any case, as a loop over them costs each
+// pixel though it runs at none: a closure scattering by another normal leaves its share to the first's,
+// and one mirroring off a third skin to the second's.
 static bool scatters_by_a_normal;
 static float3 normal_scattering;
 static bool skin_0_mirrors;
 static bool skin_1_mirrors;
 static float4 skin_0;
 static float4 skin_1;
-// What the last closure asking for the lamps' light left: of which kind, and the share of it beside
+// What the last closure asking for the lamps' light left: off which skin, and the share of it beside
 // what it says itself.
-static bool left_scattering;
 static int left_to_skin;
 static float3 left_by_the_closure;
 static float3 left_scattered;
 static float3 left_mirrored_0;
 static float3 left_mirrored_1;
 
-bool is_by_the_same(float3 one, float3 other) { return all(abs(one - other) < 1e-3); }
-
-bool is_the_skin(float4 one, float4 other) { return all(abs(one - other) < 1e-3); }
-
 float3 lamps_scattered(float3 n) {
-    left_scattering = lamps_land_later && (!scatters_by_a_normal || is_by_the_same(n, normal_scattering));
-    if (left_scattering) {
-        scatters_by_a_normal = true;
-        normal_scattering = n;
-        return float3(0.0, 0.0, 0.0);
-    }
-    return area_lights_reaching(n, n, -1.0);
+    if (!scatters_by_a_normal) normal_scattering = n;
+    scatters_by_a_normal = true;
+    return float3(0.0, 0.0, 0.0);
 }
 
-float3 lamps_mirrored(float3 n, float3 v, float roughness, float3 reflects) {
-    left_to_skin = -1;
+float3 lamps_mirrored(float3 n, float roughness, float3 reflects) {
+    float4 skin = float4(n, roughness);
     left_by_the_closure = reflects;
-    // A closure sending light back where it came from is seen along another way.
-    if (lamps_land_later && is_by_the_same(v, way_to_the_eye)) {
-        float4 skin = float4(n, roughness);
-        if (!skin_0_mirrors || is_the_skin(skin, skin_0)) {
-            skin_0_mirrors = true;
-            skin_0 = skin;
-            left_to_skin = 0;
-        } else if (!skin_1_mirrors || is_the_skin(skin, skin_1)) {
-            skin_1_mirrors = true;
-            skin_1 = skin;
-            left_to_skin = 1;
-        }
-        if (left_to_skin >= 0) return float3(0.0, 0.0, 0.0);
+    if (!skin_0_mirrors || all(abs(skin - skin_0) < 1e-3)) {
+        skin_0_mirrors = true;
+        skin_0 = skin;
+        left_to_skin = 0;
+    } else {
+        if (!skin_1_mirrors) skin_1 = skin;
+        skin_1_mirrors = true;
+        left_to_skin = 1;
     }
-    return area_lights_reaching(n, v, roughness) * reflects;
+    return float3(0.0, 0.0, 0.0);
 }
 
-void nothing_is_left_yet(float3 towards_the_eye) {
-    way_to_the_eye = towards_the_eye;
-    lamps_land_later = THE_LIGHTS_LIGHT && THE_LIGHTS_CAST_SHADOWS && traced_faces == EVERY_FACE_TRACED;
-    scatters_by_a_normal = left_scattering = false;
+void nothing_is_left_yet() {
+    scatters_by_a_normal = skin_0_mirrors = skin_1_mirrors = false;
     normal_scattering = float3(0.0, 0.0, 1.0);
-    skin_0_mirrors = skin_1_mirrors = false;
     skin_0 = skin_1 = float4(0.0, 0.0, 1.0, 1.0);
     left_to_skin = -1;
     left_by_the_closure = left_scattered = left_mirrored_0 = left_mirrored_1 = float3(0.0, 0.0, 0.0);
@@ -158,19 +141,38 @@ _SCATTERED_READ = "area_lights_reaching(N, N, -1.0);"
 _MIRRORED_READ = "area_lights_reaching(N, V, sqrt(avgAlpha)) * FG;"
 _RESULT = re.compile(r"^(\s*)result\.response = (.*);$", re.M)
 _CLOSURE = re.compile(r"(float3 Li = mx_environment_(irradiance|radiance)\(.*\);\n\s*)bsdf\.response = Li \* (.*);")
+# A closure lit from behind the surface, which a material's every shader holds, for none of its light
+# unless it is thin.
+_LIT_FROM_BEHIND = re.compile(r"(void mx_translucent_bsdf<.*?)mx_environment_irradiance\(N\)", re.S)
+_IS_THICK = re.compile(r"thin_walled_built_in = false;")
+# A closure mirroring for the sky, by how many of what it is given come before whether it sends light
+# back where it came from.
+_MIRRORING = re.compile(r"mx_(dielectric|generalized_schlick)_bsdf<CLOSURE_TYPE_INDIRECT>\((.*)\);")
+_GIVEN_BEFORE_SENDING_BACK = {"dielectric": 5, "generalized_schlick": 7}
 _ADDED = re.compile(r"^(\s*)(\w+)\.color \+= occlusion \* (\w+)\.response;$", re.M)
 _OPACITY = re.compile(r"^(\s*)\w+\.color \*= surfaceOpacity;$", re.M)
 
 
 def leaves_its_lamps(fragment: str) -> bool:
     """Whether the `fragment` of an opaque surface can leave the lamps' light to the pass: one lit by
-    them as MaterialX lights every closure, that does not shadow itself."""
+    them as MaterialX lights every closure, each from its front and as the eye sees it, that does
+    not shadow itself."""
     return (
         fragment.count(_BSDF) == fragment.count(_ENTRY) == fragment.count(_SCATTERED_READ) == fragment.count(_MIRRORED_READ) == 1
         and "SHADOWS_ITSELF = true" not in fragment
         and len(_ADDED.findall(fragment)) == 1
+        and ("mx_translucent_bsdf<CLOSURE_TYPE_INDIRECT>" not in fragment or _IS_THICK.search(fragment) is not None)
+        and not any(_sends_back(closure) for closure in _MIRRORING.finditer(fragment))
         and len(re.findall(r"Li = mx_environment_\w+\(", fragment)) == len(_CLOSURE.findall(fragment))
     )
+
+
+def _sends_back(closure: "re.Match[str]") -> bool:
+    """Whether the `closure` may send light back where it came from, which the pass does not add up."""
+    kind, given = closure.groups()
+    while (flat := re.sub(r"\([^()]*\)", "", given)) != given:
+        given = flat
+    return given.split(",")[_GIVEN_BEFORE_SENDING_BACK[kind]].strip() != "false"
 
 
 def leaving_its_lamps(fragment: str, tint: "str | None") -> str:
@@ -178,9 +180,10 @@ def leaving_its_lamps(fragment: str, tint: "str | None") -> str:
     fragment, colors what it draws where it is given."""
     fragment = fragment.replace(_BSDF, _LEAVING_SLANG)
     fragment = fragment.replace(_SCATTERED_READ, "lamps_scattered(N);")
-    fragment = fragment.replace(_MIRRORED_READ, "lamps_mirrored(N, V, sqrt(avgAlpha), FG);")
+    fragment = fragment.replace(_MIRRORED_READ, "lamps_mirrored(N, sqrt(avgAlpha), FG);")
     fragment = _RESULT.sub(_carried_on, fragment)
     fragment = _CLOSURE.sub(_left, fragment)
+    fragment = _LIT_FROM_BEHIND.sub(r"\1float3(0.0, 0.0, 0.0)", fragment)
     fragment = _ADDED.sub(
         r"\g<0>\n\1left_scattered = occlusion * \3.scatters;\n\1left_mirrored_0 = occlusion * \3.mirrors_0;"
         r"\n\1left_mirrored_1 = occlusion * \3.mirrors_1;",
@@ -191,7 +194,7 @@ def leaving_its_lamps(fragment: str, tint: "str | None") -> str:
         fragment,
     )
     reached = "traced_shadows_reach(fragment.clip_position, fragment.camera_depth);\n"
-    fragment = fragment.replace(reached, reached + "    nothing_is_left_yet(normalize(u_viewPosition - fragment.world_position));\n", 1)
+    fragment = fragment.replace(reached, reached + "    nothing_is_left_yet();\n", 1)
     fragment = fragment.replace(_ENTRY, "float4 light_drawn(VertexToFragment fragment)\n")
     return fragment + _OUTPUTS_SLANG.replace("THE_TINT", tint or "float3(1.0, 1.0, 1.0)")
 
@@ -208,10 +211,10 @@ def _left(lines: "re.Match[str]") -> str:
     """What a closure asking for the light around it leaves of the lamps'."""
     _asked, read, share = lines.groups()
     if read == "irradiance":
-        return f"{lines[0]}\n        if (left_scattering) bsdf.scatters = {share};"
+        return f"{lines[0]}\n        bsdf.scatters = {share};"
     return lines[0] + "".join(
         f"\n        if (left_to_skin == {skin}) bsdf.mirrors_{skin} = left_by_the_closure * {share};" for skin in (0, 1)
-    )
+    ) + "\n        left_to_skin = -1;"
 
 
 _NOTHING_LEFT_SLANG = """
@@ -261,10 +264,11 @@ class LampsLanding:
             {"bindings": {}, "color_targets": [self.left[name] for name in LEFT_BINDINGS], "extent": extent, "vertex_count": 3},
         )
 
-    def passes(self, bindings: "dict[str, Any]", targets: Any, halvings: int, constants: Any) -> "list[FramePass]":
+    def passes(self, bindings: "dict[str, Any]", targets: Any, nearness: Any, halvings: int, constants: Any) -> "list[FramePass]":
         """The passes adding to the light in `targets` what the lights land on what the opaque surfaces
         drawn there left, of a picture halved `halvings` times for its rays; `bindings` what the
-        surfaces and the passes finding the traced shadows read, `constants` the block they read."""
+        surfaces and the passes finding the traced shadows read, `nearness` how near the opaque
+        surfaces are, `constants` the block they read."""
         few = self._few.setdefault(
             halvings,
             tuple(
@@ -275,7 +279,7 @@ class LampsLanding:
         )
         bound = {
             **bindings,
-            TRACED_NEARNESS_BINDING: targets[NEARNESS],
+            TRACED_NEARNESS_BINDING: nearness,
             TRACED_NORMALS_BINDING: targets[NORMALS],
             **self.left.held,
             **{texture.name: texture for texture in few},

@@ -25,8 +25,7 @@ from test_scene_render_traced_shadows import a_room
 
 LANDING, FEW_LIGHTS, NOTHING_LEFT = (f"scene-render-{pass_}" for pass_ in ("lamps-landing", "lights-worth-adding", "nothing-left"))
 
-# A material as MaterialX writes one: fuzz over a film over stone that scatters and mirrors, and that
-# mirrors a second time, back where the light came from.
+# A material as MaterialX writes one: fuzz over a film over stone that scatters and mirrors twice.
 SURFACE = """
 struct BSDF { float3 response; float3 throughput; };
 struct Shaded { float3 color; };
@@ -73,9 +72,9 @@ float4 main(VertexToFragment fragment) : SV_Target
     BSDF shine = BSDF(float3(0.0),float3(1.0));
     mirrors(STONE, V, 0.2, float3(0.9, 0.3, 0.1), 1.0, shine);
     BSDF back = BSDF(float3(0.0),float3(1.0));
-    mirrors(STONE, reflect(-V, STONE), 0.2, float3(0.1, 0.2, 0.3), 0.5, back);
+    mirrors(STONE, V, 0.2, float3(0.1, 0.2, 0.3), 0.5, back);
     BSDF through = BSDF(float3(0.0),float3(1.0));
-    scatters(-STONE, float3(0.3, 0.1, 0.2), 0.3, through);
+    scatters(STONE, float3(0.3, 0.1, 0.2), 0.3, through);
     BSDF lit;
     layered(shine, stone, lit);
     layered(back, lit, lit);
@@ -96,12 +95,10 @@ static const float3 u_viewPosition = float3(0.0, 1.0, 3.0);
 static const float3 STONE = normalize(float3(0.1, 1.0, 0.05));
 static const float3 FILM = normalize(float3(-0.05, 1.0, 0.02));
 static const bool THE_LIGHTS_LIGHT = true;
-static const bool THE_LIGHTS_CAST_SHADOWS = true;
-static const uint NO_FACE_TRACED = 0u;
 static const uint EVERY_FACE_TRACED = 2u;
 static uint traced_faces;
 static float reflections_found;
-void traced_shadows_reach(float4 position, float depth) { traced_faces = WHAT_IS_TRACED; }
+void traced_shadows_reach(float4 position, float depth) { traced_faces = EVERY_FACE_TRACED; }
 // Any light that differs by the normal, the way it is seen along and the roughness.
 float3 area_lights_reaching(float3 n, float3 v, float roughness) {
     return float3(5.0 + n.x * 9.0, 4.0 + n.z + v.y, 3.0 + roughness * 2.0) * (1.0 + 0.5 * dot(n, v));
@@ -144,12 +141,12 @@ int main() {
 """
 
 
-def drawn(surface: str, drawing: str, traced: str, tmp_path: Path) -> "list[float]":
+def drawn(surface: str, drawing: str, tmp_path: Path) -> "list[float]":
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
         pytest.skip("slangc and a C++ compiler evaluate the surface on the CPU")
-    written = HARNESS.replace("THE_SURFACE", surface).replace("DRAWN", drawing).replace("WHAT_IS_TRACED", traced)
+    written = HARNESS.replace("THE_SURFACE", surface).replace("DRAWN", drawing)
     (tmp_path / "surface.slang").write_text(written)
     translate = [slangc, "surface.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "surface.cpp"]
     translated = subprocess.run(translate, cwd=tmp_path, capture_output=True, text=True)
@@ -161,20 +158,31 @@ def drawn(surface: str, drawing: str, traced: str, tmp_path: Path) -> "list[floa
     return [float(number) for number in run.stdout.split()]
 
 
-@pytest.mark.parametrize("traced", ["EVERY_FACE_TRACED", "NO_FACE_TRACED"])
-def test_what_a_surface_leaves_is_what_its_lamps_would_have_lit_it_with(traced: str, tmp_path: Path) -> None:
+def test_what_a_surface_leaves_is_what_its_lamps_would_have_lit_it_with(tmp_path: Path) -> None:
     assert leaves_its_lamps(SURFACE)
     leaving = leaving_its_lamps(SURFACE, "fragment.tint") + LANDED_BY_HAND
 
-    itself = drawn(SURFACE, "main(fragment)", traced, tmp_path)
-    alone = drawn(leaving, "main(fragment).light", traced, tmp_path)
-    with_what_lands = drawn(leaving, "landed(main(fragment)), 1.0", traced, tmp_path)
+    itself = drawn(SURFACE, "main(fragment)", tmp_path)
+    alone = drawn(leaving, "main(fragment).light", tmp_path)
+    with_what_lands = drawn(leaving, "landed(main(fragment)), 1.0", tmp_path)
 
     assert with_what_lands == pytest.approx(itself, rel=1e-3)
-    if traced == "NO_FACE_TRACED":
-        assert alone == pytest.approx(itself, rel=1e-6), "one whose shadows no ray found leaves nothing"
-    else:
-        assert all(left < whole for left, whole in zip(alone, itself))
+    assert all(left < whole for left, whole in zip(alone, itself))
+    assert leaving.count("area_lights_reaching(") == LANDED_BY_HAND.count("area_lights_reaching("), "it adds none of them up"
+
+
+@pytest.mark.parametrize(
+    "closure, leaves",
+    [
+        ("mx_dielectric_bsdf<CLOSURE_TYPE_INDIRECT>(data, 1.0, float3(1.0, 1.0, 1.0), 1.5, rough, false, 0.0, N);", True),
+        ("mx_dielectric_bsdf<CLOSURE_TYPE_INDIRECT>(data, 1.0, float3(1.0, 1.0, 1.0), 1.5, rough, sends_back, 0.0, N);", False),
+        ("mx_translucent_bsdf<CLOSURE_TYPE_INDIRECT>(data, 0.5, color, N, it);", False),
+        ("static const bool surface_geometry_thin_walled_built_in = false;\nmx_translucent_bsdf<CLOSURE_TYPE_INDIRECT>(N);", True),
+        ("static const bool surface_geometry_thin_walled_built_in = true;\nmx_translucent_bsdf<CLOSURE_TYPE_INDIRECT>(N);", False),
+    ],
+)
+def test_a_surface_lit_from_behind_or_sending_light_back_keeps_its_lamps(closure: str, leaves: bool) -> None:
+    assert leaves_its_lamps(SURFACE + closure) is leaves
 
 
 @pytest.mark.parametrize("source", [FEW_LIGHTS_FRAGMENT_SLANG, LANDING_FRAGMENT_SLANG, _NOTHING_LEFT_SLANG, "a material"])

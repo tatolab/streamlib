@@ -128,12 +128,12 @@ FewLights main(float4 position : SV_Position) {{
     found.few = found.more = found.rest_mirrored = float4(0.0, 0.0, 0.0, 0.0);
     found.rest_scattered = float4(0.0, 0.0, 0.0, -1.0);
     int2 pixel = stands_for(int2(position.xy));
-    if (view.light_count > MOST_LIGHTS_AT_HAND) return found;
     begin_at(pixel);
     if (!left_at(pixel)) return found;
     traced_faces = EVERY_FACE_TRACED;
     uint2 lands[WAYS];
     float all_sent = 0.0;
+    [loop]
     for (uint way = 0u; way < WAYS; way++) {{
         lands[way] = uint2(0u, 0u);
         if (all(sends_on[way] <= 0.0)) continue;
@@ -191,19 +191,22 @@ uint3 held_in(float4 channels) {{
     return uint3(each.x | (each.y << 24u), (each.y >> 8u) | (each.z << 16u), (each.z >> 16u) | (each.w << 8u));
 }}
 
-// What the `few` lights and the `rest` send on the way `way`, each in its shadow.
-float3 landing(uint way, uint2 few, float3 rest) {{
+// What the lights of `to_add` and the `rest` send on the way `way`, each in its shadow: one loop
+// for every surface, as a second costs each pixel though it takes none of it.
+float3 landing(uint way, uint2 to_add, float3 rest) {{
     float3x3 to_the_cosine = turned_to(way);
     float3 traced = rest;
     float3 whole = float3(0.0, 0.0, 0.0);
+    [loop]
     for (uint word = 0u; word < WORDS_AT_HAND; word++) {{
-        uint left = few[word];
+        uint left = to_add[word];
+        [loop]
         while (left != 0u) {{
             uint light = word * 32u + firstbitlow(left);
             left &= left - 1u;
             float3 by_it = sent_by_a_face<LightsAtHand>(light, to_the_cosine);
             if (is_traced<LightsAtHand>(light)) traced += by_it;
-            else whole += by_it;
+            else if (any(by_it > 0.0)) whole += by_it * left_by_the_shadow_of_a_face<LightsAtHand>(light);
         }}
     }}
     return whole + traced * traced_shares[way == 0u ? 0 : 1];
@@ -221,20 +224,25 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     float found_rough[WAYS] = rough;
     bool found_on[WAYS] = {{any(sends_on[0] > 0.0), any(sends_on[1] > 0.0), any(sends_on[2] > 0.0)}};
     if (!left_at(pixel)) discard;
+    // What lies behind glass, whose normal is the one held.
+    if (traced_faces == NO_FACE_TRACED) lit_surface_normal = facing[any(sends_on[0] > 0.0) ? 0 : 1];
     uint3 few = held_in({FEW_BINDINGS[0]}.Load(int3(at, 0))), more = held_in({FEW_BINDINGS[1]}.Load(int3(at, 0)));
     uint2 few_of[WAYS] = {{few.xy, uint2(few.z, more.x), more.yz}};
     float3 rest_of[WAYS] = {{rest_scattered.rgb, rest_mirrored.rgb, rest_mirrored.aaa}};
     float3 light = float3(0.0, 0.0, 0.0);
+    [loop]
     for (uint way = 0u; way < WAYS; way++) {{
         if (all(sends_on[way] <= 0.0)) continue;
         // A surface bent or polished away from the one they were found for may be lit by any other.
         float off = way == 0u ? 0.5 : 0.02 + 0.4 * rough[way];
         bool alike = found && found_on[way] && length(facing[way] - found_facing[way]) < off
                   && abs(rough[way] - found_rough[way]) < 0.1;
-        float3 lands;
-        if (alike) lands = landing(way, few_of[way], rest_of[way]);
-        else lands = area_lights_reaching(facing[way], way == 0u ? facing[way] : along_the_view, rough[way]);
-        light += sends_on[way] * lands;
+        uint2 to_add = few_of[way];
+        if (!alike) {{
+            find_the_faces_landing_on(facing[way]);
+            to_add = uint2(landing_at_hand[0], landing_at_hand[1]);
+        }}
+        light += sends_on[way] * landing(way, to_add, alike ? rest_of[way] : float3(0.0, 0.0, 0.0));
     }}
     return float4(min(light, {HDR_BRIGHTEST!r}), 0.0);
 }}
