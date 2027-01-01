@@ -10,16 +10,27 @@ import struct
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from weakref import WeakSet
 
 import pytest
 
 from scene_render_frame_program_stand_in import FrameDroppedStandIn
-from scene_render_stand_ins import RecordingOutputPin, ValueInput, a_scene_render, kernel_labeled
-from tatolab.scene import SceneRender
+from scene_render_stand_ins import (
+    EditorViewInputs,
+    RecordingOutputPin,
+    ValueInput,
+    a_camera_at,
+    a_scene_render,
+    kernel_labeled,
+    the_room,
+)
+from tatolab.scene import SceneRender, scene_render_labels
 from tatolab.scene.scene_render_cameras_drawn import CameraDrawn, KernelsMadeOnce, PicturedCamera, log
 from tatolab.scene.scene_render_uploaded_drawing import UploadedDrawing
 from tatolab.scene.scene_state import SceneState
 from test_scene_render_cameras import a_scene_of_two_cameras
+from test_scene_render_instances import with_dots
+from test_scene_render_labels import labeled
 from test_scene_render_shadows import the_lit_room
 
 FIRST, SECOND, THIRD = "scene render", "scene render of camera 2", "scene render of camera 3"
@@ -133,11 +144,32 @@ def test_a_camera_added_while_it_plays_is_drawn_and_one_taken_out_is_let_go_of(t
     cameras.value = []
     each_frame(ctx)
     assert len(flat.render.writes) == 1 and not ctx.gpu_limited_access.frame_programs[SECOND].held  # type: ignore[attr-defined]
+    pools = set(ctx.gpu_limited_access.pools)
 
     cameras.value = [flat]
     each_frame(ctx)
     assert len(flat.render.writes) == 2 and len(render.writes) == 4  # type: ignore[attr-defined]
     assert len(ctx.gpu_limited_access.frame_programs[FIRST].declarations) == declared, "the first is not declared again"
+    assert set(ctx.gpu_limited_access.pools) == pools, "the engine holds each until the node ends"
+
+
+def test_a_camera_taken_out_leaves_none_of_its_labels_held(tmp_path: Path, monkeypatch: Any):
+    held: "WeakSet[Any]" = WeakSet()
+
+    class Rows(scene_render_labels._RowsOfAPicture):
+        def __init__(self) -> None:
+            super().__init__()
+            held.add(self)
+
+    monkeypatch.setattr(scene_render_labels, "_RowsOfAPicture", Rows)
+    cameras = ValueInput([a_camera()])
+    each_frame, ctx, states, _, _ = a_scene_render(more_cameras=cameras)
+    states.waiting.append(labeled(with_dots(str(the_room(tmp_path)), tmp_path, [[0, 0, 0]]), "car"))
+    each_frame(ctx)
+    assert len(held) == 2
+    cameras.value = []
+    each_frame(ctx)
+    assert len(held) == 1
 
 
 def test_a_camera_of_which_every_picture_is_held_is_dropped_alone_and_the_drop_is_counted(tmp_path: Path, monkeypatch: Any):
@@ -223,6 +255,26 @@ def test_a_new_scene_opens_where_only_another_camera_s_index_buffer_is_refused(t
     each_frame(ctx)
     assert len(render.writes) == 2 and len(beside.render.writes) == 1 and not ctx.not_ready  # type: ignore[attr-defined]
     assert len(warned) == 1 and "hold its index buffer" in warned[0]
+
+
+def test_a_camera_never_held_an_index_buffer_costs_the_node_s_own_and_the_editor_view_nothing(tmp_path: Path, monkeypatch: Any):
+    warned: "list[str]" = []
+    monkeypatch.setattr(log, "warning", lambda message, **_: warned.append(message))
+    hold = UploadedDrawing._hold_the_index_buffer
+
+    def refused_for_the_second(uploaded: UploadedDrawing, gpu: Any, name: str, *rest: Any) -> None:
+        if name.endswith(" of camera 2"):
+            raise RuntimeError("the GPU has no memory left")
+        hold(uploaded, gpu, name, *rest)
+
+    monkeypatch.setattr(UploadedDrawing, "_hold_the_index_buffer", refused_for_the_second)
+    beside, editor = a_camera(), EditorViewInputs()
+    editor.camera.value = a_camera_at((0.0, 1.0, 6.0), (0.0, 1.0, 0.0))
+    each_frame, ctx, states, render, _ = a_scene_render(more_cameras=ValueInput([beside]), editor=editor)
+    states.waiting.append(a_scene_of_two_cameras(tmp_path))
+    each_frame(ctx)
+    assert [len(pin.writes) for pin in (render, editor.editor_view, beside.render)] == [1, 1, 0]
+    assert len(warned) == 1
 
 
 def test_a_frame_the_node_s_own_camera_drops_is_drawn_for_none_and_the_next_for_all(tmp_path: Path):

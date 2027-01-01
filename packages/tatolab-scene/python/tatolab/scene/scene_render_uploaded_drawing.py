@@ -247,9 +247,9 @@ class UploadedDrawing:
         ranges.take_up(gpu, meshes, runs, view, whole)
         return {**ranges.drawn_from(0, corners), "index_count": corners}
 
-    def ranges_in_view(self, name: str) -> RangesInView:
-        """The ranges `in_view` draws the index buffer `name` by."""
-        return self._in_view[name]
+    def ranges_in_view(self, name: str) -> "RangesInView | None":
+        """The ranges `in_view` draws the index buffer `name` by; `None` where the GPU refused it one."""
+        return self._in_view.get(name)
 
     def records_before(self, gpu: Any) -> "tuple[Any, bool]":
         """A texture as large as the records' for a draw to bind beside them, and whether it holds

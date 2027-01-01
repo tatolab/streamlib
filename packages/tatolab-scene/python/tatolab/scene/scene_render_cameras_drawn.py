@@ -318,6 +318,7 @@ class CameraDrawn:
     def let_go(self, uploaded: UploadedDrawing) -> None:
         """Hold nothing more of the GPU's, as the camera is drawn no more."""
         uploaded.let_go_of_the_index_buffer(self.indices)
+        self.parts.labels.let_go_of(self.parts.camera)
         self.program.let_go()
 
 
@@ -331,6 +332,9 @@ class CamerasDrawn:
         self._kernels, self._gpu, self._frame_gpu = kernels, gpu, frame_gpu
         self._project_directory = project_directory
         self._more: "list[CameraDrawn]" = []
+        # What each camera but the first hands its pictures on through, kept where it is taken out: the
+        # engine holds a ring's textures until the node ends, so one added in its place writes to them.
+        self._rings: "dict[tuple[str, str], NodeOutputTextureRing]" = {}
 
     def take_up(
         self, pictured: PicturedCamera, others: "Sequence[PicturedCamera]", share: float, uploaded: UploadedDrawing
@@ -393,12 +397,17 @@ class CamerasDrawn:
         occlusion.nothing_occluded, bounced.nothing_bounced = first.occlusion.nothing_occluded, first.bounced.nothing_bounced
         reflections.nothing_reflected = first.reflections.nothing_reflected
 
-        def another(export: ProgramExport) -> ProgramExport:
-            return ProgramExport(NodeOutputTextureRing(export.ring.texture_format, export.ring.texture_usage))
+        def ring_as(picture: str, ring: Any) -> NodeOutputTextureRing:
+            if (apart, picture) not in self._rings:
+                self._rings[apart, picture] = NodeOutputTextureRing(ring.texture_format, ring.texture_usage)
+            return self._rings[apart, picture]
+
+        def another(picture: str) -> ProgramExport:
+            return ProgramExport(ring_as(picture, getattr(first, picture).ring))
 
         return replace(
             first,
-            motion=SceneMotion(gpu),
+            motion=SceneMotion(gpu, ring_as("motion", first.motion.ring)),
             occlusion=occlusion,
             reflections=reflections,
             bounced=bounced,
@@ -407,10 +416,10 @@ class CamerasDrawn:
             wrap=LightWrap(gpu),
             shading_rates=ShadingRates(self._frame_gpu, first.shading_rates.served),
             haze=Haze(gpu),
-            render=another(first.render),
-            scene_linear=another(first.scene_linear),
-            video_mask=another(first.video_mask),
-            depth=another(first.depth),
+            render=another("render"),
+            scene_linear=another("scene_linear"),
+            video_mask=another("video_mask"),
+            depth=another("depth"),
             surfaces=first.materialx.seen_by_another_camera(),
             camera=f"{first.camera}{apart}",
             materialx_values=ValuesAWireChanges(),

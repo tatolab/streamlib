@@ -434,14 +434,17 @@ class GpuStandIn:
             )
             if held >= TEXTURES_A_FRAME_PROGRAM_COPIES_INTO_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE:
                 raise RuntimeError(f"every texture a frame program copies into of {shape} the node may hold is held")
-        shape = (width, height, texture_format, tuple(usage), mip_level_count, cube)
-        held = sum(
-            (each.width, each.height, each.format, tuple(each.usage), each.mip_level_count, each.cube) == shape
-            for each in self.acquired
-            if not (each.copied_into_by_a_frame_program or each.held_by_a_frame_program or each.closed)
-        )
-        if not (copied_into_by_a_frame_program or held_by_a_frame_program) and held >= TEXTURES_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE:
-            raise RuntimeError(f"every texture of {shape} the node may hold is held")
+        # The engine holds a node to as many of no mip chain and no cube.
+        if mip_level_count == 1 and not cube and not (copied_into_by_a_frame_program or held_by_a_frame_program):
+            shape = (width, height, texture_format, tuple(usage))
+            held = sum(
+                (each.width, each.height, each.format, tuple(each.usage)) == shape
+                for each in self.acquired
+                if each.mip_level_count == 1 and not each.cube
+                and not (each.copied_into_by_a_frame_program or each.held_by_a_frame_program or each.closed)
+            )
+            if held >= TEXTURES_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE:
+                raise RuntimeError(f"every texture of {shape} the node may hold is held")
         texture = TextureStandIn(width, height, texture_format, usage, mip_level_count, cube)
         texture.copied_into_by_a_frame_program = copied_into_by_a_frame_program
         texture.stays_in_the_node = stays_in_the_node

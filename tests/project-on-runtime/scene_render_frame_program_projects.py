@@ -42,6 +42,8 @@ CAMERA_CARD = """    def CameraCard "Card"
 """
 #: A second camera on the still stand-in scene, where it stands, and the size it is drawn at.
 SIDE_CAMERA_PATH = "/World/Side"
+#: The camera the stand-in scene has of its own.
+STAND_IN_CAMERA_PATH = "/World/Shot"
 SIDE_CAMERA = """    def Camera "Side"
     {
         float focalLength = 28
@@ -148,6 +150,7 @@ def the_stand_in_scene_through_two_cameras_and_through_the_second_alone(comp_bui
         comp_builder,
         FIRST_WIDTH,
         **{
+            "camera": STAND_IN_CAMERA_PATH,
             "more_cameras.0.camera": SIDE_CAMERA_PATH,
             "more_cameras.0.width": SIDE_CAMERA_EXTENT,
             "more_cameras.0.height": SIDE_CAMERA_EXTENT,

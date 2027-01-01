@@ -492,6 +492,10 @@ class SceneLabels:
             "vertex_count": _CORNERS_OF_A_BOX,
         }
 
+    def let_go_of(self, picture: str) -> None:
+        """Hold the rows of `picture` no more, as it is drawn no more."""
+        self._rows.pop(picture, None)
+
     def _counts(self, picture: str) -> Counts:
         """How many rows a draw of `picture`'s labels draws, which may change from frame to frame."""
         return Counts({"instance_count": self._rows[picture].count, "first_instance": 0})

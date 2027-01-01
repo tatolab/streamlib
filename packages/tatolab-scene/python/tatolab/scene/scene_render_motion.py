@@ -307,10 +307,10 @@ class SceneMotion:
     """The frame before each frame's motion is measured from, and the pass that makes the whole
     picture's of the surfaces'."""
 
-    def __init__(self, gpu: Any) -> None:
-        #: The pictures of the whole picture's motion handed on, and the one this frame draws,
-        #: which the anti-aliasing reads.
-        self.ring = NodeOutputTextureRing(MOTION_FORMAT, DRAWN_AND_SAMPLED_USAGE)
+    def __init__(self, gpu: Any, ring: "NodeOutputTextureRing | None" = None) -> None:
+        #: The pictures of the whole picture's motion handed on, through `ring` where there is one
+        #: already, and the one this frame draws, which the anti-aliasing reads.
+        self.ring = NodeOutputTextureRing(MOTION_FORMAT, DRAWN_AND_SAMPLED_USAGE) if ring is None else ring
         self.whole_picture = ProgramExport(self.ring)
         #: The same of a scene drawn smaller than the picture, which is handed on enlarged from it.
         self.drawn_smaller = ProgramTexture("motion drawn smaller", MOTION_FORMAT, tuple(DRAWN_AND_SAMPLED_USAGE))

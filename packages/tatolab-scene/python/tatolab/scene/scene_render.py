@@ -950,6 +950,7 @@ def SceneRender(
                     ranges
                     for each, _ in all_drawn
                     for ranges in (uploaded.ranges_in_view(each.indices), each.parts.surfaces.ranges_in_view)
+                    if ranges is not None
                 ),
             ],
         )
