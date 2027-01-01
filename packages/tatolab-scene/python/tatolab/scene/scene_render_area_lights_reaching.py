@@ -41,6 +41,8 @@ static const uint NO_FACE_TRACED = 0u;
 static const uint THE_REST_TRACED = 1u;
 static const uint EVERY_FACE_TRACED = 2u;
 static uint traced_faces;
+// Whether the shadow of a rect or disk light may be in the shadow atlas: not where rays found every one.
+static const bool A_FACES_SHADOW_IS_IN_THE_ATLAS = true;
 // How much of the light of those lights, scattered and mirrored, arrives.
 static float3 traced_shares[2];
 THE_TRACED_SHADOWS_READ
@@ -80,7 +82,9 @@ float3 radiance_of_a_face<Records : LightRecords>(uint light, float4 kind_intens
 
 // Whether rays found the shadow of the rect or disk light `light`, which casts one.
 bool is_traced<Records : LightRecords>(uint light) {
-    if (traced_faces == NO_FACE_TRACED || Records::texel(light, 3u).w < 0.0) return false;
+    if (Records::texel(light, 3u).w < 0.0) return false;
+    if (!A_FACES_SHADOW_IS_IN_THE_ATLAS) return true;
+    if (traced_faces == NO_FACE_TRACED) return false;
     return traced_faces == EVERY_FACE_TRACED || texel_of(THE_SHADOW_VIEWS, light).x < 0.0;
 }
 
@@ -91,7 +95,7 @@ static const bool SHADOWS_ITSELF = false;
 // How much of the rect or disk light `light` its shadow leaves, all of it where rays found that.
 float left_by_the_shadow_of_a_face<Records : LightRecords>(uint light) {
     float3 l = way_to_the_face<Records>(light);
-    float left = is_traced<Records>(light) ? 1.0
+    float left = !A_FACES_SHADOW_IS_IN_THE_ATLAS || is_traced<Records>(light) ? 1.0
                : shadow_reaching(light, lit_position, lit_surface_normal, l, Records::texel(light, 2u).xyz);
     return left;
 }
@@ -158,6 +162,11 @@ void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3x3 t
     bool its_shadow_is_traced = is_traced<Records>(light);
     if (its_shadow_is_traced && !SHADOWS_ITSELF) {
         traced += light_sent;
+        return;
+    }
+    if (!A_FACES_SHADOW_IS_IN_THE_ATLAS && !SHADOWS_ITSELF) {
+        // One that casts no shadow.
+        reaching += light_sent;
         return;
     }
     if (all(without_shadows + light_sent <= WORTH_ITS_SHADOW * (reaching + traced))) {

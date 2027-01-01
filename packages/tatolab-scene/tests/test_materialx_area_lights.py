@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 
 from tatolab.scene.scene_render_area_lights_reaching import AREA_LIGHTS_REACHING_SLANG
+from tatolab.scene.scene_render_values_built_in import A_FACES_SHADOW_IS_IN_THE_ATLAS
 from tatolab.scene.scene_render_area_lights import AREA_LIGHT_FACES_SLANG
 
 NO_CONE = -2.0
@@ -191,7 +192,7 @@ def without_its_textures(area_lights: str) -> str:
     return without_the_image
 
 
-def lit_by(lights: "list[Any]", tmp_path: Path, most_at_hand: int = 64, traced: str = "NO_FACE_TRACED", reflections_found: float = 0.0) -> "tuple[list[float], list[float]]":
+def lit_by(lights: "list[Any]", tmp_path: Path, most_at_hand: int = 64, traced: str = "NO_FACE_TRACED", reflections_found: float = 0.0, left_by_the_atlas: float = 0.5, in_the_atlas: bool = True) -> "tuple[list[float], list[float]]":
     """What `lights` light the material with, through `area_lights_reaching` and added up one by one."""
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
@@ -200,12 +201,14 @@ def lit_by(lights: "list[Any]", tmp_path: Path, most_at_hand: int = 64, traced: 
     records = ", ".join(f"float4({', '.join(repr(float(number)) for number in texel)})" for light in lights for texel in light)
     (tmp_path / "faces.slang").write_text(
         HARNESS.replace("THE_RECORDS", records)
+        .replace("{ return 0.5; }", f"{{ return {left_by_the_atlas!r}; }}")
         .replace("THE_MOST_AT_HAND", str(most_at_hand))
         .replace("THE_FACES_TRACED", traced)
         .replace("THE_REFLECTIONS_FOUND", repr(reflections_found))
         .replace("THE_LIGHT_COUNT", str(len(lights)))
         .replace("THE_AREA_LIGHTS", without_its_textures(AREA_LIGHT_FACES_SLANG))
         .replace("THE_REACHING", AREA_LIGHTS_REACHING_SLANG)
+        .replace(f"{A_FACES_SHADOW_IS_IN_THE_ATLAS} = true", f"{A_FACES_SHADOW_IS_IN_THE_ATLAS} = {str(in_the_atlas).lower()}")
     )
     translated = subprocess.run(
         [slangc, "faces.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "faces.cpp"],
@@ -236,6 +239,21 @@ def test_the_faces_light_a_materialx_material_with_all_they_send(scene: str, mos
 def test_the_faces_whose_shadows_rays_found_light_with_the_shares_found(scene: str, traced: str, tmp_path: Path) -> None:
     through_materialx, added_up = lit_by(SCENES[scene], tmp_path, traced=traced)
     assert through_materialx == pytest.approx(added_up, rel=1e-5, abs=1e-7)
+
+
+@pytest.mark.parametrize("scene", SCENES)
+def test_a_shader_without_the_atlas_lights_as_one_whose_every_shadow_rays_found(scene: str, tmp_path: Path) -> None:
+    casting_none = [list(texel) for texel in OVERHEAD]
+    casting_none[3][3] = -1.0
+    lights = [*SCENES[scene], casting_none]
+    for name in ("with", "without"):
+        (tmp_path / name).mkdir()
+
+    with_the_atlas, _ = lit_by(lights, tmp_path / "with", traced="EVERY_FACE_TRACED", left_by_the_atlas=1.0)
+    without, _ = lit_by(lights, tmp_path / "without", traced="EVERY_FACE_TRACED", left_by_the_atlas=0.0, in_the_atlas=False)
+
+    assert without == pytest.approx(with_the_atlas, rel=1e-5, abs=1e-7)
+    assert all(number > 0.0 for number in without)
 
 
 def test_a_light_on_a_live_screen_sends_the_picture_and_one_on_a_still_screen_its_own_color(tmp_path: Path) -> None:

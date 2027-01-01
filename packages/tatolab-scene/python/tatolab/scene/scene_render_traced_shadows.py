@@ -160,6 +160,11 @@ class TracedShadows:
             )
         return self._lights_to_trace
 
+    @property
+    def finds_every_shadow(self) -> bool:
+        """Whether the rays find the shadow of every rect and disk light, and none is left to the atlas."""
+        return self._scene.holds_every_caster
+
     def follow(self, moved: bool) -> None:
         """This frame's rays are traced, through a scene of which something `moved` since the frame
         before."""

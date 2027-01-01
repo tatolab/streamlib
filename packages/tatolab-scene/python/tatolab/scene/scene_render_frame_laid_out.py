@@ -309,6 +309,7 @@ def editor_view_light_passes(
     copies, surfaces = parts.copies, parts.materialx.in_the_editor_view
     parts.materialx.plan(gpu, surfaces, textures, view, copies.of_each_object)
     nothing_reflected = parts.reflections.binding(gpu)
+    parts.materialx.surfaces.values_built_in.every_face_is_traced = False
     drawn = surfaces.passes(
         gpu, draw_arguments, targets, extent, constants[0],
         {**lit_by, **parts.occlusion.binding(gpu, False), **nothing_reflected, **parts.bounced.binding(gpu), **parts.traced.shadows.binding(gpu, False)}, view[1],
@@ -432,6 +433,7 @@ def lay_out_the_frame(
         )
         surface_draw_arguments = {**scene_draw_arguments, "shading_rates": parts.shading_rates.rates}
     parts.materialx_values.begin_a_frame()
+    parts.materialx.surfaces.values_built_in.every_face_is_traced = traces and parts.traced.shadows.finds_every_shadow
     surface_passes = with_wired_values_per_frame(
         surfaces.passes(
             gpu, surface_draw_arguments, targets, whole, color_constants, {**frame.lit_by, **found_ahead}, view[1],

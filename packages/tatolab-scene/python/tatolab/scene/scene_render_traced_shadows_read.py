@@ -38,7 +38,8 @@ void traced_shadows_reach(float4 position, float depth) {{
     if (width <= 1u) return;
     int3 pixel = int3(int2(position.xy), 0);
     float4 scattered = {SCATTERED_SHARE_BINDING}.Load(pixel);
-    if (scattered.a == 0.0 || abs(abs(scattered.a) - depth) > 0.02 * depth + 1e-3) return;
+    bool of_this_surface = scattered.a != 0.0 && abs(abs(scattered.a) - depth) <= 0.02 * depth + 1e-3;
+    if (A_FACES_SHADOW_IS_IN_THE_ATLAS && !of_this_surface) return;
     traced_faces = scattered.a > 0.0 ? EVERY_FACE_TRACED : THE_REST_TRACED;
     traced_shares[0] = scattered.rgb;
     traced_shares[1] = {MIRRORED_SHARE_BINDING}.Load(pixel).rgb;

@@ -20,7 +20,7 @@ from tatolab.scene.materialx_shaders import PIXEL_UNIFORM_BUFFER
 from tatolab.scene.scene_render_materialx import BINDINGS
 from tatolab.scene.scene_render_surface_shaders import MaterialXDocument, SurfaceKind, generated_shader, surface_fragment
 from tatolab.scene.scene_render_lights_at_hand import MOST_LIGHTS_AT_HAND
-from tatolab.scene.scene_render_values_built_in import reading_none_of, what_it_is_without, with_values_built_in
+from tatolab.scene.scene_render_values_built_in import A_FACES_SHADOW_IS_IN_THE_ATLAS, reading_none_of, what_it_is_without, with_values_built_in
 from test_scene_materialx_inputs import PARQUET, logged
 
 __all__ = ["logged"]
@@ -173,6 +173,29 @@ def test_what_the_scene_is_without_is_left_out_until_it_gains_it(name: str, docu
     assert f"static const bool {name} = true;" in gpu.requests[2].arguments["fragment_source"]
 
 
+def test_a_surface_reads_the_atlas_for_a_faces_shadow_unless_rays_find_every_one(document: Path, rests, logged):
+    gpu, textures = StandInGpu(), StandInTextures(document, images=IMAGES)
+    materials = a_scene_render_s_materials(gpu)
+    built_in = materials.surfaces.values_built_in
+    ready_passes(materials, gpu, textures)
+
+    def drawn(traced: bool):
+        built_in.every_face_is_traced = traced
+        return drawn_by(materials, gpu, textures)[0].kernel
+
+    # The picture, whose shadows are traced, and the editor view, whose are not, in turns.
+    for _frame in range(3):
+        drawn(True), drawn(False)
+        gpu.build_all()
+    in_the_picture, in_the_editor_view = drawn(True), drawn(False)
+
+    assert draws_with_its_values_built_in(drawn_by(materials, gpu, textures)[0]) and in_the_picture is not in_the_editor_view
+    sources = [request.arguments["fragment_source"] for request in gpu.requests[1:]]
+    assert len(sources) == 2, "each is asked for once, whatever the other draws in between"
+    told = [f"static const bool {A_FACES_SHADOW_IS_IN_THE_ATLAS} = false;" in source for source in sources]
+    assert sorted(told) == [False, True], "the editor view goes on reading the atlas"
+
+
 #: A triangle bound to no material, drawn as a Preview Surface, and a disk light where there is one.
 A_TRIANGLE_USDA = """#usda 1.0
 def Mesh "Bare"
@@ -221,7 +244,7 @@ def test_a_shader_with_its_values_built_in_compiles_to_far_less(document: Path, 
     built_in = with_values_built_in(reading, members_given(reading, [("surface:base_color", [0.25, 0.5, 0.75])]))
     instructions = []
     read, drawn = (surface_fragment(kind, shader, BINDINGS) for shader in (reading, built_in))
-    without = reading_none_of(drawn, what_it_is_without(StandInTextures(document)))
+    without = reading_none_of(drawn, what_it_is_without(StandInTextures(document)) | {A_FACES_SHADOW_IS_IN_THE_ATLAS})
     for name, source in (("reading", read), ("built_in", drawn), ("without", without)):
         (tmp_path / f"{name}.slang").write_text(source)
         compiled = subprocess.run(
