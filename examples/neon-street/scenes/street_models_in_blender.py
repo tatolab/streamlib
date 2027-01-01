@@ -654,6 +654,22 @@ CARS = {
 }
 
 
+#: The cars whose wheels are of the same look as the rest of them: how far out, how high and how far along each axle is
+#: on either end, and how far a wheel reaches round it.
+ROUND = {"sportscar": (0.60, 0.346, (-1.234, 1.221), 0.37)}
+
+
+def of_a_wheel(points, faces):
+    """Which of `faces` are of a wheel of the sports car: the pieces that lie within one."""
+    out, high, ends, reach = ROUND["sportscar"]
+    _, same = np.unique(np.round(points, 4), axis=0, return_inverse=True)
+    pieces = pieces_of(same.reshape(-1)[faces])
+    corners = points[faces]
+    within = (np.abs(corners[..., 0]) > out) & np.any([np.hypot(corners[..., 1] - high, corners[..., 2] - end) < reach for end in ends], 0)
+    outside = np.unique(pieces[~within.all(1)])
+    return ~np.isin(pieces, outside)
+
+
 def cars(downloads: Path):
     for name, (file, facing, long, looks) in CARS.items():
         meshes = opened(downloads / f"{file}.glb")
@@ -667,19 +683,20 @@ def cars(downloads: Path):
         low, high = np.min([h[1].min(0) for h in held], 0), np.max([h[1].max(0) for h in held], 0)
         middle = np.array([(low[0] + high[0]) / 2, low[1], (low[2] + high[2]) / 2])
         held = [(look, (points - middle) * long / (high - low)[2], *rest) for look, points, *rest in held]
-        wheeled = [points[faces] for look, points, _, _, faces in held if look.endswith("Wheels")]
+        turns = [np.ones(len(faces), bool) if look.endswith("Wheels") else of_a_wheel(points, faces) if name in ROUND else np.zeros(len(faces), bool) for look, points, _, _, faces in held]
+        wheeled = [points[faces[t]] for (_, points, _, _, faces), t in zip(held, turns) if t.any()]
         for i, (x, z) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1)) if wheeled else ()):
             of_this = lambda corners: (corners.mean(1)[:, 0] * x > 0) & (corners.mean(1)[:, 2] * z > 0)
             corners = np.concatenate([each[of_this(each)].reshape(-1, 3) for each in wheeled])
             axle, _, square = squared(corners)
             KEPT[f"{name}@wheel{i}"] = np.array([*axle, ((corners - axle) @ square)[:, 1].max()])
-            for look, points, ways, st, faces in held:
-                mine = faces[of_this(points[faces])]
-                if look.endswith("Wheels") and len(mine):
+            for (look, points, ways, st, faces), t in zip(held, turns):
+                mine = faces[t & of_this(points[faces])]
+                if len(mine):
                     keep(f"{name}_wheel{i}", look, (points - axle) @ square, ways @ square, st, mine)
-        for look, points, *rest in held:
-            if not look.endswith("Wheels"):
-                keep(name, look, points, *rest)
+        for (look, points, ways, st, faces), t in zip(held, turns):
+            if not t.all():
+                keep(name, look, points, ways, st, faces[~t])
         pictures(downloads / f"{file}.glb", {k: v for k, v in looks.items() if v != "CarGlass"})
 
 

@@ -176,23 +176,39 @@ class Sounds:
 
 
 def motorbike(sounds: Sounds, hollows):
-    """An engine in five layers, its tires, what they splash through, its fork, and who rides it."""
+    """An engine in six layers, its tires, what they splash through, its fork, and who rides it."""
     rng = sounds.rng
     pace = np.interp(TIMES, ride._TIMES, ride._PACES)
     gains = np.gradient(pace, 1 / RATE)
-    # It turns over faster the faster it goes, and is blipped as it pulls away from who crossed.
+    # While it idles and creeps it turns over as fast as it goes, and is blipped as a gear goes down. Each time it pulls
+    # away it is heard through two of its gears, and crackles as the throttle closes.
     blip = lambda at, high, long: high * np.where(TIMES > at, np.minimum((TIMES - at) / 0.09, 1) * np.exp(-np.maximum(TIMES - at - 0.09, 0) / long), 0)
-    turns = 0.92 + 0.30 * (pace - 0.7) + 0.35 * np.clip(gains, 0, 1) + blip(5.9, 0.55, 0.35) + blip(7.6, 0.3, 0.5) + blip(2.2, 0.35, 0.22) + blip(16.6, 0.3, 0.4) + 0.012 * noise(rng, 0.2, 2.0)
-    load = np.clip(0.35 + 0.9 * np.clip(gains, 0, 1) + 0.22 * (pace - 0.7) + (turns - 1) * 0.7, 0.2, 1.6)
-    idle = sounds.take("bike_idle")
+    turns = 0.92 + 0.22 * (pace - 0.7) + 0.35 * np.clip(gains, 0, 1) + sum(blip(*each) for each in ((2.1, 0.75, 0.24), (2.75, 0.6, 0.22), (5.7, 0.8, 0.2), (6.2, 0.95, 0.3), (14.1, 0.8, 0.25), (15.9, 0.7, 0.25))) + 0.012 * noise(rng, 0.2, 2.0)
+    load = np.clip(0.35 + 0.9 * np.clip(gains, 0, 1) + 0.16 * (pace - 0.7) + (turns - 1) * 0.9, 0.2, 1.6)
+    idle = cut(sounds.take("bike_low"), 3.4, 7.1)
     idle /= idle.std()
-    running = at_its_pace(idle, turns)
-    exhaust = np.tanh(filtered(running, 30, 1400) * (0.6 + 0.8 * load)) * (0.55 + 0.45 * load)
-    sounds.track("bike_exhaust", exhaust, 96)
-    sounds.track("bike_engine", filtered(running, 700, 9000) * (0.7 + 0.3 * load))
-    # The same engine an octave up, only while it pulls.
-    growl = np.tanh(1.8 * filtered(at_its_pace(idle, turns * 1.98), 90, 3200))
-    sounds.track("bike_growl", growl * np.clip(load - 0.45, 0.03, 1.2) ** 1.3)
+    away = filtered(sounds.take("bike_away"), 30)
+    away /= away[2 * RATE : 4 * RATE].std()
+    pulls, held = np.zeros(LONG), np.zeros(LONG)
+    for second, higher in ((6.9, 1.0), (16.4, 0.93)):
+        piece = np.interp(np.arange(0, len(away) - 1, higher), np.arange(len(away)), away)
+        t = np.arange(len(piece)) / RATE
+        by = np.clip(t / 0.5, 0, 1) * np.clip((t[-1] - t) / 1.8, 0, 1)
+        put(pulls, piece * np.sin(by * math.pi / 2), second)
+        put(held, by, second)
+    running = at_its_pace(idle, turns) * (0.5 + 0.6 * load) * np.cos(np.clip(held, 0, 1) * math.pi / 2) + 1.25 * pulls
+    load = np.maximum(load, held)
+    # Small speakers play no bass: what says engine lies between its bass and its hiss.
+    exhaust = filtered(running, 35, 2600) + 1.6 * filtered(running, 170, 2600, 2)
+    sounds.track("bike_exhaust", np.tanh(0.8 * exhaust), 128)
+    sounds.track("bike_engine", filtered(running, 600, 9000, 2), 96)
+    # The same, driven hard, only while it pulls.
+    growl = np.tanh(2.6 * filtered(running, 140, 1500, 2))
+    sounds.track("bike_growl", filtered(growl, 200, 4200, 2) * np.clip(load - 0.4, 0.03, 1.2) ** 1.3, 96)
+    pops, out = sounds.take("bike_pops"), np.zeros(LONG)
+    for second, first in ((1.95, 0.0), (12.6, 0.9), (13.5, 0.2), (22.0, 1.0)):
+        put(out, filtered(cut(pops, first, first + 1.5, 0.05), 90), second, rng.uniform(0.7, 1.0))
+    sounds.track("bike_pops", out, 96)
     # Its firing as pulses, felt more than heard.
     fires = np.cumsum(turns * 23.0) / RATE
     sub = sum(math.pow(0.6, k) * np.sin(2 * np.pi * (k + 1) * fires + k) for k in range(4)) * (0.75 + 0.25 * np.sin(np.pi * fires))
@@ -234,7 +250,7 @@ def motorbike(sounds: Sounds, hollows):
     swish = round_and_round(sounds.take("coat"), 1.0)
     sounds.track("rider_jacket", filtered(swish, 300) * (0.2 + 0.3 * pace))
     for name, level, at in (
-        ("bike_exhaust", -24, (0.16, 0.42, 0.62)), ("bike_engine", -29, (0, 0.45, -0.05)), ("bike_growl", -27, (0.12, 0.5, 0.3)), ("bike_sub", -33, (0, 0.35, 0.2)), ("bike_whine", -42, (-0.1, 0.4, 0.1)),
+        ("bike_exhaust", -15, (0.16, 0.42, 0.62)), ("bike_engine", -23, (0, 0.45, -0.05)), ("bike_growl", -18, (0.12, 0.5, 0.3)), ("bike_pops", -21, (0.16, 0.42, 0.66)), ("bike_sub", -33, (0, 0.35, 0.2)), ("bike_whine", -40, (-0.1, 0.4, 0.1)),
         ("bike_chain", -36, (-0.12, 0.32, 0.4)), ("bike_tires", -30, (0, 0.05, 0.0)), ("bike_puddles", -24, (0, 0.05, -0.3)), ("bike_fork", -31, (0, 0.6, -0.65)), ("rider_leather", -28, (0, 1.2, 0.15)), ("rider_jacket", -38, (0, 1.1, 0.2)),
     ):  # fmt: skip
         sounds.place(name, level, at, "Rider")
@@ -278,16 +294,21 @@ def people(sounds: Sounds, strikes: dict):
 def vehicles(sounds: Sounds):
     rng = sounds.rng
     tires, brakes, springs = round_and_round(sounds.take("tire"), 4.4), sounds.take("brakes"), sounds.take("springs")
-    engines = {kind: sounds.take(kind) for kind in ("car", "taxi")}
+    # Each engine where it is held steady, and how it is pitched: the sports car's is the taxi's, turning faster.
+    engines = {"sedan": (cut(sounds.take("car_held"), 0.3, 7.6), 0.78), "taxi": (cut(sounds.take("taxi_held"), 2.2, 4.9), 0.62), "sportscar": (cut(sounds.take("taxi_held"), 2.2, 4.9), 0.85)}
     squeal, thump = (piece / np.abs(piece).max() for piece in (brakes, filtered(springs, 30, 6000)))
     for name, (shape, lane, start, ahead, _) in DRIVES.items():
         pace = paced(name)
         fast, pulls = np.interp(TIMES, weight.TIMES, pace), np.interp(TIMES, weight.TIMES, np.gradient(pace, weight.STEP))
         kind, called = "taxi" if shape == "taxi" else "car", name.lower()
-        # It idles where it stands, and climbs through its gears as it pulls away.
-        turns = 0.72 + 0.09 * fast + 0.16 * np.clip(pulls, 0, 3)
-        loud = 0.45 + 0.08 * fast + 0.28 * np.clip(pulls, 0, 3)
-        sounds.track(f"{called}_engine", filtered(at_its_pace(engines[kind], turns), 45) * loud * (1 + 0.1 * noise(rng, 0.2, 2)))
+        # It idles where it stands, climbs as it pulls away, drops as it changes up, and is let off as it slows.
+        idles, pitch = engines[shape]
+        gear = 1.0 + np.clip((fast - 3.1) / 0.25, 0, 1)
+        turns = pitch * (1.0 + 0.36 * fast / gear**0.7 + 0.22 * np.clip(pulls, 0, 2.5))
+        loud = 0.42 + 0.09 * fast + 0.34 * np.clip(pulls, 0, 2.5) + 0.05 * np.clip(pulls, -2, 0)
+        running = at_its_pace(idles / idles.std(), turns)
+        running = filtered(running, 45) + 1.5 * filtered(running, 180, 3000, 2)
+        sounds.track(f"{called}_engine", np.tanh(0.6 * running) * loud * (1 + 0.1 * noise(rng, 0.2, 2)), 96)
         sounds.track(f"{called}_tires", filtered(tires, 700, 12000) * (0.02 + 0.3 * fast), 48)
         # Its brakes at the end of each stop, and its springs over what is uneven.
         out, stops = np.zeros(LONG), np.flatnonzero((pace[1:] <= 0) & (pace[:-1] > 0))
@@ -300,9 +321,9 @@ def vehicles(sounds: Sounds):
                 if len(over):
                     put(out, thump[: 2 * RATE] * np.linspace(1, 0, 2 * RATE) ** 0.5, weight.TIMES[over[0]] - np.argmax(np.abs(thump)) / RATE, 6 * abs(high) * float(pace[over[0]]))
         sounds.track(f"{called}_body", out)
-        sounds.place(f"{called}_engine", -18 if kind == "taxi" else -20, (0, 0.6, -1.4), name, 1.5)
-        sounds.place(f"{called}_tires", -27, (0, 0.1, 0.4), name, 1.5)
-        sounds.place(f"{called}_body", -24, (0, 0.3, -0.6), name, 1.5)
+        sounds.place(f"{called}_engine", {"taxi": -14, "sedan": -17, "sportscar": -13}[shape], (0, 0.6, -1.4), name, 1.5)
+        sounds.place(f"{called}_tires", -22, (0, 0.1, 0.4), name, 1.5)
+        sounds.place(f"{called}_body", -22, (0, 0.3, -0.6), name, 1.5)
     hover = round_and_round(sounds.take("hover"))
     beat = np.cumsum(41 + 1.2 * np.sin(2 * np.pi * TIMES * 2 / SECONDS)) / RATE
     sounds.track("flyer_drone", hover / hover.std() + 0.9 * np.sin(2 * np.pi * beat) + 0.9 * np.sin(2 * np.pi * (beat * 1.02)))
@@ -312,7 +333,7 @@ def vehicles(sounds: Sounds):
     sounds.track("flyer_wash", filtered(round_and_round(sounds.take("thrust")), 60, 6000))
     for name in ("Flyer", "FlyerComing"):
         offset = 0.0 if name == "Flyer" else 9.0
-        for track, level, at in (("flyer_drone", -21, (0, 0.3, 0)), ("flyer_whine", -38, (0, 0.5, -1.5)), ("flyer_wash", -24, (0, -0.4, 1.5))):
+        for track, level, at in (("flyer_drone", -27, (0, 0.3, 0)), ("flyer_whine", -42, (0, 0.5, -1.5)), ("flyer_wash", -29, (0, -0.4, 1.5))):
             sounds.place(track, level, at, name, 4.0, offset=offset)
 
 
