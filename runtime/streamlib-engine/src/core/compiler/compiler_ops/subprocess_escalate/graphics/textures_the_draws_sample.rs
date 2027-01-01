@@ -121,6 +121,9 @@ pub(super) fn textures_sampled_and_the_rest(
     })
 }
 
+/// The vertex and index buffers and the targets most draws name at most.
+const BUFFERS_AND_TARGETS_OF_MOST_DRAWS: usize = 8;
+
 /// The textures one draw samples, by the bindings sampling them, in the order
 /// its kernel's bindings are planned in.
 pub(super) struct TexturesOneDrawSamples<'draw> {
@@ -139,13 +142,16 @@ impl<'draw> TexturesOneDrawSamples<'draw> {
     }
 
     /// The draw's reading of each, in the stages `stages_reading` tells of a
-    /// binding, with room after them for `more` accesses.
+    /// binding, with room after them for the draw's `other_bindings`, its
+    /// buffers and its targets.
     pub(super) fn read_in(
         &self,
         stages_reading: &dyn Fn(u32) -> PassStages,
-        more: usize,
+        other_bindings: usize,
     ) -> Vec<ResourceAccess> {
-        let mut accesses = Vec::with_capacity(self.plans.len() + more);
+        let mut accesses = Vec::with_capacity(
+            self.plans.len() + other_bindings + BUFFERS_AND_TARGETS_OF_MOST_DRAWS,
+        );
         for of_one_binding in self
             .plans
             .chunk_by(|one, next| one.binding_slot == next.binding_slot)

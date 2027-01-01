@@ -834,14 +834,7 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
     let stages_reading = |binding_slot: u32| {
         declared_at(binding_slot).map_or(PassStages::NONE, |spec| pass_stages_of(spec.stages))
     };
-    let mut accesses = sampled.read_in(
-        &stages_reading,
-        bound_inputs.len()
-            + geometry.vertex_buffers.len()
-            + usize::from(geometry.index_buffer.is_some())
-            + color_targets.len()
-            + usize::from(depth_target.is_some()),
-    );
+    let mut accesses = sampled.read_in(&stages_reading, bound_inputs.len());
     for input in &bound_inputs {
         let stages = stages_reading(input.binding_slot);
         let (resource, usage, subresources) = match &input.surface_bound_resource {
