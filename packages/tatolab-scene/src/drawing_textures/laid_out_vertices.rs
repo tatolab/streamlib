@@ -18,7 +18,7 @@ use super::displaced_surfaces::{
     front_of,
 };
 use super::posed_meshes::PosedCorners;
-use super::simpler_meshes::{SimplerMeshes, ToSimplify};
+use super::simpler_meshes::{SimplerMeshes, ToSimplify, parted_by_their_joints};
 use super::vertices_shared::{Shares, vertex_of_each_corner};
 use super::{DrawnGridKind, FLOATS_PER_CORNER, Texel, corner_count, faces_drawn, is_see_through};
 use crate::scene_drawing::{CornersReadFor, DrawnMesh, SceneDrawing, UpAxis};
@@ -116,6 +116,8 @@ pub struct Vertices {
     /// over each other in order, those read by their corners' indices, and those whose points stand
     /// apart only once a height map, blend shapes or the picture's face move them.
     pub simpler: SimplerMeshes,
+    /// The meshes `simpler` is of.
+    simplified: Vec<ToSimplify>,
     pub generation: u64,
     /// The second texture coordinates of the grids whose materials read a second set, which few do:
     /// two corners to a texel, in the order the grid's corners are laid out.
@@ -208,11 +210,13 @@ impl Vertices {
             .map(|(_, (grid, (mesh, _)))| ToSimplify {
                 corners: grid.corners.clone(),
                 double_sided: mesh.double_sided,
+                moved_by: (mesh.skin.as_ref()).map_or_else(Vec::new, parted_by_their_joints),
             })
             .collect();
         let (generation, simpler) = match earlier {
             Some(earlier)
                 if earlier.vertex_of_each_corner == vertex_of_each_corner
+                    && earlier.simplified == to_simplify
                     && earlier.floats == floats =>
             {
                 (earlier.generation, earlier.simpler.clone())
@@ -226,6 +230,7 @@ impl Vertices {
             floats,
             vertex_of_each_corner,
             simpler,
+            simplified: to_simplify,
             generation,
             second_coordinates: second_coordinates.into(),
             grids,

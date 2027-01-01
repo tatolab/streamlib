@@ -259,6 +259,15 @@ def test_every_view_s_draws_hold_the_one_as_simple_as_it_is_drawn():
             assert (set(range(12, 24)) <= set(drawn)) == nearest_first
 
 
+def test_a_far_mesh_is_drawn_as_it_is_where_it_is_picked():
+    meshes = meshes_of(A_BALL, simpler=((0.0, 12.0, 6.0, 5e-4),))
+    gpu, ranges = StandInGpu(), RangesInView(as_they_are=True)
+
+    ranges.take_up(gpu, meshes, [(0, 18)], moved_away(50.0))
+
+    assert corners_drawn(gpu.index_buffers[0], [(0, 18)], ranges.which_ranges(0, 18)) == [*range(12)]
+
+
 def test_the_simpler_ones_of_whole_meshes_among_the_runs_come_after_them():
     meshes = meshes_of(A_BALL, (12, IN_ITS_BOX, A_BALL[2]), simpler=(*SIMPLER_BALLS, (12.0, 33.0, 3.0, 1e-3)))
 
