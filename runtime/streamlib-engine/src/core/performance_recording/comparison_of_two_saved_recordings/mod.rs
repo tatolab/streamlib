@@ -23,7 +23,10 @@ use super::stretch_of_a_saved_recording::PartOfARecording;
 use super::totals_of_a_saved_recording::{
     BlocksTogether, blocks_taken_together, the_longest_each_after_what_it_is_inside_of,
 };
-use super::work_counted_in_a_pass::{median_work_of, work_of_both};
+use super::work_counted_in_a_pass::{
+    median_pixel_shader_runs_for_each_million_pixels, median_work_of, pixels_drawn_into,
+    work_in_all_of, work_of_both,
+};
 use super::{InputValuesOfANodeAsARecordingBegan, SavedPerformanceRecordings};
 use crate::core::Result;
 
@@ -262,6 +265,9 @@ struct BlocksOfOneSide {
     of_each_tick: HashMap<TickOfABlock, usize>,
     /// What the graphics card did in those of each tick that say so, by its place in `times`.
     works: BTreeMap<usize, WorkOfAGraphicsPass>,
+    /// How many pixels the pictures drawn into on each of those ticks have in all, by the same
+    /// place; `None` where one's is not known.
+    pixels: BTreeMap<usize, Option<u64>>,
     block_count: u32,
     lasted_ns_in_all: u64,
 }
@@ -290,6 +296,17 @@ impl BlocksOfOneSide {
                     .entry(place)
                     .and_modify(|together| *together = work_of_both(together, work))
                     .or_insert(*work);
+                if work.pixel_shader_runs.is_some() {
+                    let pixels = pixels_drawn_into(work);
+                    self.pixels
+                        .entry(place)
+                        .and_modify(|together| {
+                            *together = together
+                                .zip(pixels)
+                                .map(|(one, other)| one.saturating_add(other));
+                        })
+                        .or_insert(pixels);
+                }
             }
         }
         self.block_count += times.len() as u32;
@@ -303,7 +320,14 @@ impl BlocksOfOneSide {
             ninety_ninth_lasted_ns: the_time_this_many_in_a_hundred_are_within(&mut self.times, 99),
             median_lasted_ns: median_of(&mut self.times),
             longest_lasted_ns,
-            median_graphics_work: median_work_of(self.works.values()),
+            graphics_work_in_all: work_in_all_of(self.works.values()),
+            median_graphics_work: median_work_of(self.works.values(), self.times.len()),
+            median_pixel_shader_runs_for_each_million_pixels:
+                median_pixel_shader_runs_for_each_million_pixels(
+                    self.pixels
+                        .iter()
+                        .map(|(place, pixels)| (self.works[place].pixel_shader_runs, *pixels)),
+                ),
         })
     }
 }
