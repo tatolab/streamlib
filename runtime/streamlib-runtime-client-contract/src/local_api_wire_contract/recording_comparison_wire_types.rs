@@ -15,8 +15,8 @@ pub struct CompareRecordingsToolResult {
     pub a: SavedRecordingOnTheWire,
     /// The second.
     pub b: SavedRecordingOnTheWire,
-    /// The pictures of the node that finished last in A, and of the same node in B, or of the one
-    /// that finished last in B when A's did not run in it.
+    /// The pictures of the node the comp's picture leaves by in A, and of the same node in B, or of
+    /// the one it leaves by in B when A's did not run in it.
     pub pictures: ComparedPictures,
     /// Those that took the longest in all in either, each after those it is inside of.
     pub times: Vec<ComparedTimesOfRecordedBlocks>,

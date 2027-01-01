@@ -7,7 +7,7 @@ use crate::core::performance_recording::finished_node_run::{
     TickOfARecordedRun, WhatARecordedTickCounts,
 };
 use crate::core::performance_recording::recording_read_into_memory::tests::{
-    a_recording_of, a_run, beat, passes_of,
+    a_recording_of, a_run, a_run_with_messages, beat, passes_of,
 };
 
 /// The first `numbers` float64 arrays of an answer of `count` each.
@@ -162,4 +162,121 @@ fn a_tick_counted_anew_after_the_beat_changed_is_another_tick() {
     assert_eq!((answered.picture_count, answered.tick_count), (2, 2));
     let after_the_numbers = &answered.pictures[2 * 16..];
     assert_eq!(after_the_numbers, [1, 0, 0, 0, 2, 0, 0, 0, 1, 1]);
+}
+
+/// The name of the node the pictures of `events` are taken from.
+fn node_taken_from(events: &[FinishedEventOfARecording]) -> String {
+    let recording = a_recording_of(events, 1_000);
+    let row = pictures_in(&recording, None).unwrap().row.unwrap();
+    recording.rows[row as usize].name.clone()
+}
+
+/// A node that draws on each of six ticks.
+fn drawing_on_every_tick(row: u32) -> Vec<FinishedEventOfARecording> {
+    (0..6)
+        .flat_map(|tick| {
+            let at_ns = tick * 100;
+            [
+                a_run(row, beat(tick as i64), at_ns, at_ns + 5),
+                passes_of(row, beat(tick as i64), &[(at_ns + 10, 5)]),
+            ]
+        })
+        .collect()
+}
+
+/// A node that draws on the first of six ticks alone, after every other.
+fn drawing_on_one_tick(row: u32) -> Vec<FinishedEventOfARecording> {
+    vec![
+        a_run(row, beat(0), 20, 30),
+        passes_of(row, beat(0), &[(40, 300)]),
+    ]
+}
+
+/// Fail-without-fix: take the node last on the most ticks, and a scene too slow for its ticks is
+/// judged by a small node that feeds it.
+#[test]
+fn a_node_that_feeds_another_that_draws_is_not_the_one_the_picture_leaves_by() {
+    let mut events = [drawing_on_every_tick(0), drawing_on_one_tick(2)].concat();
+    assert_eq!(node_taken_from(&events), "stage/node 0");
+    // By way of a node that draws nothing.
+    events.extend([
+        a_run_with_messages(0, (700, 701), &[1], &[]),
+        a_run_with_messages(1, (702, 703), &[2], &[1]),
+        a_run_with_messages(2, (704, 705), &[], &[2]),
+    ]);
+    assert_eq!(node_taken_from(&events), "stage/node 2");
+}
+
+#[test]
+fn a_node_that_draws_seldom_and_feeds_the_last_one_is_not_it() {
+    let events = [
+        drawing_on_one_tick(0),
+        drawing_on_every_tick(1),
+        vec![
+            a_run_with_messages(0, (700, 701), &[1], &[]),
+            a_run_with_messages(1, (702, 703), &[], &[1]),
+        ],
+    ]
+    .concat();
+    assert_eq!(node_taken_from(&events), "stage/node 1");
+}
+
+/// Two nodes that feed each other, as one that draws over its last picture does, feed a third.
+#[test]
+fn nodes_that_feed_each_other_are_told_apart_by_what_is_outside_of_their_loop() {
+    let each_other = [
+        a_run_with_messages(0, (700, 701), &[1], &[]),
+        a_run_with_messages(1, (702, 703), &[2], &[1]),
+        a_run_with_messages(0, (704, 705), &[], &[2]),
+    ];
+    let mut events = [
+        drawing_on_every_tick(0),
+        drawing_on_one_tick(1),
+        each_other.to_vec(),
+    ]
+    .concat();
+    assert_eq!(node_taken_from(&events), "stage/node 0");
+    events.extend(drawing_on_one_tick(2));
+    events.extend([
+        a_run_with_messages(1, (706, 707), &[3], &[]),
+        a_run_with_messages(2, (708, 709), &[], &[3]),
+    ]);
+    assert_eq!(node_taken_from(&events), "stage/node 2");
+}
+
+/// Fail-without-fix: take a run on no tick as finished when it ends on the processor, and the gap
+/// to the next picture holds the time its passes took too.
+#[test]
+fn a_run_on_no_tick_has_the_picture_its_passes_ended_with() {
+    let events = [
+        a_run(0, beat(1), 0, 5),
+        passes_of(0, beat(1), &[(6, 4)]),
+        a_run(0, None, 100, 105),
+        passes_of(0, None, &[(106, 4), (110, 30)]),
+        a_run(0, beat(2), 120, 125),
+        passes_of(0, beat(2), &[(141, 9)]),
+        a_run(0, None, 200, 205),
+        passes_of(0, None, &[(206, 14)]),
+        a_run(0, None, 300, 301),
+    ];
+    let answered = pictures_in(&a_recording_of(&events, 400), None).unwrap();
+    assert_eq!(
+        float64s(&answered.pictures, answered.picture_count, 1),
+        [[10.0, 140.0, 150.0, 220.0, 301.0]]
+    );
+}
+
+/// Fail-without-fix: look at the passes inside of no other alone, and one that began before the one
+/// before it ended is left out.
+#[test]
+fn a_pass_that_began_before_another_ended_can_finish_the_picture() {
+    let events = [
+        a_run(0, beat(1), 0, 5),
+        passes_of(0, beat(1), &[(10, 20), (25, 15)]),
+    ];
+    let answered = pictures_in(&a_recording_of(&events, 200), None).unwrap();
+    assert_eq!(
+        float64s(&answered.pictures, answered.picture_count, 1),
+        [[40.0]]
+    );
 }

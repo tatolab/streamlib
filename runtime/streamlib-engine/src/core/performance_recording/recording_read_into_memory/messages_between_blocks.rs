@@ -3,6 +3,8 @@
 
 //! Which block of a recording sent each message, and which read it.
 
+use std::collections::BTreeSet;
+
 use super::{BlockInMemory, RecordingInMemory};
 
 /// The blocks that sent and read the messages of a recording. Each takes 16 bytes of memory for an
@@ -110,6 +112,33 @@ impl MessagesBetweenBlocks {
             .collect();
         at_the_other_end.sort_unstable();
         at_the_other_end
+    }
+
+    /// Each row that sent a message, with each row that read one of them.
+    pub(in crate::core::performance_recording) fn which_row_sent_to_which(
+        &self,
+    ) -> BTreeSet<(u32, u32)> {
+        let mut rows = BTreeSet::new();
+        let mut read = self.0.read.as_slice();
+        for sent in self
+            .0
+            .sent
+            .chunk_by(|one, next| one.message == next.message)
+        {
+            let message = sent[0].message;
+            read = &read[read.partition_point(|end| end.message < message)..];
+            let (of_it, after_it) =
+                read.split_at(read.partition_point(|end| end.message == message));
+            read = after_it;
+            for sender in sent {
+                rows.extend(
+                    of_it
+                        .iter()
+                        .map(|reader| (sender.block.row, reader.block.row)),
+                );
+            }
+        }
+        rows
     }
 }
 

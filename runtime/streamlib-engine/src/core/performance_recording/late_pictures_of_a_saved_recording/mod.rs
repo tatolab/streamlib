@@ -28,8 +28,8 @@ use crate::core::Result;
 const MOST_OF_WHAT_RAN: usize = 8;
 
 impl SavedPerformanceRecordings {
-    /// The pictures the node of `row` in the recording `recording_id`, of the one that finishes last
-    /// for `None`, finished more than `late_after_ns` after the one before, or more than one and a
+    /// The pictures the node of `row` in the recording `recording_id`, of the one the
+    /// comp's picture leaves by for `None`, finished more than `late_after_ns` after the one before, or more than one and a
     /// half times the median gap for `None`: the `at_most` latest, the latest first.
     pub fn late_pictures_of(
         &self,

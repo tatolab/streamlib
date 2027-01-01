@@ -292,7 +292,7 @@ pub struct ReadRecordingPicturesRequest {
     /// The row of the node whose pictures to answer.
     #[serde(default)]
     #[schemars(
-        description = "The node whose pictures to answer, by the index of its row in `read_recording_stretch`'s `rows`; the one that finished its graphics passes last on the most ticks when absent."
+        description = "The node whose pictures to answer, by the index of its row in `read_recording_stretch`'s `rows`; the one the comp's picture leaves by when absent."
     )]
     pub row: Option<u32>,
 }
@@ -307,7 +307,7 @@ pub struct ListLatePicturesRequest {
     /// The row of the node whose pictures to look at.
     #[serde(default)]
     #[schemars(
-        description = "The node whose pictures to look at, by the index of its row, as `row` says in this answer or in `total_recorded_blocks`'; the one that finished its graphics passes last on the most ticks when absent."
+        description = "The node whose pictures to look at, by the index of its row, as `row` says in this answer or in `total_recorded_blocks`'; the one the comp's picture leaves by when absent."
     )]
     pub row: Option<u32>,
     /// How long after the one before a picture is late.
