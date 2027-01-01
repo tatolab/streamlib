@@ -887,7 +887,7 @@ class SurfacesSeen:
         drawn_into = [HDR_COLOR, *((SHOWN_AS_IT_ARRIVES, VIDEO_LIGHT) if see_through else ())]
         color_targets = [taken.targets[name] for name in drawn_into]
         return {
-            **taken.arguments,
+            **{name: value for name, value in taken.arguments.items() if name != "shading_rates" or not see_through},
             "bindings": bindings,
             "index_buffer": self._index_buffer,
             "index_type": "uint32",
