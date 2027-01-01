@@ -63,7 +63,7 @@ fn encoded(codec: Codec, size: &PicturesOfOneSize) -> Option<Vec<Vec<u8>>> {
             height: size.height,
             fps: 30,
             codec,
-            streaming: true,
+            encoder_use: crate::EncoderUse::LiveStream,
             prepend_header_to_idr: Some(true),
             ..SimpleEncoderConfig::default()
         },

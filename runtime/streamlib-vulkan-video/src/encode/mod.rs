@@ -12,6 +12,8 @@ pub mod config;
 mod encode_frame_reference_planning;
 mod encodes_in_flight;
 mod gop;
+mod h265_syntax_flags;
+mod rate_control;
 mod session;
 mod session_parameters;
 mod staging;
@@ -37,7 +39,7 @@ mod source_leaked_if_let_go_of_early;
 mod tests;
 
 pub use config::{
-    Codec, EncodePacket, FrameType, Preset, RateControlMode, SimpleEncoderConfig,
+    Codec, EncodePacket, EncoderUse, FrameType, Preset, RateControlMode, SimpleEncoderConfig,
     default_effort_level,
 };
 pub use encodes_in_flight::{
@@ -546,6 +548,7 @@ impl SimpleEncoder {
                     Codec::H264 => vk::VideoCodecOperationFlagsKHR::ENCODE_H264,
                     Codec::H265 => vk::VideoCodecOperationFlagsKHR::ENCODE_H265,
                 };
+                let tuning_mode = self.config.encoder_use.tuning_mode();
                 unsafe {
                     crate::rgb_to_nv12::RgbToNv12Converter::new(
                         &self.ctx,
@@ -555,6 +558,7 @@ impl SimpleEncoder {
                         self.compute_queue,
                         self.encode_queue_family,
                         codec_flag,
+                        tuning_mode,
                         ENCODES_IN_FLIGHT,
                     )?
                 }

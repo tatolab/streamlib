@@ -45,9 +45,9 @@ use streamlib_owned_device_video_codec_nodes::video_codec_host_protocol::{
 use streamlib_owned_device_video_codec_nodes::video_codec_host_socket::VideoCodecHostSocket;
 use streamlib_owned_device_video_codec_nodes::video_decoder_settings::VideoDecoderSettings;
 use streamlib_vulkan_video::{
-    Codec, DecodedPictureDelivery, EncodePacket, Preset, RgbaPixelBufferProducedInAnotherProcess,
-    RgbaPixelBufferVideoEncoder, SimpleDecoder, SimpleDecoderConfig, SimpleEncoder,
-    SimpleEncoderConfig, VideoError, VulkanVideoCodecDevice,
+    Codec, DecodedPictureDelivery, EncodePacket, EncoderUse, Preset,
+    RgbaPixelBufferProducedInAnotherProcess, RgbaPixelBufferVideoEncoder, SimpleDecoder,
+    SimpleDecoderConfig, SimpleEncoder, SimpleEncoderConfig, VideoError, VulkanVideoCodecDevice,
 };
 
 /// The references' extent; 1080 lines is a multiple of neither codec's block,
@@ -135,10 +135,10 @@ fn owned_device_encoder_at(
                 height: REFERENCE_HEIGHT,
                 fps: FRAMES_PER_SECOND,
                 codec,
-                preset: Preset::Medium,
+                preset: Preset::BenchmarkCqp18,
                 qp: None,
                 bitrate_bps,
-                streaming: true,
+                encoder_use: EncoderUse::LiveStream,
                 idr_interval_secs: KEYFRAME_INTERVAL_SECONDS,
                 prepend_header_to_idr: Some(true),
                 effort_level: None,

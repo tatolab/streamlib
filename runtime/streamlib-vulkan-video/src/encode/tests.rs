@@ -209,8 +209,8 @@ fn test_config_defaults() {
     assert_eq!(cfg.height, 0);
     assert_eq!(cfg.framerate_numerator, 30);
     assert_eq!(cfg.framerate_denominator, 1);
-    assert_eq!(cfg.rate_control_mode, RateControlMode::Default);
-    assert_eq!(cfg.average_bitrate, 5_000_000);
+    assert_eq!(cfg.rate_control.mode, RateControlMode::Default);
+    assert_eq!(cfg.rate_control.average_bitrate, 0);
     assert_eq!(cfg.gop_size, 30);
     assert_eq!(cfg.idr_period, 60);
     assert_eq!(cfg.num_b_frames, 0);
@@ -246,7 +246,7 @@ fn test_simple_config_validate_ok() {
         height: 1080,
         fps: 30,
         codec: Codec::H264,
-        preset: Preset::Medium,
+        preset: Preset::BenchmarkCqp18,
         ..Default::default()
     };
     assert!(cfg.validate().is_ok());
@@ -352,12 +352,12 @@ fn test_simple_config_validate_zero_bitrate() {
 }
 
 #[test]
-fn test_simple_config_validate_streaming_zero_idr_interval() {
+fn test_simple_config_validate_live_stream_zero_idr_interval() {
     let cfg = SimpleEncoderConfig {
         width: 640,
         height: 480,
         fps: 30,
-        streaming: true,
+        encoder_use: EncoderUse::LiveStream,
         idr_interval_secs: 0,
         ..Default::default()
     };
@@ -365,12 +365,12 @@ fn test_simple_config_validate_streaming_zero_idr_interval() {
 }
 
 #[test]
-fn test_simple_config_validate_streaming_ok() {
+fn test_simple_config_validate_live_stream_ok() {
     let cfg = SimpleEncoderConfig {
         width: 640,
         height: 480,
         fps: 30,
-        streaming: true,
+        encoder_use: EncoderUse::LiveStream,
         idr_interval_secs: 2,
         ..Default::default()
     };
@@ -434,10 +434,11 @@ fn test_simple_config_to_encode_config_preset_fast() {
         height: 1080,
         fps: 30,
         preset: Preset::Fast,
+        encoder_use: EncoderUse::Recording,
         ..Default::default()
     };
     let enc = cfg.to_encode_config();
-    assert_eq!(enc.rate_control_mode, RateControlMode::Cqp);
+    assert_eq!(enc.rate_control.mode, RateControlMode::Cqp);
     assert_eq!(enc.const_qp_intra, 20);
     assert_eq!(enc.gop_size, 30);
     assert_eq!(enc.num_b_frames, 0);
@@ -450,6 +451,7 @@ fn test_simple_config_to_encode_config_preset_quality() {
         height: 1080,
         fps: 30,
         preset: Preset::Quality,
+        encoder_use: EncoderUse::Recording,
         ..Default::default()
     };
     let enc = cfg.to_encode_config();
@@ -467,7 +469,7 @@ fn test_simple_config_to_encode_config_explicit_qp() {
         ..Default::default()
     };
     let enc = cfg.to_encode_config();
-    assert_eq!(enc.rate_control_mode, RateControlMode::Cqp);
+    assert_eq!(enc.rate_control.mode, RateControlMode::Cqp);
     assert_eq!(enc.const_qp_intra, 20);
     assert_eq!(enc.const_qp_inter_p, 22);
 }
@@ -479,21 +481,69 @@ fn test_simple_config_to_encode_config_explicit_bitrate() {
         height: 480,
         fps: 30,
         bitrate_bps: Some(5_000_000),
+        encoder_use: EncoderUse::Recording,
         ..Default::default()
     };
     let enc = cfg.to_encode_config();
-    assert_eq!(enc.rate_control_mode, RateControlMode::Vbr);
-    assert_eq!(enc.average_bitrate, 5_000_000);
-    assert_eq!(enc.max_bitrate, 10_000_000);
+    assert_eq!(enc.rate_control.mode, RateControlMode::Vbr);
+    assert_eq!(enc.rate_control.average_bitrate, 5_000_000);
+    assert_eq!(enc.rate_control.max_bitrate, 10_000_000);
 }
 
 #[test]
-fn test_simple_config_to_encode_config_streaming() {
+fn a_live_streams_bitrate_is_held_to_and_a_constant_qp_carries_none() {
+    let mut cfg = SimpleEncoderConfig {
+        width: 1920,
+        height: 1080,
+        fps: 60,
+        codec: Codec::H265,
+        bitrate_bps: Some(12_000_000),
+        ..Default::default()
+    };
+    let enc = cfg.to_encode_config();
+    assert_eq!(enc.rate_control.average_bitrate, 12_000_000);
+    assert_eq!(enc.rate_control.max_bitrate, 12_000_000);
+
+    cfg.bitrate_bps = None;
+    let enc = cfg.to_encode_config();
+    assert_eq!(enc.rate_control.mode, RateControlMode::Cqp);
+    assert!(!enc.rate_control.has_a_bitrate());
+    assert_eq!(enc.const_qp_intra, 18);
+}
+
+#[test]
+fn each_use_names_the_drivers_tuning_for_it() {
+    for (encoder_use, tuning_mode) in [
+        (
+            EncoderUse::LiveStream,
+            vk::VideoEncodeTuningModeKHR::LOW_LATENCY,
+        ),
+        (
+            EncoderUse::LowestLatency,
+            vk::VideoEncodeTuningModeKHR::ULTRA_LOW_LATENCY,
+        ),
+        (
+            EncoderUse::Recording,
+            vk::VideoEncodeTuningModeKHR::HIGH_QUALITY,
+        ),
+    ] {
+        let cfg = SimpleEncoderConfig {
+            width: 640,
+            height: 480,
+            encoder_use,
+            ..Default::default()
+        };
+        assert_eq!(cfg.to_encode_config().tuning_mode, tuning_mode);
+    }
+}
+
+#[test]
+fn test_simple_config_to_encode_config_live_stream() {
     let cfg = SimpleEncoderConfig {
         width: 1280,
         height: 720,
         fps: 30,
-        streaming: true,
+        encoder_use: EncoderUse::LiveStream,
         idr_interval_secs: 2,
         ..Default::default()
     };
@@ -510,13 +560,14 @@ fn test_simple_config_effective_prepend_header() {
         width: 640,
         height: 480,
         fps: 30,
+        encoder_use: EncoderUse::Recording,
         ..Default::default()
     };
-    // Non-streaming: default false
+    // A recording: default false
     assert!(!cfg.effective_prepend_header());
 
-    // Streaming: default true
-    cfg.streaming = true;
+    // A live stream: default true
+    cfg.encoder_use = EncoderUse::LiveStream;
     cfg.idr_interval_secs = 2;
     assert!(cfg.effective_prepend_header());
 
@@ -532,10 +583,10 @@ fn test_simple_config_default() {
     assert_eq!(cfg.height, 0);
     assert_eq!(cfg.fps, 30);
     assert_eq!(cfg.codec, Codec::H264);
-    assert_eq!(cfg.preset, Preset::Medium);
+    assert_eq!(cfg.preset, Preset::BenchmarkCqp18);
     assert!(cfg.qp.is_none());
     assert!(cfg.bitrate_bps.is_none());
-    assert!(!cfg.streaming);
+    assert_eq!(cfg.encoder_use, EncoderUse::LiveStream);
     assert_eq!(cfg.idr_interval_secs, 2);
     assert!(cfg.prepend_header_to_idr.is_none());
 }
@@ -563,6 +614,7 @@ fn test_gop_structure_from_config() {
         height: 480,
         fps: 30,
         preset: Preset::Fast,
+        encoder_use: EncoderUse::Recording,
         ..Default::default()
     };
     let gop = cfg.to_gop_structure();
@@ -572,12 +624,12 @@ fn test_gop_structure_from_config() {
 }
 
 #[test]
-fn test_gop_structure_streaming() {
+fn test_gop_structure_live_stream() {
     let cfg = SimpleEncoderConfig {
         width: 640,
         height: 480,
         fps: 30,
-        streaming: true,
+        encoder_use: EncoderUse::LiveStream,
         idr_interval_secs: 2,
         ..Default::default()
     };

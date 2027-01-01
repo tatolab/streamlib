@@ -14,6 +14,9 @@ use crate::vk_video_encoder::vk_video_gop_structure::{
     FrameType as GopFrameType, VkVideoGopStructure,
 };
 use crate::{VideoError, VideoResult};
+
+use super::h265_syntax_flags::H265CodingTools;
+use super::rate_control::RateControlShape;
 use streamlib_consumer_rhi::H273ColorVui;
 use streamlib_consumer_rhi::h273_color_vui::color_vui_every_engine_encoder_writes;
 
@@ -82,6 +85,41 @@ impl RateControlMode {
 }
 
 // ---------------------------------------------------------------------------
+// EncoderUse
+// ---------------------------------------------------------------------------
+
+/// What an encoder's stream is for, which settles how the driver is tuned, how a bitrate is
+/// spent and where sync points fall.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EncoderUse {
+    /// Watched as it is made: a sync point each `idr_interval_secs`, the parameter sets before
+    /// each, and every picture near the same size.
+    #[default]
+    LiveStream,
+    /// Answered as it is watched, such as a call or a remote control: a live stream whose
+    /// bitrate is held tighter still, at a cost in quality.
+    LowestLatency,
+    /// Watched later: bits go where the picture needs them.
+    Recording,
+}
+
+impl EncoderUse {
+    /// The tuning mode the session, its pictures and its buffers are all made for.
+    pub(crate) fn tuning_mode(self) -> vk::VideoEncodeTuningModeKHR {
+        match self {
+            Self::LiveStream => vk::VideoEncodeTuningModeKHR::LOW_LATENCY,
+            Self::LowestLatency => vk::VideoEncodeTuningModeKHR::ULTRA_LOW_LATENCY,
+            Self::Recording => vk::VideoEncodeTuningModeKHR::HIGH_QUALITY,
+        }
+    }
+
+    /// Whether someone may join the stream at any time.
+    fn is_live(self) -> bool {
+        matches!(self, Self::LiveStream | Self::LowestLatency)
+    }
+}
+
+// ---------------------------------------------------------------------------
 // EncodeConfig
 // ---------------------------------------------------------------------------
 
@@ -106,19 +144,19 @@ pub(crate) struct EncodeConfig {
     pub(crate) luma_bit_depth: vk::VideoComponentBitDepthFlagsKHR,
     /// Chroma bit depth (default: 8).
     pub(crate) chroma_bit_depth: vk::VideoComponentBitDepthFlagsKHR,
-    /// Rate control mode.
-    pub(crate) rate_control_mode: RateControlMode,
-    /// Average bitrate in bits/sec (used for CBR and VBR).
-    pub(crate) average_bitrate: u32,
-    /// Maximum bitrate in bits/sec (used for VBR).
-    pub(crate) max_bitrate: u32,
+    /// The driver tuning every video profile of the session names.
+    pub(crate) tuning_mode: vk::VideoEncodeTuningModeKHR,
+    /// The rate control, held to what the driver takes once the session is configured.
+    pub(crate) rate_control: RateControlShape,
+    /// The H.265 coding tools on, settled from the driver's answer as the session is configured.
+    pub(crate) h265_coding_tools: H265CodingTools,
     /// Quality level (0 = driver default, higher = better quality/slower).
     pub(crate) quality_level: u32,
-    /// Constant QP for intra frames (used when rate_control_mode == Cqp).
+    /// Constant QP for intra frames (used in constant-QP rate control).
     pub(crate) const_qp_intra: i32,
-    /// Constant QP for P frames (used when rate_control_mode == Cqp).
+    /// Constant QP for P frames (used in constant-QP rate control).
     pub(crate) const_qp_inter_p: i32,
-    /// Constant QP for B frames (used when rate_control_mode == Cqp).
+    /// Constant QP for B frames (used in constant-QP rate control).
     pub(crate) const_qp_inter_b: i32,
     /// GOP size (number of frames between I-frames, 0 = single IDR).
     pub(crate) gop_size: u32,
@@ -147,9 +185,9 @@ impl Default for EncodeConfig {
             chroma_subsampling: vk::VideoChromaSubsamplingFlagsKHR::_420,
             luma_bit_depth: vk::VideoComponentBitDepthFlagsKHR::_8,
             chroma_bit_depth: vk::VideoComponentBitDepthFlagsKHR::_8,
-            rate_control_mode: RateControlMode::Default,
-            average_bitrate: 5_000_000,
-            max_bitrate: 10_000_000,
+            tuning_mode: EncoderUse::default().tuning_mode(),
+            rate_control: RateControlShape::without_a_bitrate(RateControlMode::Default),
+            h265_coding_tools: H265CodingTools::default(),
             quality_level: 0,
             const_qp_intra: 26,
             const_qp_inter_p: 28,
@@ -263,16 +301,15 @@ impl Codec {
     }
 }
 
-/// Quality preset for [`SimpleEncoderConfig`].
-///
-/// Controls default GOP size, B-frame count, and rate-control parameters.
+/// The constant QP of a [`SimpleEncoderConfig`] that states no bitrate, and a recording's GOP.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Preset {
-    /// Low latency streaming: CQP qp=20, GOP=30, IP-only.
+    /// CQP qp=20, GOP=30, IP-only.
     Fast,
-    /// Balanced streaming: CQP qp=18, GOP=30, IP-only.
-    Medium,
-    /// High quality streaming: CQP qp=15, GOP=60, IP-only.
+    /// CQP qp=18, GOP=30, IP-only: near-lossless at whatever bitrate that takes, which PSNR is
+    /// scored at.
+    BenchmarkCqp18,
+    /// CQP qp=15, GOP=60, IP-only.
     Quality,
 }
 
@@ -316,15 +353,15 @@ pub struct SimpleEncoderConfig {
     pub preset: Preset,
     /// Explicit constant QP (overrides preset).  `None` = use preset default.
     pub qp: Option<i32>,
-    /// Explicit target bitrate in bits / second (overrides preset to VBR).
+    /// Target bitrate in bits / second, overriding the constant QP and spent as `encoder_use`
+    /// says.
     pub bitrate_bps: Option<u32>,
-    /// Streaming / live mode.  When `true`: 0 B-frames, periodic IDR at
-    /// `idr_interval_secs`, SPS/PPS prepended to every IDR packet.
-    pub streaming: bool,
-    /// Seconds between IDR frames in streaming mode (default 2).
+    /// What the stream is for.
+    pub encoder_use: EncoderUse,
+    /// Seconds between IDR frames of a live stream (default 2).
     pub idr_interval_secs: u32,
     /// When `true`, SPS/PPS bytes are prepended to every IDR packet.
-    /// Defaults to `true` in streaming mode, `false` otherwise.
+    /// Defaults to `true` for a live stream, `false` for a recording.
     pub prepend_header_to_idr: Option<bool>,
     /// Vulkan API encoder-effort index passed via `VkVideoEncodeQualityLevelInfoKHR::quality_level`.
     /// Higher index = more analysis per frame (mode decision, RD-opt, motion search)
@@ -363,10 +400,10 @@ impl Default for SimpleEncoderConfig {
             height: 0,
             fps: 30,
             codec: Codec::H264,
-            preset: Preset::Medium,
+            preset: Preset::BenchmarkCqp18,
             qp: None,
             bitrate_bps: None,
-            streaming: false,
+            encoder_use: EncoderUse::default(),
             idr_interval_secs: 2,
             prepend_header_to_idr: None,
             effort_level: None,
@@ -404,40 +441,47 @@ impl SimpleEncoderConfig {
         {
             return Err("bitrate_bps must be > 0 when set".to_string());
         }
-        if self.streaming && self.idr_interval_secs == 0 {
-            return Err("idr_interval_secs must be > 0 in streaming mode".to_string());
+        if self.encoder_use.is_live() && self.idr_interval_secs == 0 {
+            return Err("idr_interval_secs must be > 0 for a live stream".to_string());
         }
         Ok(())
     }
 
     /// Whether SPS/PPS should be prepended to each IDR packet.
     pub(crate) fn effective_prepend_header(&self) -> bool {
-        self.prepend_header_to_idr.unwrap_or(self.streaming)
+        self.prepend_header_to_idr
+            .unwrap_or(self.encoder_use.is_live())
     }
 
     /// Derive the low-level [`EncodeConfig`] from this simple config.
     pub(crate) fn to_encode_config(&self) -> EncodeConfig {
         // Derive rate control and QP from preset / overrides.
-        let (rc_mode, avg_br, max_br, qp_i, qp_p, qp_b) = if let Some(br) = self.bitrate_bps {
-            (RateControlMode::Vbr, br, br * 2, 0, 0, 0)
+        let constant_qp = RateControlShape::without_a_bitrate(RateControlMode::Cqp);
+        let (rate_control, qp_i, qp_p, qp_b) = if let Some(bitrate_bps) = self.bitrate_bps {
+            (
+                RateControlShape::aimed_at(bitrate_bps, self.encoder_use),
+                0,
+                0,
+                0,
+            )
         } else if let Some(qp) = self.qp {
-            (RateControlMode::Cqp, 0, 0, qp, qp + 2, qp + 4)
+            (constant_qp, qp, qp + 2, qp + 4)
         } else {
             match self.preset {
-                Preset::Fast => (RateControlMode::Cqp, 0, 0, 20, 22, 24),
-                Preset::Medium => (RateControlMode::Cqp, 0, 0, 18, 18, 20),
-                Preset::Quality => (RateControlMode::Cqp, 0, 0, 15, 15, 17),
+                Preset::Fast => (constant_qp, 20, 22, 24),
+                Preset::BenchmarkCqp18 => (constant_qp, 18, 18, 20),
+                Preset::Quality => (constant_qp, 15, 15, 17),
             }
         };
 
         // GOP size and IDR period.
-        let (gop_size, idr_period, num_b) = if self.streaming {
+        let (gop_size, idr_period, num_b) = if self.encoder_use.is_live() {
             let idr_p = self.idr_interval_secs * self.fps;
-            (idr_p, idr_p, 0u8) // No B-frames in streaming (latency)
+            (idr_p, idr_p, 0u8) // No B-frames in a live stream (latency)
         } else {
             match self.preset {
                 Preset::Fast => (30, 60, 0),
-                Preset::Medium => (30, 60, 0),
+                Preset::BenchmarkCqp18 => (30, 60, 0),
                 Preset::Quality => (60, 120, 0),
             }
         };
@@ -455,9 +499,8 @@ impl SimpleEncoderConfig {
             height: self.height,
             framerate_numerator: self.fps,
             framerate_denominator: 1,
-            rate_control_mode: rc_mode,
-            average_bitrate: avg_br,
-            max_bitrate: max_br,
+            tuning_mode: self.encoder_use.tuning_mode(),
+            rate_control,
             const_qp_intra: qp_i,
             const_qp_inter_p: qp_p,
             const_qp_inter_b: qp_b,
