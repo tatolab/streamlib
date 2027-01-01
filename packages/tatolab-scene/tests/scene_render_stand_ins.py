@@ -655,6 +655,7 @@ def a_scene_render(
     shadows: "ValueInput | None" = None,
     anti_aliasing: "ValueInput | None" = None,
     drawn_size: "ValueInput | None" = None,
+    shading_by_need: "ValueInput | None" = None,
     light_wrap: "ValueInput | None" = None,
     haze: "ValueInput | None" = None,
     haze_color: "ValueInput | None" = None,
@@ -683,6 +684,7 @@ def a_scene_render(
         # another pass sees the color pass's light reach the tone map.
         anti_aliasing=anti_aliasing or ValueInput(False),
         drawn_size=drawn_size or ValueInput(1.0),
+        shading_by_need=shading_by_need or ValueInput(False),
         light_wrap=light_wrap or ValueInput(0.0),
         haze=haze or ValueInput(0.0),
         haze_color=haze_color or ValueInput(Color(1.0, 1.0, 1.0)),

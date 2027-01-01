@@ -21,6 +21,7 @@ from pathlib import Path
 from collections.abc import Mapping
 from typing import Any
 
+from .materialx_textures_left_out import IN_PLACE_OF_A_TEXTURE, stand_in_for, with_stand_ins
 from .scene_render_area_lights_reaching import AREA_LIGHTS_REACHING_SLANG
 from .scene_render_lights_at_hand import LIGHT_RECORDS_SLANG
 
@@ -36,7 +37,7 @@ _LIGHT_LOOP_SOURCES = 1
 IMAGE_READ = """// How many mip levels coarser than its footprint an image is read, below 0 finer.
 static float image_level_bias = 0.0;
 float4 texture(Sampler2D tex, float2 uv) {
-    return THE_TEXTURES_ARE_READ ? tex.SampleBias(uv, image_level_bias) : IN_PLACE_OF_A_TEXTURE;
+    return THE_TEXTURES_ARE_READ ? tex.SampleBias(uv, image_level_bias) : in_place_of_a_texture;
 }"""
 
 #: The texture a relief reads its heights from, by the name its shader binds it under, which a
@@ -47,17 +48,17 @@ RELIEF_HEIGHTS = "relief_heights"
 #: which the rewrite replaces with ones over a combined `Sampler2D`.
 _COMBINED_SAMPLER_PRELUDE = f"""typealias SamplerTexture2D = Sampler2D;
 
-// Whether the material reads its images, `scene_render_left_out`, and the texel each is where it
-// does not: a middling color, and as a normal map one that leaves the surface's normal as it is.
+// Whether the material reads its images, `scene_render_left_out`, and the texel the one read next is
+// where it does not: `materialx_textures_left_out`.
 static const bool THE_TEXTURES_ARE_READ = true;
-static const float4 IN_PLACE_OF_A_TEXTURE = float4(0.5, 0.5, 1.0, 1.0);
+static float4 {IN_PLACE_OF_A_TEXTURE} = float4(0.5, 0.5, 1.0, 1.0);
 
 float4 textureLod(Sampler2D tex, float2 uv, float lod) {{
-    return THE_TEXTURES_ARE_READ ? tex.SampleLevel(uv, lod) : IN_PLACE_OF_A_TEXTURE;
+    return THE_TEXTURES_ARE_READ ? tex.SampleLevel(uv, lod) : {IN_PLACE_OF_A_TEXTURE};
 }}
 {IMAGE_READ}
 float4 textureGrad(Sampler2D tex, float2 uv, float2 ddx_, float2 ddy_) {{
-    return THE_TEXTURES_ARE_READ ? tex.SampleGrad(uv, ddx_, ddy_) : IN_PLACE_OF_A_TEXTURE;
+    return THE_TEXTURES_ARE_READ ? tex.SampleGrad(uv, ddx_, ddy_) : {IN_PLACE_OF_A_TEXTURE};
 }}
 int2 textureSize(Sampler2D tex, int mipLevel)
 {{
@@ -348,6 +349,7 @@ def generated_shader_of(
     rewritten = with_noise_that_can_be_left_out(written_for_each_kind_of_light(rewritten))
 
     textures: "dict[str, str]" = {}
+    stand_ins: "dict[str, str]" = {}
     declared = []
     members_by_input: "dict[str, tuple[str, ...]]" = {}
     for block in pixel.getUniformBlocks().values():
@@ -361,11 +363,14 @@ def generated_shader_of(
                 members_by_input[port.getPath()] = (*members_by_input.get(port.getPath(), ()), name)
             if type_name == "filename":
                 textures[name] = str(value) if value is not None else ""
+                if name not in ENVIRONMENT_TEXTURES:
+                    stand_ins[name] = stand_in_for(doc, port.getPath())
                 continue
             declared.append((name, type_name, _number_value(value)))
     missing = [name for name in texture_names if name not in textures]
     if missing:
         raise MaterialXShaderNotGenerated(f"the shader reads textures MaterialX names no file for: {missing}")
+    rewritten = with_stand_ins(rewritten, stand_ins)
     key = hashlib.sha256((mx.getVersionString() + rewritten).encode()).hexdigest()
     return GeneratedMaterialShader(
         rewritten, vertex_data_struct(source), textures, std140_members(declared), key, members_by_input
