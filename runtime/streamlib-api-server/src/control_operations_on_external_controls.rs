@@ -27,7 +27,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     SetRemoteEventsToolResult,
 };
 use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
-
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use crate::control_operation_dispatcher::{
@@ -386,15 +387,25 @@ impl ControlOperationDispatcher {
         }
     }
 
-    /// Take no event of `project` from here on, as it was removed or deleted.
-    pub(crate) async fn end_the_remote_events_of(&self, project: Option<Uuid>) {
-        if let Some(project) = project
-            && let Err(not_kept) = self.external_controls.turn_remote_events_off(project).await
-        {
-            tracing::warn!(
-                "a project that is gone takes events again once the runtime restarts: {not_kept}"
-            );
-        }
+    /// Take no event of `project` once the sender answered is told that it is removed or deleted,
+    /// on a task of its own, so a caller that hangs up midway leaves none taken.
+    pub(crate) fn end_the_remote_events_once_gone(
+        &self,
+        project: Option<Uuid>,
+    ) -> (oneshot::Sender<()>, JoinHandle<()>) {
+        let (is_gone, told) = oneshot::channel();
+        let external_controls = Arc::clone(&self.external_controls);
+        let ending = tokio::spawn(async move {
+            if told.await.is_ok()
+                && let Some(project) = project
+                && let Err(not_kept) = external_controls.turn_remote_events_off(project).await
+            {
+                tracing::warn!(
+                    "a project that is gone takes events again once the runtime restarts: {not_kept}"
+                );
+            }
+        });
+        (is_gone, ending)
     }
 
     pub(crate) async fn set_osc_listening(

@@ -13,10 +13,12 @@ use streamlib_external_control_devices::{
     ExternalControlMove, MidiMessageBytes, the_midi_message_showing,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    ExternalControl, ExternalControlBehavior, ExternalControlBinding, GraphOnTheWire,
+    ExternalControl, ExternalControlBehavior, ExternalControlBinding, ExternalControlTarget,
+    GraphOnTheWire,
 };
 use uuid::Uuid;
 
+use super::action_a_control_moves::ActionAControlMoves;
 use super::what_a_binding_moves::WhatABindingMoves;
 use super::what_a_control_did::{
     WhatAControlDid, WhoHoldsEachTarget, WhoPressesAControl, is_the_control_moved, what_it_sends_at,
@@ -59,12 +61,17 @@ impl BindingAtWork {
         }
     }
 
-    pub(super) fn find_what_it_moves(&mut self, graph: &Result<GraphOnTheWire, String>) {
+    /// Find what it moves in `graph`, answering what it moved before.
+    fn find_what_it_moves(
+        &mut self,
+        graph: &Result<GraphOnTheWire, String>,
+    ) -> Result<WhatABindingMoves, String> {
         self.refused_because = None;
-        self.moves = match graph {
+        let moves = match graph {
             Ok(graph) => WhatABindingMoves::find(&graph.nodes, &self.saved),
             Err(why) => Err(why.clone()),
         };
+        std::mem::replace(&mut self.moves, moves)
     }
 
     /// Each value to set live, in order, now that its control `moved`, `held` holding who
@@ -90,6 +97,7 @@ impl BindingAtWork {
             return Vec::new();
         }
         let Ok(moves) = &mut self.moves else {
+            held.forget_the_toggle_of(&self.saved.target);
             return Vec::new();
         };
         let sets = moves.the_sets_after(behavior, did);
@@ -204,11 +212,7 @@ impl BindingsAtWork {
                     .find_map(|at_work| at_work.moves.as_mut().ok()?.the_sets_that_let_go())
             })
             .flatten()
-            .map(|set| WhatABindingSets {
-                set,
-                place: None,
-                replaced: WhetherALaterValueReplacesIt::No,
-            })
+            .map(WhatABindingSets::by_no_binding)
             .collect();
         let mut before = std::mem::take(&mut self.bindings);
         self.bindings = saved
@@ -221,6 +225,40 @@ impl BindingsAtWork {
             )
             .collect();
         sets_that_let_go
+    }
+
+    /// Find what each binding moves in `graph`. Each node that carries a held action no longer is
+    /// let go, by the sets answered.
+    pub(super) fn find_what_each_moves(
+        &mut self,
+        graph: &Result<GraphOnTheWire, String>,
+    ) -> Vec<WhatABindingSets> {
+        let mut let_go: Vec<ExternalControlTarget> = Vec::new();
+        let mut to_set = Vec::new();
+        for at_work in &mut self.bindings {
+            let before = at_work.find_what_it_moves(graph);
+            let target = &at_work.saved.target;
+            let Ok(WhatABindingMoves::Action(before)) = before else {
+                continue;
+            };
+            // A graph that does not read says nothing of what left it.
+            if graph.is_err() || !self.held.is_held(target) || let_go.contains(target) {
+                continue;
+            }
+            let_go.push(target.clone());
+            let now = match &at_work.moves {
+                Ok(WhatABindingMoves::Action(now)) => Some(now),
+                Ok(WhatABindingMoves::Input { .. }) | Err(_) => None,
+            };
+            if now.is_none() {
+                self.held.forget_the_toggle_of(target);
+            }
+            to_set.extend(ActionAControlMoves::let_go_of_those_it_left(before, now));
+        }
+        to_set
+            .into_iter()
+            .map(WhatABindingSets::by_no_binding)
+            .collect()
     }
 
     /// Each value to set, in order, now that a control `moved`.
@@ -328,6 +366,17 @@ pub(super) struct WhatABindingSets {
     /// Absent once the binding is gone.
     pub(super) place: Option<usize>,
     pub(super) replaced: WhetherALaterValueReplacesIt,
+}
+
+impl WhatABindingSets {
+    /// `set`, which lets go of an action its binding presses no more.
+    fn by_no_binding(set: InputValueToSetLive) -> Self {
+        Self {
+            set,
+            place: None,
+            replaced: WhetherALaterValueReplacesIt::No,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

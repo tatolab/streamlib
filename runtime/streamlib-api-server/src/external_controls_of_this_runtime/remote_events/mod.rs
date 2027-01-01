@@ -86,6 +86,8 @@ pub(super) struct RemoteEvents {
     projects_taking_events: Arc<Mutex<ProjectsTakingEvents>>,
     served: Option<EventRequestsServed>,
     not_taking_because: Option<String>,
+    /// Whether the file still says a project takes events that was turned off.
+    a_turn_off_is_not_kept: bool,
 }
 
 impl RemoteEvents {
@@ -105,6 +107,7 @@ impl RemoteEvents {
             projects_taking_events: Arc::default(),
             served: None,
             not_taking_because: None,
+            a_turn_off_is_not_kept: false,
         }
     }
 
@@ -176,6 +179,7 @@ impl RemoteEvents {
             self.take_them_as_it_was_left(external_controls).await;
             return Err(not_taken);
         }
+        self.a_turn_off_is_not_kept = false;
         Ok(SetRemoteEventsToolResult {
             remote_events: self.on_the_wire(project),
             token: Some(token),
@@ -184,7 +188,7 @@ impl RemoteEvents {
 
     /// Take no event of `project` from here on, whatever becomes of the others' port. Once no
     /// project takes any, other machines are let in only when asked for again. Refused, it is off
-    /// for this run alone.
+    /// for this run alone, until it is turned off once more and kept.
     pub(super) async fn turn_off(
         &mut self,
         project: Uuid,
@@ -195,8 +199,10 @@ impl RemoteEvents {
             self.asked_for.from_other_machines = false;
         }
         self.take_them_as_it_was_left(external_controls).await;
-        if was_taking {
+        if was_taking || self.a_turn_off_is_not_kept {
+            self.a_turn_off_is_not_kept = true;
             self.keep_what_is_asked_for()?;
+            self.a_turn_off_is_not_kept = false;
         }
         Ok(SetRemoteEventsToolResult {
             remote_events: self.on_the_wire(project),

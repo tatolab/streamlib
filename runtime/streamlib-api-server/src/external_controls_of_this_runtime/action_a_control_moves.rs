@@ -139,6 +139,17 @@ impl ActionAControlMoves {
         sets
     }
 
+    /// Each set that lets go of the nodes that carried the action in `before` and do no longer.
+    pub(super) fn let_go_of_those_it_left(
+        mut before: Self,
+        now: Option<&Self>,
+    ) -> Vec<InputValueToSetLive> {
+        before.nodes.retain(|left| {
+            now.is_none_or(|now| now.nodes.iter().all(|held| held.node != left.node))
+        });
+        before.let_go()
+    }
+
     fn fires_of(&self, trigger: &str) -> Vec<InputValueToSetLive> {
         self.nodes
             .iter()
