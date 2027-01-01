@@ -21,7 +21,7 @@ from tatolab.sdk import log
 
 from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, HDR_BRIGHTEST, HDR_COLOR_FORMAT, NEARNESS, NORMALS, FramePass
 from .scene_render_frame_program import ExtentOf, Groups, PerFrame, ProgramTexture
-from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG, IMAGE_SAMPLERS
+from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_shaders import SCENE_RENDER_PUSH_CONSTANT_SIZE
 from .scene_render_soaked_light import ADDED, LIGHT_SOAKED_IN, REACH, WHERE_LIGHT_SOAKED_IN, SoakedLight
 from .scene_render_traced_shadow_shaders import FIRST_BINDING_PAST_THE_SURFACES
@@ -163,7 +163,7 @@ class TracedSoakedLight:
                 for source, label, formats, more in (
                     (
                         LIGHT_BEHIND_FRAGMENT_SLANG, "scene-render-light-behind", [_FLOATS_FORMAT, HDR_COLOR_FORMAT],
-                        {"samplers": IMAGE_SAMPLERS, "push_constant_size": SCENE_RENDER_PUSH_CONSTANT_SIZE},
+                        {"push_constant_size": SCENE_RENDER_PUSH_CONSTANT_SIZE},
                     ),
                     (LIGHT_THROUGH_FRAGMENT_SLANG, "scene-render-light-through", [HDR_COLOR_FORMAT], {"color_blend": ADDED}),
                 )
