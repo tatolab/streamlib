@@ -60,7 +60,7 @@ from scene_render_frame_program_records import (
 )
 from scene_render_frame_program_waits import (
     await_a_steady_picture_drawn_through_every_kernel,
-    await_every_preview_surface_kernel,
+    await_every_surface_kernel,
 )
 from scene_render_stepped_probes import PICTURES_HASHED
 from scene_render_stepped_projects import the_stand_in_scene_drawn_on_a_stepped_clock
@@ -83,11 +83,12 @@ PICTURES_REPORTED_TIMEOUT_SECONDS = 600.0
 #: more than the one change a single frame landing and then holding makes.
 CHANGES_OF_A_VIDEO_STILL_PLAYING = 3
 #: The later frames of a run that ask only for slots new to the node, and the frames before them
-#: since the MaterialX kernel of every Preview Surface is ready, for the declaration that takes it up.
+#: since the last kernel of its surfaces is ready, for the declaration that takes it up.
 LATER_FRAMES_ASKING_NOTHING_ELSE, SETTLING_FRAMES = 30, 30
 #: The kernels Scene Render builds off the frame for the stand-in scene, each taken up by declaring
-#: the frame program again: its camera cards' view's, and its plain Preview Surfaces' MaterialX one.
-KERNELS_BUILT_OFF_THE_FRAME = 2
+#: the frame program again: its camera cards' view's, its plain Preview Surfaces' MaterialX one, and
+#: that one again with what rested built in.
+KERNELS_BUILT_OFF_THE_FRAME = 3
 
 
 def test_the_frames_after_the_first_ask_the_engine_nothing_while_each_picture_is_the_recorded_one(
@@ -198,7 +199,7 @@ def test_a_video_playing_into_a_camera_card_lands_each_frame_asking_the_engine_n
     write_the_stand_in_scene_seen_from_a_still_camera(project_directory, with_a_camera_card=True)
     tatolabd = start_tatolabd_running_project(run)
     reported = tatolabd.await_marker(DIFFERING_PICTURES_MARKER, timeout=PICTURES_REPORTED_TIMEOUT_SECONDS)
-    await_every_preview_surface_kernel(tatolabd, PICTURES_REPORTED_TIMEOUT_SECONDS)
+    await_every_surface_kernel(tatolabd, PICTURES_REPORTED_TIMEOUT_SECONDS)
     counts = a_recording_of_frames(
         tatolabd.local_api_client(),
         tatolabd.await_the_latest_project_loaded(),
@@ -234,7 +235,7 @@ def test_face_points_arriving_each_tick_are_imported_asking_the_engine_nothing(
     local_api = tatolabd.local_api_client()
     from_the_first = SceneRenderFramesRecorded(local_api, project_id)
     reported = tatolabd.await_marker(DIFFERING_PICTURES_MARKER, timeout=PICTURES_REPORTED_TIMEOUT_SECONDS)
-    await_every_preview_surface_kernel(tatolabd, PICTURES_REPORTED_TIMEOUT_SECONDS)
+    await_every_surface_kernel(tatolabd, PICTURES_REPORTED_TIMEOUT_SECONDS)
     from_the_first.stop()
     later_frames = a_recording_of_frames(
         local_api, project_id, SETTLING_FRAMES + LATER_FRAMES_ASKING_NOTHING_ELSE
@@ -282,7 +283,7 @@ def test_fifty_materials_seen_from_an_orbiting_camera_run_each_frame_from_one_de
     )
     write_the_virtual_set(project_directory)
     tatolabd = start_tatolabd_running_project(run)
-    await_every_preview_surface_kernel(tatolabd, ORBITING_KERNELS_TIMEOUT_SECONDS)
+    await_every_surface_kernel(tatolabd, ORBITING_KERNELS_TIMEOUT_SECONDS)
     frames = a_recording_of_frames(
         tatolabd.local_api_client(), tatolabd.await_the_latest_project_loaded(), SETTLING_FRAMES + MEASURED_FRAMES
     )
