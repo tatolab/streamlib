@@ -26,3 +26,20 @@ fn the_runs_replaced_take_what_is_placed_in_order_and_the_others_stay() {
         with_the_runs_replaced(&held, runs, &three).unwrap_err();
     }
 }
+
+#[test]
+fn what_no_ray_may_hit_names_no_structure_for_the_build_to_hold() {
+    let shown = placed(&[0])[0];
+    let hidden = MeshPlacedInAScene { mask: 0, ..shown };
+    let flattened = MeshPlacedInAScene {
+        transform: [[0.0; 4]; 3],
+        ..shown
+    };
+    let structure_named = |each: MeshPlacedInAScene| {
+        let bytes = each.instance_bytes(7, 0x1234_5600);
+        u64::from_ne_bytes(bytes[56..64].try_into().unwrap())
+    };
+    assert_eq!(structure_named(shown), 0x1234_5600);
+    assert_eq!(structure_named(hidden), 0);
+    assert_eq!(structure_named(flattened), 0);
+}

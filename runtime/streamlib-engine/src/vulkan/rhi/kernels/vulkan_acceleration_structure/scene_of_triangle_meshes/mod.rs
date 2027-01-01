@@ -72,6 +72,29 @@ impl MeshPlacedInAScene {
             + x[2] * (y[0] * z[1] - y[1] * z[0]);
         determinant == 0.0
     }
+
+    /// The instance placing the mesh built at `address`, which rays name by
+    /// `place`. One no ray may hit names no structure, which Vulkan leaves out
+    /// of the build: left in under a mask of 0, every ray through where it
+    /// stands would still be tested against it.
+    fn instance_bytes(&self, place: u32, address: u64) -> [u8; INSTANCE_BYTES] {
+        let (transform, bottom_level_address) = if self.is_flattened() {
+            (NOT_MOVED, 0)
+        } else if self.mask == 0 {
+            (self.transform, 0)
+        } else {
+            (self.transform, address)
+        };
+        instance_bytes(&InstanceToSerialize {
+            transform,
+            custom_index: place,
+            mask: self.mask,
+            sbt_record_offset: 0,
+            flags: vk::GeometryInstanceFlagsKHR::TRIANGLE_FACING_CULL_DISABLE
+                | vk::GeometryInstanceFlagsKHR::FORCE_OPAQUE,
+            bottom_level_address,
+        })
+    }
 }
 
 /// Where a scene's corners lie: the buffer, the bytes from one to the next, and
@@ -461,20 +484,7 @@ impl MeshesOfAScene {
                     format_args!("placing {place} holds a transform that is not finite"),
                 ));
             }
-            let (transform, mask) = if each.is_flattened() {
-                (NOT_MOVED, 0)
-            } else {
-                (each.transform, each.mask)
-            };
-            bytes.extend_from_slice(&instance_bytes(&InstanceToSerialize {
-                transform,
-                custom_index: place as u32,
-                mask,
-                sbt_record_offset: 0,
-                flags: vk::GeometryInstanceFlagsKHR::TRIANGLE_FACING_CULL_DISABLE
-                    | vk::GeometryInstanceFlagsKHR::FORCE_OPAQUE,
-                bottom_level_address: *address,
-            }));
+            bytes.extend_from_slice(&each.instance_bytes(place as u32, *address));
         }
         AsBuffer::new_build_input_holding(
             &self.vulkan_device,
