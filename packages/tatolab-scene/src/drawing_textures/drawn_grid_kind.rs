@@ -52,6 +52,15 @@ pub const GRID_KIND_OCCLUDER: usize = 2;
 /// into Scene Render and which then hides what is behind it as a head occluder does.
 pub const GRID_KIND_FACE: usize = 3;
 
+/// The number a mesh record holds in place of an instanced object's for one a draw of the scene draws.
+pub(super) const DRAWN_ONCE: f32 = 0.0;
+
+/// The number a hidden mesh's record holds in a drawing of `instanced` instanced objects: a draw of the
+/// scene and the rays pass over it as one of an object's, and no object has it.
+pub(super) fn number_of_no_object(instanced: usize) -> f32 {
+    instanced as f32 + 1.0
+}
+
 impl DrawnGridKind {
     /// The card and relief its mesh record holds for the shaders: 0 for a mesh or an occluder, a
     /// card's or background's number from 1, a card's number negated for its shadow's caster, and no card
@@ -82,7 +91,7 @@ impl DrawnGridKind {
     pub(super) fn instanced_number(self) -> f32 {
         match self {
             Self::Instanced { object } => object as f32 + 1.0,
-            _ => 0.0,
+            _ => DRAWN_ONCE,
         }
     }
 

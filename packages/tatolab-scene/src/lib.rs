@@ -49,8 +49,7 @@ impl From<SceneRefusal> for PyErr {
 #[pyclass(name = "SceneStage", module = "tatolab.scene._native", unsendable)]
 struct PySceneStage {
     stage: scene_stage::SceneStage,
-    /// The deformations and vertices of the last drawing handed over, each kept for the
-    /// next while it holds what that one would lay out.
+    /// What the last drawing handed over keeps for the next.
     last_layout: RefCell<EarlierLayout>,
     /// A number no other stage opened in this process has, which each of its drawings carries.
     number: u64,
@@ -97,15 +96,13 @@ impl PySceneStage {
         Ok(world.transpose().0.to_vec())
     }
 
-    /// The first and last time code the transform of the prim at `prim_path` holds a time
-    /// sample at, through its own transform operations and its parents', or `None` where its
-    /// transform is not time-sampled.
+    /// The first and last time code a transform operation of the prim at `prim_path` or its parents
+    /// holds a time sample at, or `None` where none does.
     fn transform_time_span_of(&self, prim_path: &str) -> PyResult<Option<(f64, f64)>> {
         Ok(self.stage.transform_time_span_of(prim_path)?)
     }
 
-    /// When the scene file's own animation starts and ends, as `(start, end)` in seconds on its
-    /// time line, or `None` for a file that animates nothing a renderer draws.
+    /// See [`scene_stage::SceneStage::animation_span`].
     fn animation_span(&self) -> PyResult<Option<(f64, f64)>> {
         Ok(self
             .stage
@@ -126,8 +123,7 @@ impl PySceneStage {
         Ok(self.stage.play(under, &but_not_under, &driven, seconds)?)
     }
 
-    /// Each `(prim, attribute)` the animation played under the prim `under` moves; empty while
-    /// none is.
+    /// See [`scene_stage::SceneStage::attributes_played_under`].
     fn attributes_played_under(&self, under: &str) -> Vec<(String, String)> {
         self.stage.attributes_played_under(under)
     }
@@ -743,9 +739,14 @@ impl PyDrawingTextures {
         self.textures.lights.clone()
     }
 
+    /// The path of each of `lights` an edit hid since the drawing was laid out, which lights nothing.
+    #[getter]
+    fn hidden_lights(&self) -> Vec<String> {
+        self.textures.hidden_lights()
+    }
+
     /// A number no other opened stage has, the same for every drawing of one stage: an image
-    /// uploaded for a drawing of this stage holds what the same path does in another of its
-    /// drawings, and not in a drawing of another stage, which decodes its files afresh.
+    /// uploaded for one of its drawings holds what the same path does in its others alone.
     #[getter]
     fn stage_number(&self) -> u64 {
         self.stage_number
