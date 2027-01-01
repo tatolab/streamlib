@@ -433,7 +433,7 @@ class Surfaces:
         }
 
     def _fail(self, kind: SurfaceKind, failure: object) -> None:
-        self._failed.add(kind)
+        self._failed, self._settled = self._failed | {kind}, False
         self._warn_once(f"Scene Render draws {kind.named} {kind.drawn_instead}: {failure}")
 
 

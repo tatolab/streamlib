@@ -278,15 +278,15 @@ def nearness_shown(tmp_path: Path, nearness: float, way: float, along: "tuple[fl
     )
 
 
-def shown_in_the_middle_of_a_mirror(tmp_path: Path, march_met: str, rays_met: str) -> float:
+def shown_in_the_middle_of_a_mirror(tmp_path: Path, march_met: str, rays_met: str, rays: int = 4) -> float:
     """How near the whole pass says what the middle of a mirror of 8 by 8 pixels 2 deep shows is, all of its
-    light mirrored, where the march and its 4 by 4 rays met things as far off as these say by the place `at`."""
+    light mirrored, where the march and its `rays` each way met things as far off as these say by the place `at`."""
     held = {
         HANDED_ON_NEARNESS_BINDING: (8, "0.5"),
         SURFACES_NEARNESS_BINDING: (8, "0.5"),
         MIRRORED_SHARE_BINDING: (8, "1.0"),
         MARCH_MET_BINDING: (8, march_met),
-        RAYS_MET_FOR_THE_DEPTH_BINDING: (4, rays_met),
+        RAYS_MET_FOR_THE_DEPTH_BINDING: (rays, rays_met),
     }
     declared = DEPTH_SHOWN_FRAGMENT_SLANG.replace(" : SV_Position) : SV_Target0", ")").replace("float main(", "float shown(")
     declared = declared.replace("[[vk::push_constant]] ConstantBuffer<Seen> seen;", (
@@ -312,6 +312,11 @@ def test_a_mirror_s_pixel_no_ray_looked_from_shows_what_those_beside_it_do(tmp_p
     assert shown_in_the_middle_of_a_mirror(tmp_path, beside, "0.0") == pytest.approx(1 / 8 / 3, rel=1e-4), "the dome"
     assert shown_in_the_middle_of_a_mirror(tmp_path, "0.0", "2.0") == pytest.approx(1 / 4, rel=1e-4)
     assert shown_in_the_middle_of_a_mirror(tmp_path, "0.0", "-1.0") == pytest.approx(1 / 2, rel=1e-4), "its own"
+
+
+def test_where_no_rays_are_traced_what_their_stand_in_holds_is_not_read(tmp_path: Path):
+    for left_in_it in ("3.0", "-1.0"):
+        assert shown_in_the_middle_of_a_mirror(tmp_path, "0.0", left_in_it, rays=1) == 0.0, "the dome"
 
 
 def test_what_a_mirror_shows_is_as_far_along_the_view_as_its_image_behind_the_mirror(tmp_path: Path):

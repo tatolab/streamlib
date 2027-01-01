@@ -227,3 +227,19 @@ def test_a_surface_that_cannot_write_its_share_is_drawn_without_it_and_named_onc
     assert warnings == [
         "Scene Render draws the MaterialX material parquet of parquet.mtlx without telling what they mirror: slangc said no"
     ]
+
+
+def test_a_surface_whose_second_kernel_writing_its_share_is_refused_is_drawn_without_it_again(tmp_path: Path):
+    gpu, textures = StandInGpu(), StandInTextures(the_parquet(tmp_path))
+    materials = a_scene_render_s_materials(gpu)
+    ready_passes(materials, gpu, textures)
+    materials.surfaces.tell_what_they_mirror = True
+    ready_passes(materials, gpu, textures)
+    (told,) = drawn_by(materials, gpu, textures)
+    assert told.arguments["color_targets"] == ["hdr", "shown"]
+    (telling,) = set(materials.surfaces.kinds.values())
+    assert not materials.surfaces.kernel_ready(gpu, telling, 1)
+    gpu.requests[-1].state, gpu.requests[-1].refusal = "refused", "no"
+    assert not materials.surfaces.kernel_ready(gpu, telling, 1)
+    (drawn,) = drawn_by(materials, gpu, textures)
+    assert drawn.kernel is gpu.requests[0].built and drawn.arguments["color_targets"] == ["hdr"]

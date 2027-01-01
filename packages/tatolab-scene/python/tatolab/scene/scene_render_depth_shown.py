@@ -100,6 +100,7 @@ float mirrored_nearness(int2 pixel, int2 size, float nearness) {{
     if (way <= 0.0) {{
         // One ray for each of so many pixels in a large picture.
         int2 rays = size_of({RAYS_MET_FOR_THE_DEPTH_BINDING});
+        if (rays.x <= 1) return 0.0;
         way = {RAYS_MET_FOR_THE_DEPTH_BINDING}.Load(int3(min(pixel * rays / size, rays - 1), 0)).r;
     }}
     if (way <= 0.0) return way;
