@@ -213,7 +213,7 @@ def test_each_surface_draws_through_materialx_s_preview_surface_with_its_own_val
     assert opaque_request.arguments["color_attachment_formats"] == [HDR_COLOR_FORMAT]
     assert see_through_request.arguments["color_attachment_formats"] == COLOR_PASS_OUTPUT_FORMATS
     for request in gpu.requests:
-        assert request.arguments["depth_test"] == "less_or_equal" and request.arguments["depth_write"] is False
+        assert request.arguments["depth_test"] == "greater_or_equal" and request.arguments["depth_write"] is False
     assert "IMP_UsdPreviewSurface_surfaceshader" in opaque_request.arguments["fragment_source"], "MaterialX's own definition"
     assert "if (material_of(fragment) !=" not in opaque_request.arguments["fragment_source"], "one shader draws every surface"
     assert "drawn_slot = slot_of_the_material(material_of(fragment));" in opaque_request.arguments["fragment_source"]
