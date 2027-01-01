@@ -170,6 +170,18 @@ def test_a_picture_that_stands_still_places_the_traced_scene_once(tmp_path: Path
     assert placed["rows"][1].tolist() == [[1, 0, 0, 0.25], [0, 1, 0, 0.5], [0, 0, 1, 0]]
 
 
+def test_the_scene_is_built_with_the_box_of_each_mesh_in_it(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render(reflections=ValueInput(False), traces_rays=True)
+    for opacity in (1.0, 0.25):
+        states.waiting.append(SceneState(str(a_room(tmp_path, name=f"room-{opacity}", at=0.25, opacity=opacity))))
+        each_frame(ctx)
+
+    both, without_the_block = (numpy.frombuffer(scene.boxes, "<f4").tolist() for scene in ctx.gpu_limited_access.traced_scenes)
+    floor = [-2, 0, -2, 2, 0, 2]
+    assert both == [*floor, 0, 0, 0, 1, 1, 0], "the block's before it is placed"
+    assert without_the_block == floor
+
+
 def test_copies_are_traced_where_each_stands_and_moved_without_building_again(tmp_path: Path):
     each_frame, ctx, states, _, _ = a_scene_render(reflections=ValueInput(False), traces_rays=True)
     room = str(a_room(tmp_path))

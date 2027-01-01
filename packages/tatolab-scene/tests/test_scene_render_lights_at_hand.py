@@ -82,6 +82,20 @@ def test_the_domes_are_added_up_once_for_every_pixel(
     assert held == pytest.approx((*from_the_domes_images, 0.0, *from_every_way, 0.0))
 
 
+def test_the_lights_at_hand_that_shine_from_a_point_are_told_apart() -> None:
+    # A distant light, then a sphere, with rects, disks and a dome between, and one past those at hand.
+    kinds = [2.0] * (MOST_LIGHTS_AT_HAND + 1)
+    for place, kind in {0: 0.0, 3: 3.0, 4: 4.0, 31: 1.0, 32: 1.0, 63: 0.0, 64: 1.0}.items():
+        kinds[place] = kind
+    numbers = [number for kind in kinds for number in of_a_kind(kind, 1.0, (1.0, 1.0, 1.0), False)]
+    textures = SimpleNamespace(records=struct.pack(f"<{len(numbers)}f", *numbers), lights=kinds, first_light_texel=0)
+
+    of_the_first, of_the_rest = struct.unpack("<12xI12xI", bytes_at_hand(textures)[:32])
+
+    assert of_the_first == 1 << 0 | 1 << 31
+    assert of_the_rest == 1 << 0 | 1 << 31
+
+
 def lights_of(*intensities: float) -> SimpleNamespace:
     numbers = [number for intensity in intensities for number in of_a_kind(1.0, intensity, (1.0, 1.0, 1.0), False)]
     return SimpleNamespace(
