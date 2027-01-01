@@ -122,8 +122,8 @@ pub use kernels::vulkan_acceleration_structure::{
     AccelerationStructureKind, IDENTITY_TRANSFORM, TlasInstanceDesc, VulkanAccelerationStructure,
 };
 pub(crate) use kernels::vulkan_acceleration_structure::{
-    CornersOfAScene, MeshBuiltAgain, MeshPlacedInAScene, MeshesBuiltAgain, TriangleMeshOfAScene,
-    geometry_instance_flags_from_raw_bitmask,
+    BoxOfAMesh, CornersOfAScene, MeshBuiltAgain, MeshPlacedInAScene, MeshesBuiltAgain,
+    StructureTracedThrough, TriangleMeshOfAScene, geometry_instance_flags_from_raw_bitmask,
 };
 pub use vulkanalia::vk::GeometryInstanceFlagsKHR;
 

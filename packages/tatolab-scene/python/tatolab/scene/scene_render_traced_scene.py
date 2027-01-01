@@ -57,6 +57,8 @@ class Casters:
         #: Whether a skin or blend shapes bend each, and where each bent one's corners start once posed,
         #: one mesh after another.
         self.bent = (by_blend_shapes | by_a_skin)[self.places]
+        #: The box each fills before it is placed, a skinned one's as it was last laid out.
+        self.boxes = numpy.frombuffer(_native.boxes_laid_out(textures), dtype="<f4").reshape(-1, 6)[self.places]
         ends = numpy.cumsum(numpy.where(self.bent, self.counts, 0))
         self.first_posed = ends - numpy.where(self.bent, self.counts, 0)
         self.posed_corner_count = int(ends[-1]) if len(ends) else 0
@@ -199,7 +201,7 @@ class TracedScene:
             with_room["mask"][len(placed) :] = _HIDDEN
             self.structure = gpu.build_scene_of_triangle_meshes(
                 vertices, _CORNER_BYTES, casters.ranges, with_room.tobytes(), label="scene-render-traced-scene",
-                built_again=numpy.flatnonzero(casters.bent).tolist(),
+                built_again=numpy.flatnonzero(casters.bent).tolist(), boxes=casters.boxes.tobytes(),
             )
             self._built_of, self._room = built_of, len(with_room)
         self._placed = laid_out

@@ -19,6 +19,7 @@ __all__ = [
     "JOINT_POSE_NAMESPACE",
     "DrawingTextures",
     "SceneStage",
+    "boxes_laid_out",
     "default_prim_of",
     "editable_material_inputs",
     "first_visible_camera",
@@ -476,6 +477,10 @@ class DrawingTextures:
         """The path of the mesh whose corners name `index`, as the pick pass draws `index + 1`;
         `None` for an index no mesh has."""
 
+
+def boxes_laid_out(textures: DrawingTextures) -> bytes:
+    """The box each mesh `textures` lays out fills in its own space, in order, as its pose holds it: 24
+    bytes each, the lowest and then the highest corner, three `float32`s each."""
 
 def meshes_laid_out(
     textures: DrawingTextures, named_before: "DrawingTextures | None" = None
