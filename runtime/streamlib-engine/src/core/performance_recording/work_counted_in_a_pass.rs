@@ -158,13 +158,13 @@ pub(super) fn pixels_drawn_into(work: &WorkOfAGraphicsPass) -> Option<u64> {
     Some(work.picture_width?.saturating_mul(work.picture_height?))
 }
 
-/// The middle one of how often the pixel shader ran for each thousand pixels it could have, of
+/// The middle one of how often the pixel shader ran for each million pixels it could have, of
 /// `(runs, pixels)`; `None` where no two are both known.
-pub(super) fn median_pixel_shader_runs_for_each_thousand_pixels(
+pub(super) fn median_pixel_shader_runs_for_each_million_pixels(
     runs_and_pixels: impl Iterator<Item = (Option<u64>, Option<u64>)>,
 ) -> Option<u64> {
     let mut counted: Vec<_> = runs_and_pixels
-        .filter_map(|(runs, pixels)| runs?.saturating_mul(1_000).checked_div(pixels?))
+        .filter_map(|(runs, pixels)| runs?.saturating_mul(1_000_000).checked_div(pixels?))
         .collect();
     (!counted.is_empty()).then(|| median_of(&mut counted))
 }

@@ -18,7 +18,7 @@ use super::recording_read_into_memory::messages_between_blocks::BlockByItsPlace;
 use super::recording_read_into_memory::{BlockInMemory, RecordingInMemory, TickOfABlock};
 use super::stretch_of_a_saved_recording::PartOfARecording;
 use super::work_counted_in_a_pass::{
-    median_pixel_shader_runs_for_each_thousand_pixels, median_work_of, pixels_drawn_into,
+    median_pixel_shader_runs_for_each_million_pixels, median_work_of, pixels_drawn_into,
     work_in_all_of,
 };
 use crate::core::Result;
@@ -394,8 +394,8 @@ fn answered(
                     blocks.works.iter().map(|(_, work)| work),
                     blocks.times.len(),
                 ),
-                median_pixel_shader_runs_for_each_thousand_pixels:
-                    median_pixel_shader_runs_for_each_thousand_pixels(
+                median_pixel_shader_runs_for_each_million_pixels:
+                    median_pixel_shader_runs_for_each_million_pixels(
                         blocks
                             .works
                             .iter()

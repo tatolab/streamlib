@@ -12908,14 +12908,14 @@
             ],
             "description": "Each count of what the graphics card did in them added up, but for the sizes of their pictures,\nwhere the recording has any: what tells apart one upload, or one building for rays, from one\neach time."
           },
-          "median_pixel_shader_runs_for_each_thousand_pixels": {
+          "median_pixel_shader_runs_for_each_million_pixels": {
             "type": [
               "integer",
               "null"
             ],
             "format": "uint64",
             "minimum": 0,
-            "description": "The middle one of how often the pixel shader ran for each thousand pixels of the pictures drawn\ninto, worked out for each of them: 1,000 is once for each pixel."
+            "description": "The middle one of how often the pixel shader ran for each million pixels of the pictures drawn\ninto, worked out for each of them: 1,000,000 is once for each pixel."
           },
           "bytes_uploaded_in_all": {
             "type": [
@@ -13534,14 +13534,14 @@
             ],
             "description": "Each count of what the graphics card did in them added up, but for the sizes of their pictures,\nwhere the recording has any. It grows with the length of the recording: what tells apart one upload, or one building for rays, from one\neach time."
           },
-          "median_pixel_shader_runs_for_each_thousand_pixels": {
+          "median_pixel_shader_runs_for_each_million_pixels": {
             "type": [
               "integer",
               "null"
             ],
             "format": "uint64",
             "minimum": 0,
-            "description": "The middle one of how often the pixel shader ran for each thousand pixels of the pictures drawn\ninto, worked out for each of those ticks: 1,000 is once for each pixel."
+            "description": "The middle one of how often the pixel shader ran for each million pixels of the pictures drawn\ninto, worked out for each of those ticks: 1,000,000 is once for each pixel."
           }
         },
         "required": [

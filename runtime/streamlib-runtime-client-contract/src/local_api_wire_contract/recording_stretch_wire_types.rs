@@ -289,10 +289,10 @@ pub struct TotalOfRecordedBlocks {
     /// each time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graphics_work_in_all: Option<WorkOfAGraphicsPass>,
-    /// The middle one of how often the pixel shader ran for each thousand pixels of the pictures drawn
-    /// into, worked out for each of them: 1,000 is once for each pixel.
+    /// The middle one of how often the pixel shader ran for each million pixels of the pictures drawn
+    /// into, worked out for each of them: 1,000,000 is once for each pixel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub median_pixel_shader_runs_for_each_thousand_pixels: Option<u64>,
+    pub median_pixel_shader_runs_for_each_million_pixels: Option<u64>,
     /// How many bytes they uploaded to the graphics card in all; absent for those that upload none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bytes_uploaded_in_all: Option<u64>,

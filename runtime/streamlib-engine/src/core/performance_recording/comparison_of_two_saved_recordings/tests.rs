@@ -398,11 +398,11 @@ fn pixel_shader_runs_are_told_over_the_pixels_of_the_same_tick() {
     let lighting = times.iter().find(|row| row.name == "lighting").unwrap();
     let runs_of = |side: Option<TimesOfRecordedBlocks>| {
         side.unwrap()
-            .median_pixel_shader_runs_for_each_thousand_pixels
+            .median_pixel_shader_runs_for_each_million_pixels
     };
     assert_eq!(
         (runs_of(lighting.a), runs_of(lighting.b)),
-        (Some(1_000), Some(1_000))
+        (Some(1_000_000), Some(1_000_000))
     );
 }
 

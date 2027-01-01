@@ -24,7 +24,7 @@ use super::totals_of_a_saved_recording::{
     BlocksTogether, blocks_taken_together, the_longest_each_after_what_it_is_inside_of,
 };
 use super::work_counted_in_a_pass::{
-    median_pixel_shader_runs_for_each_thousand_pixels, median_work_of, pixels_drawn_into,
+    median_pixel_shader_runs_for_each_million_pixels, median_work_of, pixels_drawn_into,
     work_in_all_of, work_of_both,
 };
 use super::{InputValuesOfANodeAsARecordingBegan, SavedPerformanceRecordings};
@@ -322,8 +322,8 @@ impl BlocksOfOneSide {
             longest_lasted_ns,
             graphics_work_in_all: work_in_all_of(self.works.values()),
             median_graphics_work: median_work_of(self.works.values(), self.times.len()),
-            median_pixel_shader_runs_for_each_thousand_pixels:
-                median_pixel_shader_runs_for_each_thousand_pixels(
+            median_pixel_shader_runs_for_each_million_pixels:
+                median_pixel_shader_runs_for_each_million_pixels(
                     self.pixels
                         .iter()
                         .map(|(place, pixels)| (self.works[place].pixel_shader_runs, *pixels)),
