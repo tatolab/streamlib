@@ -31,6 +31,7 @@ from .scene_render_frame_program import ExtentOf, Groups, PerFrame, ProgramTextu
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_occlusion import rays_of
 from .scene_render_shaders import SCENE_RENDER_PUSH_CONSTANT_SIZE
+from .scene_render_lights_worth_adding import WORTH_FRAGMENT_SLANG
 from .scene_render_lights_casting_shadows import DISK, RECT, lights_of
 from .scene_render_traced_scene import TracedScene
 from .scene_render_traced_shadow_shaders import (
@@ -52,7 +53,6 @@ from .scene_render_traced_shadow_shaders import (
     TRACED_SCENE_BINDING,
     TRACED_VIEW_BINDING,
     TRACED_VIEW_FORMAT,
-    WORTH_FRAGMENT_SLANG,
     smoothing_fragment_slang,
 )
 from .scene_render_traced_shadows_read import MIRRORED_SHARE_BINDING, REST_BINDINGS, SCATTERED_SHARE_BINDING, WORTH_BINDINGS

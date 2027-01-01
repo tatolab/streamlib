@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 
 from tatolab.scene.scene_render_area_lights_reaching import AREA_LIGHTS_REACHING_SLANG
+from tatolab.scene.scene_render_lights_worth_adding import CHOOSING_SLANG
 from tatolab.scene.scene_render_values_built_in import A_FACES_SHADOW_IS_IN_THE_ATLAS
 from tatolab.scene.scene_render_area_lights import AREA_LIGHT_FACES_SLANG
 
@@ -71,6 +72,8 @@ SCENES = {
     "under the floor or facing away, beside a sphere": [UNDER_THE_FLOOR, A_SPHERE, FACING_AWAY],
     "more than are kept between closures": [A_SPHERE, *[OVERHEAD, DISK, RISING] * 12],
 }
+#: How many lights the last surface lit was found to scatter and mirror most of its light from.
+CHOSEN: "list[float]" = []
 DARK = ("under the floor or facing away, beside a sphere",)
 
 HARNESS = """
@@ -113,6 +116,7 @@ float3 live_light_color(float3 c, float3 a, float3 u, int slot) { return slot ==
 float shadow_reaching(uint light, float3 world, float3 n, float3 towards_the_light, float3 light_position) { return 0.5; }
 THE_AREA_LIGHTS
 THE_REACHING
+THE_CHOOSING
 // What a surface scattering `diffuse` and reflecting `mirrored` sends the eye of one face's light.
 float3 reflected(uint light, bool disk, float3 p, float3 n, float3 v, float3 radiance, float3 diffuse, float3 mirrored) {
     float3 t1, t2;
@@ -143,6 +147,14 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
         traced_shares[0] = float3(0.9, 0.8, 0.7);
         traced_shares[1] = float3(0.3, 0.2, 0.1);
     }
+    if (THE_FEW_ALONE) {
+        WorthAdding found = worth_adding(THE_FLAT_NORMAL, v, 0.4);
+        worth = found.lights;
+        rest_of_the_light = found.rest;
+        worth_at_the_roughness = 0.4;
+    }
+    results[2] = float4(countbits(worth[0].x) + countbits(worth[0].y), countbits(worth[1].x) + countbits(worth[1].y),
+                        0.0, 0.0);
     // Closures mirror one after another: one as rough as the last, after one rougher and one seen
     // from the mirrored way.
     float3 others = area_lights_reaching(n, v, 0.7) + area_lights_reaching(n, reflect(-v, n), 0.4);
@@ -173,12 +185,12 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
 CPP_MAIN = """
 #include <cstdio>
 int main() {
-    Vector<float, 4> written[2];
+    Vector<float, 4> written[3];
     GlobalParams_0 globals;
     globals.results_0.data = written;
-    globals.results_0.count = 2;
+    globals.results_0.count = 3;
     _evaluate(nullptr, nullptr, &globals);
-    for (int at = 0; at < 2; at++) std::printf("%.9g %.9g %.9g\\n", written[at].x, written[at].y, written[at].z);
+    for (int at = 0; at < 3; at++) std::printf("%.9g %.9g %.9g\\n", written[at].x, written[at].y, written[at].z);
     return 0;
 }
 """
@@ -192,7 +204,7 @@ def without_its_textures(area_lights: str) -> str:
     return without_the_image
 
 
-def lit_by(lights: "list[Any]", tmp_path: Path, most_at_hand: int = 64, traced: str = "NO_FACE_TRACED", reflections_found: float = 0.0, left_by_the_atlas: float = 0.5, in_the_atlas: bool = True) -> "tuple[list[float], list[float]]":
+def lit_by(lights: "list[Any]", tmp_path: Path, most_at_hand: int = 64, traced: str = "NO_FACE_TRACED", reflections_found: float = 0.0, left_by_the_atlas: float = 0.5, in_the_atlas: bool = True, chosen_for: str = "") -> "tuple[list[float], list[float]]":
     """What `lights` light the material with, through `area_lights_reaching` and added up one by one."""
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
@@ -208,6 +220,9 @@ def lit_by(lights: "list[Any]", tmp_path: Path, most_at_hand: int = 64, traced: 
         .replace("THE_LIGHT_COUNT", str(len(lights)))
         .replace("THE_AREA_LIGHTS", without_its_textures(AREA_LIGHT_FACES_SLANG))
         .replace("THE_REACHING", AREA_LIGHTS_REACHING_SLANG)
+        .replace("THE_CHOOSING", CHOOSING_SLANG)
+        .replace("THE_FEW_ALONE", "true" if chosen_for else "false")
+        .replace("THE_FLAT_NORMAL", chosen_for or "n")
         .replace(f"{A_FACES_SHADOW_IS_IN_THE_ATLAS} = true", f"{A_FACES_SHADOW_IS_IN_THE_ATLAS} = {str(in_the_atlas).lower()}")
     )
     translated = subprocess.run(
@@ -222,7 +237,7 @@ def lit_by(lights: "list[Any]", tmp_path: Path, most_at_hand: int = 64, traced: 
     built = subprocess.run([compiler, "-std=c++17", "-w", "-o", "faces", "faces.cpp"], cwd=tmp_path, capture_output=True, text=True)
     assert built.returncode == 0, built.stderr[-4000:]
     run = subprocess.run([str(tmp_path / "faces")], capture_output=True, text=True, check=True)
-    through_materialx, added_up = [[float(number) for number in line.split()] for line in run.stdout.splitlines()]
+    through_materialx, added_up, CHOSEN[:] = [[float(number) for number in line.split()] for line in run.stdout.splitlines()]
     return through_materialx, added_up
 
 
@@ -254,6 +269,35 @@ def test_a_shader_without_the_atlas_lights_as_one_whose_every_shadow_rays_found(
 
     assert without == pytest.approx(with_the_atlas, rel=1e-5, abs=1e-7)
     assert all(number > 0.0 for number in without)
+
+
+def a_street() -> "list[Any]":
+    """Sixty signs along both walls of a street, ever farther off."""
+    signs = []
+    for place in range(60):
+        side = 1.0 if place % 2 else -1.0
+        color = (1.0, 0.2, 0.4) if place % 3 else (0.1, 0.5, 1.0)
+        signs.append(a_light(2.0, (side * 2.0, 1.0 + place % 5 * 0.4, 1.0 - place * 0.7), (-side, 0.0, 0.0), (0.0, 0.0, -0.4 * side), (0.0, 0.3, 0.0), sent=(10.0, *color)))
+    return signs
+
+
+def test_the_few_lights_worth_adding_and_what_the_rest_send_are_all_the_light(tmp_path: Path) -> None:
+    casting_none = [list(texel) for texel in OVERHEAD]
+    casting_none[3][3] = -1.0
+    for lights in (a_street(), [*a_street(), casting_none], [WITH_AN_IMAGE, *a_street()], [ON_A_LIVE_SCREEN, *a_street()]):
+        everything, _ = lit_by(lights, tmp_path, traced="EVERY_FACE_TRACED", in_the_atlas=False)
+        the_few, _ = lit_by(lights, tmp_path, traced="EVERY_FACE_TRACED", in_the_atlas=False, chosen_for="n")
+        scattering, mirroring, _ = CHOSEN
+        assert 0 < scattering < 15 and 0 < mirroring < 15
+        assert the_few == pytest.approx(everything, rel=1e-4)
+
+
+def test_a_surface_a_normal_map_bends_is_lit_nearly_as_by_every_light(tmp_path: Path) -> None:
+    everything, _ = lit_by(a_street(), tmp_path, traced="EVERY_FACE_TRACED", in_the_atlas=False)
+    the_few, _ = lit_by(a_street(), tmp_path, traced="EVERY_FACE_TRACED", in_the_atlas=False, chosen_for="surface_normal")
+    print(CHOSEN, everything, the_few)
+    assert the_few == pytest.approx(everything, rel=0.02)
+    assert the_few != everything
 
 
 def test_a_light_on_a_live_screen_sends_the_picture_and_one_on_a_still_screen_its_own_color(tmp_path: Path) -> None:
