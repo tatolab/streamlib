@@ -12,6 +12,8 @@
 #   ./virtual_audio_device.sh unlink  — destroy every link to or from it, leaving it in the session
 #   ./virtual_audio_device.sh stop    — destroy it
 #
+# STREAMLIB_FIXTURE_AUDIO_SINK_NAME names the sink, so tests running at once each have their own.
+#
 # Requires: a running PipeWire session (pw-cli, pw-play, pw-record).
 #
 # A null sink is used rather than a virtual source because its monitor is a
@@ -40,7 +42,7 @@ if [ "$(uname -s)" = Darwin ]; then
     esac
 fi
 
-NODE_NAME="streamlib-fixture-audio-sink"
+NODE_NAME="${STREAMLIB_FIXTURE_AUDIO_SINK_NAME:-streamlib-fixture-audio-sink}"
 
 # Prints the sink's node id, or nothing when the session lists no such sink; fails when the
 # session's nodes could not be listed, so a cleanup never takes a failed listing for an absent
