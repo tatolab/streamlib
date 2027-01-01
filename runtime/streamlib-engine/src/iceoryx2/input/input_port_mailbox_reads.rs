@@ -511,8 +511,20 @@ impl InputMailboxesInner {
     /// A message an island judged it hands on, written on a later tick than a
     /// follower's run may read, is held for a later run, as a `newest` port's is.
     pub fn read_raw(&self, port: &str) -> Result<Option<MessageReadFromInputPort>> {
+        Ok(self
+            .read_raw_with_any_inbound_link(port)?
+            .map(|(message, _inbound_link_name)| message))
+    }
+
+    /// The next message on `port` as [`Self::read_raw`] reads it, with the inbound link it
+    /// arrived on, `None` for one no link brought: a queued fire, what a function node island
+    /// hands on, or the pin value of an unlinked port.
+    pub fn read_raw_with_any_inbound_link(
+        &self,
+        port: &str,
+    ) -> Result<Option<(MessageReadFromInputPort, Option<InboundLinkName>)>> {
         match self.take_a_queued_trigger_fire(port) {
-            QueuedTriggerFire::Taken(fire) => return Ok(Some(fire)),
+            QueuedTriggerFire::Taken(fire) => return Ok(Some((fire, None))),
             QueuedTriggerFire::NoneWaitsOnAnInputWithNoLinkYet => return Ok(None),
             QueuedTriggerFire::NeverFired => {}
         }
@@ -525,16 +537,18 @@ impl InputMailboxesInner {
             {
                 return Ok(None);
             }
-            return island_port.read_the_island_output(
+            let handed_on = island_port.read_the_island_output(
                 self.a_message_waits_at_a_reader_input_port_of(&island_port),
-            );
+            )?;
+            return Ok(handed_on.map(|message| (message, None)));
         }
         if let Some(pinned_port) = self.pin_value_read_by_an_unlinked(port) {
-            return pinned_port.read_the_island_output(false);
+            let pin_value = pinned_port.read_the_island_output(false)?;
+            return Ok(pin_value.map(|message| (message, None)));
         }
         Ok(self
             .next_bag_for_the_reader(port)?
-            .map(|bag_for_the_reader| bag_for_the_reader.message))
+            .map(|bag| (bag.message, bag.inbound_link_name)))
     }
 
     /// The next frame for `port` with the inbound link it arrived on.

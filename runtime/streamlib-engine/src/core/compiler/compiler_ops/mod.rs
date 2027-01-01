@@ -31,7 +31,8 @@ mod subprocess_escalate_wire_types;
 pub(crate) mod unlinked_input_values_delivery;
 
 pub(crate) use open_iceoryx2_service_op::{
-    ReaderOfALinkIntoASettingComponent, close_iceoryx2_service, open_iceoryx2_service,
+    ReaderOfALinkIntoASettingComponent, close_iceoryx2_service, leaves_with_the_ends_of_its_links,
+    open_iceoryx2_service,
 };
 pub(crate) use open_iceoryx2_service_op::{
     SourceSideHeldOpenForAReaderOnTheReservedSlot,

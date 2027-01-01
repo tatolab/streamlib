@@ -59,6 +59,7 @@ impl ProjectRepository {
             module_archives_the_runtime_fetches: None,
             asset_files_waiting_for_their_import: BTreeMap::new(),
             commit_of_each_idempotency_key: HashMap::new(),
+            history_replayed: RefCell::default(),
         };
         repository.history.commit_project_files(
             &repository.tracked_files(&repository.assets_by_uuid)?,
@@ -166,6 +167,7 @@ impl ProjectRepository {
             module_archives_the_runtime_fetches: None,
             asset_files_waiting_for_their_import: BTreeMap::new(),
             commit_of_each_idempotency_key,
+            history_replayed: RefCell::default(),
         })
     }
 

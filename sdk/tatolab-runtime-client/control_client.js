@@ -142,6 +142,34 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("subscribe_recording_changes", params, callOptions);
   }
 
+  list_external_controls(params = {}, callOptions) {
+    return this.call("list_external_controls", params, callOptions);
+  }
+
+  learn_external_control(params = {}, callOptions) {
+    return this.call("learn_external_control", params, callOptions);
+  }
+
+  set_external_control_binding(params, callOptions) {
+    return this.call("set_external_control_binding", params, callOptions);
+  }
+
+  remove_external_control_binding(params, callOptions) {
+    return this.call("remove_external_control_binding", params, callOptions);
+  }
+
+  set_osc_listening(params, callOptions) {
+    return this.call("set_osc_listening", params, callOptions);
+  }
+
+  report_external_control_move(params, callOptions) {
+    return this.call("report_external_control_move", params, callOptions);
+  }
+
+  set_remote_events(params, callOptions) {
+    return this.call("set_remote_events", params, callOptions);
+  }
+
   list_open_projects(params = {}, callOptions) {
     return this.call("list_open_projects", params, callOptions);
   }

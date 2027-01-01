@@ -386,6 +386,7 @@ fn a_tick_tracing_rays_is_submitted_ahead_of_its_scene_placed_anew() {
         .expect("the corners land");
     let scene = ok(EscalateRequest::BuildSceneOfTriangleMeshes(
         EscalateRequestBuildSceneOfTriangleMeshes {
+            boxes_hex: String::new(),
             built_again_hex: String::new(),
             label: "a scene".to_string(),
             meshes_hex: "0000000003000000".to_string(),

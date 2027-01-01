@@ -10,6 +10,9 @@ use std::sync::Arc;
 use streamlib::sdk::error::{Error, Result};
 use streamlib::sdk::runtime::{OperationsOnTheProjectsLoadedInThisRuntime, Runner};
 
+use crate::external_controls_of_this_runtime::{
+    ExternalControlsOfThisRuntime, WhereExternalControlsAreKept,
+};
 use crate::local_api_socket::{RunningLocalApiSocketServer, bind_local_api_socket};
 use crate::loopback_http_listener::ControlWebSocketRouteForTheLoopbackListener;
 
@@ -19,26 +22,50 @@ use crate::loopback_http_listener::ControlWebSocketRouteForTheLoopbackListener;
 ///
 /// A socket that cannot be bound is refused here: a runtime nobody can reach
 /// over its local API does not run.
+///
+/// The OSC messages and the projects' remote events that were left on, as the files of
+/// `external_controls_kept_at` say, are taken from here on.
 pub fn serve_the_local_api_for_an_engine(
     engine: &Arc<Runner>,
+    external_controls_kept_at: WhereExternalControlsAreKept,
 ) -> Result<LocalApiServedForAnEngine> {
     let local_api_socket_path = engine.runtime_directory().local_api_socket_path();
     let operations_on_the_loaded_projects =
         Arc::clone(engine) as Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>;
     let mut control_websocket_route_for_the_loopback_listener = None;
+    let mut bound_inputs_moved = Ok(());
     let running_local_api_socket_server = bind_local_api_socket(&local_api_socket_path)?
         .serve_router(
             |local_api_stopping_token| {
+                let external_controls = ExternalControlsOfThisRuntime::new(
+                    external_controls_kept_at,
+                    local_api_stopping_token.clone(),
+                );
                 let local_api_routers = crate::handlers::build_router(
-                    operations_on_the_loaded_projects,
+                    Arc::clone(&operations_on_the_loaded_projects),
+                    Arc::clone(&external_controls),
                     local_api_stopping_token,
                 );
+                bound_inputs_moved = external_controls.move_the_inputs_bound_in(
+                    &operations_on_the_loaded_projects,
+                    &local_api_routers.project_repositories_open_in_this_runtime,
+                    &engine.tokio_handle(),
+                );
+                engine.tokio_handle().spawn(async move {
+                    external_controls.listen_for_osc_as_it_was_left().await;
+                    external_controls.take_remote_events_as_it_was_left().await;
+                });
                 control_websocket_route_for_the_loopback_listener =
                     Some(local_api_routers.control_websocket_route_for_the_loopback_listener);
                 local_api_routers.local_api_socket_router
             },
             &engine.tokio_handle(),
         )?;
+    bound_inputs_moved.map_err(|failure| {
+        Error::Runtime(format!(
+            "what moves the inputs bound to external controls could not start: {failure}"
+        ))
+    })?;
     tracing::info!("Local API listening on {}", local_api_socket_path.display());
 
     Ok(LocalApiServedForAnEngine {

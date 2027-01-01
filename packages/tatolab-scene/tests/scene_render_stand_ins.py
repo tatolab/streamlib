@@ -52,6 +52,11 @@ over "World"
 }
 """
 
+#: The floor raised and painted, which a drawing of the whole stage alone takes up.
+THE_FLOOR_RAISED_AND_PAINTED = THE_FLOOR_RAISED.replace(
+    "        double3", "        color3f[] primvars:displayColor = [(1, 0, 0)]\n        double3"
+)
+
 
 class ValueInput:
     def __init__(self, value: Any) -> None:
@@ -356,13 +361,14 @@ class GpuStandIn:
 
     def build_scene_of_triangle_meshes(
         self, vertices: Any, stride: int, meshes: "list[tuple[int, int]]", placed: bytes, *,
-        position_offset: int = 0, label: str = "", built_again: "Sequence[int]" = (),
+        position_offset: int = 0, label: str = "", built_again: "Sequence[int]" = (), boxes: "bytes | None" = None,
     ) -> TracedSceneStandIn:
+        assert boxes is None or len(boxes) == 24 * len(meshes), "a box for each mesh"
         assert "acceleration_structure_input" in vertices.usage, "rays are traced through a buffer made for it"
         assert meshes and all(count >= 3 and count % 3 == 0 for _, count in meshes), "whole triangles"
         if self.refusing == "traced scene":
             raise RuntimeError("the GPU has no memory for the scene's structure")
-        self.traced_scenes.append(TracedSceneStandIn(vertices, meshes, placed, built_again))
+        self.traced_scenes.append(TracedSceneStandIn(vertices, meshes, placed, built_again, boxes))
         return self.traced_scenes[-1]
 
     def copy_surface_to_surface(self, source_surface_id: str, destination: TextureStandIn) -> None:
@@ -454,7 +460,8 @@ class GpuStandIn:
 class TracedSceneStandIn:
     """What rays are traced through, keeping the meshes it was built of and each placement."""
 
-    def __init__(self, vertices: Any, meshes: "list[tuple[int, int]]", placed: bytes, built_again: "Sequence[int]") -> None:
+    def __init__(self, vertices: Any, meshes: "list[tuple[int, int]]", placed: bytes, built_again: "Sequence[int]", boxes: "bytes | None" = None) -> None:
+        self.boxes = boxes
         self.vertices, self.meshes, self.may_be_built_again = vertices, list(meshes), list(built_again)
         # Each build of some of them again: the corners and each mesh with its first corner.
         self.builds: "list[tuple[Any, list[tuple[int, int]]]]" = []
@@ -633,6 +640,10 @@ class EditorViewInputs:
         self.pick_at = ValueInput(None)
         self.view_prim = ValueInput(None)
         self.view_copy = ValueInput(None)
+        self.ground_grid = ValueInput(False)
+        self.outlines = ValueInput(False)
+        self.through_camera = ValueInput(None)
+        self.pixels_per_point = ValueInput(1.0)
         self.editor_view = RecordingOutputPin()
 
 
@@ -697,6 +708,10 @@ def a_scene_render(
         pick_at=editor.pick_at,
         view_prim=editor.view_prim,
         view_copy=editor.view_copy,
+        view_ground_grid=editor.ground_grid,
+        view_outlines=editor.outlines,
+        view_through_camera=editor.through_camera,
+        view_pixels_per_point=editor.pixels_per_point,
         cards=cards or ValueInput([]),
         material_pictures=material_pictures or ValueInput([]),
         face_points=face_points or StatesArriving(),
