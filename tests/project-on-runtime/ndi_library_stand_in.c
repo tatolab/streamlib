@@ -60,9 +60,9 @@ static void write_the_picture_being_read(void) {
     fclose(picture);
     snprintf(name, sizeof name, "picture-%d.txt", pictures_written);
     FILE *facts = opened(name);
-    fprintf(facts, "%d %d %d/%d %.4s\n", being_read.width, being_read.height,
+    fprintf(facts, "%d %d %d/%d %.4s\n%s", being_read.width, being_read.height,
             being_read.frame_rate_numerator, being_read.frame_rate_denominator,
-            (const char *)&being_read.four_character_code);
+            (const char *)&being_read.four_character_code, being_read.metadata);
     fclose(facts);
     pictures_written++;
     being_read.rows = NULL;

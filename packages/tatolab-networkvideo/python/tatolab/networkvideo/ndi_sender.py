@@ -34,6 +34,7 @@ class NdiSender:
             source.contents.ndi_name.decode("utf-8", "replace") if source else source_name
         )
         """The source's whole name as receivers list it, this machine's name first."""
+        self._being_read: "NdiVideoFrame | None" = None
 
     def receiver_count(self) -> int:
         """How many receivers are connected now."""
@@ -51,7 +52,8 @@ class NdiSender:
     ) -> None:
         """Start sending the picture at `rows_address`, waiting first for the one before it.
 
-        NDI reads the rows until the next call of this or of `wait_until_nothing_is_read`.
+        NDI reads the rows, and the frame naming them with its metadata, until the next call of
+        this or of `wait_until_nothing_is_read`.
         """
         picture = NdiVideoFrame(
             width=width,
@@ -68,10 +70,12 @@ class NdiSender:
             timestamp=0,
         )
         self._library.NDIlib_send_send_video_async_v2(self._instance, ctypes.byref(picture))
+        self._being_read = picture
 
     def wait_until_nothing_is_read(self) -> None:
         """Return once NDI reads no picture it was handed."""
         self._library.NDIlib_send_send_video_async_v2(self._instance, None)
+        self._being_read = None
 
     def close(self) -> None:
         """Take the source off the network; a second close does nothing."""

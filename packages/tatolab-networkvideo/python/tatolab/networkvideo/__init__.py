@@ -76,13 +76,6 @@ class NdiVideoSending:
         self, gpu_limited_access: GpuContextLimitedAccess, kernel: ComputeKernel, frame: Texture
     ) -> None:
         """Send `frame` to whoever receives the source; with no receiver, convert nothing."""
-        frame_rate = self._frame_rate.after_a_frame_stamped(frame.timestamp_ns)
-        receivers = self._sender.receiver_count()
-        performance.report_value(RECEIVERS, receivers)
-        if receivers == 0:
-            self._nobody_watched += 1
-            performance.report_value(PICTURES_NOBODY_WATCHED, self._nobody_watched)
-            return
         if frame.color is not None and frame.color.transfer in HIGH_DYNAMIC_RANGE_TRANSFERS:
             raise ValueError(
                 "NdiVideoSink sends standard dynamic range only, and this picture is high "
@@ -91,6 +84,13 @@ class NdiVideoSending:
         width = frame.width - frame.width % 2
         if width == 0:
             raise ValueError("NdiVideoSink sends pictures at least two pixels wide")
+        frame_rate = self._frame_rate.after_a_frame_stamped(frame.timestamp_ns)
+        receivers = self._sender.receiver_count()
+        performance.report_value(RECEIVERS, receivers)
+        if receivers == 0:
+            self._nobody_watched += 1
+            performance.report_value(PICTURES_NOBODY_WATCHED, self._nobody_watched)
+            return
         pictures = self._pictures_of(gpu_limited_access, width, frame.height)
         picture_color = ndi_picture_color_of(width, frame.height)
         rows = pictures.convert(gpu_limited_access, kernel, frame, picture_color)
@@ -163,16 +163,15 @@ def NdiVideoSink(
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Each frame's picture, sent to every receiver of one named source.
 
-    The source is a computed value: a change of name takes it off the network and creates it
-    again while the project plays. Where NDI is not installed the node shows the device as
+    The source is a computed value: a change of name creates the new source while the project
+    plays, and the old one leaves the network at the next frame. Where NDI is not installed the node shows the device as
     missing, and it starts by itself once it is.
     """
     project_directory = ctx.project_directory
     node_name = ctx.node_name or ""
     kernel_gpu = ctx.gpu_limited_access
-    sending = computed(
-        lambda: NdiVideoSending(source_name_for(name.get(), project_directory, node_name))
-    )
+    source_name = computed(lambda: source_name_for(name.get(), project_directory, node_name))
+    sending = computed(lambda: NdiVideoSending(source_name.get()))
     kernel = computed(
         lambda: kernel_gpu.create_compute_kernel(
             source=UYVY_KERNEL_SLANG,

@@ -144,10 +144,11 @@ class UyvyPictures:
 
     def now_read(self, buffer: GpuSurfaceHandle) -> None:
         """NDI reads `buffer` and no longer the one before it."""
-        if self._being_read is not None:
-            self._being_read.unlock()
+        no_longer_read = self._being_read
         self._being_read = buffer
         self._next = 1 - self._next
+        if no_longer_read is not None:
+            no_longer_read.unlock()
 
     def close(self) -> None:
         """Release the pictures, once nothing reads them."""

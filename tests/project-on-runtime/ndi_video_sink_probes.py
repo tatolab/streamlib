@@ -7,6 +7,7 @@ from typing import Annotated, Callable
 
 from tatolab.sdk import (
     ColorInfo,
+    Input,
     NodeOutputTextureRing,
     OutputPin,
     RuntimeContextFullAccess,
@@ -18,8 +19,8 @@ from tatolab.sdk import (
 )
 
 # An odd width, and a row of pairs no device's row alignment divides.
-PICTURE_WIDTH = 131
-PICTURE_HEIGHT = 66
+STANDARD_DEFINITION = (131, 66)
+HIGH_DEFINITION = (1283, 722)
 
 CHANNEL_RAMPS_SLANG = """\
 [[vk::binding(0, 0)]] [format("rgba8")] RWTexture2D<float4> picture;
@@ -38,6 +39,8 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 @node(execution="continuous", interval_ms=40)
 def ChannelRampsSource(
     *,
+    width: Input[int] = Input(STANDARD_DEFINITION[0]),
+    height: Input[int] = Input(STANDARD_DEFINITION[1]),
     video: OutputPin[Annotated[Texture, TexturePixelFormats("rgba8_unorm")]],
     ctx: RuntimeContextFullAccess,
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
@@ -49,10 +52,9 @@ def ChannelRampsSource(
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
         with frame_ctx.gpu_limited_access.pass_list() as passes:
-            picture = passes.export(ring, PICTURE_WIDTH, PICTURE_HEIGHT)
-            passes.dispatch(
-                kernel, {"picture": picture}, (PICTURE_WIDTH // 8 + 1, PICTURE_HEIGHT // 8 + 1, 1)
-            )
+            picture = passes.export(ring, width.get(), height.get())
+            workgroups = (width.get() // 8 + 1, height.get() // 8 + 1, 1)
+            passes.dispatch(kernel, {"picture": picture}, workgroups)
         video.write(
             TextureToWrite.of_texture(
                 passes.exported(ring), ColorInfo(primaries="bt709", transfer="srgb")

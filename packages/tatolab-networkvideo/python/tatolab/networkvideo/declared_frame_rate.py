@@ -39,17 +39,25 @@ def frame_rate_stated_for(frames_per_second: float) -> "tuple[int, int]":
     return max(1, round(frames_per_second * 1000)), 1000
 
 
+LONGEST_TIME_BETWEEN_FRAMES_MEASURED_NS = NANOSECONDS_PER_SECOND // 2
+
+
 class DeclaredFrameRate:
-    """The rate the last whole second of frames ran at."""
+    """The rate the last whole second of frames ran at, a pause between frames left out."""
 
     def __init__(self) -> None:
         self._stated = FRAME_RATE_BEFORE_ONE_IS_MEASURED
-        self._second_began_ns: "int | None" = None
+        self._second_began_ns = 0
+        self._previous_ns: "int | None" = None
         self._frames_since = 0
 
     def after_a_frame_stamped(self, timestamp_ns: int) -> "tuple[int, int]":
         """Count the frame, and answer the rate to state for it."""
-        if self._second_began_ns is None or timestamp_ns < self._second_began_ns:
+        previous_ns, self._previous_ns = self._previous_ns, timestamp_ns
+        if (
+            previous_ns is None
+            or not 0 <= timestamp_ns - previous_ns <= LONGEST_TIME_BETWEEN_FRAMES_MEASURED_NS
+        ):
             self._second_began_ns = timestamp_ns
             self._frames_since = 0
             return self._stated

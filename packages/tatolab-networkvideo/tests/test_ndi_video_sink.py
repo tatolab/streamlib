@@ -9,6 +9,8 @@ The pictures are proven on a runtime by the integration suite's
 
 import contextlib
 import ctypes
+import gc
+import weakref
 from types import SimpleNamespace
 from typing import Any
 
@@ -207,6 +209,18 @@ def test_a_new_extent_waits_for_ndi_before_releasing_the_old_pictures(library):
     assert (library.pictures()[1].width, library.pictures()[1].height) == (640, 360)
 
 
+def test_the_frame_ndi_reads_is_held_until_ndi_lets_go_of_it(library):
+    sending = NdiVideoSending("Program")
+    sending.send(StandInGpu(library.calls), None, a_frame())  # type: ignore[arg-type]
+    held = weakref.ref(library.calls.pop())
+
+    gc.collect()
+    assert held() is not None
+    sending.close()
+    gc.collect()
+    assert held() is None
+
+
 def test_nothing_is_converted_while_nobody_receives(library):
     library.receivers = 0
     sending = NdiVideoSending("Program")
@@ -216,7 +230,8 @@ def test_nothing_is_converted_while_nobody_receives(library):
     assert getattr(library, "pictures nobody watched") == 1
 
 
-def test_a_high_dynamic_range_picture_is_refused(library):
+def test_a_high_dynamic_range_picture_is_refused_before_anyone_receives(library):
+    library.receivers = 0
     with pytest.raises(ValueError, match="Output Transform"):
         NdiVideoSending("Program").send(
             None,  # type: ignore[arg-type]
@@ -239,6 +254,17 @@ def test_the_rate_follows_the_frames_stamps():
 
     assert stated[0] == (60, 1)
     assert stated[-1] == (25, 1)
+
+
+def test_a_pause_leaves_the_stated_rate_as_it_was():
+    frame_rate = DeclaredFrameRate()
+    for index in range(30):
+        frame_rate.after_a_frame_stamped(index * 40_000_000)
+
+    after_the_pause = [
+        frame_rate.after_a_frame_stamped(20_000_000_000 + index * 40_000_000) for index in range(30)
+    ]
+    assert set(after_the_pause) == {(25, 1)}
 
 
 def test_luma_is_weighed_by_the_matrix_of_the_pictures_size_and_the_metadata_names_it():

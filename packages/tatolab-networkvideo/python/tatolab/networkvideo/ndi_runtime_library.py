@@ -23,6 +23,8 @@ NDI_WEBSITE = "https://ndi.video"
 NDI_RUNTIME_DIRECTORY_VARIABLES = ("NDI_RUNTIME_DIR_V6", "NDI_RUNTIME_DIR_V5")
 """The variables NDI's installer names its library's directory in, newest first."""
 
+WINDOWS_MACHINE_ENVIRONMENT_KEY = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
+
 MACOS_LIBRARY_DIRECTORY = "/usr/local/lib"
 """Where NDI's installer puts its library on macOS, which has no machine-wide variables."""
 
@@ -74,8 +76,25 @@ class NdiVideoFrame(ctypes.Structure):
     ]
 
 
+def environment_an_installer_may_have_changed() -> "Mapping[str, str]":
+    """This process's environment, and on Windows the machine's as it is now, which a process
+    already running never receives."""
+    environment = dict(os.environ)
+    if sys.platform == "win32":
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, WINDOWS_MACHINE_ENVIRONMENT_KEY) as key:
+            for variable in NDI_RUNTIME_DIRECTORY_VARIABLES:
+                try:
+                    value, _ = winreg.QueryValueEx(key, variable)
+                except FileNotFoundError:
+                    continue
+                environment[variable] = winreg.ExpandEnvironmentStrings(value)
+    return environment
+
+
 def places_the_ndi_library_may_be(
-    platform: str = sys.platform, environment: "Mapping[str, str]" = os.environ
+    platform: str, environment: "Mapping[str, str]"
 ) -> "list[str]":
     """Each path or bare name to open the NDI library by, in the order to try them."""
     if platform == "win32":
@@ -119,7 +138,11 @@ def open_ndi_library(places: "list[str] | None" = None) -> Any:
     the runtime tries again by itself once it is installed.
     """
     failures: "list[str]" = []
-    for place in places_the_ndi_library_may_be() if places is None else places:
+    if places is None:
+        places = places_the_ndi_library_may_be(
+            sys.platform, environment_an_installer_may_have_changed()
+        )
+    for place in places:
         try:
             library = _with_its_signatures(ctypes.CDLL(place))
         except (OSError, AttributeError) as failure:
@@ -130,6 +153,6 @@ def open_ndi_library(places: "list[str] | None" = None) -> Any:
         return library
     raise DeviceRefused(
         "missing",
-        "NDI® is not installed on this machine. Install the NDI runtime or NDI Tools from "
+        "NDI® is not installed on this machine. Install the NDI runtime from "
         f"{NDI_WEBSITE}; sending starts once it is there. Tried " + "; ".join(failures),
     )
