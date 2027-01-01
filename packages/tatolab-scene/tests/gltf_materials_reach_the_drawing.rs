@@ -471,14 +471,20 @@ fn the_tangents_a_file_leaves_out_run_along_its_normal_map_as_it_is_turned() {
 fn a_texture_at_a_third_set_of_coordinates_is_named_and_its_input_keeps_its_value() {
     let drawing = drawing_of_three_sets(
         r#"{"pbrMetallicRoughness":{"baseColorTexture":{"index":0},
-"metallicRoughnessTexture":{"index":0,"texCoord":1}},"emissiveFactor":[1,1,1],
+"metallicFactor":0.5,"roughnessFactor":0.25,
+"metallicRoughnessTexture":{"index":0,"texCoord":2}},"extensions":{"KHR_materials_specular":{
+"specularTexture":{"index":0,"texCoord":1}}},"emissiveFactor":[1,1,1],
 "emissiveTexture":{"index":0,"texCoord":2}}"#,
     );
 
-    assert!(matches!(
-        drawing.materials[0].emissive,
-        MaterialInput::Value(_)
-    ));
+    let material = &drawing.materials[0];
+    assert_eq!(material.metallic, MaterialInput::Value(0.5));
+    assert_eq!(material.roughness, MaterialInput::Value(0.25));
+    assert_eq!(
+        material.emissive,
+        MaterialInput::Value([0.0; 3]),
+        "a light whose image is not read does not shine from the whole surface"
+    );
     let [unreadable] = drawing.unreadable_textures.as_slice() else {
         panic!("{:?}", drawing.unreadable_textures);
     };

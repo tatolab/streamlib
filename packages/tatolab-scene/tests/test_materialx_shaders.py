@@ -23,7 +23,13 @@ from tatolab.scene.materialx_shaders import (
     std140_members,
 )
 from tatolab.scene.preview_surface_materialx import where_the_eye_lies
-from tatolab.scene.scene_render_surface_shaders import document_images
+from tatolab.scene.scene_render_surface_shaders import (
+    MaterialXDocument,
+    SurfaceKind,
+    document_images,
+    generated_shader,
+    surface_fragment,
+)
 
 PARQUET = """<?xml version="1.0"?>
 <materialx version="1.39" fileprefix="./">
@@ -181,6 +187,18 @@ def test_a_shader_whose_environment_lighting_is_written_otherwise_is_refused_wit
     changed = dataclasses.replace(shader, pixel_source=shader.pixel_source.replace("mx_latlong_alpha_to_lod(avgAlpha)", "0.0"))
     with pytest.raises(MaterialXShaderNotGenerated, match="reads its environment otherwise"):
         scene_render_fragment(changed, {"parquet_color_file": 0, "parquet_normal_file": 1}, SCENE_RENDER_SHARED_SLANG, BINDINGS)
+
+
+def test_a_document_reading_a_second_set_of_texture_coordinates_is_refused_with_why(tmp_path: Path):
+    """Fail-without-fix: it reads zeros, as the drawing lays out no second set for a document."""
+    from tatolab.scene.scene_render_materialx import BINDINGS
+
+    kind = SurfaceKind(MaterialXDocument(str(the_parquet(tmp_path)), "parquet"), see_through=False)
+    shader = generated_shader(kind)
+    of_two_sets = re.sub(r"(\w+ texcoord_)0( : \w+;)", r"\g<0>\n    \g<1>1\g<2>", shader.vertex_data_struct)
+    assert "texcoord_1" in of_two_sets
+    with pytest.raises(MaterialXShaderNotGenerated, match="texcoord_1"):
+        surface_fragment(kind, dataclasses.replace(shader, vertex_data_struct=of_two_sets), BINDINGS)
 
 
 def test_the_fragment_lights_the_material_with_the_scene_s_lights_in_their_shadows(tmp_path: Path):

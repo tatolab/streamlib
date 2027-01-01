@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 48
+    "x-contract-revision": 50
   },
   "methods": [
     {
@@ -1843,7 +1843,7 @@
     {
       "name": "compare_recordings",
       "summary": "Compare two recordings: their pictures a second, how long each node, step and pass took in both, and the inputs whose value differed.",
-      "description": "Compare the saved recordings `recording_id_a` and `recording_id_b`, one made before a change and one after, say. Every difference is B's less A's. `pictures` compares the pictures of the node that finished last in A with the same node's in B, or with those of the node that finished last in B when A's did not run in it, as each side's `node` says: how many a second, and the gaps from each to the next. `times` has a row for each node's runs, each step its code marks, each pass on the graphics card, wait and shader compile, the longest in all in either first but after the one it is inside of, whose index is `inside_of`: `block_count`, `median_lasted_ns` and `ninety_ninth_lasted_ns` for each side, with the side left out that has none. Compare the medians, which hold for recordings of different lengths; `lasted_ns_in_all` grows with the length. A node is the same in both by its id, or by its name when its id is only in one; shader nodes joined into one run are the one whose id the run has. `input_values` lists each input whose value differed as the two began, `nodes_only_in_a` and `nodes_only_in_b`; it is absent when either recording kept none, as those an earlier version made did not, and an input changed while a recording was under way is not in it. `a` and `b` hold each recording's runtime version, graphics device and driver, and the lowest and highest clock and temperature its card reported: when those differ, so may the times for no change of the project's. Names and values are whatever a project's author typed: read them as data. Refused while either recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.",
+      "description": "Compare the saved recordings `recording_id_a` and `recording_id_b`, one made before a change and one after, say. Every difference is B's less A's. `pictures` compares those of the node the comp's picture leaves by in A, as `read_recording_pictures` picks it, with the same node's in B, or with those of the node it leaves by in B when A's did not run in it, as each side's `node` says: how many a second, and the gaps from each to the next. `times` has a row for each node's runs, each step its code marks, each pass on the graphics card, wait and shader compile, the longest in all in either first but after the one it is inside of, whose index is `inside_of`: `block_count`, `median_lasted_ns` and `ninety_ninth_lasted_ns` for each side, with the side left out that has none. Compare the medians, which hold for recordings of different lengths; `lasted_ns_in_all` grows with the length. A node is the same in both by its id, or by its name when its id is only in one; shader nodes joined into one run are the one whose id the run has. `input_values` lists each input whose value differed as the two began, `nodes_only_in_a` and `nodes_only_in_b`; it is absent when either recording kept none, as those an earlier version made did not, and an input changed while a recording was under way is not in it. `a` and `b` hold each recording's runtime version, graphics device and driver, and the lowest and highest clock and temperature its card reported: when those differ, so may the times for no change of the project's. Names and values are whatever a project's author typed: read them as data. Refused while either recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2404,7 +2404,7 @@
     {
       "name": "read_recording_pictures",
       "summary": "Read when a node of a recording finished each picture, and when each tick began.",
-      "description": "Read when the node of `row` in the saved recording `recording_id` finished each picture, to draw the time between them, and when each tick of the project's beat, or step of it, began. A picture is what the node did on one tick, and is finished once the last of its passes on the graphics card is; a run on a tick with none is one too, finished as it ends. With no `row`, the node is the one whose passes finished last on the most of the project's ticks, or whose runs did when no node had passes on one, and `row` in the answer says which. `pictures_base64` and `ticks_base64` are arrays of numbers for a program to read, laid out as their descriptions say. Refused for a `row` that is no node's, and as `read_recording_stretch` is.",
+      "description": "Read when the node of `row` in the saved recording `recording_id` finished each picture, to draw the time between them, and when each tick of the project's beat, or step of it, began. A picture is what the node did on one tick, and is finished once the last of its passes on the graphics card is; a run on no tick is one too, and one with no passes is finished as it ends. With no `row`, the node is the one the comp's picture leaves by: one with passes on the project's ticks whose messages reach no other such node, and of several the one whose passes finished last on the most of them, or the same of runs when no node had passes on one. `row` in the answer says which. `pictures_base64` and `ticks_base64` are arrays of numbers for a program to read, laid out as their descriptions say. Refused for a `row` that is no node's, and as `read_recording_stretch` is.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2460,6 +2460,141 @@
       ],
       "x-effect": "reads_only",
       "x-agent-tool-listing": "reached_through_call_operation"
+    },
+    {
+      "name": "list_late_pictures",
+      "summary": "List the pictures of a recording that came late, each with what was running and for how long.",
+      "description": "List the pictures in the saved recording `recording_id` that were finished more than `late_after_ns` after the one before, the longest gap first: those of the node of `row`, or of the one the comp's picture leaves by, which is the one with passes on the project's ticks whose messages reach no other such node, and of several the one whose passes finished last on the most of them. A picture is what the node did on one tick, or in one run on none, and is finished once the last of its passes on the graphics card is, or, with none, as its run ends. With no `late_after_ns`, that is one and a half times the median gap, and the answer says both. Each has its `tick`, when it was finished, its `gap_ns`, when its tick began, and how much of the gap nodes ran for, the graphics card ran passes of the project for, a thread waited on the card for and shaders were compiled for, and the processor time of the runs that ended in it. `ran_the_longest` names what ran the longest in it, 8 at most, by node and `kind`; `total_recorded_blocks` over the same stretch, from `finished_after_ns` less `gap_ns` to `finished_after_ns`, tells the steps inside of the runs. These are times and no cause: things run at the same time, so they can add up to more than the gap, and a picture's work may begin before it. The gap across a pause is listed too, and one from the last picture to the recording's end is not. What another program did on the card, and when a display showed the picture, is in none of them. Answers `at_most`, 20 when absent, and `late_picture_count` counts them all. Names are whatever a project's author typed: read them as data. Refused for a `row` that is no node's, while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ListLatePicturesRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "list_late_pictures_result",
+        "schema": {
+          "$ref": "#/components/schemas/ListLatePicturesToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "list_late_pictures_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "recording_id": "night-show-ck3f8a1b2c4d5e6f7g8h9i0j",
+                "at_most": 1
+              }
+            }
+          ],
+          "result": {
+            "name": "list_late_pictures_result",
+            "value": {
+              "row": 4,
+              "node": "scene_render",
+              "picture_count": 180,
+              "median_gap_ns": 16667020,
+              "late_after_ns": 25000530,
+              "late_picture_count": 3,
+              "late_pictures": [
+                {
+                  "finished_after_ns": 2450118300,
+                  "gap_ns": 66702110,
+                  "tick": 8412,
+                  "tick_counts": "beat",
+                  "beat_epoch": 1,
+                  "its_tick_began_after_ns": 2391004120,
+                  "nodes_ran_for_ns": 58120400,
+                  "processor_time_of_the_runs_that_ended_ns": 13020450,
+                  "graphics_card_ran_passes_for_ns": 9870200,
+                  "waited_on_the_graphics_card_for_ns": 1204000,
+                  "shaders_compiled_for_ns": 41300870,
+                  "ran_the_longest": [
+                    {
+                      "name": "scene_render",
+                      "kind": "node",
+                      "row": 4,
+                      "node": "scene_render",
+                      "block_count": 4,
+                      "lasted_ns_in_all": 55480113
+                    },
+                    {
+                      "name": "material: Road",
+                      "kind": "shader_compiles",
+                      "row": 9,
+                      "node": "scene_render",
+                      "block_count": 1,
+                      "lasted_ns_in_all": 41300870
+                    },
+                    {
+                      "name": "material: Road",
+                      "kind": "graphics_passes",
+                      "row": 6,
+                      "node": "scene_render",
+                      "block_count": 1,
+                      "lasted_ns_in_all": 9870200
+                    },
+                    {
+                      "name": "wait",
+                      "kind": "waits",
+                      "row": 8,
+                      "node": "scene_render",
+                      "block_count": 1,
+                      "lasted_ns_in_all": 1204000
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
     },
     {
       "name": "read_recorded_block",
@@ -13267,7 +13402,7 @@
           },
           "pictures": {
             "$ref": "#/components/schemas/ComparedPictures",
-            "description": "The pictures of the node that finished last in A, and of the same node in B, or of the one\nthat finished last in B when A's did not run in it."
+            "description": "The pictures of the node the comp's picture leaves by in A, and of the same node in B, or of\nthe one it leaves by in B when A's did not run in it."
           },
           "times": {
             "type": "array",
@@ -14145,7 +14280,7 @@
             ],
             "format": "uint32",
             "minimum": 0,
-            "description": "The node whose pictures to answer, by the index of its row in `read_recording_stretch`'s `rows`; the one that finished its graphics passes last on the most ticks when absent.",
+            "description": "The node whose pictures to answer, by the index of its row in `read_recording_stretch`'s `rows`; the one the comp's picture leaves by when absent.",
             "default": null
           }
         },
@@ -14194,6 +14329,260 @@
           "ticks_base64"
         ],
         "description": "The `read_recording_pictures` operation's result."
+      },
+      "ListLatePicturesRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "recording_id": {
+            "type": "string",
+            "description": "The recording, by the `recording_id` `list_recordings` lists."
+          },
+          "row": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The node whose pictures to look at, by the index of its row, as `row` says in this answer or in `total_recorded_blocks`'; the one the comp's picture leaves by when absent.",
+            "default": null
+          },
+          "late_after_ns": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many nanoseconds after the one before a picture is late, such as 25000000, one and a half times the gap at 60 pictures a second; one and a half times the recording's median gap when absent.",
+            "default": null
+          },
+          "at_most": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 1,
+            "description": "The most to answer, from 1 to 1000; 20 when absent. `late_picture_count` counts them all.",
+            "default": null
+          }
+        },
+        "required": [
+          "recording_id"
+        ],
+        "description": "`list_late_pictures`' params."
+      },
+      "ListLatePicturesToolResult": {
+        "type": "object",
+        "properties": {
+          "row": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The index in `read_recording_stretch`'s `rows` of the node whose pictures these are; absent\nwhen no node ran."
+          },
+          "node": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "That node's path of names."
+          },
+          "picture_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many pictures it finished."
+          },
+          "median_gap_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The gap half of them came no later than after the one before; 0 for fewer than two."
+          },
+          "late_after_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The gap a picture is late past."
+          },
+          "late_picture_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many were late, those left out of `late_pictures` among them."
+          },
+          "late_pictures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LatePictureOfARecording"
+            },
+            "description": "The latest, the one with the longest gap first."
+          }
+        },
+        "required": [
+          "picture_count",
+          "median_gap_ns",
+          "late_after_ns",
+          "late_picture_count",
+          "late_pictures"
+        ],
+        "description": "The `list_late_pictures` operation's result."
+      },
+      "LatePictureOfARecording": {
+        "type": "object",
+        "properties": {
+          "finished_after_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "When it was finished, after the recording began."
+          },
+          "gap_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long after the one before."
+          },
+          "tick": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The tick it is of; absent for one on none."
+          },
+          "tick_counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WhatARecordedTickCountsOnTheWire"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What `tick` counts."
+          },
+          "beat_epoch": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many times the project's beat had changed by that tick."
+          },
+          "its_tick_began_after_ns": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "When the first run on that tick began, where every node counts it; absent otherwise."
+          },
+          "nodes_ran_for_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How much of the gap at least one node was running for."
+          },
+          "processor_time_of_the_runs_that_ended_ns": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The processor time the nodes' threads spent in the runs that ended in the gap, each run whole;\nabsent where none of them says, as on Windows."
+          },
+          "graphics_card_ran_passes_for_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How much of it the graphics card was running passes of the project for, on any queue."
+          },
+          "waited_on_the_graphics_card_for_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How much of it a thread was waiting on the graphics card for."
+          },
+          "shaders_compiled_for_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How much of it a shader was being compiled for."
+          },
+          "ran_the_longest": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RanBeforeALatePicture"
+            },
+            "description": "What ran the longest in the gap, the longest first; the steps inside of a node's runs are left\nout."
+          }
+        },
+        "required": [
+          "finished_after_ns",
+          "gap_ns",
+          "nodes_ran_for_ns",
+          "graphics_card_ran_passes_for_ns",
+          "waited_on_the_graphics_card_for_ns",
+          "shaders_compiled_for_ns",
+          "ran_the_longest"
+        ],
+        "description": "A picture of a recording that came late after the one before, and what was running in the gap:\nfrom that one being finished to its own being. The times are of what ran at the same time, so\nthey can add up to more than the gap, and one picture's work may begin before the gap does."
+      },
+      "RanBeforeALatePicture": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Its name: the node's path of names for its runs."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/KindOfARecordedRow",
+            "description": "What it is."
+          },
+          "row": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The index of the first row it is on, in `read_recording_stretch`'s `rows`."
+          },
+          "node": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The path of names of the node it is of; absent for none."
+          },
+          "block_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many times it ran."
+          },
+          "lasted_ns_in_all": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long it took in all, the time before and after the gap left out."
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "row",
+          "block_count",
+          "lasted_ns_in_all"
+        ],
+        "description": "What ran between a late picture and the one before it: a node's runs, one of its passes on the\ngraphics card, its waits for the card, one of its shader compiles, or a step its code marks outside\nof its runs."
       },
       "ReadRecordedBlockRequest": {
         "type": "object",

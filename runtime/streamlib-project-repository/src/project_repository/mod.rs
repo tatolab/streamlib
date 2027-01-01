@@ -23,8 +23,8 @@ use crate::core_project_import::every_import_a_project_resolves;
 use crate::project_asset::{
     ASSET_SIDECAR_FILE_SUFFIX, DIRECTORIES_A_PROJECT_SCAN_SKIPS, GRAPH_DOCUMENT_FILE_SUFFIX,
     PROJECT_IMPORTS_DIRECTORY, ProjectAsset, ProjectAssetKind, ProjectAssetSidecar,
-    ProjectRelativeAssetPath, project_files_ending_with, project_files_the_history_records,
-    read_every_asset_sidecar,
+    ProjectRelativeAssetPath, is_a_media_texture_or_scene_file_too_large_for_history,
+    project_files_ending_with, project_files_the_history_may_record, read_every_asset_sidecar,
 };
 use crate::project_asset_file_bytes::{
     AssetFileBytesRecorded, PROJECT_UPLOADS_DIRECTORY, copy_the_file_into_the_uploads_hashing_it,

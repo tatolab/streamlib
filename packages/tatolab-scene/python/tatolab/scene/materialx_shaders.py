@@ -921,6 +921,7 @@ def scene_render_fragment(
     dome_reflection_occlusion: str = "1.0",
     dome_scatter_occlusion: str = "1.0",
     tint: "str | None" = None,
+    second_coordinates: "str | None" = None,
 ) -> str:
     """`shader`'s pixel shader as a Scene Render fragment stage after the color pass's shared
     `prelude` and `declarations`: each texture read from the drawing's images at the index
@@ -936,6 +937,8 @@ def scene_render_fragment(
     of MaterialX's light list, and an entry point taking the prelude's `VertexToFragment` that
     drops what the color pass drops, runs `entry_lines` and keeps
     light below the brightest the pass keeps, colored by `tint`, Slang of the fragment, where it is given.
+    A second set of texture coordinates is read from `second_coordinates`, Slang of the fragment, where
+    the drawing lays one out for it.
     An unlit surface's shader reads none of the scene's light. Raises `MaterialXShaderNotGenerated` where the
     generator wrote its environment lighting, its light loop or its entry point otherwise than
     this expects."""
@@ -966,9 +969,8 @@ def scene_render_fragment(
     )
     fields = re.findall(r"\b(\w+)\s*:\s*\w+\s*;", shader.vertex_data_struct)
     handed_on = _VERTEX_DATA_FROM_THE_COLOR_PASS
-    if shader.slots:
-        # A surface's own shader, whose second set the drawing lays out. No document's is.
-        handed_on = {**handed_on, "texcoord_1": "fragment.second_texture_coordinates"}
+    if second_coordinates is not None:
+        handed_on = {**handed_on, "texcoord_1": second_coordinates}
     if RELIEF_HEIGHTS in shader.textures:
         handed_on = {**handed_on, "texcoord_0": _TEXCOORD_UNDER_A_RELIEF}
     unfilled = [field for field in fields if field not in handed_on]

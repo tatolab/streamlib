@@ -137,6 +137,9 @@ fn urlencoded_path_decoded(uri: &str) -> String {
     String::from_utf8_lossy(&decoded).into_owned()
 }
 
+/// The input holding the light a surface gives off.
+const EMISSIVE_COLOR: &str = "color3f inputs:emissiveColor";
+
 /// One texture a material reads: the shader's name, its file, each Preview Surface input it
 /// feeds with the output that feeds it, and the scale and bias its values go through,
 /// `value * scale + bias`.
@@ -197,6 +200,24 @@ impl<'image> TextureRead<'image> {
         read.scale = [2.0 * scale, 2.0 * scale, 2.0, 1.0];
         read.bias = Some([-scale, -scale, -1.0, 0.0]);
         Ok(read)
+    }
+
+    /// The value an input fed by `output` has where the texture is not read: that of a white one,
+    /// as glTF reads none. `None` for a normal map's, which then turns no normal, and for a light's,
+    /// which would shine from the whole surface rather than where its image says.
+    fn value_unread(&self, input: &str, output: &str) -> Option<String> {
+        if input.starts_with("normal3f") || input == EMISSIVE_COLOR {
+            return None;
+        }
+        let bias = self.bias.unwrap_or_default();
+        let [r, g, b, a]: [f32; 4] = std::array::from_fn(|index| self.scale[index] + bias[index]);
+        Some(match output {
+            "rgb" => format!("({r}, {g}, {b})"),
+            "r" => r.to_string(),
+            "g" => g.to_string(),
+            "b" => b.to_string(),
+            _ => a.to_string(),
+        })
     }
 }
 
@@ -336,12 +357,12 @@ fn read_material<'image>(
         Some(info) => {
             let placed = PlacedTexture::of_the_info(&info);
             let mut read = TextureRead::of("EmissiveTexture", &placed, images, "sRGB")?;
-            read.feeds.push(("color3f inputs:emissiveColor", "rgb"));
+            read.feeds.push((EMISSIVE_COLOR, "rgb"));
             read.scale = [emissive_red, emissive_green, emissive_blue, 1.0];
             textures.push(read);
         }
         None => inputs.push(format!(
-            "color3f inputs:emissiveColor = ({emissive_red}, {emissive_green}, {emissive_blue})"
+            "{EMISSIVE_COLOR} = ({emissive_red}, {emissive_green}, {emissive_blue})"
         )),
     }
     if let Some(occlusion) = material.occlusion_texture() {
@@ -397,8 +418,9 @@ impl UsdaLayer {
     }
 
     /// The material prim of `material` at `depth`, marked translated from glTF: a Preview Surface
-    /// with its inputs and an input connected to each texture's output it feeds, then a primvar
-    /// reader for each set of texture coordinates it reads, and the texture reads.
+    /// with its inputs and an input connected to each texture's output it feeds, holding the value
+    /// it has where that is not read, then a primvar reader for each set of texture coordinates it
+    /// reads, and the texture reads.
     fn write_preview_surface_material(
         &mut self,
         material: &ReadMaterial,
@@ -429,6 +451,9 @@ impl UsdaLayer {
                 inputs.iter().for_each(|input| layer.line(body, input));
                 for texture in textures {
                     for (input, output) in &texture.feeds {
+                        if let Some(value) = texture.value_unread(input, output) {
+                            layer.line(body, format_args!("{input} = {value}"));
+                        }
                         layer.line(
                             body,
                             format_args!(

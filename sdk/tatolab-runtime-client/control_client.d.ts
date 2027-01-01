@@ -132,6 +132,10 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   read_recording_pictures(params: ControlOperations["read_recording_pictures"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_recording_pictures"]["result"]>;
   /**
+   * List the pictures of a recording that came late, each with what was running and for how long.
+   */
+  list_late_pictures(params: ControlOperations["list_late_pictures"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_late_pictures"]["result"]>;
+  /**
    * Read one block of a recording, its time beside its usual time, and what ran at the same time.
    */
   read_recorded_block(params: ControlOperations["read_recorded_block"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_recorded_block"]["result"]>;

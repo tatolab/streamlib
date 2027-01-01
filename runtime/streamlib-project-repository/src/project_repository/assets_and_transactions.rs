@@ -521,6 +521,11 @@ impl ProjectRepository {
             ProjectTransactionLineage::TakingBack(taken_back) => takes_back = taken_back,
             ProjectTransactionLineage::AcceptanceOf(change) => accepts_change = Some(change),
         }
+        for operation in &operations {
+            if let ProjectOperation::File(file_operation) = operation {
+                self.record_the_file_when_history_holds_other_bytes(file_operation.path())?;
+            }
+        }
         let parent_commit = self.commit_the_files_when_history_holds_none()?;
         let transaction = ProjectTransaction {
             format_version: PROJECT_TRANSACTION_FORMAT_VERSION,
@@ -650,8 +655,16 @@ impl ProjectRepository {
                 return Err(refusal);
             }
         };
+        let files_an_undo_puts_back = transaction
+            .operations
+            .iter()
+            .filter_map(|operation| match operation {
+                ProjectOperation::File(file_operation) => Some(file_operation.path().as_str()),
+                _ => None,
+            })
+            .collect();
         let committed = self
-            .tracked_files(&staged_assets)
+            .tracked_files_with_those_an_undo_puts_back(&staged_assets, &files_an_undo_puts_back)
             .and_then(|tracked_files| {
                 self.history.commit_project_files(
                     &tracked_files,

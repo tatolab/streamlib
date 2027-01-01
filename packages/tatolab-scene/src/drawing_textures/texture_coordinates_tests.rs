@@ -7,13 +7,15 @@
 
 use std::sync::Arc;
 
+use super::displaced_surfaces::MOST_DISPLACED_TRIANGLES;
 use super::tests::{a_drawing, a_read_of, texel};
 use super::{
     DrawingTextures, EarlierLayout, TEXELS_PER_MATERIAL_INPUT, TEXELS_PER_MESH,
     deformation_texel_count,
 };
 use crate::scene_drawing::{
-    MaterialInput, SceneDrawing, TextureChannel, TextureCoordinatesRead, TexturePlacement,
+    DrawnMaterialX, MaterialInput, MaterialShading, SceneDrawing, SurfaceHeights, TextureChannel,
+    TextureCoordinatesRead, TexturePlacement,
 };
 
 const PLACED: TexturePlacement = TexturePlacement {
@@ -144,4 +146,31 @@ fn an_earlier_deformations_texture_is_kept_only_while_it_holds_the_same_second_c
         of_another.deformations.generation
     );
     assert_eq!(second_coordinates_read(&of_another, 1), [[0.0, 0.5]; 3]);
+}
+
+/// Fail-without-fix: no room is kept for the corners a document's heights add, as the material's
+/// Preview Surface has none.
+#[test]
+fn a_documents_heights_count_the_corners_they_may_add_to_the_second_coordinates() {
+    let mut drawing = of_two_sets();
+    drawing.materials[1].shading = MaterialShading::MaterialXDocument(Box::new(DrawnMaterialX {
+        document: "looks.mtlx".to_owned(),
+        material: None,
+        images: Vec::new(),
+        reflected_roughness: None,
+        heights: Some(SurfaceHeights {
+            texture: 1,
+            channel: TextureChannel::R,
+            scale: 0.05,
+            bias: 0.0,
+            tiling: [1.0; 2],
+            offset: [0.0; 2],
+        }),
+        given: Vec::new(),
+    }));
+
+    assert_eq!(
+        deformation_texel_count(&drawing),
+        2 + MOST_DISPLACED_TRIANGLES * 3 / 2
+    );
 }

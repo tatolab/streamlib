@@ -5,9 +5,13 @@ use std::sync::Arc;
 
 use openusd::usd;
 
-use super::LeftOutOfInstances;
+use super::{LeftOutOfInstances, draw_the_meshes_in_instances};
+use crate::drawing_textures::{
+    DrawingTextures, MOST_DEFORMATION_TEXELS, TEXELS_PER_BLEND_SHAPE_POINT,
+};
 use crate::scene_drawing::{
-    BoundGeometry, DecodedTextures, DrawnMesh, SceneDrawing, drawing_of_the_stage,
+    BoundGeometry, DecodedTextures, DrawnBlendShapes, DrawnMesh, MaterialsDrawn, SceneDrawing,
+    drawing_of_the_stage,
 };
 use crate::scene_stage::SceneStage;
 
@@ -230,4 +234,88 @@ fn a_mesh_drawn_before_and_left_out_unread_is_let_go_of() {
     drawn_keeping(TWO_CUPS, 5, &mut bound);
 
     assert_eq!(bound.meshes.len(), 3, "{:?}", bound.meshes.keys());
+}
+
+/// Fail-without-fix: the cup is drawn, as its second coordinates alone fit, and the whole drawing is
+/// then refused for the corners its height map may add to them.
+#[test]
+fn a_cup_whose_height_map_may_add_more_second_coordinates_than_fit_is_left_out() {
+    let of_two_sets = TWO_CUPS
+        .replace(
+            "        rel material:binding",
+            "        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (interpolation = \"vertex\")
+        texCoord2f[] primvars:uv = [(0, 0), (1, 0), (1, 1), (0, 1)] (interpolation = \"vertex\")
+        rel material:binding",
+        )
+        .replace(
+            "color3f inputs:diffuseColor = (0.25, 0, 0)",
+            "color3f inputs:diffuseColor.connect = </_cup/Looks/Glaze/Color.outputs:rgb>
+                float inputs:displacement.connect = </_cup/Looks/Glaze/Heights.outputs:r>",
+        )
+        .replace(
+            "            def Shader \"Surface\"",
+            &format!(
+                "{}{}            def Shader \"Surface\"",
+                a_texture_read_at("Color", "uv", "float3 outputs:rgb"),
+                a_texture_read_at("Heights", "st", "float outputs:r")
+            ),
+        );
+    let folder = tempfile::tempdir().unwrap();
+    let scene = folder.path().join("cups.usda");
+    std::fs::write(&scene, of_two_sets).unwrap();
+    image::GrayImage::from_pixel(1, 1, image::Luma([128]))
+        .save(folder.path().join("map.png"))
+        .unwrap();
+    let stage = usd::Stage::open(scene.to_str().unwrap()).unwrap();
+    let drawn_beside = |texels: usize| {
+        let mut drawing = drawn_with_room_for(2);
+        let offsets = vec![[0.0; 3]; texels / TEXELS_PER_BLEND_SHAPE_POINT];
+        drawing.meshes[0].blend_shapes = Some(DrawnBlendShapes {
+            names: vec!["shape".to_owned()],
+            point_count: offsets.len(),
+            offsets: offsets.into(),
+            normal_offsets: Arc::new([]),
+            weights: vec![0.0],
+        });
+        let cup = "/World/First/Cup";
+        draw_the_meshes_in_instances(
+            &stage,
+            vec![(stage.prim(cup).unwrap(), "/_cup/Cup".to_owned())],
+            &mut drawing,
+            &mut MaterialsDrawn::default(),
+            &mut DecodedTextures::default(),
+            &mut BoundGeometry::default(),
+            100,
+        )
+        .unwrap();
+        drawing
+    };
+
+    let with_room = drawn_beside(2);
+    assert_eq!(paths(&with_room), ["/World/Table", "/World/First/Cup"]);
+    assert!(with_room.meshes[1].second_texture_coordinates.is_some());
+
+    let with_little = drawn_beside(MOST_DEFORMATION_TEXELS - 1000);
+    assert_eq!(paths(&with_little), ["/World/Table"]);
+    DrawingTextures::check_it_fits(&with_little, usize::MAX, 4096).unwrap();
+}
+
+/// The texture read `name` of `map.png` and the reader of the primvar it is read at.
+fn a_texture_read_at(name: &str, primvar: &str, output: &str) -> String {
+    format!(
+        "            def Shader \"{name}\"
+            {{
+                uniform token info:id = \"UsdUVTexture\"
+                asset inputs:file = @map.png@
+                float2 inputs:st.connect = </_cup/Looks/Glaze/{name}Reader.outputs:result>
+                {output}
+            }}
+            def Shader \"{name}Reader\"
+            {{
+                uniform token info:id = \"UsdPrimvarReader_float2\"
+                string inputs:varname = \"{primvar}\"
+                float2 outputs:result
+            }}
+"
+    )
 }

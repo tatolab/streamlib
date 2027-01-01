@@ -178,28 +178,6 @@ pub fn drawn_mesh(
     Ok(Some(mesh))
 }
 
-impl BoundGeometry {
-    /// Let go of the triangles held under a placed normal map that the drawing just made read none
-    /// of.
-    pub(super) fn let_go_of_normal_maps_turned_away(&mut self) {
-        let read = &self.read_under_placed_normal_maps;
-        self.triangles
-            .retain(|key, _| !key.1.turns_with_the_normal_map() || read.contains(key));
-    }
-
-    /// Each mesh a skin moves and the skeleton it is bound to, by their paths.
-    pub(crate) fn skinned_meshes(&self) -> impl Iterator<Item = (&str, &str)> {
-        (self.meshes.iter())
-            .filter_map(|(mesh, (_, skin))| Some((mesh.as_str(), skin.as_ref()?.skeleton.as_str())))
-    }
-
-    /// Each mesh with blend shapes, by its path, and their names.
-    pub(crate) fn meshes_with_blend_shapes(&self) -> impl Iterator<Item = (&str, &[String])> {
-        (self.meshes.iter())
-            .filter_map(|(mesh, (shapes, _))| Some((mesh.as_str(), &*shapes.as_ref()?.names)))
-    }
-}
-
 /// What `held` holds under `key`, or what `read` reads, held under it from then on.
 fn held_or_read<K: Eq + Hash, V>(
     held: &mut HashMap<K, V>,
@@ -423,12 +401,9 @@ fn mesh_triangles(
     {
         Some(authored) => authored.into(),
         None => {
-            let turned = read_for.turned_for_the_normal_map(&corner_coordinates);
-            generated_tangents(
-                &positions,
-                &corner_normals,
-                turned.as_deref().unwrap_or(&corner_coordinates),
-            )
+            let second = corner_second_coordinates.as_deref();
+            let read_at = read_for.read_by_the_normal_map(&corner_coordinates, second);
+            generated_tangents(&positions, &corner_normals, &read_at)
         }
     };
     let whole = MeshTriangles {

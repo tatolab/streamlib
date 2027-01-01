@@ -105,11 +105,36 @@ pub(in crate::core::performance_recording) fn sent_outside_a_run(
     message: u64,
     at_ns: u64,
 ) -> FinishedEventOfARecording {
+    a_marked_message(
+        RENDER.0,
+        WhatBecameOfAMessage::Sent(MessageOnItsLink(message)),
+        at_ns,
+    )
+}
+
+/// The message numbered `message` read by the node of `row` outside its runs.
+pub(in crate::core::performance_recording) fn read_outside_a_run(
+    row: u32,
+    message: u64,
+    at_ns: u64,
+) -> FinishedEventOfARecording {
+    a_marked_message(
+        row,
+        WhatBecameOfAMessage::Read(MessageOnItsLink(message)),
+        at_ns,
+    )
+}
+
+fn a_marked_message(
+    row: u32,
+    what_became_of_it: WhatBecameOfAMessage,
+    at_ns: u64,
+) -> FinishedEventOfARecording {
     FinishedEventOfARecording::MarkedMessage(Box::new(MarkedMessageOfANode {
-        row: RENDER,
+        row: RowOfANodeInRecordings(row),
         marked: MarkedMessage {
             at_ns: BEGAN_AT_NS + at_ns,
-            what_became_of_it: WhatBecameOfAMessage::Sent(MessageOnItsLink(message)),
+            what_became_of_it,
             channel: Arc::from("frames"),
             input: None,
         },

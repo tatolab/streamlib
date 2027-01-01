@@ -8,7 +8,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use super::displaced_surfaces::MOST_DISPLACED_TRIANGLES;
+use super::displaced_surfaces::{MOST_DISPLACED_TRIANGLES, heights_moving};
+use super::drawn_grid_kind::DrawnGridKind;
 use super::{
     FloatTexture, TEXELS_PER_BLEND_SHAPE_POINT, TEXELS_PER_SKINNED_POINT, Texel,
     second_coordinate_texels_of,
@@ -115,6 +116,16 @@ pub(crate) fn deformation_texels_of(mesh: &DrawnMesh) -> usize {
     })
 }
 
+/// The most texels the corners height maps add take, of those read at a second set.
+pub(crate) const MOST_TEXELS_OF_DIVIDED_SECOND_COORDINATES: usize =
+    (MOST_DISPLACED_TRIANGLES * 3).div_ceil(2);
+
+/// Whether a height map divides `mesh`, one of `drawing`'s read at a second set of coordinates.
+pub(crate) fn divides_second_coordinates(drawing: &SceneDrawing, mesh: &DrawnMesh) -> bool {
+    mesh.second_texture_coordinates.is_some()
+        && heights_moving(drawing, mesh, DrawnGridKind::Mesh).is_some()
+}
+
 /// The most texels `drawing`'s meshes' blend shapes, skins and second texture coordinates take in
 /// the deformations texture, with the corners height maps add to those read at a second set.
 pub(crate) fn deformation_texel_count(drawing: &SceneDrawing) -> usize {
@@ -122,16 +133,12 @@ pub(crate) fn deformation_texel_count(drawing: &SceneDrawing) -> usize {
         .meshes
         .iter()
         .map(|mesh| second_coordinate_texels_of(drawing, mesh));
-    let divides_second_coordinates = drawing.meshes.iter().any(|mesh| {
-        let material = mesh.material.and_then(|index| drawing.materials.get(index));
-        mesh.second_texture_coordinates.is_some()
-            && material.is_some_and(|material| material.displacement.is_some())
-    });
-    let added_by_height_maps = if divides_second_coordinates {
-        (MOST_DISPLACED_TRIANGLES * 3).div_ceil(2)
-    } else {
-        0
-    };
+    let added_by_height_maps =
+        if (drawing.meshes.iter()).any(|mesh| divides_second_coordinates(drawing, mesh)) {
+            MOST_TEXELS_OF_DIVIDED_SECOND_COORDINATES
+        } else {
+            0
+        };
     deformed_meshes(drawing)
         .map(deformation_texels_of)
         .chain(second_coordinates)
