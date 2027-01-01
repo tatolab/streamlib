@@ -300,6 +300,80 @@ fn a_whole_number_is_the_same_value_with_a_fraction_as_without() {
     assert_eq!(inputs, ["count"]);
 }
 
+fn a_package(name: &str, version: &str) -> PackageOfARecording {
+    PackageOfARecording {
+        name: name.to_owned(),
+        version: version.to_owned(),
+        commit: None,
+        changed_since_its_commit: false,
+        folder: None,
+    }
+}
+
+#[test]
+fn saved_recordings_say_each_package_that_is_not_the_same_in_both() {
+    let directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = recordings_saved_in(directory.path());
+    let recorded_with = |packages: Option<Vec<PackageOfARecording>>| {
+        let what_it_is_of = WhatARecordingIsOf {
+            packages,
+            ..the_show("show")
+        };
+        a_recording_made_of(&recordings, what_it_is_of)
+    };
+    let at = |commit: &str| PackageOfARecording {
+        commit: Some(commit.to_owned()),
+        ..a_package("tatolab-scene", "1.0.0")
+    };
+    let camera = a_package("tatolab-camera", "1.0.0");
+    let blur = a_package("acme-blur", "2.0.0");
+    let a = recorded_with(Some(vec![camera.clone(), at("one")]));
+    let b = recorded_with(Some(vec![blur.clone(), camera, at("two")]));
+    let made_before = recorded_with(None);
+    let saved = recordings.saved().unwrap();
+    let that_differ = |a: &str, b: &str| {
+        saved
+            .comparison_of(a, b, None)
+            .unwrap()
+            .packages_that_differ
+    };
+    assert_eq!(
+        that_differ(&a, &b),
+        Some(vec![
+            PackageThatDiffers {
+                name: "acme-blur".to_owned(),
+                a: None,
+                b: Some(blur),
+            },
+            PackageThatDiffers {
+                name: "tatolab-scene".to_owned(),
+                a: Some(at("one")),
+                b: Some(at("two")),
+            },
+        ])
+    );
+    assert_eq!(that_differ(&a, &a), Some(vec![]));
+    assert_eq!(that_differ(&a, &made_before), None);
+
+    let committed = PackageOfARecording {
+        folder: Some("/src/tatolab-scene".into()),
+        ..at("one")
+    };
+    let changed = PackageOfARecording {
+        changed_since_its_commit: true,
+        ..committed.clone()
+    };
+    let in_no_repository = PackageOfARecording {
+        commit: None,
+        ..committed.clone()
+    };
+    for (package, may_differ) in [(committed, 0), (changed, 1), (in_no_repository, 1)] {
+        let [a, b] = [(); 2].map(|()| recorded_with(Some(vec![package.clone()])));
+        let listed = that_differ(&a, &b).unwrap();
+        assert_eq!(listed.len(), may_differ, "{package:?}");
+    }
+}
+
 #[test]
 fn saved_recordings_are_compared_by_the_input_values_they_began_with() {
     let directory = a_temporary_directory_at_owner_only_mode().unwrap();

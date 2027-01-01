@@ -16,8 +16,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     CellOfARecordingQuery, ChangeRecordingLimitsToolResult, ChangeRecordingToolResult,
     DeleteRecordingToolResult, ExportRecordingToolResult, ListRecordedRunsToolResult,
     ListRecordingsToolResult, MOST_ROWS_A_RECORDING_ANSWERS, QueryRecordingToolResult,
-    RecordingLimits, SavedRecordingOnTheWire, TotalRecordedRunsByNodeToolResult,
-    WhyARecordingEndedOnTheWire,
+    RecordingLimits, SavedRecordingOnTheWire, TotalRecordedMeshesToolResult,
+    TotalRecordedRunsByNodeToolResult, WhyARecordingEndedOnTheWire,
 };
 
 use two_recordings_compared::rendered_comparison;
@@ -89,6 +89,21 @@ pub(crate) enum SavedRecordingsSubcommand {
         /// The recording's id, as `tatolab recordings` lists it.
         recording: String,
         /// The most nodes to print.
+        #[arg(long, value_name = "ROWS", default_value_t = 100, value_parser = clap::value_parser!(u32).range(1..=i64::from(MOST_ROWS_A_RECORDING_ANSWERS)))]
+        at_most: u32,
+    },
+    /// Print the triangles and the pixel shader runs of each mesh in each pass of a recording made
+    /// with `tatolab record --count-each-mesh`, the most triangles for the fewest pixels first.
+    Meshes {
+        /// The recording's id, as `tatolab recordings` lists it.
+        recording: String,
+        /// Only the meshes of this node, by its path of names or its id.
+        #[arg(long)]
+        node: Option<String>,
+        /// Only the meshes the pass of this name drew.
+        #[arg(long)]
+        pass: Option<String>,
+        /// The most to print.
         #[arg(long, value_name = "ROWS", default_value_t = 100, value_parser = clap::value_parser!(u32).range(1..=i64::from(MOST_ROWS_A_RECORDING_ANSWERS)))]
         at_most: u32,
     },
@@ -214,6 +229,21 @@ pub(crate) fn list_or_change_the_saved_recordings(
                 ],
             )?)
         }
+        Some(SavedRecordingsSubcommand::Meshes {
+            recording,
+            node,
+            pass,
+            at_most,
+        }) => rendered_meshes(&call_answered_within(
+            LONGEST_QUESTION,
+            "total_recorded_meshes",
+            [
+                ("recording_id", recording.into()),
+                ("node", node.into()),
+                ("pass", pass.into()),
+                ("at_most", at_most.into()),
+            ],
+        )?),
         Some(SavedRecordingsSubcommand::Compare {
             recording_a,
             recording_b,
@@ -410,6 +440,33 @@ fn rendered_runs(listed: &ListRecordedRunsToolResult) -> String {
             run.thread_processor_time_ns
                 .map_or_else(String::new, rendered_milliseconds),
             run.node_id.clone().unwrap_or_default(),
+        ]
+    });
+    rendered_rows_answered(header, rows, listed.more)
+}
+
+fn rendered_meshes(listed: &TotalRecordedMeshesToolResult) -> String {
+    let header = [
+        "MESH",
+        "PASS",
+        "NODE",
+        "TRIANGLES",
+        "AFTER CLIPPING",
+        "PIXEL SHADER RUNS",
+        "PASSES",
+        "INSTANCES",
+    ]
+    .map(str::to_owned);
+    let rows = listed.meshes.iter().map(|total| {
+        [
+            total.mesh.as_deref().map(printable).unwrap_or_default(),
+            printable(&total.pass),
+            printable(&total.node),
+            total.triangles.to_string(),
+            total.triangles_after_clipping.to_string(),
+            total.pixel_shader_runs.to_string(),
+            total.counted_in_passes.to_string(),
+            total.instances.to_string(),
         ]
     });
     rendered_rows_answered(header, rows, listed.more)

@@ -96,9 +96,14 @@ float3 clip_of(float3 at) {{
     return float3(dot(point, view.clip_columns[0]), dot(point, view.clip_columns[1]), dot(point, view.clip_columns[3]));
 }}
 
-// The depth of what is `along` the view, short of the far side, which the picture's background is at.
+// The depth of what is `along` the view. The near and far sides are fitted to the meshes, and a light
+// or camera is drawn before the one as before every mesh, and past the other as over the background.
 float depth_at(float along) {{
-    return min(view.far * (along - view.near) / ((view.far - view.near) * along), 0.9999999);
+    return clamp(view.far * (along - view.near) / ((view.far - view.near) * along), 0.0, 0.9999999);
+}}
+
+bool is_behind_the_eye(float3 clip) {{
+    return clip.z <= view.far * 1e-6;
 }}
 
 float2 pixel_of(float3 clip) {{
@@ -113,16 +118,16 @@ Seen main(Row row, uint corner : SV_VulkanVertexID) {{
     seen.half_width = -1.0;
     seen.color_and_number = float2(row.first_and_color.w, row.second_and_number.w);
     float3 middle = clip_of(row.at_and_width.xyz);
-    if (middle.z <= view.near) return seen;
+    if (is_behind_the_eye(middle)) return seen;
     // How long a pixel of the view is in the scene where the light or the camera stands.
     float pixel = 2.0 * middle.z / (length(view.clip_columns[1].xyz) * view.picture.y);
     float3 first = clip_of(row.at_and_width.xyz + row.first_and_color.xyz * pixel);
     float3 second = clip_of(row.at_and_width.xyz + row.second_and_number.xyz * pixel);
-    if (first.z <= view.near || second.z <= view.near) return seen;
+    if (is_behind_the_eye(first) || is_behind_the_eye(second)) return seen;
     float width = row.at_and_width.w;
     if (width <= 0.0) {{
         float3 third = clip_of(row.at_and_width.xyz + row.third.xyz * pixel);
-        if (third.z <= view.near) return seen;
+        if (is_behind_the_eye(third)) return seen;
         float3 clip = corner == 0u ? first : corner == 1u ? second : third;
         seen.position = float4(clip.xy, depth_at(clip.z) * clip.z, clip.z);
         return seen;

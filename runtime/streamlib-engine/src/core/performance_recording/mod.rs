@@ -45,6 +45,7 @@ mod late_pictures_of_a_saved_recording;
 mod log_lines_of_a_saved_recording;
 mod machine_clocks_a_recording_reads;
 mod marks_made_without_waiting;
+mod meshes_of_a_recording;
 mod messages_of_a_node;
 mod moments_of_a_recording;
 mod node_this_thread_runs;
@@ -84,6 +85,7 @@ pub(crate) use finished_node_run::{MeasuredNodeRun, measure_a_node_run, measure_
 #[cfg(windows)]
 pub(crate) use machine_clocks_a_recording_reads::processor_time_this_thread_was_counted_ns;
 pub(crate) use marks_made_without_waiting::MarksMadeWithoutWaiting;
+pub use meshes_of_a_recording::GraphicsWorkToCount;
 #[cfg(test)]
 pub(crate) use messages_of_a_node::MOST_MESSAGES_RECORDED_OF_A_RUN;
 pub(crate) use messages_of_a_node::{

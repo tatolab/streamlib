@@ -20,6 +20,7 @@ mod kernel_binding_names;
 #[cfg(test)]
 mod kernel_binding_sampler_choice_tests;
 pub(crate) mod leaked_arc_strong_count;
+mod meshes_named_in_a_vertex_buffer;
 mod pixel_buffer;
 mod pixel_buffer_pool;
 mod pixel_buffer_ref;
@@ -91,6 +92,9 @@ pub(crate) use kernel_binding_names::{
     refuse_one_binding_name_that_identifies_two_slots,
     refuse_one_binding_slot_two_stages_size_differently,
     refuse_one_binding_slot_two_stages_spell_differently, resource_count_of_binding,
+};
+pub(crate) use meshes_named_in_a_vertex_buffer::{
+    MeshesNamedInAVertexBuffer, MeshesOfADraw, StretchOfOneMesh,
 };
 pub use pixel_buffer::PixelBuffer;
 pub use pixel_buffer_pool::{

@@ -104,3 +104,23 @@ assert len(sent) == sent_before + 1, sent[sent_before:]
 "#,
     );
 }
+
+#[test]
+fn the_meshes_a_vertex_buffer_holds_are_named_to_the_parent_one_for_each_first_vertex() {
+    run_with_a_scene(
+        r#"
+vertices = made("vertices", lambda: gpu.create_geometry_buffer(None, ["vertex"], 72))
+made("vertices", lambda: vertices.name_the_meshes([0, 3], ["/World/Road", "/World/Sign"]))
+assert sent[-1] == {
+    "op": "name_the_meshes_of_a_vertex_buffer",
+    "surface_id": "vertices",
+    "first_vertices": [0, 3],
+    "names": ["/World/Road", "/World/Sign"],
+}, sent[-1]
+sent_before = len(sent)
+refusal = raised(lambda: vertices.name_the_meshes([0, 3], ["/World/Road"]))
+assert "2 first vertices were given 1 names" in str(refusal), repr(refusal)
+assert len(sent) == sent_before, sent[sent_before:]
+"#,
+    );
+}

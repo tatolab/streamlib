@@ -45,7 +45,9 @@ pub(crate) use command_recorder_dispatch_and_submission::OffscreenPassOfARecordi
 pub(crate) use command_recorder_submission_with_others::{
     ARecordingSubmittedWithOthers, submit_each_recording_with_the_others,
 };
-pub(crate) use command_recorder_work_counts::{DrawsOfAPass, WhatAPassWasGiven};
+pub(crate) use command_recorder_work_counts::{
+    DrawsOfAPass, MeshCountedInAPass, PassesToCount, WhatAPassWasGiven,
+};
 pub(crate) use command_recorder_work_known_while_recording::WorkKnownWhileRecording;
 pub use rhi_command_recorder_handle::RhiCommandRecorder;
 

@@ -170,6 +170,8 @@ class GeometryBufferStandIn:
     def __init__(self, data: bytes, usage: "list[str]") -> None:
         self.data, self.usage = bytearray(data), usage
         self.writes = 1
+        #: The meshes named in it each time they were, by the vertex each starts at.
+        self.meshes_named: "list[dict[int, str]]" = []
 
     @property
     def byte_size(self) -> int:
@@ -179,6 +181,9 @@ class GeometryBufferStandIn:
         assert offset + len(data) <= len(self.data)
         self.data[offset : offset + len(data)] = data
         self.writes += 1
+
+    def name_the_meshes(self, first_vertices: "list[int]", names: "list[str]") -> None:
+        self.meshes_named.append(dict(zip(first_vertices, names, strict=True)))
 
     def floats(self) -> "list[float]":
         return numpy.frombuffer(bytes(self.data), dtype="<f4").tolist()
@@ -652,6 +657,7 @@ def a_scene_render(
     shadows: "ValueInput | None" = None,
     anti_aliasing: "ValueInput | None" = None,
     drawn_size: "ValueInput | None" = None,
+    shading_by_need: "ValueInput | None" = None,
     light_wrap: "ValueInput | None" = None,
     haze: "ValueInput | None" = None,
     haze_color: "ValueInput | None" = None,
@@ -680,6 +686,7 @@ def a_scene_render(
         # another pass sees the color pass's light reach the tone map.
         anti_aliasing=anti_aliasing or ValueInput(False),
         drawn_size=drawn_size or ValueInput(1.0),
+        shading_by_need=shading_by_need or ValueInput(False),
         light_wrap=light_wrap or ValueInput(0.0),
         haze=haze or ValueInput(0.0),
         haze_color=haze_color or ValueInput(Color(1.0, 1.0, 1.0)),

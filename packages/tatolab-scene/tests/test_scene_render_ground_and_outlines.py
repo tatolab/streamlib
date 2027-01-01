@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """Scene Render's editor view draws a grid on the ground and the outlines of the scene's lights and
-cameras into the scene, behind what stands before them. The grid's shader is compiled with slangc
-for the CPU and read at the pixels where known places on the ground are seen."""
+cameras into the scene, behind what stands before them. The shaders are compiled with slangc for the
+CPU and run where known places are seen."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import numpy
 import pytest
 from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render, kernel_labeled
 from tatolab.scene.scene_render_ground_grid import GROUND_GRID_FRAGMENT_SLANG, ground_grid_push_constants
-from tatolab.scene.scene_render_outlines import FLOATS_PER_ROW, outline_rows
+from tatolab.scene.scene_render_outlines import FLOATS_PER_ROW, OUTLINE_VERTEX_SLANG, outline_push_constants, outline_rows
 from tatolab.scene.scene_state import AddedLight, SceneState
 from tatolab.sdk import Vector3
 from test_scene_render_cameras import a_scene_of_two_cameras
@@ -111,15 +111,30 @@ def test_the_outline_of_the_prim_selected_is_marked_and_the_camera_of_the_pictur
 
 HARNESS = """
 RWStructuredBuffer<float4> written;
-static const float2 PIXELS[] = { THE_PIXELS };
 
 [shader("compute")]
 [numthreads(1, 1, 1)]
 void evaluate() {
-    for (int index = 0; index < THE_COUNT; index++) {
-        GroundDrawn drawn = grid_at(PIXELS[index]);
-        written[index] = float4(drawn.color.rgb, drawn.depth);
-    }
+    for (int index = 0; index < THE_COUNT; index++) written[index] = evaluated(index);
+}
+"""
+GRID_EVALUATED = """
+static const float2 PIXELS[] = { THE_PIXELS };
+float4 evaluated(int index) {
+    GroundDrawn drawn = grid_at(PIXELS[index]);
+    return float4(drawn.color.rgb, drawn.depth);
+}
+"""
+# A line from each place to ten pixels right of it, by its first corner.
+OUTLINE_EVALUATED = """
+static const float3 PLACES[] = { THE_PLACES };
+float4 evaluated(int index) {
+    Row row;
+    row.at_and_width = float4(PLACES[index], 1.5);
+    row.first_and_color = float4(0.0, 0.0, 0.0, 1.0);
+    row.second_and_number = float4(10.0, 0.0, 0.0, 1.0);
+    row.third = float4(0.0, 0.0, 0.0, 0.0);
+    return placed(row, 0u).position;
 }
 """
 
@@ -162,37 +177,65 @@ def seen_at(view: "tuple[Any, ...]", place: "tuple[float, float, float]") -> "tu
     return (x / w * 0.5 + 0.5) * EXTENT[0], (y / w * 0.5 + 0.5) * EXTENT[1], z / w
 
 
-def grid_drawn_at(tmp_path: Path, constants: "bytes | None", pixels: "list[tuple[float, float]]") -> "numpy.ndarray":
-    """The premultiplied color and the depth the grid's shader draws at each of `pixels`."""
+def evaluated(tmp_path: Path, shader: str, count: int) -> "numpy.ndarray":
+    """What the function `evaluated` of `shader` answers for each index below `count`."""
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
-        pytest.skip("slangc and a C++ compiler draw the grid on the CPU")
-    assert constants is not None
-    rows = [f"float4({', '.join(map(repr, row))})" for row in numpy.frombuffer(constants, "<f4")[:20].reshape(5, 4).tolist()]
-    rest = ", ".join(map(repr, numpy.frombuffer(constants, "<f4")[20:].tolist()))
-    x, y, origin_x, origin_y, *floats = rest.split(", ")
-    held = (
-        f"static const GroundView ground = {{ {{ {', '.join(rows[:3])} }}, {rows[3]}, {rows[4]}, "
-        f"float2({x}, {y}), float2({origin_x}, {origin_y}), {', '.join(floats)} }};"
-    )
-    push_constants = "[[vk::push_constant]] ConstantBuffer<GroundView> ground;"
-    assert push_constants in GROUND_GRID_FRAGMENT_SLANG
-    shader = GROUND_GRID_FRAGMENT_SLANG.replace(push_constants, held).split("GroundDrawn main(")[0]
-    places = ", ".join(f"float2({float(x)!r}, {float(y)!r})" for x, y in pixels)
-    (tmp_path / "grid.slang").write_text(
-        shader + HARNESS.replace("THE_PIXELS", places).replace("THE_COUNT", str(len(pixels)))
-    )
-    translate = [slangc, "grid.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "grid.cpp"]
+        pytest.skip("slangc and a C++ compiler run the shaders on the CPU")
+    (tmp_path / "drawn.slang").write_text(shader + HARNESS.replace("THE_COUNT", str(count)))
+    translate = [slangc, "drawn.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "drawn.cpp"]
     translated = subprocess.run(translate, cwd=tmp_path, capture_output=True, text=True)
     assert translated.returncode == 0, translated.stderr
-    cpp = tmp_path / "grid.cpp"
-    cpp.write_text(cpp.read_text() + CPP_MAIN.replace("THE_COUNT", str(len(pixels))))
-    build = [compiler, "-std=c++17", "-O1", "-w", "-o", "grid", "grid.cpp"]
+    cpp = tmp_path / "drawn.cpp"
+    cpp.write_text(cpp.read_text() + CPP_MAIN.replace("THE_COUNT", str(count)))
+    build = [compiler, "-std=c++17", "-O1", "-w", "-o", "drawn", "drawn.cpp"]
     built = subprocess.run(build, cwd=tmp_path, capture_output=True, text=True)
     assert built.returncode == 0, built.stderr[-4000:]
-    subprocess.run([str(tmp_path / "grid")], cwd=tmp_path, check=True)
+    subprocess.run([str(tmp_path / "drawn")], cwd=tmp_path, check=True)
     return numpy.fromfile(tmp_path / "picture", dtype="<f4").reshape(-1, 4)
+
+
+def holding(shader: str, block: str, name: str, constants: "bytes | None", vectors: "tuple[int, ...]") -> str:
+    """`shader` with the push constants of its `block` held in it: `constants` read as vectors of as
+    many floats each as `vectors` says, the first ones as the block's array."""
+    assert constants is not None
+    numbers = iter(numpy.frombuffer(constants, "<f4").tolist())
+    read = [f"float{size if size > 1 else ''}({', '.join(repr(next(numbers)) for _ in range(size))})" for size in vectors]
+    in_the_array = {"GroundView": 3, "OutlineView": 4}[block]
+    declared = f"[[vk::push_constant]] ConstantBuffer<{block}> {name};"
+    assert declared in shader
+    held = f"static const {block} {name} = {{ {{ {', '.join(read[:in_the_array])} }}, {', '.join(read[in_the_array:])} }};"
+    return shader.replace(declared, held)
+
+
+def grid_drawn_at(tmp_path: Path, constants: "bytes | None", pixels: "list[tuple[float, float]]") -> "numpy.ndarray":
+    """The premultiplied color and the depth the grid's shader draws at each of `pixels`."""
+    shader = holding(GROUND_GRID_FRAGMENT_SLANG, "GroundView", "ground", constants, (4, 4, 4, 4, 4, 2, 2, 1, 1, 1, 1))
+    places = ", ".join(f"float2({float(x)!r}, {float(y)!r})" for x, y in pixels)
+    return evaluated(tmp_path, shader.split("GroundDrawn main(")[0] + GRID_EVALUATED.replace("THE_PIXELS", places), len(pixels))
+
+
+def test_an_outline_nearer_than_every_mesh_or_past_them_all_is_drawn_and_one_behind_the_eye_is_not(tmp_path: Path):
+    view = a_view_from_the_eye(False)
+    away = EYE / numpy.linalg.norm(EYE)
+    # The view's near side is fitted to the meshes it holds.
+    _, _, _, near, far, _ = view
+    along = {"before the near side": near / 2, "among the meshes": 5.0, "past the far side": far * 2, "behind the eye": -1.0}
+    places = ", ".join(f"float3({', '.join(repr(float(x)) for x in EYE - away * distance)})" for distance in along.values())
+    constants = outline_push_constants(view, EXTENT, 1.0, False)
+    shader = holding(OUTLINE_VERTEX_SLANG, "OutlineView", "view", constants, (4, 4, 4, 4, 1, 1, 2, 1, 1, 2))
+    drawn = evaluated(
+        tmp_path, shader.replace("Seen main(", "Seen placed(") + OUTLINE_EVALUATED.replace("THE_PLACES", places), len(along)
+    )
+
+    depths = dict(zip(along, drawn[:, 2] / drawn[:, 3]))
+    assert depths["before the near side"] == 0.0, "before every mesh"
+    assert depths["among the meshes"] == pytest.approx(far * (5.0 - near) / ((far - near) * 5.0), abs=1e-5)
+    assert 0.9999 < depths["past the far side"] < 1.0, "over the background"
+    assert depths["behind the eye"] < 0.0, "outside what is drawn"
+    middle = drawn[:3, :2] / drawn[:3, 3:]
+    assert numpy.abs(middle).max() < 0.02, "each in the middle of the view"
 
 
 @pytest.mark.parametrize("z_up", [False, True])
@@ -230,3 +273,15 @@ def test_the_grid_is_drawn_past_the_far_side_and_not_seen_by_an_eye_in_the_groun
 
     clip, eye, *rest = view
     assert ground_grid_push_constants((clip, (eye[0], 0.0, eye[2]), *rest), EXTENT, False, 1.0) is None
+
+
+def test_the_grid_is_drawn_in_a_scene_that_holds_nothing(tmp_path: Path):
+    editor = EditorViewInputs()
+    editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
+    editor.ground_grid.value = True
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    empty = tmp_path / "empty.usda"
+    empty.write_text("#usda 1.0\n")
+    states.waiting.append(SceneState(str(empty)))
+    each_frame(ctx)
+    assert len(kernel_labeled(ctx, GRID).draws) == 1

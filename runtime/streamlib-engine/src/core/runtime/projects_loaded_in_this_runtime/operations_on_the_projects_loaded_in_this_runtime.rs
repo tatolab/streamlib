@@ -29,7 +29,7 @@ use crate::core::descriptors::PinConversion;
 use crate::core::error::Result;
 use crate::core::live_performance::LivePerformanceLastSent;
 use crate::core::nodes::InstalledModuleOfANodeType;
-use crate::core::performance_recording::SavedPerformanceRecordings;
+use crate::core::performance_recording::{GraphicsWorkToCount, SavedPerformanceRecordings};
 use crate::core::pubsub::LoadedProjectIdentity;
 use crate::core::runtime::operations::RuntimeOperations;
 use crate::core::runtime::{
@@ -266,7 +266,7 @@ pub trait OperationsOnTheProjectsLoadedInThisRuntime: Send + Sync {
         &self,
         project_id: &str,
         seconds: Option<u32>,
-        count_graphics_work: bool,
+        graphics_work: GraphicsWorkToCount,
     ) -> Result<StartRecordingToolResult>;
 
     /// [`Runner::stop_recording`].
@@ -616,9 +616,9 @@ impl OperationsOnTheProjectsLoadedInThisRuntime for Runner {
         &self,
         project_id: &str,
         seconds: Option<u32>,
-        count_graphics_work: bool,
+        graphics_work: GraphicsWorkToCount,
     ) -> Result<StartRecordingToolResult> {
-        Runner::start_recording(self, project_id, seconds, count_graphics_work)
+        Runner::start_recording(self, project_id, seconds, graphics_work)
     }
 
     fn stop_recording(&self, recording_id: &str) -> Result<StopRecordingToolResult> {

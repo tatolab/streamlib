@@ -63,7 +63,7 @@ pub use performance_recording_requests::{
     ListRecordedRunsRequest, ListRecordingsRequest, QueryRecordingRequest,
     ReadRecordedBlockRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
     StartRecordingRequest, StopRecordingRequest, SubscribeRecordingChangesRequest,
-    TotalRecordedBlocksRequest, TotalRecordedRunsByNodeRequest,
+    TotalRecordedBlocksRequest, TotalRecordedMeshesRequest, TotalRecordedRunsByNodeRequest,
 };
 pub use project_action_requests::{
     OneProjectActionRequest, PROJECT_ACTION_ARGUMENT_DESCRIPTION,

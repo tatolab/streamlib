@@ -1,39 +1,44 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use streamlib_project_repository::ProjectTransactionAuthor;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    AddRecordingMarkerToolResult, StartRecordingToolResult, StopRecordingToolResult,
+    AddRecordingMarkerToolResult, PackageOfARecording, StartRecordingToolResult,
+    StopRecordingToolResult,
 };
 
 use super::*;
+use crate::core::NodeDescriptor;
 use crate::core::compiler::compiler_ops::shader_node_island::the_names_of_the_shader_nodes_joined_on;
+use crate::core::descriptors::NodeClassImportPath;
 use crate::core::graph::WhatTheLinksIntoAnInputFeed;
 use crate::core::graph::input_values::the_values_of_the_inputs_no_link_feeds;
+use crate::core::nodes::InstalledModuleOfANodeType;
 use crate::core::performance_recording::{
-    InputValuesOfANodeAsARecordingBegan, NodeAsItsProjectNamesIt, SavedPerformanceRecordings,
-    WhatARecordingIsOf,
+    GraphicsWorkToCount, InputValuesOfANodeAsARecordingBegan, NodeAsItsProjectNamesIt,
+    SavedPerformanceRecordings, WhatARecordingIsOf,
 };
 
 impl Runner {
     /// Record the loaded project `project_id` from now on into a new file in the directory
     /// [`Runner::set_performance_recordings_directory`] was handed, for `seconds` or the longest a
     /// recording may be. Refused for a project that is not loaded or is recorded already, and for
-    /// `seconds` out of range. Where `count_graphics_work` asks for it and the graphics device
-    /// serves it, what the card does in each pass is counted.
+    /// `seconds` out of range. What `graphics_work` says of the card's work is counted where the
+    /// graphics device counts any.
     pub fn start_recording(
         &self,
         project_id: &str,
         seconds: Option<u32>,
-        count_graphics_work: bool,
+        graphics_work: GraphicsWorkToCount,
     ) -> Result<StartRecordingToolResult> {
         let loaded = self.loaded_project_of_the_id(project_id)?;
         let engine = &self.engine_resources_shared_by_every_project;
         let comp_name = loaded.display_name();
+        let mut node_types_placed = HashSet::new();
         let (nodes, name_of_each_node) = loaded.compiler.scope_reading(|graph| {
             let fed_by_input = WhatTheLinksIntoAnInputFeed::of_each_input_of(graph);
             graph
@@ -41,6 +46,7 @@ impl Runner {
                 .v(())
                 .iter()
                 .map(|node| {
+                    node_types_placed.insert(node.node_type.clone());
                     let as_it_begins = InputValuesOfANodeAsARecordingBegan {
                         node_id: node.node_uuid.to_string(),
                         node: node.display_name.clone(),
@@ -60,6 +66,18 @@ impl Runner {
                 })
                 .unzip::<_, _, Vec<_>, HashMap<_, _>>()
         });
+        let packages = (!loaded
+            .node_interpreter_launch_record
+            .its_installed_modules_could_not_be_read())
+        .then(|| {
+            packages_declaring_any_of(
+                &node_types_placed,
+                loaded
+                    .node_types_this_project_resolves()
+                    .node_types_installed_modules_declare(),
+            )
+        });
+        let the_card_counts = engine.the_graphics_device_counts_the_work_of_passes();
         let what_it_is_of = WhatARecordingIsOf {
             project_id: project_id.to_owned(),
             project_name: TatolabProjectFile::read_from_project_directory(
@@ -73,8 +91,10 @@ impl Runner {
                 .as_ref()
                 .map(|started| started.project_clock.beat()),
             graphics_device: engine.graphics_device_a_recording_names(),
-            counts_graphics_work: count_graphics_work
-                && engine.the_graphics_device_counts_the_work_of_passes(),
+            packages,
+            counts_graphics_work: graphics_work != GraphicsWorkToCount::Nothing && the_card_counts,
+            counts_each_mesh: graphics_work == GraphicsWorkToCount::EachPassAndMesh
+                && the_card_counts,
             nodes,
         };
         loaded.log_route().run_entered(|| {
@@ -137,4 +157,27 @@ impl Runner {
             .performance_recordings
             .saved()
     }
+}
+
+/// Each package that declares any of `node_types`, by name.
+fn packages_declaring_any_of(
+    node_types: &HashSet<NodeClassImportPath>,
+    installed: Vec<(NodeDescriptor, InstalledModuleOfANodeType)>,
+) -> Vec<PackageOfARecording> {
+    installed
+        .into_iter()
+        .filter(|(descriptor, _)| node_types.contains(&descriptor.node_class_import_path))
+        .map(|(_, module)| {
+            let package = PackageOfARecording {
+                name: module.distribution,
+                version: module.distribution_version,
+                commit: module.distribution_commit,
+                changed_since_its_commit: module.distribution_changed_since_its_commit,
+                folder: module.distribution_folder,
+            };
+            (package.name.clone(), package)
+        })
+        .collect::<BTreeMap<_, _>>()
+        .into_values()
+        .collect()
 }

@@ -10,11 +10,21 @@ use super::a_retained_program_s_batches_tests::read_until_no_list_runs;
 use super::a_retained_program_s_imported_storage_buffer_tests::{
     DOUBLE_THE_POINTS_SLANG, ELEMENTS, a_dispatch, a_doubled_tensor,
 };
+use super::geometry_buffer_draw_tests::{
+    bytes_of_the_corners, expect_ok, index_bytes, register_position_attribute_kernel,
+};
 use super::retained_frame_program_under_test::{
     GREEN, HelperDeclaringPrograms, a_compute_kernel, a_copy, a_delta_of, a_draw, a_draw_pass,
     a_fixed_square, a_program, a_registered_texture, a_surface, recordings_and_the_helper_of,
 };
-use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestTargetLoadOp;
+use super::{answered, create_geometry_buffer_or_panic, every_pixel_of, refusal_message};
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
+    EscalateGeometryBufferUsage, EscalateRequest, EscalateRequestDrawPassDrawKind,
+    EscalateRequestDrawPassIndexBuffer, EscalateRequestDrawPassIndexType,
+    EscalateRequestDrawPassVertexBuffer, EscalateRequestNameTheMeshesOfAVertexBuffer,
+    EscalateRequestTargetLoadOp,
+};
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseFrameProgramRetained;
 use crate::core::performance_recording::tests::{SliceOfAFile, slices_of_the_file_at, the_show};
 use crate::core::performance_recording::{PerformanceRecordingsOfThisRuntime, WhatARecordingIsOf};
@@ -312,4 +322,210 @@ fn a_copy_out_of_a_pixel_buffer_says_what_it_uploads_in_a_recording_that_does_no
         .collect();
     let bytes = (PIXEL_BUFFER_SIDE * PIXEL_BUFFER_SIDE * 4).to_string();
     assert_eq!(uploaded, [Some(bytes), None], "{passes:?}");
+}
+
+/// Two quads, the first over the left half of the picture and the second outside of it, as the
+/// draws of [`what_each_mesh_was_drawn_with`] read them: the first, the second, the first again.
+const CORNERS_OF_TWO_QUADS: [[f32; 2]; 8] = [
+    [-1.0, -1.0],
+    [0.0, -1.0],
+    [0.0, 1.0],
+    [-1.0, 1.0],
+    [2.0, -1.0],
+    [3.0, -1.0],
+    [3.0, 1.0],
+    [2.0, 1.0],
+];
+const INDICES_OF_THE_DRAW: [u16; 18] = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 0, 1, 2, 0, 2, 3];
+
+/// The mesh, and how often it was counted, drawn as triangles and ran the pixel shader.
+type CountsOfAMesh = (Option<String>, u64, u64, u64);
+
+/// What each mesh was drawn with in `ticks` ticks of a list drawing `instances` of two quads, the vertex buffer's
+/// meshes named `names`, in a recording that counts each, and every pixel drawn. `None` where the
+/// card does not count.
+fn what_each_mesh_was_drawn_with(
+    names: &[&str],
+    instances: u32,
+    ticks: u64,
+) -> Option<(Vec<CountsOfAMesh>, Vec<u8>)> {
+    let directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().expect("a directory");
+    let (recordings, helper, _project_clock) = recordings_and_the_helper_of(NODE, directory.path());
+    if !counts_and_tells_when(&helper) {
+        return None;
+    }
+    let (sandbox, registry) = (&helper.sandbox, &helper.registry);
+    let picture = a_registered_texture(sandbox, "meshes-drawn", SIDE);
+    let kernel = register_position_attribute_kernel(sandbox, registry);
+    let vertices = create_geometry_buffer_or_panic(
+        sandbox,
+        registry,
+        &bytes_of_the_corners(&CORNERS_OF_TWO_QUADS),
+        vec![EscalateGeometryBufferUsage::Vertex],
+    );
+    let indices = create_geometry_buffer_or_panic(
+        sandbox,
+        registry,
+        &index_bytes(&INDICES_OF_THE_DRAW),
+        vec![EscalateGeometryBufferUsage::Index],
+    );
+    expect_ok(
+        name_the_meshes(&helper, &vertices, (0..).step_by(4), names),
+        "naming the meshes",
+    );
+    let mut draw = a_draw(&kernel, 0, None, None, a_fixed_square(SIDE));
+    draw.name = Some("quads".to_owned());
+    draw.vertex_buffers = vec![EscalateRequestDrawPassVertexBuffer {
+        binding: 0,
+        offset: "0".to_owned(),
+        resource: 1,
+    }];
+    draw.index_buffer = Some(EscalateRequestDrawPassIndexBuffer {
+        index_type: EscalateRequestDrawPassIndexType::Uint16,
+        offset: "0".to_owned(),
+        resource: 2,
+    });
+    draw.draw.kind = EscalateRequestDrawPassDrawKind::DrawIndexed;
+    draw.draw.vertex_count = 0;
+    draw.draw.index_count = INDICES_OF_THE_DRAW.len() as u32;
+    draw.draw.instance_count = instances;
+    let kept = helper.declare_ok(a_program(
+        "two quads",
+        ["meshes-drawn", &vertices, &indices]
+            .map(a_surface)
+            .to_vec(),
+        vec![a_draw_pass(draw)],
+        Vec::new(),
+    ));
+    let started = recordings
+        .start_a_recording_of_the_project(
+            WhatARecordingIsOf {
+                counts_graphics_work: true,
+                counts_each_mesh: true,
+                ..the_show("show")
+            },
+            None,
+            None,
+            |_| None,
+        )
+        .expect("a recording starts");
+    for tick in 1..=ticks {
+        naming_whose_work_this_thread_submits(
+            sandbox.host_inner().recorder_of_its_project(),
+            || vec![(NODE.to_owned(), Some(tick as i64))],
+            || helper.tick_ran(&a_delta_of(&kept, tick)),
+        );
+    }
+    read_until_no_list_runs(&helper);
+    recordings
+        .stop_the_recording(&started.recording_id)
+        .expect("the recording is saved");
+    let answered = recordings
+        .saved()
+        .unwrap()
+        .totals_of_meshes(&started.recording_id, None, Some("quads"), None)
+        .expect("the recording counted each mesh");
+    let counts = answered.meshes.into_iter().map(|total| {
+        assert_eq!(total.instances, u64::from(instances));
+        (
+            total.mesh,
+            total.counted_in_passes,
+            total.triangles,
+            total.pixel_shader_runs,
+        )
+    });
+    Some((
+        counts.collect(),
+        every_pixel_of(sandbox, picture.texture(), SIDE),
+    ))
+}
+
+fn name_the_meshes(
+    helper: &HelperDeclaringPrograms,
+    vertex_buffer: &str,
+    first_vertices: impl Iterator<Item = u32>,
+    names: &[&str],
+) -> EscalateResponse {
+    answered(
+        &helper.sandbox,
+        &helper.registry,
+        EscalateRequest::NameTheMeshesOfAVertexBuffer(
+            EscalateRequestNameTheMeshesOfAVertexBuffer {
+                request_id: "name-the-meshes".to_owned(),
+                first_vertices: first_vertices.take(names.len()).collect(),
+                names: names.iter().map(|name| (*name).to_owned()).collect(),
+                surface_id: vertex_buffer.to_owned(),
+            },
+        ),
+    )
+}
+
+/// Fail-without-fix: count the pass as one, give a mesh the triangles of the next, or end a query
+/// around the wrong part, and the quad outside the picture has pixels, or the one in it has not.
+#[test]
+fn each_mesh_of_a_draw_is_counted_by_itself_and_drawn_as_before() {
+    let Some((named, drawn_apart)) = what_each_mesh_was_drawn_with(&["Left", "Outside"], 1, 2)
+    else {
+        return;
+    };
+    let [outside, left] = &named[..] else {
+        panic!("two meshes: {named:?}");
+    };
+    assert_eq!(*outside, (Some("Outside".to_owned()), 2, 4, 0));
+    let (name, counted_in, triangles, pixels) = left;
+    assert_eq!(
+        (name.as_deref(), *counted_in, *triangles),
+        (Some("Left"), 2, 8)
+    );
+    // Half the picture, drawn twice in each of two ticks, and a little past a triangle's edge.
+    let half_the_picture = u64::from(SIDE * SIDE / 2);
+    assert!(
+        (half_the_picture * 4..=half_the_picture * 6).contains(pixels),
+        "{pixels}"
+    );
+
+    let (unnamed, drawn_whole) = what_each_mesh_was_drawn_with(&[], 1, 2).expect("the card counts");
+    let [all_of_it] = &unnamed[..] else {
+        panic!("one total of the whole pass: {unnamed:?}");
+    };
+    assert_eq!(*all_of_it, (None, 2, 12, *pixels));
+    assert!(drawn_apart == drawn_whole, "the same pixels either way");
+
+    let (in_two_places, _) =
+        what_each_mesh_was_drawn_with(&["Both", "Both"], 1, 2).expect("the card counts");
+    assert_eq!(in_two_places, [(Some("Both".to_owned()), 2, 12, *pixels)]);
+
+    // Without a depth to keep the nearest, two instances drawn mesh by mesh could show in another
+    // order than one after the other.
+    let (two_instances, _) =
+        what_each_mesh_was_drawn_with(&["Left", "Outside"], 2, 2).expect("the card counts");
+    assert_eq!(two_instances, [(None, 2, 24, 2 * pixels)]);
+}
+
+#[test]
+fn meshes_are_named_only_in_a_vertex_buffer_the_helper_holds_and_from_its_first_vertex() {
+    let directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().expect("a directory");
+    let (_recordings, helper, _project_clock) =
+        recordings_and_the_helper_of(NODE, directory.path());
+    let indices = create_geometry_buffer_or_panic(
+        &helper.sandbox,
+        &helper.registry,
+        &index_bytes(&INDICES_OF_THE_DRAW),
+        vec![EscalateGeometryBufferUsage::Index],
+    );
+    for (surface_id, first_vertex, what_it_says) in [
+        (indices.as_str(), 0, "the buffer whose meshes are named"),
+        ("nothing-held", 0, "not a geometry buffer"),
+        (indices.as_str(), 4, "starts at vertex 0"),
+    ] {
+        let refusal = refusal_message(name_the_meshes(
+            &helper,
+            surface_id,
+            std::iter::once(first_vertex),
+            &["Left"],
+        ));
+        assert!(refusal.contains(what_it_says), "{refusal}");
+    }
 }
