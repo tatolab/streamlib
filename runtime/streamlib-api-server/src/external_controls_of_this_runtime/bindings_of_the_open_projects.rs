@@ -46,6 +46,8 @@ pub(super) enum HeardByTheBindings {
     EveryProjectFileMayHaveChanged,
     /// The graph of the project, by project id, changed.
     TheGraphChanged(String),
+    /// Changes of the project, by project id, went unheard.
+    ChangesWereLost(String),
     /// An input of the project `project_id` reads another value.
     AnInputReads {
         project_id: String,
@@ -66,6 +68,9 @@ struct BindingAtWork {
     pressed_by: WhoPressesAControl,
     /// What the device was last told to show, or last said itself.
     shown: Option<MidiMessageBytes>,
+    /// How many of its own sets the project has not announced back yet, whose values are older than
+    /// the one it holds.
+    own_sets_unheard: usize,
     /// Why the input did not take the last value.
     refused_because: Option<String>,
 }
@@ -77,6 +82,7 @@ impl BindingAtWork {
             input: Err("the project's graph is not read yet".to_owned()),
             pressed_by: WhoPressesAControl::default(),
             shown: None,
+            own_sets_unheard: 0,
             refused_because: None,
         }
     }
@@ -252,7 +258,12 @@ impl WhatMovesTheBoundInputs {
                 {
                     let named = the_input_named_by(&at_work.saved.target);
                     if (named.node, named.input, named.member)
-                        == (node, input.as_str(), member.as_deref())
+                        != (node, input.as_str(), member.as_deref())
+                    {
+                        continue;
+                    }
+                    at_work.own_sets_unheard = at_work.own_sets_unheard.saturating_sub(1);
+                    if at_work.own_sets_unheard == 0
                         && let Ok(moves) = &mut at_work.input
                         && value.is_some()
                     {
@@ -268,6 +279,14 @@ impl WhatMovesTheBoundInputs {
                 self.read_the_bindings_again(None)?;
             }
             HeardByTheBindings::TheGraphChanged(project_id) => {
+                self.find_what_each_binding_moves(&project_id)?;
+            }
+            HeardByTheBindings::ChangesWereLost(project_id) => {
+                if let Some(open) = self.bindings.lock().projects.get_mut(&project_id) {
+                    for at_work in &mut open.bindings {
+                        at_work.own_sets_unheard = 0;
+                    }
+                }
                 self.find_what_each_binding_moves(&project_id)?;
             }
             HeardByTheBindings::TheMidiDevicesChanged => {
@@ -303,15 +322,18 @@ impl WhatMovesTheBoundInputs {
                     if !is_the_control_moved(&at_work.saved.control, &moved.control) {
                         continue;
                     }
+                    let behavior = at_work.saved.behavior;
                     let said = the_midi_message_showing(&moved.control, moved.position);
-                    if said.is_some() && said == at_work.shown {
+                    if behavior == ExternalControlBehavior::Follow
+                        && said.is_some()
+                        && said == at_work.shown
+                    {
                         // A motor fader saying it reached where it was sent.
                         continue;
                     }
                     let did = at_work
                         .pressed_by
                         .what_it_did(&at_work.saved, moved, &mut open.held);
-                    let behavior = at_work.saved.behavior;
                     let Ok(moves) = &mut at_work.input else {
                         continue;
                     };
@@ -349,16 +371,11 @@ impl WhatMovesTheBoundInputs {
         for (project_id, set, place, replaced) in presses {
             let waiting = values_to_set.entry(project_id.clone()).or_default();
             let on_the_same_input = waiting.sets.iter().position(|(before, ..)| {
-                before.node == set.node
-                    && before.input == set.input
-                    && (before.member == set.member
-                        || before.member.is_none()
-                        || set.member.is_none())
+                before.node == set.node && before.input == set.input && before.member == set.member
             });
             if let Some(before) = on_the_same_input {
                 let both_replaced = replaced == WhetherALaterValueReplacesIt::Yes
-                    && waiting.sets[before].2 == WhetherALaterValueReplacesIt::Yes
-                    && waiting.sets[before].0.member == set.member;
+                    && waiting.sets[before].2 == WhetherALaterValueReplacesIt::Yes;
                 if both_replaced {
                     waiting.sets[before] = (set, place, replaced);
                     continue;
@@ -413,6 +430,7 @@ impl WhatMovesTheBoundInputs {
         };
         for (place, refused_because) in places.into_iter().zip(refused) {
             if let Some(at_work) = open.bindings.get_mut(place) {
+                at_work.own_sets_unheard += usize::from(refused_because.is_none());
                 at_work.refused_because = refused_because;
             }
         }
@@ -693,7 +711,7 @@ impl EventListener for ChangesOfAProjectToldToTheBindings {
     }
 
     fn on_events_lost(&mut self, _lost_event_count: u64) -> StreamlibResult<()> {
-        self.tell(HeardByTheBindings::TheGraphChanged(self.project_id.clone()));
+        self.tell(HeardByTheBindings::ChangesWereLost(self.project_id.clone()));
         Ok(())
     }
 }

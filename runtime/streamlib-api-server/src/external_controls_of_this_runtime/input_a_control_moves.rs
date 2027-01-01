@@ -192,6 +192,11 @@ fn the_value_held(
         .as_ref()
         .ok_or_else(|| format!("the type `{name}` carries is not known yet"))?;
     let Some(member) = member else {
+        if let PinType::Bundle { .. } = &pin.pin_type {
+            return Err(format!(
+                "`{name}` is a bundle, of which a control moves one `member`"
+            ));
+        }
         return Ok((
             pin.pin_type.clone(),
             port.annotations.range,
