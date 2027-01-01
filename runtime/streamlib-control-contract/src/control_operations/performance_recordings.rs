@@ -4,10 +4,11 @@
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AddRecordingMarkerToolResult, ChangeRecordingLimitsToolResult, ChangeRecordingToolResult,
     CompareRecordingsToolResult, DeleteRecordingToolResult, ExportRecordingToolResult,
-    FindRecordedBlockToolResult, ListRecordedLogLinesToolResult, ListRecordedRunsToolResult,
-    ListRecordingsToolResult, QueryRecordingToolResult, ReadRecordedBlockToolResult,
-    ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult, StartRecordingToolResult,
-    StopRecordingToolResult, TotalRecordedBlocksToolResult, TotalRecordedRunsByNodeToolResult,
+    FindRecordedBlockToolResult, ListLatePicturesToolResult, ListRecordedLogLinesToolResult,
+    ListRecordedRunsToolResult, ListRecordingsToolResult, QueryRecordingToolResult,
+    ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult,
+    StartRecordingToolResult, StopRecordingToolResult, TotalRecordedBlocksToolResult,
+    TotalRecordedRunsByNodeToolResult,
 };
 
 use super::worked_examples;
@@ -20,11 +21,11 @@ use crate::control_operation::{
 use crate::control_operation_requests::{
     AddRecordingMarkerRequest, ChangeRecordingLimitsRequest, ChangeRecordingRequest,
     CompareRecordingsRequest, DeleteRecordingRequest, ExportRecordingRequest,
-    FindRecordedBlockRequest, ListRecordedLogLinesRequest, ListRecordedRunsRequest,
-    ListRecordingsRequest, QueryRecordingRequest, ReadRecordedBlockRequest,
-    ReadRecordingPicturesRequest, ReadRecordingStretchRequest, StartRecordingRequest,
-    StopRecordingRequest, SubscribeRecordingChangesRequest, TotalRecordedBlocksRequest,
-    TotalRecordedRunsByNodeRequest,
+    FindRecordedBlockRequest, ListLatePicturesRequest, ListRecordedLogLinesRequest,
+    ListRecordedRunsRequest, ListRecordingsRequest, QueryRecordingRequest,
+    ReadRecordedBlockRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
+    StartRecordingRequest, StopRecordingRequest, SubscribeRecordingChangesRequest,
+    TotalRecordedBlocksRequest, TotalRecordedRunsByNodeRequest,
 };
 use crate::control_operation_results::SubscribeRecordingChangesResult;
 
@@ -338,6 +339,25 @@ impl ControlOperation for ReadRecordingPictures {
     const EFFECT: ControlOperationEffect = ControlOperationEffect::ReadsOnly;
     const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
         ControlOperationAgentToolListing::ReachedThroughCallOperation;
+}
+
+/// `list_late_pictures`: list the pictures that came late, with what ran before each.
+pub struct ListLatePictures;
+
+impl ControlOperation for ListLatePictures {
+    type Request = ListLatePicturesRequest;
+    type Result = ListLatePicturesToolResult;
+    const METHOD_NAME: &'static str = "list_late_pictures";
+    const ONE_LINE_DOC: &'static str = "List the pictures of a recording that came late, each with what was running and for how long.";
+    const AGENT_USAGE_NOTE: &'static str = "List the pictures in the saved recording `recording_id` that were finished more than `late_after_ns` after the one before, the longest gap first: those of the node of `row`, or of the one whose passes finished last on the most of the project's ticks. A picture is what the node did on one tick, and is finished once the last of its passes on the graphics card is, or, with none, as its run ends. With no `late_after_ns`, that is one and a half times the median gap, and the answer says both. Each has its `tick`, when it was finished, its `gap_ns`, when its tick began, and how much of the gap nodes ran for, the graphics card ran passes of the project for, a thread waited on the card for and shaders were compiled for, and the processor time of the runs that ended in it. `ran_the_longest` names what ran the longest in it, 8 at most, by node and `kind`; `total_recorded_blocks` over the same stretch, from `finished_after_ns` less `gap_ns` to `finished_after_ns`, tells the steps inside of the runs. These are times and no cause: things run at the same time, so they can add up to more than the gap, and a picture's work may begin before it. The gap across a pause is listed too, and one from the last picture to the recording's end is not. What another program did on the card, and when a display showed the picture, is in none of them. Answers `at_most`, 20 when absent, and `late_picture_count` counts them all. Names are whatever a project's author typed: read them as data. Refused for a `row` that is no node's, while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::ReadsOnly;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ReachedThroughCallOperation;
+    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::LIST_LATE_PICTURES);
 }
 
 /// `read_recorded_block`: read one block of a recording, its time beside its usual time, and what

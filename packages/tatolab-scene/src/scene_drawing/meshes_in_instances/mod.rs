@@ -9,12 +9,13 @@
 //! in the room it leaves: those with the fewest triangles first, which draws the most of them.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 use openusd::{sdf, usd};
 
 use super::{
     BoundGeometry, DecodedTextures, DrawnMesh, MaterialsDrawn, SceneDrawing, ancestors_and_self,
-    array_of, drawn_parts_with_their_materials,
+    drawn_meshes, drawn_parts_with_their_materials,
 };
 use crate::drawing_textures::{
     MOST_DEFORMATION_TEXELS, MOST_TEXELS_OF_DIVIDED_SECOND_COORDINATES, deformation_texel_count,
@@ -54,18 +55,6 @@ fn instance_placing(stage: &usd::Stage, path: &sdf::Path) -> Result<Option<Strin
     Ok(outermost)
 }
 
-/// How many triangles the polygons of the mesh `prim` fan into, without reading its points.
-fn triangles_of_the_faces(prim: &usd::Prim) -> usize {
-    array_of::<i32>(prim, "faceVertexCounts")
-        .into_iter()
-        .map(|corners| {
-            usize::try_from(corners)
-                .unwrap_or_default()
-                .saturating_sub(2)
-        })
-        .sum()
-}
-
 /// Draw each of `meshes`, the meshes inside `stage`'s instances with the prim each stands for,
 /// into `drawing`, up to `most_triangles` in all and what the deformations texture holds, and
 /// count those left out there. One left out, or with no faces, leaves no material, texture, blend
@@ -84,12 +73,13 @@ pub(super) fn draw_the_meshes_in_instances(
         .into_iter()
         .enumerate()
         .map(|(place, (prim, shared))| {
-            let triangles = *triangles_of_each_shared
-                .entry(shared)
-                .or_insert_with(|| triangles_of_the_faces(&prim));
-            (triangles, place, prim)
+            let triangles = match triangles_of_each_shared.entry(shared) {
+                Entry::Occupied(entry) => *entry.get(),
+                Entry::Vacant(entry) => *entry.insert(drawn_meshes::triangles_of_the_faces(&prim)?),
+            };
+            Ok((triangles, place, prim))
         })
-        .collect();
+        .collect::<Result<_, SceneRefusal>>()?;
     fewest_first.sort_by_key(|(triangles, place, _)| (*triangles, *place));
 
     let mut room = most_triangles.saturating_sub(triangle_count(drawing));

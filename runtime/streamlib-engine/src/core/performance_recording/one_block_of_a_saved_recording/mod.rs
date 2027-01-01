@@ -141,9 +141,7 @@ fn block_in(
         began_after_ns: block.began_after_ns,
         lasted_ns: block.lasted_ns,
         tick: block.tick(),
-        tick_counts: WHAT_TICKS_COUNT
-            .into_iter()
-            .find(|counts| counts.number_in_a_stretch() == block.tick_counts),
+        tick_counts: what_a_tick_counts(block.tick_counts),
         beat_epoch: block.beat_epoch,
         began_after_its_tick_ns: TickOfAnEpoch::of(block)
             .and_then(|tick| when_a_tick_began(recording, tick))
@@ -223,6 +221,13 @@ fn blocks_named_as<'a>(
         .collect();
     named.sort_by_key(|(block, _)| block.began_after_ns);
     named
+}
+
+/// What a tick a stretch's blocks number `number` counts.
+pub(super) fn what_a_tick_counts(number: u8) -> Option<WhatARecordedTickCountsOnTheWire> {
+    WHAT_TICKS_COUNT
+        .into_iter()
+        .find(|counts| counts.number_in_a_stretch() == number)
 }
 
 /// The time half of `times` are no longer than, which are put in another order; 0 for none.

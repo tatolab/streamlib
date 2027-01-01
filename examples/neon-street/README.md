@@ -39,6 +39,8 @@ its props from the assets `CREDITS.md` names, downloaded beside it.
 - What drives, flies or is carried moves as something heavy: `scenes/street_weight.py` steps it through the shot
   as a mass on springs, which the road, its brakes and the hand that holds the camera push.
 - A rect or sphere light stands at each sign that lights the street.
+- The hole in the road by the left curb, its cones and its barrier are USD's own shapes, such as `Cone` and `Capsule`,
+  which hold their sizes and no triangles.
 - The buildings are instances of bays, one window wide and one floor high, from ten walls and seven
   rooms behind the windows; the shops are rooms with goods, machines or a counter in them.
 - `scenes/glass_signs.py` writes the glass signs as a glTF file: a tiled picture of the glass's thickness casts
