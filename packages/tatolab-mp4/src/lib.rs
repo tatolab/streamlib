@@ -2,19 +2,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
+#[cfg(test)]
+mod encoded_test_source;
+#[cfg(test)]
+mod mp4_file_as_a_player_reads_it;
 pub mod mp4_take_file;
 pub mod mp4_take_writer;
-pub mod silent_aac_access_unit;
 pub mod take_storage;
+#[cfg(test)]
+mod take_storage_in_memory;
 pub mod video_track_description;
 
-use crate::mp4_take_file::AacConfiguration;
-use crate::mp4_take_writer::{Mp4TakeWriter, TakeMedia, TakeNotice};
+use crate::mp4_take_writer::{EncodedPicture, Mp4TakeWriter, TakeNotice};
 use crate::video_track_description::VideoCodec;
 
 /// One take, written by a thread of its own until it is closed.
@@ -26,10 +29,10 @@ struct Mp4TakeWriterForPython {
 #[pymethods]
 impl Mp4TakeWriterForPython {
     #[new]
-    #[pyo3(signature = (folder, file_stem, *, expects_sound))]
-    fn new(folder: PathBuf, file_stem: String, expects_sound: bool) -> PyResult<Self> {
+    #[pyo3(signature = (folder, file_stem))]
+    fn new(folder: PathBuf, file_stem: String) -> PyResult<Self> {
         Ok(Self {
-            writer: Mp4TakeWriter::start(folder, file_stem, expects_sound)?,
+            writer: Mp4TakeWriter::start(folder, file_stem)?,
         })
     }
 
@@ -53,7 +56,7 @@ impl Mp4TakeWriterForPython {
                 )));
             }
         };
-        let picture = TakeMedia::Picture {
+        let picture = EncodedPicture {
             codec,
             access_unit,
             keyframe,
@@ -61,24 +64,6 @@ impl Mp4TakeWriterForPython {
         };
         python.detach(|| self.writer.write(picture, wait_for_room));
         Ok(())
-    }
-
-    /// Hand over one AAC-LC access unit with no ADTS header.
-    #[pyo3(signature = (configuration, access_unit, timestamp_ns, *, wait_for_room))]
-    fn write_sound(
-        &self,
-        python: Python<'_>,
-        configuration: &AacConfigurationForPython,
-        access_unit: Vec<u8>,
-        timestamp_ns: i64,
-        wait_for_room: bool,
-    ) {
-        let sound = TakeMedia::Sound {
-            access_unit,
-            configuration: Arc::clone(&configuration.configuration),
-            timestamp_ns,
-        };
-        python.detach(|| self.writer.write(sound, wait_for_room));
     }
 
     /// Why some or all of the show is not reaching the file now, if it is not.
@@ -111,34 +96,8 @@ impl Mp4TakeWriterForPython {
     }
 }
 
-/// How a track of AAC-LC is decoded.
-#[pyclass(name = "AacConfiguration", frozen)]
-struct AacConfigurationForPython {
-    configuration: Arc<AacConfiguration>,
-}
-
-#[pymethods]
-impl AacConfigurationForPython {
-    #[new]
-    fn new(audio_specific_config: Vec<u8>, sample_rate: u32, channel_count: u16) -> PyResult<Self> {
-        if sample_rate == 0 || u16::try_from(sample_rate).is_err() {
-            return Err(PyValueError::new_err(format!(
-                "a take holds sound of 1 to 65535 samples a second, not {sample_rate}"
-            )));
-        }
-        Ok(Self {
-            configuration: Arc::new(AacConfiguration {
-                audio_specific_config,
-                sample_rate,
-                channel_count,
-            }),
-        })
-    }
-}
-
 #[pymodule]
 fn _mp4_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_class::<AacConfigurationForPython>()?;
     module.add_class::<Mp4TakeWriterForPython>()?;
     Ok(())
 }

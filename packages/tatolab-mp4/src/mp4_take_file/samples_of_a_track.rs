@@ -33,10 +33,6 @@ impl SamplesOfATrack {
         &self.awaiting_a_fragment
     }
 
-    pub fn any_awaits_a_fragment(&self) -> bool {
-        !self.awaiting_a_fragment.is_empty()
-    }
-
     pub fn duration_awaiting_a_fragment(&self) -> u64 {
         self.awaiting_a_fragment
             .iter()
@@ -65,11 +61,10 @@ impl SamplesOfATrack {
         self.duration_written
     }
 
-    /// Count every sample that waited as written, back to back from `offset`, and return how many
-    /// bytes they take.
-    pub fn took_a_fragment_at(&mut self, offset: u64) -> u64 {
+    /// Count every sample that waited as written, back to back from `offset`.
+    pub fn took_a_fragment_at(&mut self, offset: u64) {
         if self.awaiting_a_fragment.is_empty() {
-            return 0;
+            return;
         }
         let samples_per_chunk = self.awaiting_a_fragment.len() as u32;
         self.chunk_offsets.push(offset);
@@ -84,9 +79,7 @@ impl SamplesOfATrack {
                 sample_description_index: 1,
             });
         }
-        let mut bytes = 0;
         for sample in self.awaiting_a_fragment.drain(..) {
-            bytes += sample.bytes.len() as u64;
             self.sizes.push(sample.bytes.len() as u32);
             self.duration_written += u64::from(sample.duration);
             match self.durations.last_mut() {
@@ -100,19 +93,16 @@ impl SamplesOfATrack {
                 self.numbers_that_open_a_group.push(self.sizes.len() as u32);
             }
         }
-        bytes
     }
 
-    /// The table that lists every sample written. A track a player can start at anywhere states no
-    /// `stss`.
+    /// The table that lists every sample written.
     pub fn index(&self, description: Stsd) -> Stbl {
-        let starts_anywhere = self.numbers_that_open_a_group.len() == self.sizes.len();
         Stbl {
             stsd: description,
             stts: Stts {
                 entries: self.durations.clone(),
             },
-            stss: (!starts_anywhere).then(|| Stss {
+            stss: Some(Stss {
                 entries: self.numbers_that_open_a_group.clone(),
             }),
             stsc: Stsc {

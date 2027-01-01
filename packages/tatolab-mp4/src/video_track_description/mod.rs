@@ -9,6 +9,9 @@ use h264_reader::nal::{Nal, RefNal};
 use mp4_atom::{Avc1, Avcc, Codec, Colr, FixedPoint, Hvc1, HvcCArray, Hvcc, Visual};
 use scuffle_h265::SpsNALUnit;
 
+#[cfg(test)]
+mod tests;
+
 const H264_SEQUENCE_PARAMETER_SET: u8 = 7;
 const H264_PICTURE_PARAMETER_SET: u8 = 8;
 const H264_ACCESS_UNIT_DELIMITER: u8 = 9;
