@@ -22,6 +22,8 @@ FOLLOWS = {
 #: How many degrees an elbow bends and straightens by in a walk, about, at most. One recording of someone in a hurry
 #: throws the forearms about by more than a hundred twice a second, which on a person in a street looks broken.
 ELBOW_BENDS = 40.0
+#: How many degrees a foot that stands points outward from the way its walk goes: the least and the most.
+TOES_OUT = (3.0, 12.0)
 
 
 def _turned(axis, degrees):
@@ -167,12 +169,22 @@ def _calmer(forearm, arm, lies, arm_lies):
     return arm @ _upright(middle + ELBOW_BENDS / bends * (beside - middle))
 
 
+def _pointing_ahead(foot, lies):
+    """The turn about the vertical that has a `foot`, whose toes lie along `lies` of it at rest, point no further
+    outward or inward than feet do while it stands, which is while it is flat. Its walk goes along -Z."""
+    flat = foot[:, 1, 1] >= np.quantile(foot[:, 1, 1], 0.6)
+    way = (foot[flat] @ (lies / np.linalg.norm(lies))).mean(0)
+    outward = np.sign(lies[0])
+    out = np.degrees(np.arctan2(way[0] * outward, -way[2]))
+    return _turned("Y", (out - np.clip(out, *TOES_OUT)) * outward)
+
+
 def walked(walk: Walk, joints: dict, parents: dict, held=None):
     """How each joint of a person is turned from rest and where it is, at each pose of `walk`, and how large
     they are beside whoever walked it. The hand on the side `held` holds an umbrella: it goes with the
     shoulders in place of the walk's own arm."""
     r = walk.recording
-    turns, places = {}, {}
+    turns, places, ahead = {}, {}, {}
     length = lambda of, *names: sum(np.linalg.norm(np.subtract(of(a), of(b))) for a, b in zip(names, names[1:]))
     mine = length(joints.get, "l leg", "l knee", "l foot")
     size = mine / sum(np.linalg.norm(r.lies(a, b, "l")) for a, b in (("Hip", "Knee"), ("Knee", "Ankle")))
@@ -188,6 +200,10 @@ def walked(walk: Walk, joints: dict, parents: dict, held=None):
                 turn = turn @ _between(joints[f"{side} {end}"] - joints[joint], r.lies(source, after, side))
             if plain == "forearm":
                 turn = _calmer(turn, turns[up], joints[f"{side} hand"] - joints[joint], joints[joint] - joints[up])
+            if plain == "foot":
+                ahead[side] = _pointing_ahead(turn, joints[f"{side} toes"] - joints[joint])
+            if plain in ("foot", "toes"):
+                turn = ahead[side] @ turn
         else:
             turn = turns[up]
         turns[joint] = turn
