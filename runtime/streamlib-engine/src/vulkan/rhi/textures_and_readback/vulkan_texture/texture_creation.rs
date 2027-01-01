@@ -46,7 +46,7 @@ impl HostVulkanTexture {
         admission: DeviceMemoryBudgetAdmission,
     ) -> Result<Self> {
         desc.refuse_a_mip_level_count_or_shape_the_texture_cannot_have()?;
-        desc.refuse_a_mip_chain_or_cube_on_a_shared_texture(
+        desc.refuse_what_no_shared_texture_can_be(
             "the default DMA-BUF exportable allocation; create it device-local instead",
         )?;
         let vk_format = texture_format_to_vk(desc.format);

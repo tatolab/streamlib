@@ -12,6 +12,8 @@ These sections are kept by hand in `THIRD-PARTY-NOTICES.appendix.md` and appende
   gives only as the BSD 3-Clause template
 - Through the `meshopt` crate, compiled into the native module: meshoptimizer, whose C++ sources
   the crate carries
+- Through the `intel_tex_2` crate, compiled into the native module: Intel's ISPC Texture
+  Compressor, whose kernels the crate carries built
 - In `label_glyphs.npz`, the outlines Scene Render draws labels with, which
   `scripts/outline_label_glyphs.py` cuts from the font's Medium weight: Inter
 
@@ -43,6 +45,33 @@ HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
 WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
+````
+
+### ISPC Texture Compressor (MIT)
+
+Upstream: <https://github.com/GameTechDev/ISPCTextureCompressor>, through
+<https://github.com/Traverse-Research/intel-tex-rs-2>
+
+````text
+Copyright 2017 Intel Corporation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ````
 
 ### OpenUSD schema definitions (Tomorrow Open Source Technology License 1.0)

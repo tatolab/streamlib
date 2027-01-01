@@ -171,8 +171,6 @@ fn every_block_sampled(format: TextureFormat, blocks: &[[u8; 16]]) -> Option<Vec
     )
 }
 
-/// Fail-without-fix: count the copy as reaching level 0 alone, and the levels
-/// after it are sampled in the layout nothing left them in.
 #[test]
 fn one_copy_fills_every_level_of_a_bc7_texture() {
     let indices = 0..BLOCKS_ACROSS * BLOCKS_DOWN;
@@ -260,10 +258,60 @@ fn a_block_compressed_texture_is_drawn_into_by_nothing_and_filled_only_by_its_bl
         a_copy_of("fill", &all_of_it, &acquired.handle_id),
     );
     assert!(matches!(copied, EscalateResponse::Ok(_)), "{copied:?}");
+    let read_back = sandbox.escalate(|full| {
+        full.create_texture_readback("blocks", WIDTH, HEIGHT, TextureFormat::Bc7Unorm)
+    });
+    let refusal = read_back.err().expect("blocks are no pixels").to_string();
+    assert!(refusal.contains("no pixels to read back"), "{refusal}");
     let refusal = refusal_message(answered(
         &sandbox,
         &registry,
         a_mip_chain_fill_of("chain", &acquired.handle_id),
     ));
     assert!(refusal.contains("bc7_unorm"), "{refusal}");
+}
+
+#[test]
+fn every_level_s_blocks_are_copied_out_of_a_texture_as_they_were_copied_in() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("every_level_s_blocks_are_copied_out: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let EscalateResponse::Ok(texture) = acquire(
+        &sandbox,
+        &registry,
+        TextureFormat::Bc7Unorm,
+        &["texture_binding"],
+    ) else {
+        println!("every_level_s_blocks_are_copied_out: no BC7 — skipping");
+        return;
+    };
+    let blocks: Vec<_> = (0..BLOCKS_ACROSS * BLOCKS_DOWN)
+        .map(|index| one_red_bc7_block(shade_of(index)))
+        .collect();
+    let extent = (BLOCKS_ACROSS, BLOCKS_DOWN);
+    let copied_in = a_pixel_buffer_of_blocks(&sandbox, &registry, extent, &blocks);
+    let landing = vec![[0; 16]; blocks.len()];
+    let copied_out = a_pixel_buffer_of_blocks(&sandbox, &registry, extent, &landing);
+    for (source, destination) in [
+        (&copied_in, &texture.handle_id),
+        (&texture.handle_id, &copied_out),
+    ] {
+        let copied = answered(&sandbox, &registry, a_copy_of("copy", source, destination));
+        assert!(matches!(copied, EscalateResponse::Ok(_)), "{copied:?}");
+    }
+    sandbox
+        .escalate(|full| full.wait_device_idle())
+        .expect("the copies are done");
+    registry.read_the_one_off_held_under(&copied_out, |held| {
+        let Some(RegisteredHandle::PixelBuffer(landed)) = held else {
+            panic!("the blocks landed in no pixel buffer");
+        };
+        // SAFETY: the plane is mapped for the host, and the GPU is done with it.
+        let bytes = unsafe {
+            std::slice::from_raw_parts(landed.plane_base_address(0), landed.plane_size(0) as usize)
+        };
+        assert_eq!(bytes, blocks.as_flattened());
+    });
 }

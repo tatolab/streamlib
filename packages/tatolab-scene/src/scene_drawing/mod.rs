@@ -21,6 +21,7 @@ mod materialx_source;
 mod mesh_parts;
 mod mesh_tangents;
 mod meshes_in_instances;
+pub(crate) mod over_every_core;
 mod prim_transform;
 pub(crate) mod skinning;
 mod surface_heights;

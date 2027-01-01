@@ -74,14 +74,14 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         on Linux and Windows, through its own IOSurface on macOS — without the caller
         spelling a transfer usage.
 
-        Held until the handle closes. A node holds at most 16
-        one-off textures of one width, height, format and usage at once: the
-        17th raises, naming the shape, before anything is allocated. A texture
-        with a mip chain, a cube's faces or a block-compressed format is not capped, as it is never
-        published: a node holds one for each image it reads. Past the
-        device's memory budget the call raises, naming the heap (on macOS,
-        Metal's working set). Neither refusal waits on another holder; the node
-        drops that frame. A texture published every frame comes from
+        Held until the handle closes. A node holds at most 16 one-off textures
+        of one width, height, format and usage at once: the 17th raises, naming
+        the shape, before anything is allocated. A texture with a mip chain, a
+        cube's faces or a block-compressed format is not capped, as it is never
+        published: a node holds one for each image it reads. Past the device's
+        memory budget the call raises, naming the heap (on macOS, Metal's
+        working set). Neither refusal waits on another holder; the node drops
+        that frame. A texture published every frame comes from
         `acquire_texture_from_node_output_pool`.
 
         `mip_level_count` above 1 gives the texture a mip chain, up to the

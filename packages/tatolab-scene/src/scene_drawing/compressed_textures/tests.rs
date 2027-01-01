@@ -138,7 +138,7 @@ fn a_texture_compressed_before_is_read_from_disk_unless_its_file_is_damaged() {
     };
 
     let mut marked = std::fs::read(file).expect("the file");
-    *marked.last_mut().expect("bytes") ^= 1;
+    marked[0] ^= 1;
     std::fs::write(file, &marked).expect("written");
     let read = the_one_compressed(&texture, kept_in.path());
     assert_ne!(read, made, "the blocks are the file's, not made again");

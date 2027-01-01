@@ -40,7 +40,7 @@ class CompressedImages:
 
     def blocks_of(self, gpu: Any, textures: Any, indices: "list[int]") -> dict[int, Blocks]:
         """The blocks of each of the images `indices` name of `textures` that is uploaded
-        compressed, by its index."""
+        compressed, by its index. Raises `RuntimeError` when the GPU has no memory to ask it in."""
         if not indices or not self._the_card_samples_bc7(gpu):
             return {}
         compressed = _native.compressed_images(textures, indices, KEPT_IN)
@@ -51,7 +51,10 @@ class CompressedImages:
             try:
                 gpu.acquire_texture(4, 4, COMPRESSED_FORMAT, COPIED_INTO_AND_SAMPLED_USAGE, mip_level_count=3).close()
                 self._samples_bc7 = True
-            except RuntimeError:
+            except RuntimeError as refusal:
+                # Any other, such as of a card whose memory is full, says nothing of the format.
+                if COMPRESSED_FORMAT not in str(refusal):
+                    raise
                 self._samples_bc7 = False
         return self._samples_bc7
 

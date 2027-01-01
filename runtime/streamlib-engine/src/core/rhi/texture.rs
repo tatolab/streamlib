@@ -129,6 +129,13 @@ pub fn full_mip_chain_level_count(width: u32, height: u32) -> u32 {
     u32::BITS - largest_side.leading_zeros()
 }
 
+/// The width and height of mip level `level` of a `width` x `height` texture:
+/// each level halves the one before, rounding down, and never below 1.
+pub(crate) fn mip_level_extent(width: u32, height: u32, level: u32) -> (u32, u32) {
+    let side = |side: u32| (side >> level.min(31)).max(1);
+    (side(width), side(height))
+}
+
 impl<'a> TextureDescriptor<'a> {
     /// Create a new texture descriptor.
     pub fn new(width: u32, height: u32, format: TextureFormat) -> Self {
@@ -268,7 +275,7 @@ impl<'a> TextureDescriptor<'a> {
     /// for a texture shared across processes or APIs, naming the path that
     /// shares it: an importer sees the pixels of one flat image, so a texture
     /// shared that way has one level and one layer.
-    pub(crate) fn refuse_a_mip_chain_or_cube_on_a_shared_texture(
+    pub(crate) fn refuse_what_no_shared_texture_can_be(
         &self,
         sharing_path: &str,
     ) -> crate::core::Result<()> {

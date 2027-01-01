@@ -17,7 +17,7 @@ const MADE_AS: &[u8] = b"bc7 very fast, intel_tex_2 0.5.0, whole chain, 1";
 /// The most bytes the folder holds once the textures of a drawing are in it.
 const MOST_BYTES: u64 = 4 << 30;
 
-/// The bytes of a file's name, and of the same digest at its start.
+/// The bytes of a file's name, and of the same digest at its end.
 const DIGEST_BYTES: usize = 32;
 
 /// What names the blocks of one texture.
@@ -57,14 +57,14 @@ impl KeptOnDisk {
     pub(super) fn read(&self, name: &Name, byte_count: usize) -> Option<Vec<u8>> {
         let path = self.path_of(name);
         let mut held = std::fs::read(&path).ok()?;
-        if held.len() != DIGEST_BYTES + byte_count || !held.starts_with(name) {
+        if held.len() != DIGEST_BYTES + byte_count || !held.ends_with(name) {
             return None;
         }
         // Only for reading, a file's times cannot be set on Windows.
         if let Ok(file) = std::fs::File::options().write(true).open(&path) {
             let _ = file.set_modified(SystemTime::now());
         }
-        held.drain(..DIGEST_BYTES);
+        held.truncate(byte_count);
         Some(held)
     }
 
@@ -80,8 +80,8 @@ impl KeptOnDisk {
         let written = std::fs::create_dir_all(&self.folder)
             .and_then(|()| std::fs::File::create(&written_to))
             .and_then(|mut file| {
-                file.write_all(name)?;
-                file.write_all(bytes)
+                file.write_all(bytes)?;
+                file.write_all(name)
             })
             .and_then(|()| std::fs::rename(&written_to, self.path_of(name)));
         if written.is_err() {

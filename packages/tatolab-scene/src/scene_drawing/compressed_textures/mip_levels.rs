@@ -21,46 +21,33 @@ impl MipLevel<'_> {
         self.texels.as_chunks::<4>().0[row * self.width as usize + column]
     }
 
-    /// The level after this one: half as wide and high, rounded down.
-    fn halved(&self) -> MipLevel<'static> {
-        let (width, height) = ((self.width / 2).max(1), (self.height / 2).max(1));
+    /// The level after this one, of `width` x `height` texels.
+    fn shrunk_to(&self, (width, height): (u32, u32)) -> MipLevel<'static> {
         let columns = TexelsBlended::along(self.width, width);
         let rows = TexelsBlended::along(self.height, height);
-        let mut texels = Vec::with_capacity(width as usize * height as usize * 4);
-        for row in &rows {
-            for column in &columns {
-                let corners = [
-                    (
-                        self.texel(column.first, row.first),
-                        column.toward_first() * row.toward_first(),
-                    ),
-                    (
-                        self.texel(column.second, row.first),
-                        column.toward_second * row.toward_first(),
-                    ),
-                    (
-                        self.texel(column.first, row.second),
-                        column.toward_first() * row.toward_second,
-                    ),
-                    (
-                        self.texel(column.second, row.second),
-                        column.toward_second * row.toward_second,
-                    ),
-                ];
-                texels.extend([0, 1, 2, 3].map(|channel| {
-                    let blended: f32 = corners
-                        .iter()
-                        .map(|(texel, weight)| f32::from(texel[channel]) * weight)
-                        .sum();
-                    (blended + 0.5) as u8
-                }));
-            }
-        }
+        let texels: Vec<u8> = rows
+            .iter()
+            .flat_map(|row| columns.iter().map(move |column| (column, row)))
+            .flat_map(|(column, row)| self.blended(column, row))
+            .collect();
         MipLevel {
             width,
             height,
             texels: texels.into(),
         }
+    }
+
+    /// The texel of the next level blended from those `column` and `row` name.
+    fn blended(&self, column: &TexelsBlended, row: &TexelsBlended) -> [u8; 4] {
+        let along = |row: u32| {
+            let (first, second) = (
+                self.texel(column.first, row),
+                self.texel(column.second, row),
+            );
+            [0, 1, 2, 3].map(|channel| column.blend(first[channel].into(), second[channel].into()))
+        };
+        let (first, second) = (along(row.first), along(row.second));
+        [0, 1, 2, 3].map(|channel| (row.blend(first[channel], second[channel]) + 0.5) as u8)
     }
 }
 
@@ -88,9 +75,17 @@ impl TexelsBlended {
             .collect()
     }
 
-    fn toward_first(&self) -> f32 {
-        1.0 - self.toward_second
+    fn blend(&self, first: f32, second: f32) -> f32 {
+        first + (second - first) * self.toward_second
     }
+}
+
+/// The width and height of each mip level of a `width` x `height` texture, down to the one of a
+/// single texel.
+pub(super) fn extents_of_each_level(width: u32, height: u32) -> impl Iterator<Item = (u32, u32)> {
+    std::iter::successors(Some((width, height)), |&(width, height)| {
+        (width.max(height) > 1).then(|| ((width / 2).max(1), (height / 2).max(1)))
+    })
 }
 
 /// Hand each mip level of a `width` x `height` texture of `texels` to `take`, down to the one of a
@@ -107,8 +102,8 @@ pub(super) fn each_mip_level_of(
         texels: texels.into(),
     };
     take(&level);
-    while level.width.max(level.height) > 1 {
-        level = level.halved();
+    for extent in extents_of_each_level(width, height).skip(1) {
+        level = level.shrunk_to(extent);
         take(&level);
     }
 }

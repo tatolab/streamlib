@@ -67,7 +67,8 @@ impl TextureFormat {
     ];
 
     /// Bytes per pixel for this format: of a block-compressed one, a block's
-    /// bytes shared among its pixels.
+    /// bytes shared among its pixels, which says a texture's size only where its
+    /// sides are whole blocks.
     pub fn bytes_per_pixel(&self) -> u32 {
         match self {
             Self::Rgba8Unorm | Self::Rgba8UnormSrgb | Self::Bgra8Unorm | Self::Bgra8UnormSrgb => 4,
@@ -183,10 +184,11 @@ impl TextureFormat {
             .find(|format| format.wire_name() == name)
     }
 
-    /// The pixel format a host view of this texture's bytes reads them as —
-    /// one strided buffer — or `None` for a planar format, which one buffer
-    /// cannot hold, and for a block-compressed one, whose bytes are no pixels. BGRA stays BGRA and the float formats stay float, so no
-    /// view relabels the bytes it spans.
+    /// The pixel format a host view of this texture's bytes reads them as — one
+    /// strided buffer — or `None` for a planar format, which one buffer cannot
+    /// hold, and for a block-compressed one, whose bytes are no pixels. BGRA
+    /// stays BGRA and the float formats stay float, so no view relabels the
+    /// bytes it spans.
     pub fn host_view_pixel_format(&self) -> Option<crate::PixelFormat> {
         match self {
             Self::Rgba8Unorm | Self::Rgba8UnormSrgb => Some(crate::PixelFormat::Rgba32),

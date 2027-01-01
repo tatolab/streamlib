@@ -113,6 +113,9 @@ fn meshes_laid_out(
     })
 }
 
+/// An image's blocks across, rows of blocks, and the blocks.
+type BlocksForPython<'py> = (u32, u32, Bound<'py, PyBytes>);
+
 /// Each image of `textures` that `indices` name, compressed for a graphics card that samples BC7:
 /// `(blocks_across, rows_of_blocks, blocks)`, 16 bytes a block, every mip level's after the level
 /// before's; `None` for an image better uploaded as its texels. Compressed over every core of the
@@ -124,7 +127,7 @@ fn compressed_images<'py>(
     textures: &PyDrawingTextures,
     indices: Vec<usize>,
     kept_in: PathBuf,
-) -> PyResult<Vec<Option<(u32, u32, Bound<'py, PyBytes>)>>> {
+) -> PyResult<Vec<Option<BlocksForPython<'py>>>> {
     let named = indices
         .into_iter()
         .map(|index| textures.image_at(index))

@@ -4,7 +4,7 @@
 //! How a buffer holds a block-compressed texture: the blocks of every mip
 //! level, one level after another.
 
-use super::texture::Texture;
+use super::texture::{Texture, mip_level_extent};
 use crate::vulkan::rhi::ImageCopyRegion;
 use streamlib_consumer_rhi::{PIXELS_ACROSS_A_BLOCK, PixelFormat};
 
@@ -50,7 +50,7 @@ impl BlocksOfEveryMipLevel {
     pub(crate) fn region_of_each_level(self) -> impl Iterator<Item = ImageCopyRegion> {
         (0..self.mip_level_count).scan(0, move |buffer_offset, mip_level| {
             let (across, down) = self.blocks_across_and_down(mip_level);
-            let (width, height) = self.level_extent(mip_level);
+            let (width, height) = mip_level_extent(self.width, self.height, mip_level);
             let region = ImageCopyRegion {
                 width,
                 height,
@@ -65,15 +65,8 @@ impl BlocksOfEveryMipLevel {
         })
     }
 
-    fn level_extent(&self, mip_level: u32) -> (u32, u32) {
-        (
-            (self.width >> mip_level).max(1),
-            (self.height >> mip_level).max(1),
-        )
-    }
-
     fn blocks_across_and_down(&self, mip_level: u32) -> (u32, u32) {
-        let (width, height) = self.level_extent(mip_level);
+        let (width, height) = mip_level_extent(self.width, self.height, mip_level);
         (
             width.div_ceil(PIXELS_ACROSS_A_BLOCK),
             height.div_ceil(PIXELS_ACROSS_A_BLOCK),

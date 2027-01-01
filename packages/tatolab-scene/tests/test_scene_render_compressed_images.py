@@ -82,11 +82,11 @@ def test_an_image_compressed_before_is_read_from_disk(tmp_path: Path, monkeypatc
 
     (kept,) = (tmp_path / "compressed-textures").iterdir()
     held = bytearray(kept.read_bytes())
-    held[-1] ^= 1
+    held[0] ^= 1
     kept.write_bytes(held)
     _, ctx, _ = a_render_of(scene)
     (again,) = the_bound_images(ctx)
-    assert again.blocks[:-1] == image.blocks[:-1] and again.blocks != image.blocks
+    assert again.blocks[1:] == image.blocks[1:] and again.blocks != image.blocks
 
 
 @pytest.mark.parametrize("refused", ["pixel buffer rgba32_float", "fill"])
