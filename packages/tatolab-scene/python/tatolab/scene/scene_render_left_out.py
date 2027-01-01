@@ -30,7 +30,7 @@ PARTS: "dict[LeftOut, PartOfAShader]" = {
     "lights": PartOfAShader("THE_LIGHTS_LIGHT", "the lights"),
     "shadows": PartOfAShader("THE_LIGHTS_CAST_SHADOWS", "the lights' shadows"),
     "surroundings": PartOfAShader("THE_SURROUNDINGS_LIGHT", "the light of the surroundings"),
-    "textures": PartOfAShader("THE_TEXTURES_ARE_READ", "the materials' own textures"),
+    "textures": PartOfAShader("THE_TEXTURES_ARE_READ", "the materials' own textures and noise"),
 }
 
 SurfacesDrawnWithout = Annotated[
@@ -40,9 +40,10 @@ SurfacesDrawnWithout = Annotated[
         "`nothing` left out and once with the part, and compare the two recordings pass by pass. "
         "`lights` leaves out the lights and their shadows, `shadows` the shadows alone, "
         "`surroundings` the dome's light, the reflections and the light bounced between surfaces, "
-        "and `textures` each material's own images and the relief they raise. The picture stays as "
-        "it was for the few seconds the new shaders take to build, and the log says once every "
-        "surface is drawn without the part."
+        "and `textures` each material's own images, the relief they raise and its noise. The picture "
+        "stays as it was while the new shaders are built, which begins once the materials' values "
+        "have rested, and the log says from when every surface is drawn without the part, and "
+        "when one is drawn with it again."
     ),
     Label("Surfaces drawn without"),
 ]

@@ -19,6 +19,7 @@ from test_scene_materialx_inputs import PARQUET, logged
 from test_scene_render_values_built_in import IMAGES, rests
 
 from tatolab.scene.scene_render_dome_suns import SUNS_SPECULAR_BINDING
+from tatolab.scene.preview_surface_materialx import SurfaceShape
 from tatolab.scene.scene_render_images import CLAMPED_IMAGES_BINDING, IMAGES_BINDING
 from tatolab.scene.scene_render_left_out import PARTS, LeftOut
 from tatolab.scene.scene_render_materialx import BINDINGS
@@ -72,6 +73,12 @@ def test_a_part_is_left_out_of_the_shaders_until_it_is_asked_for_again(left_out,
     assert without.kernel is gpu.requests[-1].built
     assert f"static const bool {PARTS[left_out].constant} = false;" in gpu.requests[-1].arguments["fragment_source"]
     assert sum(said in line for line in logged) == 1
+    edited = StandInTextures(document, images=IMAGES, given=[("surface:metalness", [0.875])])
+    drawn_frames(materials, gpu, edited)
+    gpu.build_all()
+    drawn_frames(materials, gpu, edited)
+    about_it = [line for line in logged if "from now on" in line or " again, until" in line]
+    assert [said in line for line in about_it] == [True, False, True], "a value edited brings the part back a while"
     materials.surfaces.values_built_in.left_out = "nothing"
     (again,) = drawn_by(materials, gpu, textures)
     assert again.kernel is reading.kernel, "the part is back in the same frame"
@@ -108,13 +115,40 @@ def compiled_spirv(source: str, name: str, scratch: Path) -> str:
 SAMPLED = (IMAGES_BINDING, CLAMPED_IMAGES_BINDING, BINDINGS.specular, SUNS_SPECULAR_BINDING, SHADOW_ATLAS_BINDING)
 
 
+def a_tiled_document_with_noise(folder: Path) -> Path:
+    """Its color an image tiled by hexagons, read with its own slopes, dimmed by noise."""
+    written = folder / "tiled.mtlx"
+    written.write_text("""<?xml version="1.0"?>
+<materialx version="1.39" colorspace="lin_rec709">
+  <hextiledimage name="tiles" type="color3"><input name="file" type="filename" value="./tiles.png" /></hextiledimage>
+  <noise2d name="grain" type="float" />
+  <fractal2d name="clouds" type="float" />
+  <worleynoise2d name="cells" type="float" />
+  <add name="both" type="float"><input name="in1" type="float" nodename="grain" /><input name="in2" type="float" nodename="clouds" /></add>
+  <add name="all" type="float"><input name="in1" type="float" nodename="both" /><input name="in2" type="float" nodename="cells" /></add>
+  <open_pbr_surface name="surface" type="surfaceshader">
+    <input name="base_color" type="color3" nodename="tiles" />
+    <input name="specular_roughness" type="float" nodename="all" />
+  </open_pbr_surface>
+  <surfacematerial name="look" type="material"><input name="surfaceshader" type="surfaceshader" nodename="surface" /></surfacematerial>
+</materialx>""")
+    return written
+
+
+#: A Preview Surface of clear glass, which reads no texture.
+GLASS = SurfaceKind(SurfaceShape((), "UsdPreviewSurface", True), True)
+
+
 @pytest.mark.parametrize("without_suns", (False, True))
-@pytest.mark.parametrize("in_relief", (False, True))
+@pytest.mark.parametrize("surface", ("flat", "in relief", "tiled, with noise", "glass"))
 def test_a_shader_without_a_part_holds_less_and_reads_what_it_is_given_samplers_for(
-    in_relief: bool, without_suns: bool, document: Path, tmp_path: Path
+    surface: str, without_suns: bool, document: Path, tmp_path: Path
 ):
-    document = a_document_in_relief(tmp_path) if in_relief else document
-    kind = SurfaceKind(MaterialXDocument(str(document), None), False)
+    if surface == "glass":
+        kind = GLASS
+    else:
+        made = {"in relief": a_document_in_relief, "tiled, with noise": a_tiled_document_with_noise}.get(surface)
+        kind = SurfaceKind(MaterialXDocument(str(made(tmp_path) if made else document), None), False)
     whole = surface_fragment(kind, generated_shader(kind), BINDINGS)
     size = {}
     for left_out in get_args(LeftOut):
@@ -125,5 +159,5 @@ def test_a_shader_without_a_part_holds_less_and_reads_what_it_is_given_samplers_
         size[left_out] = len(re.findall(r"\bOp\w+", spirv))
         read = {name for name in SAMPLED if re.search(rf'OpName %\w+ "{name}"', spirv)}
         assert read == set(samplers_read(dict.fromkeys(SAMPLED), missing, BINDINGS.specular)), left_out
-    assert all(size[part] < size["nothing"] for part in PARTS)
+    assert all(size[part] < size["nothing"] for part in PARTS if surface != "glass" or part != "textures")
     assert size["lights"] < size["shadows"]

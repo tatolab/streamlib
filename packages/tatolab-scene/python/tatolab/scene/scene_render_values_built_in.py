@@ -177,30 +177,33 @@ class ValuesBuiltIn:
         self._values_of = values_of
         # By the kind of the surfaces of a draw, which of its kernels it draws with and what they draw.
         self._rested: "dict[_Drawn, _Rested]" = {}
-        self._made: "Counter[_Drawn]" = Counter()
+        # By the same, and the part left out of them.
+        self._made: "Counter[tuple[_Drawn, LeftOut]]" = Counter()
         self._asks_no_more = True
         # The drawing drawn, and what its scene is without.
         self._drawing: Any = None
         self._missing: "frozenset[str]" = frozenset()
         #: The part of the surfaces' shaders to leave out from the next frame on.
         self.left_out: LeftOut = "nothing"
-        # The part left out this frame, whether a surface was drawn since the last frame began, whether one was
-        # with a shader that holds the part, and whether the log says none is.
+        # The part left out this frame, whether a surface was drawn since the last frame began, whether
+        # one was with a shader that holds the part, how many frames in a row none was, and whether
+        # the log says none is.
         self._left_out: LeftOut = "nothing"
         self._any_drawn = self._any_holds_it = self._said_left_out = False
+        self._frames_without_it = 0
 
     def begin_frame(self, others_are_built: bool, textures: Any) -> None:
         """Begin a frame of the drawing `textures` without the part `left_out`, in which one kernel
         may be asked for, where `others_are_built`."""
         left_out = self.left_out
         if left_out != self._left_out or self._drawing is not textures:
-            self._said_left_out &= left_out == self._left_out
-            self._drawing, self._left_out, self._any_drawn = textures, left_out, False
+            if left_out != self._left_out:
+                self._said_left_out, self._any_drawn, self._frames_without_it = False, False, 0
+            self._drawing, self._left_out = textures, left_out
             part = {PARTS[left_out].constant} if left_out != "nothing" else set()
             self._missing = what_it_is_without(textures) | part
-        if left_out != "nothing" and self._any_drawn and not (self._any_holds_it or self._said_left_out):
-            self._said_left_out = True
-            log.info(f"Scene Render draws every surface through its own shader without {PARTS[left_out].in_words} from now on")
+        if left_out != "nothing" and self._any_drawn:
+            self._say_whether_it_is_left_out(PARTS[left_out].in_words)
         self._any_drawn = self._any_holds_it = False
         asked = {
             surface: each
@@ -217,6 +220,23 @@ class ValuesBuiltIn:
                 f"{time.monotonic() - min(each.asked_at for each in asked.values()):.1f} s after the first was asked for"
             )
         self._asks_no_more = not others_are_built
+
+    def _say_whether_it_is_left_out(self, part: str) -> None:
+        """Log that the surfaces are drawn without `part`, or with it again, where that is new. One
+        frame is drawn in the picture and in the editor view, each begun by itself, so the
+        surfaces of two in a row say that none of either holds it."""
+        self._frames_without_it = 0 if self._any_holds_it else self._frames_without_it + 1
+        if self._said_left_out and self._any_holds_it:
+            self._said_left_out = False
+            log.info(f"Scene Render draws a surface with {part} again, until its shader without is built")
+        elif not self._said_left_out and self._frames_without_it == 2:
+            self._said_left_out = True
+            log.info(f"Scene Render draws every surface without {part} from now on")
+
+    def holding_every_part(self, kernel: Any) -> Any:
+        """`kernel`, which a surface is drawn with and no part is left out of."""
+        self._any_drawn = self._any_holds_it = True
+        return kernel
 
     def kernel(self, gpu: Any, kind: SurfaceKind, number: int, rows: "dict[int, dict[str, Any]]", reading: Any) -> Any:
         """The kernel to draw `rows` of `kind` with, `reading` the values or with them built in."""
@@ -239,10 +259,10 @@ class ValuesBuiltIn:
                 held.said_drawn = True
                 log.info(f"Scene Render draws {kind.named} with {held.named} built in from this frame on")
             return held.request.kernel()
-        rests_for = RESTED_AFTER_SECONDS * 2 ** max(0, self._made[surface] + 1 - KERNELS_MADE_SOON)
+        rests_for = RESTED_AFTER_SECONDS * 2 ** max(0, self._made[surface, self._left_out] + 1 - KERNELS_MADE_SOON)
         if held.request is None and not self._asks_no_more and time.monotonic() - held.since >= rests_for:
             self._asks_no_more = True
-            self._made[surface] += 1
+            self._made[surface, self._left_out] += 1
             held.asked_at, held.named = time.monotonic(), self._named(surface)
             held.request = self._asked_for(gpu, surface, rows, held.named)
         return reading

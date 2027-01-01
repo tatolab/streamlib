@@ -52,9 +52,13 @@ _COMBINED_SAMPLER_PRELUDE = f"""typealias SamplerTexture2D = Sampler2D;
 static const bool THE_TEXTURES_ARE_READ = true;
 static const float4 IN_PLACE_OF_A_TEXTURE = float4(0.5, 0.5, 1.0, 1.0);
 
-float4 textureLod(Sampler2D tex, float2 uv, float lod) {{ return tex.SampleLevel(uv, lod); }}
+float4 textureLod(Sampler2D tex, float2 uv, float lod) {{
+    return THE_TEXTURES_ARE_READ ? tex.SampleLevel(uv, lod) : IN_PLACE_OF_A_TEXTURE;
+}}
 {IMAGE_READ}
-float4 textureGrad(Sampler2D tex, float2 uv, float2 ddx_, float2 ddy_) {{ return tex.SampleGrad(uv, ddx_, ddy_); }}
+float4 textureGrad(Sampler2D tex, float2 uv, float2 ddx_, float2 ddy_) {{
+    return THE_TEXTURES_ARE_READ ? tex.SampleGrad(uv, ddx_, ddy_) : IN_PLACE_OF_A_TEXTURE;
+}}
 int2 textureSize(Sampler2D tex, int mipLevel)
 {{
     uint width, height, levels;
@@ -201,6 +205,16 @@ def _pack_into(data: bytearray, offset: int, type_name: str, value: object) -> N
             struct.pack_into("<3f", data, offset + 16 * row, *numbers[3 * row : 3 * row + 3])
 
 
+#: A function of MaterialX's noises, each of which hands back numbers about 0, as the generator
+#: writes it, up to its body.
+_NOISE = re.compile(r"^((float[234]?) mx_(?:perlin|cell|fractal2d|fractal3d|worley)_noise_\w+\([^)]*\)\s*\{)", re.M)
+
+
+def with_noise_that_can_be_left_out(source: str) -> str:
+    """`source` whose noises are 0 where the material reads no textures."""
+    return _NOISE.sub(r"\1\n    if (!THE_TEXTURES_ARE_READ) return \2(0.0);", source)
+
+
 def rewritten_for_combined_samplers(source: str) -> tuple[str, list[str]]:
     """`source` with its textures as combined samplers named as the generator names them, out of
     its `cbuffer`, and those names in order."""
@@ -331,7 +345,7 @@ def generated_shader_of(
     pixel = shader.getStage(mx_gen.PIXEL_STAGE)
     source = shader.getSourceCode(mx_gen.PIXEL_STAGE)
     rewritten, texture_names = rewritten_for_combined_samplers(source)
-    rewritten = written_for_each_kind_of_light(rewritten)
+    rewritten = with_noise_that_can_be_left_out(written_for_each_kind_of_light(rewritten))
 
     textures: "dict[str, str]" = {}
     declared = []

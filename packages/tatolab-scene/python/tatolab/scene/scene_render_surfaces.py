@@ -320,7 +320,7 @@ class Surfaces:
         one is, or its material's values built in."""
         kind = draw.kind
         if isinstance(kind.shader, Matte):
-            return self._matte.drawing(kind.see_through)
+            return self.values_built_in.holding_every_part(self._matte.drawing(kind.see_through))
         built_in = self._requests[kind, draw.kernel].kernel()
         if not self._own_shadows.followed:
             return self.values_built_in.kernel(gpu, kind, draw.kernel, draw.rows, built_in)
