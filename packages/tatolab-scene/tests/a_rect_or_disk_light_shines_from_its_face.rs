@@ -84,8 +84,8 @@ fn a_rect_light_holds_its_face_turned_and_scaled_as_it_stands() {
     // beside it, its shadow is as soft as its size makes it.
     assert_eq!(rounded(record[3]), [-1.0, 0.0, 0.0, 1.0]);
     assert_eq!(rounded(record[4]), [0.0, 0.0, -1.0, 0.0]);
-    // Its height doubled by its scale along its own +Y.
-    assert_eq!(rounded(record[5]), [0.0, 0.5, 0.0, 0.0]);
+    // Its height doubled by its scale along its own +Y; surfaces mirror it whole.
+    assert_eq!(rounded(record[5]), [0.0, 0.5, 0.0, 1.0]);
     assert_eq!(record[6], [0.0; 4], "it shows no image");
 }
 
@@ -112,7 +112,7 @@ fn a_light_that_normalizes_its_power_holds_its_intensity_over_its_area() {
     let record = record_of(&textures, 1);
     // A disk's half sides are its radius each way.
     assert_eq!(rounded(record[4]), [0.5, 0.0, 0.0, 0.0]);
-    assert_eq!(rounded(record[5]), [0.0, 0.5, 0.0, 0.0]);
+    assert_eq!(rounded(record[5]), [0.0, 0.5, 0.0, 1.0]);
 }
 
 #[test]
