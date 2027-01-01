@@ -197,7 +197,7 @@ class ValuesBuiltIn:
         if held.drawn:
             if not held.said_drawn:
                 held.said_drawn = True
-                log.info(f"Scene Render draws {_named(surface[2])} with their values built in from this frame on")
+                log.info(f"Scene Render draws {kind.named} with {_named(surface)} built in from this frame on")
             return held.request.kernel()
         rests_for = RESTED_AFTER_SECONDS * 2 ** max(0, self._made[surface] + 1 - KERNELS_MADE_SOON)
         if held.request is None and not self._asks_no_more and time.monotonic() - held.since >= rests_for:

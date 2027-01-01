@@ -52,7 +52,7 @@ def test_a_material_at_rest_draws_with_its_values_built_in_until_another_value(d
     (waiting,) = drawn_by(materials, gpu, textures)
     assert len(gpu.requests) == 2 and waiting.kernel is reading.kernel, "it draws as before while the kernel is built"
 
-    said = "draws /World/Looks/Parquet with their values built in from this frame on"
+    said = "with the values of /World/Looks/Parquet built in from this frame on"
     assert not any(said in line for line in logged)
     gpu.build_all()
     (built_in,) = drawn_by(materials, gpu, textures)
@@ -82,7 +82,7 @@ def test_a_kernel_ready_as_its_material_takes_another_value_is_not_said_to_draw(
     (edited,) = drawn_by(materials, gpu, StandInTextures(document, images=IMAGES, given=given))
 
     assert not draws_with_its_values_built_in(edited)
-    assert not any("with their values built in from this frame on" in line for line in logged)
+    assert not any("built in from this frame on" in line for line in logged)
 
 
 def test_a_material_whose_values_have_not_rested_asks_for_no_other_kernel(document: Path, logged):
