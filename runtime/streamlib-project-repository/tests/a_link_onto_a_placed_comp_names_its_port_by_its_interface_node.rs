@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 use streamlib_project_repository::{
     CompDocumentsAnEditStaged, CompGraphDocumentLink, CompGraphDocumentLinkEnd,
     CompGraphDocumentNode, CompGraphOperation, GraphOperationOnAComp, ProjectCompDocumentOperation,
-    ProjectOperation, ProjectRepository, ProjectTransactionAuthor, ProjectTransactionLineage,
-    graph_document_as_its_project_reads_it,
+    ProjectOperation, ProjectRepository, ProjectTransactionAuthor, ProjectTransactionAuthorKind,
+    ProjectTransactionLineage, ProjectTransactionRequest, graph_document_as_its_project_reads_it,
 };
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
@@ -290,6 +290,39 @@ fn a_port_renamed_in_the_placed_comps_file_keeps_each_link_onto_it_under_the_new
         renamed
     );
     assert_eq!(the_links_of(&project.main_as_it_runs().unwrap()), renamed);
+}
+
+/// A pending change names the port of a link it made as the placed comp declares it at each
+/// read, though no commit is made between the two.
+#[test]
+fn a_pending_change_names_a_port_renamed_since_the_last_read_by_its_new_name() {
+    let mut project = ProjectPlacingTitleInMain::new("video_in", json!([]));
+    let agent = ProjectTransactionAuthor {
+        kind: ProjectTransactionAuthorKind::Agent,
+        name: "rig agent".to_owned(),
+        request: Some(ProjectTransactionRequest {
+            id: "r1".to_owned(),
+            text: "Link the camera".to_owned(),
+        }),
+    };
+    project.apply_by(
+        &agent,
+        vec![on(
+            MAIN,
+            CompGraphOperation::Connect {
+                link: a_document_link(CAMERA, "video", PLACING_NODE, "video_in"),
+            },
+        )],
+    );
+    let port_the_pending_link_names = || {
+        let changes = project.repository.the_pending_changes().unwrap();
+        changes[0].links_added[0].target_port.clone()
+    };
+    assert_eq!(port_the_pending_link_names(), "video_in");
+
+    write_title(&project.project_directory(), "clip_in");
+
+    assert_eq!(port_the_pending_link_names(), "clip_in");
 }
 
 /// The rename of `title`'s port `from` to `to` from inside it, with the carry of `main`'s links

@@ -1,6 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::cell::RefCell;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -71,10 +72,13 @@ use crate::project_transaction::{
 };
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
+use history_replayed::HistoryReplayed;
+
 mod asset_effects;
 mod asset_operations;
 mod assets_and_transactions;
 mod creating_and_opening;
+mod history_replayed;
 mod imports_and_dependencies;
 pub use imports_and_dependencies::ModuleArchiveImport;
 mod comp_documents;
@@ -129,6 +133,7 @@ pub struct ProjectRepository {
     module_archives_the_runtime_fetches: Option<ModuleArchivesTheRuntimeFetches>,
     asset_files_waiting_for_their_import: BTreeMap<Uuid, AssetFileWaitingForItsImport>,
     commit_of_each_idempotency_key: HashMap<ProjectActionIdempotencyKey, String>,
+    history_replayed: RefCell<HistoryReplayed>,
 }
 
 /// The bytes an import of an asset moves to its path once the transaction applies.
@@ -267,6 +272,17 @@ fn applied_transaction_read_from_its_trailer(
         applied_at_unix_seconds: history_commit.committed_at_unix_seconds,
         took_effect_at: None,
     })
+}
+
+/// The transaction `history_commit` records, `None` for a commit without one, such as the first.
+fn the_applied_transaction_a_commit_records(
+    history_commit: ProjectHistoryCommit,
+) -> Option<Result<AppliedProjectTransaction, ProjectRepositoryRefusal>> {
+    let transaction_json = the_transaction_trailer_of(&history_commit.message)?.to_owned();
+    Some(applied_transaction_read_from_its_trailer(
+        &transaction_json,
+        history_commit,
+    ))
 }
 
 fn transaction_commit_message(
@@ -729,105 +745,4 @@ fn refuse_a_display_name_that_shows_nothing(
         ));
     }
     Ok(trimmed.to_owned())
-}
-
-/// One author's transactions an undo reverses and a redo reapplies, each newest last.
-#[derive(Default)]
-struct UndoAndRedoStacksOfOneAuthor {
-    undoable: Vec<AppliedProjectTransaction>,
-    redoable: Vec<AppliedProjectTransaction>,
-}
-
-impl UndoAndRedoStacksOfOneAuthor {
-    /// Follow `applied`, the author's next transaction: an edit clears what could be redone.
-    fn replay(&mut self, applied: AppliedProjectTransaction) {
-        match applied.transaction.lineage() {
-            ProjectTransactionLineage::NewEdit | ProjectTransactionLineage::TakingBack(_) => {
-                self.redoable.clear();
-                self.undoable.push(applied);
-            }
-            ProjectTransactionLineage::UndoOf(undone) => {
-                if let Some(position) = self
-                    .undoable
-                    .iter()
-                    .rposition(|held| held.transaction.transaction == undone)
-                {
-                    self.redoable.push(self.undoable.remove(position));
-                }
-            }
-            ProjectTransactionLineage::RedoOf(redone) => {
-                if let Some(position) = self
-                    .redoable
-                    .iter()
-                    .rposition(|held| held.transaction.transaction == redone)
-                {
-                    self.redoable.remove(position);
-                    self.undoable.push(applied);
-                }
-            }
-            ProjectTransactionLineage::AcceptanceOf(_) => {}
-        }
-    }
-}
-
-/// Every author's stacks, in the order the authors first appear in history.
-#[derive(Default)]
-struct UndoAndRedoStacksOfEachAuthor {
-    stacks: Vec<(ProjectTransactionAuthor, UndoAndRedoStacksOfOneAuthor)>,
-}
-
-impl UndoAndRedoStacksOfEachAuthor {
-    /// Follow `applied`, history's next transaction.
-    fn replay(&mut self, applied: AppliedProjectTransaction) {
-        let author = &applied.transaction.author;
-        let position = self
-            .stacks
-            .iter()
-            .position(|(held, _)| held.is_the_author(author))
-            .unwrap_or_else(|| {
-                self.stacks
-                    .push((author.clone(), UndoAndRedoStacksOfOneAuthor::default()));
-                self.stacks.len() - 1
-            });
-        self.stacks[position].1.replay(applied);
-    }
-
-    /// The stacks of `author`, empty for one with no transaction.
-    fn into_the_stacks_of(self, author: &ProjectTransactionAuthor) -> UndoAndRedoStacksOfOneAuthor {
-        self.stacks
-            .into_iter()
-            .find(|(held, _)| held.is_the_author(author))
-            .map(|(_, stacks)| stacks)
-            .unwrap_or_default()
-    }
-
-    /// Each transaction the undo of a whole change took back, that undo itself neither undone
-    /// nor taken back.
-    fn each_transaction_taken_back(&self) -> HashSet<Uuid> {
-        let undos_of_a_whole_change: HashMap<Uuid, &[Uuid]> = self
-            .stacks
-            .iter()
-            .flat_map(|(_, stacks)| &stacks.undoable)
-            .filter(|held| !held.transaction.takes_back.is_empty())
-            .map(|held| {
-                (
-                    held.transaction.transaction,
-                    held.transaction.takes_back.as_slice(),
-                )
-            })
-            .collect();
-        let mut taken_back: HashSet<Uuid> = HashSet::new();
-        // A transaction only ever takes back earlier ones, so each pass settles one more level.
-        loop {
-            let now_taken_back: HashSet<Uuid> = undos_of_a_whole_change
-                .iter()
-                .filter(|(undo, _)| !taken_back.contains(*undo))
-                .flat_map(|(_, taken_back)| taken_back.iter().copied())
-                .collect();
-            if now_taken_back == taken_back {
-                return taken_back;
-            }
-            taken_back = now_taken_back;
-        }
-    }
 }
