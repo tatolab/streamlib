@@ -2,7 +2,7 @@
 
 Video compositing nodes, built the way a third party builds one: an ordinary
 Python package that depends on `tatolab-sdk` and on no engine crate. Its GPU
-work is one compute kernel built through `create_compute_kernel` and run through
+work is compute kernels built through `create_compute_kernel` and run through
 `frame_program`, the surface every node is handed.
 
 - `AlphaOverCompositor` layers `layer_0` to `layer_7` back to front onto
@@ -18,6 +18,13 @@ work is one compute kernel built through `create_compute_kernel` and run through
     another rate that the GPU still writes is not waited for: the composite reads
     the layer's frame before it. Input frames must be 8-bit RGBA from a pooled
     output.
+
+- `PictureSwitcher` shows one of its `pictures` at a time, the one `live` names, counting from 0.
+  Setting `live` changes the picture while the project plays, by a cut or, with `fade_seconds`,
+  a fade. Each picture is scaled to `width` by `height`, filling it or, with `fit` set to `fit`,
+  with black beside it, so an encoder after the switcher runs on through a change. A still image
+  can go live, and a camera that stops leaves its last picture showing, sent again thirty times
+  a second.
 
 A lower third over a camera is three nodes:
 
@@ -52,4 +59,4 @@ uv venv --python 3.12 .venv && VIRTUAL_ENV=.venv uv pip install ../../sdk/tatola
 ```
 
 The pixel tests run on a runtime, in the integration suite's
-`test_alpha_over_compositor.py`.
+`test_alpha_over_compositor.py` and `test_picture_switcher.py`.
