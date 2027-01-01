@@ -87,7 +87,7 @@ export PATH="$VIRTUAL_ENV/bin:$PATH"
 # against the CEF distribution cef-dll-sys pins.
 python3.12 -I scripts/fetch_cef_binary_distribution.py /tmp/cef-binary-distribution
 export CEF_PATH=/tmp/cef-binary-distribution
-cargo xtask build-runtime --release
+cargo xtask build-runtime --release --machine-directories-under-a-test-root
 
 runtime_unit_root="$PWD/target/tatolab-runtime"
 for browser_host_file in tatolab-browser-host tatolab-browser-subprocess libcef.so LICENSE.txt locales/en-US.pak; do
@@ -122,6 +122,6 @@ release_version="$(cargo metadata --locked --no-deps --format-version 1 |
 	python3.12 -c 'import json, sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "tatolabd"))')"
 tarball_name="tatolab-runtime-$release_version-x86_64-linux.tar.gz"
 printf '%s\n' "${STREAMLIB_COMMIT_OF_THE_RUNTIME_UNIT:?}" >"$runtime_unit_root/streamlib-commit"
-tar -C "$runtime_unit_root" -czf "$output_directory/$tarball_name" bin lib streamlib-commit
+tar -C "$runtime_unit_root" -czf "$output_directory/$tarball_name" bin lib streamlib-commit machine-directories-under-a-test-root
 (cd "$output_directory" && sha256sum "$tarball_name" >"$tarball_name.sha256")
 echo "built $output_directory/$tarball_name"
