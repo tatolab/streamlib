@@ -19,8 +19,8 @@ FOLLOWS = {
     "shoulder": ("Collar", None), "arm": ("Shoulder", "Elbow"), "forearm": ("Elbow", "Wrist"),
     "leg": ("Hip", "Knee"), "knee": ("Knee", "Ankle"), "foot": ("Ankle", None), "toes": ("Toe", None),
 }  # fmt: skip
-#: How many degrees an elbow bends and straightens by in a walk, about, at most. One recording of someone in a hurry
-#: throws the forearms about by more than a hundred twice a second, which on a person in a street looks broken.
+#: How many degrees an elbow bends and straightens by in a walk, about, at most. A proud walk's
+#: goes from straight to a right angle at each step, which on a person in a street looks broken.
 ELBOW_BENDS = 40.0
 #: How many degrees a foot that stands points outward from the way its walk goes: the least and the most.
 TOES_OUT = (3.0, 12.0)
