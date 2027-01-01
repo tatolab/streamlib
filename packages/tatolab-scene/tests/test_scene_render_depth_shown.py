@@ -19,13 +19,13 @@ from tatolab.scene.scene_render_depth_shown import (
     DEPTH_SHOWN_FRAGMENT_SLANG,
     DEPTH_SHOWN_PUSH_CONSTANT_FORMAT,
     HANDED_ON_NEARNESS_BINDING,
+    HOW_FAR_FORMAT,
     MARCH_MET_BINDING,
     MIRRORED_SHARE_BINDING,
     RAYS_MET_FOR_THE_DEPTH_BINDING,
     SURFACES_NEARNESS_BINDING,
     depth_shown_numbers,
 )
-from tatolab.scene.scene_render_frame_program import Choice
 from tatolab.scene.scene_render_reflections import (
     REFLECTIONS_SPARSE_TRACE_KEEPING_HOW_FAR_FRAGMENT_SLANG,
     REFLECTIONS_TRACE_FRAGMENT_SLANG,
@@ -103,6 +103,66 @@ def test_a_kernel_that_cannot_be_built_leaves_the_picture_s_own_depth_and_is_war
         each_frame(ctx)
     assert warnings == ["Scene Render hands on its depth without what mirrors show: slangc said no"]
     assert len(ctx.depth_shown.writes) == 4
+
+
+def drawn_until_built(tmp_path: Path, **inputs: Any) -> "tuple[Any, Any, Any]":
+    """The node's frame, its context and the kernel of the pass, drawn until every kernel it asks for is built."""
+    each_frame, ctx = a_lens_drawn(tmp_path, **inputs)
+    shown = {label: request.build() for label, request in asked_for(ctx).items()}[OURS[2]]
+    each_frame(ctx)
+    assert len(shown.draws) == 1
+    return each_frame, ctx, shown
+
+
+def test_a_lens_turned_off_and_on_again_while_it_runs_hands_on_this_frame_s_depth_each_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from tatolab.scene.scene_render_frame_program import SceneFrameProgram
+
+    handed_on: "list[Any]" = []
+    exported = SceneFrameProgram.exported
+    monkeypatch.setattr(SceneFrameProgram, "exported", lambda self, ring: handed_on.append(ring) or exported(self, ring))
+    focus_distance = ValueInput(None)
+    each_frame, ctx, shown = drawn_until_built(tmp_path, focus_distance=focus_distance)
+
+    def rings_handed_on() -> int:
+        handed_on.clear()
+        each_frame(ctx)
+        return len({id(ring) for ring in handed_on})
+
+    with_it = rings_handed_on()
+    focus_distance.value = 0.0
+    drawn = len(shown.draws)
+    assert rings_handed_on() == with_it - 1 and len(shown.draws) == drawn, "the picture's own depth, twice"
+    focus_distance.value = None
+    assert rings_handed_on() == with_it and len(shown.draws) == drawn + 1
+
+
+def test_a_gpu_refusing_its_textures_draws_the_picture_and_hands_on_its_own_depth_warning_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from tatolab.scene import scene_render_depth_shown
+
+    warnings: "list[str]" = []
+    monkeypatch.setattr(scene_render_depth_shown.log, "warning", lambda message, **_: warnings.append(message))
+    focus_distance = ValueInput(None)
+    each_frame, ctx, shown = drawn_until_built(tmp_path, focus_distance=focus_distance)
+    focus_distance.value = 0.0
+    each_frame(ctx)
+    # Held anew once the lens blurs again.
+    focus_distance.value, ctx.gpu_limited_access.refusing = None, HOW_FAR_FORMAT
+    each_frame(ctx)
+    assert len(shown.draws) == 1 and len(ctx.depth_shown.writes) == 4
+    assert len(warnings) == 1 and warnings[0].startswith("Scene Render hands on its depth without what mirrors show at")
+    each_frame(ctx)
+    assert len(shown.draws) == 2 and len(warnings) == 1
+
+
+def test_a_picture_enlarged_finds_it_at_its_own_size_from_the_smaller_one_drawn(tmp_path: Path):
+    _, _, shown = drawn_until_built(tmp_path, anti_aliasing=ValueInput(True), drawn_size=ValueInput(0.5))
+    bindings, (target,) = shown.draws[-1]["bindings"], shown.draws[-1]["color_targets"]
+    drawn, handed_on = bindings[SURFACES_NEARNESS_BINDING], bindings[HANDED_ON_NEARNESS_BINDING]
+    assert (drawn.width * 2, drawn.height * 2) == (handed_on.width, handed_on.height) == (target.width, target.height)
 
 
 @pytest.mark.parametrize("why", ["no blur", "no reflections"])

@@ -439,12 +439,40 @@ _RADIANCE_RETURNED = "    return Li * FG * u_envLightIntensity;\n}"
 _IRRADIANCE_RETURNED = re.compile(r"(    return Li \* u_envLightIntensity(?: \* sky_visible)?);\n\}")
 
 
-#: Where each of MaterialX's lobes takes the light around it that it reflects, whole as it weighs it.
-_LOBE_REFLECTING = re.compile(
-    r"(        float3 Li = mx_environment_radiance\(N, V, X, safeAlpha, distribution, fd\);\n"
-    r"        bsdf\.response = Li \* [\w *]+;\n)"
+#: What MaterialX's closures hand on, and how its entry point starts each one off.
+_CLOSURE = "struct BSDF { float3 response; float3 throughput; };"
+_NO_CLOSURE = "BSDF(float3(0.0),float3(1.0))"
+#: Where a lobe takes the light around it that it reflects, by its alpha.
+_ENVIRONMENT_REFLECTED = re.compile(
+    r"(float3 Li = mx_environment_radiance\(N, V, X, (\w+), \w+, fd\);\n(?:[^\n}]*\n)*?( *)bsdf\.response = Li \*[^;]*;\n)"
 )
-_MIRRORED_LIGHT_SLANG = "        mirrored_light += bsdf.response * share_shown_by(sqrt(mx_average_alpha(safeAlpha)));\n"
+#: Where closures are added, layered, mixed and dimmed, each in proportion to what they respond with.
+_CLOSURES_JOINED = re.compile(r"( *)result\.response = ([^;]*in1\.response[^;]*|[^;]*top\.response[^;]*|[^;]*fg\.response[^;]*);\n")
+#: Where a surface gives what its closures send of the light around it to the eye.
+_ENVIRONMENT_GIVEN = re.compile(r"( *)\w+\.color \+= occlusion \* (\w+)\.response;\n")
+
+
+def _telling_what_it_mirrors(source: str) -> str:
+    """`source`, a pixel shader, each of its closures carrying beside what it responds with how much of
+    that is mirrored by a surface smooth enough to show the scene, weighed and hidden by the layers over
+    it as the rest is, which ends in `mirrored_light`."""
+    if _CLOSURE not in source:
+        return source
+    source = source.replace(_CLOSURE, _CLOSURE.replace(" };", " float3 mirrored; };"))
+    source = source.replace(_NO_CLOSURE, "BSDF(float3(0.0),float3(1.0),float3(0.0))")
+    lobes = len(re.findall(r"float3 Li = mx_environment_radiance\(", source))
+    source, told = _ENVIRONMENT_REFLECTED.subn(
+        r"\1\3bsdf.mirrored = bsdf.response * share_shown_by(sqrt(mx_average_alpha(\2)));\n", source
+    )
+    source = _CLOSURES_JOINED.sub(
+        lambda joined: f"{joined[0]}{joined[1]}result.mirrored = {joined[2].replace('.response', '.mirrored')};\n", source
+    )
+    source, given = _ENVIRONMENT_GIVEN.subn(r"\g<0>\1mirrored_light += occlusion * \2.mirrored;\n", source)
+    if told != lobes or (lobes and not given):
+        raise MaterialXShaderNotGenerated("the generated shader reflects its environment otherwise than Scene Render expects")
+    return source
+
+
 #: How much of the light an entry point returns is mirrored, before its surface's tint.
 _MIRRORED_SHARE_SLANG = """    float all_its_light = dot(out1.rgb, float3(0.2126, 0.7152, 0.0722));
     mirrored_share = saturate(dot(mirrored_light, float3(0.2126, 0.7152, 0.0722)) / max(all_its_light, 1e-6));
@@ -485,8 +513,7 @@ int material_of(VertexToFragment fragment) {
     return fragment.material;
 }
 // The light around the fragment it mirrors to the eye, as far as its surface is smooth enough to show
-// the scene in it, and about how much of all the light leaving it that is: a little more where one of
-// its layers hides another.
+// the scene in it, and how much of all the light leaving it that is.
 static float3 mirrored_light = float3(0.0, 0.0, 0.0);
 static float mirrored_share = 0.0;
 """
@@ -741,7 +768,7 @@ def _lit_by_the_scene(
         "    if (!fd.refraction) from_the_faces = area_lights_reaching(N, V, sqrt(avgAlpha)) * FG;\n"
         "    return Li * FG * u_envLightIntensity + from_the_faces;\n}",
     )
-    source = _LOBE_REFLECTING.sub(rf"\1{_MIRRORED_LIGHT_SLANG}", source)
+    source = _telling_what_it_mirrors(source)
     left = [name for name in ENVIRONMENT_TEXTURES if _names(source, name)]
     if left:
         raise MaterialXShaderNotGenerated(f"the generated shader still reads {left} somewhere Scene Render does not bind")
