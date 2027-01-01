@@ -9,7 +9,7 @@ use crate::core::performance_recording::{
 };
 use crate::vulkan::rhi::NumberToldInAPass;
 
-fn told(name: &str, times: u64, added_up: Option<u64>, most: u64) -> NumberToldInAPass {
+fn told(name: &str, times: u64, added_up: u64, most: u64) -> NumberToldInAPass {
     NumberToldInAPass {
         name: Arc::from(name),
         times,
@@ -25,13 +25,17 @@ fn a_number_is_averaged_over_every_time_it_was_told() {
     let mut so_far = ShaderNumbersToldSoFar::default();
     let row = RowOfANodeInRecordings(0);
     for numbers in [
-        vec![told("lights", 1, Some(9), 9), told("rows", 2, Some(4), 3)],
-        vec![told("lights", 5, Some(10), 4)],
+        vec![told("lights", 1, 9, 9), told("rows", 2, 4, 3)],
+        vec![told("lights", 5, 10, 4)],
     ] {
         so_far.add_a_pass(row, "material: Road", &numbers);
     }
-    so_far.add_a_pass(row, "glass", &[told("lights", 2, Some(4), 2)]);
-    so_far.add_a_pass(row, "glass", &[told("lights", 4, None, 2_000_000_000)]);
+    so_far.add_a_pass(row, "glass", &[told("lights", 2, 4, 2)]);
+    so_far.add_a_pass(
+        row,
+        "glass",
+        &[told("lights", 4, 8_000_000_000, 2_000_000_000)],
+    );
     so_far.add_a_pass(row, "told nothing", &[]);
     let recordings = PerformanceRecordingsOfThisRuntime::default();
     let recorder = recordings.recorder_of_the_project("show");
@@ -55,9 +59,12 @@ fn a_number_is_averaged_over_every_time_it_was_told() {
     assert_eq!(
         totals,
         [
-            (named("glass", "lights"), (2, 6, None, 2_000_000_000)),
-            (named("material: Road", "lights"), (2, 6, Some(3_167), 9)),
-            (named("material: Road", "rows"), (1, 2, Some(2_000), 3)),
+            (
+                named("glass", "lights"),
+                (2, 6, 1_333_333_334_000, 2_000_000_000)
+            ),
+            (named("material: Road", "lights"), (2, 6, 3_167, 9)),
+            (named("material: Road", "rows"), (1, 2, 2_000, 3)),
         ]
     );
 }
@@ -78,7 +85,10 @@ fn counting_anything_counts_each_pass_too() {
     assert_eq!(counts(false, false, true), (true, false, true));
     let all = GraphicsWorkToCount::asked_for(true, true, true);
     assert_eq!(
-        all.counted_by_a_card_that(false),
+        all.counted_by_a_card_that(false, true),
         GraphicsWorkToCount::default()
     );
+    let no_numbers = GraphicsWorkToCount::asked_for(true, true, false);
+    assert_eq!(all.counted_by_a_card_that(true, false), no_numbers);
+    assert_eq!(all.counted_by_a_card_that(true, true), all);
 }

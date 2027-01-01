@@ -18,10 +18,12 @@ use crate::core::performance_recording::tests::the_show;
 const SIDE: u32 = 64;
 const TICKS: u64 = 2;
 
-/// Tells how far across every pixel is, and how far down one of the top four rows.
+/// Tells how far across every pixel is, plainly and past a number two of which overflow 32 bits, and
+/// how far down one of the top four rows.
 const TELLS_WHERE_IT_IS_SLANG: &str = "\
 float4 main(float4 at : SV_Position) : SV_Target {
     printf(\"tells across: %u\", uint(at.x));
+    printf(\"tells large: %u\", 0xC0000000u + uint(at.x));
     if (at.y < 4.0) printf(\"tells down: %u\", uint(at.y));
     return float4(at.xy / 64.0, 0.0, 1.0);
 }
@@ -29,7 +31,7 @@ float4 main(float4 at : SV_Position) : SV_Target {
 
 /// What the shader of one pass told of a number: its name, in how many passes, how many times, the
 /// average in thousandths and the most.
-type WhatWasTold = (String, u64, u64, Option<u64>, u64);
+type WhatWasTold = (String, u64, u64, u64, u64);
 
 /// What the shaders told in a recording of [`TICKS`] ticks of one draw over a whole picture, one
 /// that `counts_shader_numbers`, and every pixel drawn; `None` where the card does not count.
@@ -90,7 +92,7 @@ fn what_was_told(counts_shader_numbers: bool) -> Option<(Result<Vec<WhatWasTold>
     Some((told, every_pixel_of(sandbox, picture.texture(), SIDE)))
 }
 
-/// Fail-without-fix: bind the next pass's numbers, count a number in the place of another, or let
+/// Fail-without-fix: drop what a sum carries, bind the next pass's numbers, count a number in the place of another, or let
 /// what a shader tells change what it draws, and a total or a pixel differs.
 #[test]
 fn each_number_a_pixel_tells_is_added_up_and_the_picture_is_the_same() {
@@ -101,14 +103,15 @@ fn each_number_a_pixel_tells_is_added_up_and_the_picture_is_the_same() {
     assert_eq!(
         told.expect("the recording asked for them"),
         [
+            ("across".to_owned(), TICKS, TICKS * side * side, 31_500, 63),
+            ("down".to_owned(), TICKS, TICKS * side * 4, 1_500, 3),
             (
-                "across".to_owned(),
+                "large".to_owned(),
                 TICKS,
                 TICKS * side * side,
-                Some(31_500),
-                63
+                0xC000_0000 * 1_000 + 31_500,
+                0xC000_0000 + 63
             ),
-            ("down".to_owned(), TICKS, TICKS * side * 4, Some(1_500), 3),
         ]
     );
 

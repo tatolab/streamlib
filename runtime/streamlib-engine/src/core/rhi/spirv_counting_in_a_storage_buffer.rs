@@ -100,6 +100,7 @@ impl<'words> ModuleToCountIn<'words> {
             zero: fresh_id(),
             one: fresh_id(),
             scope: fresh_id(),
+            sum_and_carry: fresh_id(),
             places: (0..numbers).map(|_| fresh_id()).collect(),
         };
         let mut counting = WordsOfACountingModule {
@@ -145,6 +146,8 @@ struct TheCounts {
     zero: u32,
     one: u32,
     scope: u32,
+    /// The type of two unsigned words a sum and what it carries are answered as.
+    sum_and_carry: u32,
     /// The constant of each number's place in the block.
     places: Vec<u32>,
 }
@@ -156,9 +159,18 @@ impl WordsOfACountingModule {
         self.change(Op::AtomicIAdd, place, one);
     }
 
-    /// Add `value`, a 32-bit unsigned number the shader holds, to the number at `place`.
-    pub(super) fn add_to(&mut self, place: u32, value: u32) {
-        self.change(Op::AtomicIAdd, place, value);
+    /// Add `value`, a 32-bit unsigned number the shader holds, to the 64-bit number whose lower half
+    /// is at `place` and whose upper one is after it.
+    pub(super) fn add_to_the_long_number_at(&mut self, place: u32, value: u32) {
+        let before = self.change(Op::AtomicIAdd, place, value);
+        let [sum_and_carry, carry] = self.fresh_ids();
+        let (of_both, unsigned_word) = (self.counts.sum_and_carry, self.counts.unsigned_word);
+        self.push(Op::IAddCarry, &[of_both, sum_and_carry, before, value]);
+        self.push(
+            Op::CompositeExtract,
+            &[unsigned_word, carry, sum_and_carry, 1],
+        );
+        self.change(Op::AtomicIAdd, place + 1, carry);
     }
 
     /// Keep the larger of the number at `place` and `value`.
@@ -170,9 +182,14 @@ impl WordsOfACountingModule {
         push(&mut self.words, op, operands);
     }
 
-    fn change(&mut self, change: Op, place: u32, value: u32) {
-        let [number, nothing_reads] = [self.next_id, self.next_id + 1];
+    fn fresh_ids(&mut self) -> [u32; 2] {
         self.next_id += 2;
+        [self.next_id - 2, self.next_id - 1]
+    }
+
+    /// The id of what the number at `place` was before the change.
+    fn change(&mut self, change: Op, place: u32, value: u32) -> u32 {
+        let [number, before] = self.fresh_ids();
         let counts = &self.counts;
         push(
             &mut self.words,
@@ -190,13 +207,14 @@ impl WordsOfACountingModule {
             // Its memory semantics are none, which is zero: it orders nothing else.
             &[
                 counts.unsigned_word,
-                nothing_reads,
+                before,
                 number,
                 counts.scope,
                 counts.zero,
                 value,
             ],
         );
+        before
     }
 
     fn decorate(&mut self) {
@@ -239,6 +257,11 @@ impl WordsOfACountingModule {
         let mut block = vec![unsigned_word; counts.places.len() + 1];
         block[0] = counts.block;
         push(words, Op::TypeStruct, &block);
+        push(
+            words,
+            Op::TypeStruct,
+            &[counts.sum_and_carry, unsigned_word, unsigned_word],
+        );
         for (pointer, to) in [
             (counts.pointer_to_the_block, counts.block),
             (counts.pointer_to_a_number, unsigned_word),

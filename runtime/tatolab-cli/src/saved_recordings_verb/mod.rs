@@ -515,16 +515,12 @@ fn rendered_shader_numbers(listed: &TotalRecordedShaderNumbersToolResult) -> Str
     ]
     .map(str::to_owned);
     let rows = listed.numbers.iter().map(|total| {
-        let average = total
-            .average_in_thousandths
-            .map_or_else(String::new, |average| {
-                format!("{}.{:03}", average / 1000, average % 1000)
-            });
+        let average = total.average_in_thousandths;
         [
             printable(&total.number),
             printable(&total.pass),
             printable(&total.node),
-            average,
+            format!("{}.{:03}", average / 1000, average % 1000),
             total.most.to_string(),
             total.told.to_string(),
             total.counted_in_passes.to_string(),

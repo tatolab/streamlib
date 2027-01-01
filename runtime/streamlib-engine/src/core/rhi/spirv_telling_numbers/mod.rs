@@ -13,8 +13,8 @@ use super::spirv_counting_in_a_storage_buffer::{ModuleToCountIn, instructions_of
 /// The most numbers one shader tells: it tells no more by their names.
 pub(crate) const MOST_NUMBERS_A_SHADER_TELLS: u32 = 8;
 /// What is counted of each number, in this order: how many times it was told, all it was told added
-/// up, and the most.
-pub(crate) const COUNTED_OF_A_NUMBER_TOLD: u32 = 3;
+/// up, in two halves with the lower first, and the most.
+pub(crate) const COUNTED_OF_A_NUMBER_TOLD: u32 = 4;
 
 /// The instruction set a shader's `printf` is of, and its one instruction.
 const PRINTING: &str = "NonSemantic.DebugPrintf";
@@ -67,8 +67,8 @@ pub(crate) fn spirv_adding_up_what_it_tells(
         if let Some(Told { number, value, .. }) = next_told.next_if(|told| told.instruction == at) {
             let first = number * COUNTED_OF_A_NUMBER_TOLD;
             module.add_one_to(first);
-            module.add_to(first + 1, value);
-            module.keep_the_most(first + 2, value);
+            module.add_to_the_long_number_at(first + 1, value);
+            module.keep_the_most(first + 3, value);
         }
         if op == Op::ExecutionMode as u32 && tests_depth_first == Some(at) {
             let entry_point = instruction[1];

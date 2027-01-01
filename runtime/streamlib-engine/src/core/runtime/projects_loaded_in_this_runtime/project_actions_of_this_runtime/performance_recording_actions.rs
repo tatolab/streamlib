@@ -77,8 +77,7 @@ impl Runner {
                     .node_types_installed_modules_declare(),
             )
         });
-        let graphics_work = graphics_work
-            .counted_by_a_card_that(engine.the_graphics_device_counts_the_work_of_passes());
+        let graphics_work = engine.what_the_graphics_device_counts_of(graphics_work);
         let what_it_is_of = WhatARecordingIsOf {
             project_id: project_id.to_owned(),
             project_name: TatolabProjectFile::read_from_project_directory(

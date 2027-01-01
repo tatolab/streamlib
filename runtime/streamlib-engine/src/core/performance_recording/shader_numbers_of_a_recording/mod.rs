@@ -22,8 +22,7 @@ use crate::vulkan::rhi::NumberToldInAPass;
 struct ToldOfANumber {
     counted_in_passes: u64,
     times: u64,
-    /// `None` once one pass told more than the card adds up to.
-    added_up: Option<u64>,
+    added_up: u64,
     most: u64,
 }
 
@@ -31,24 +30,21 @@ impl ToldOfANumber {
     const NOTHING: Self = Self {
         counted_in_passes: 0,
         times: 0,
-        added_up: Some(0),
+        added_up: 0,
         most: 0,
     };
 
     fn add(&mut self, told: &NumberToldInAPass) {
         self.counted_in_passes += 1;
         self.times += told.times;
-        self.added_up = self
-            .added_up
-            .zip(told.added_up)
-            .map(|(sum, more)| sum + more);
+        self.added_up += told.added_up;
         self.most = self.most.max(told.most);
     }
 
-    fn average_in_thousandths(&self) -> Option<u64> {
-        let in_thousandths = u128::from(self.added_up?) * 1000;
-        let times = u128::from(self.times);
-        u64::try_from((in_thousandths + times / 2).checked_div(times)?).ok()
+    /// Of a number told once at least, whose average is no more than the most a `uint` holds.
+    fn average_in_thousandths(&self) -> u64 {
+        let times = u128::from(self.times.max(1));
+        ((u128::from(self.added_up) * 1000 + times / 2) / times) as u64
     }
 }
 

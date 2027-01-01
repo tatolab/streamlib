@@ -179,7 +179,7 @@ MESH             PASS            NODE    TRIANGLES  AFTER CLIPPING  PIXEL SHADER
 }
 
 #[test]
-fn each_number_of_a_pass_is_a_row_and_one_with_no_average_leaves_it_blank() {
+fn each_number_of_a_pass_is_a_row() {
     let total = |pass: &str, average_in_thousandths| TotalOfARecordedShaderNumber {
         number: "lights".to_owned(),
         pass: pass.to_owned(),
@@ -191,14 +191,14 @@ fn each_number_of_a_pass_is_a_row_and_one_with_no_average_leaves_it_blank() {
         most: 57,
     };
     let listed = TotalRecordedShaderNumbersToolResult {
-        numbers: vec![total("glass", None), total("Road", Some(2_050))],
+        numbers: vec![total("glass", 57_000), total("Road", 2_050)],
         more: false,
     };
     assert_eq!(
         rendered_shader_numbers(&listed),
         "\
 NUMBER  PASS   NODE    AVERAGE  MOST  TIMES TOLD  PASSES
-lights  glass  render           57    640         2
+lights  glass  render  57.000   57    640         2
 lights  Road   render  2.050    57    640         2
 "
     );

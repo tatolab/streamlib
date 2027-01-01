@@ -552,9 +552,10 @@ impl Drop for VulkanGraphicsKernelInner {
             format_args!("Graphics kernel '{}'", self.label),
             std::mem::take(self.uniform_buffers_filled.get_mut()),
         ) else {
-            // Work that may still read the pipeline is pending, so the shared
-            // pipeline is leaked with this kernel's own objects.
+            // Work that may still read the pipeline is pending, so both its
+            // pipelines are leaked with this kernel's own objects.
             std::mem::forget(Arc::clone(&self.shared_pipeline));
+            std::mem::forget(self.adding_up_what_it_tells.clone());
             return;
         };
         unsafe {

@@ -92,8 +92,8 @@ pub(crate) struct NumberToldInAPass {
     pub(crate) name: Arc<str>,
     /// How many times they told it.
     pub(crate) times: u64,
-    /// All they told. `None` where it may be more than the card adds up to.
-    pub(crate) added_up: Option<u64>,
+    /// All they told.
+    pub(crate) added_up: u64,
     pub(crate) most: u64,
 }
 

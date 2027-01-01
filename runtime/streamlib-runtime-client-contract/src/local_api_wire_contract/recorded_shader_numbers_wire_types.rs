@@ -19,12 +19,10 @@ pub struct TotalOfARecordedShaderNumber {
     pub node_id: Option<String>,
     /// How many times the pass ran and told it.
     pub counted_in_passes: u64,
-    /// How many times it was told in all: once for each run of the pixel shader that told it.
+    /// How many times it was told in all: once each time a run of the pixel shader told it.
     pub told: u64,
-    /// The average of what was told, in thousandths; absent where one pass told more in all than the
-    /// graphics card adds up to, about four billion.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub average_in_thousandths: Option<u64>,
+    /// The average of what was told, in thousandths.
+    pub average_in_thousandths: u64,
     /// The most that was told at once.
     pub most: u64,
 }

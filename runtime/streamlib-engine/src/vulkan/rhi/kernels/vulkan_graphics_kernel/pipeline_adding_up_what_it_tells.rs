@@ -13,8 +13,8 @@ use vulkanalia::vk;
 
 use crate::core::Result;
 use crate::core::rhi::{
-    DepthStencilState, GraphicsKernelDescriptor, GraphicsPipelineState, GraphicsPushConstants,
-    GraphicsShaderStage, GraphicsStage, SpirvAddingUpWhatItTells, spirv_adding_up_what_it_tells,
+    GraphicsKernelDescriptor, GraphicsPipelineState, GraphicsPushConstants, GraphicsShaderStage,
+    GraphicsStage, SpirvAddingUpWhatItTells, spirv_adding_up_what_it_tells,
     spirv_without_what_it_prints,
 };
 use crate::vulkan::rhi::HostVulkanDevice;
@@ -119,13 +119,7 @@ impl PipelineAddingUpWhatItTellsOnceBuilt {
         set_layout_of_the_kernel: vk::DescriptorSetLayout,
         state: &GraphicsPipelineState,
     ) -> Result<Option<PipelineAddingUpWhatItTells>> {
-        let writes_depth = matches!(
-            state.depth_stencil,
-            DepthStencilState::Enabled {
-                depth_write: true,
-                ..
-            }
-        );
+        let writes_depth = state.depth_stencil.writes_depth();
         let mut names = None;
         let stages: Vec<_> = self
             .stages

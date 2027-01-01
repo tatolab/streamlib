@@ -78,6 +78,11 @@ pub(crate) fn record_an_open_project(
             "The recording counts no graphics work: the card does not count it, or no project has \
              started on the card yet.\n",
         );
+    } else if count.count_shader_numbers && !started.counts_shader_numbers {
+        write_verb_standard_error(
+            "The recording counts no numbers its shaders tell: the card's pixel shaders can't \
+             write them down.\n",
+        );
     }
     wait_until_it_ends_or_was_recorded_for(
         &started.recording_id,

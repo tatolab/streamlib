@@ -168,13 +168,14 @@ impl ShaderCountsOfARecorder {
             .iter()
             .zip(counted)
             .filter(|(_, [times, ..])| *times > 0)
-            .map(|(name, &[times, added_up, most])| NumberToldInAPass {
-                name: Arc::clone(name),
-                times: times.into(),
-                added_up: (u64::from(times) * u64::from(most) <= u32::MAX.into())
-                    .then_some(added_up.into()),
-                most: most.into(),
-            })
+            .map(
+                |(name, &[times, added_up, carried, most])| NumberToldInAPass {
+                    name: Arc::clone(name),
+                    times: times.into(),
+                    added_up: (u64::from(carried) << 32) | u64::from(added_up),
+                    most: most.into(),
+                },
+            )
             .collect()
     }
 

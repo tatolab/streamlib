@@ -25,12 +25,19 @@ impl GraphicsWorkToCount {
         }
     }
 
-    /// The same of a card that counts where `the_card_counts`, and nothing of another.
-    pub(crate) fn counted_by_a_card_that(self, the_card_counts: bool) -> Self {
-        if the_card_counts {
-            self
-        } else {
-            Self::default()
+    /// What of it a card counts: nothing unless it `counts_the_work_of_passes`, and no number a
+    /// shader tells unless its `pixels_write_to_buffers`.
+    pub(crate) fn counted_by_a_card_that(
+        self,
+        counts_the_work_of_passes: bool,
+        pixels_write_to_buffers: bool,
+    ) -> Self {
+        if !counts_the_work_of_passes {
+            return Self::default();
+        }
+        Self {
+            shader_numbers: self.shader_numbers && pixels_write_to_buffers,
+            ..self
         }
     }
 }

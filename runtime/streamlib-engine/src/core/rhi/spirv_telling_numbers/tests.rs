@@ -68,7 +68,7 @@ fn a_shader_adds_up_each_number_it_tells_by_its_name_and_prints_nothing() {
     );
     let module = load_words(&adding_up.spirv).expect("it parses");
     assert_eq!(how_many(&module, Op::AtomicUMax), 3);
-    assert_eq!(how_many(&module, Op::AtomicIAdd), 6);
+    assert_eq!(how_many(&module, Op::AtomicIAdd), 9);
     assert!(tests_depth_first(&module));
 
     let printing_nothing = spirv_without_what_it_prints(&spirv).expect("it prints");
