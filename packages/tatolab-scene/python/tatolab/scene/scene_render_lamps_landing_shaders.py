@@ -47,7 +47,7 @@ float packed_three(float3 three) {
 }
 
 float3 unpacked_three(float all) {
-    uint whole = uint(all + 0.5);
+    uint whole = uint(all);
     return float3(float(whole >> 15u), float((whole >> 7u) & 255u), float(whole & 127u)) / float3(511.0, 255.0, 127.0);
 }
 
@@ -219,7 +219,7 @@ LANDING_FRAGMENT_SLANG = (
     )
     + f"""
 uint3 held_in(float4 channels) {{
-    uint4 each = uint4(channels + 0.5);
+    uint4 each = uint4(channels);
     return uint3(each.x | (each.y << 24u), (each.y >> 8u) | (each.z << 16u), (each.z >> 16u) | (each.w << 8u));
 }}
 
