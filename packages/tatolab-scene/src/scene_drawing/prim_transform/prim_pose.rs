@@ -148,8 +148,16 @@ impl OpOrder {
 /// Whether `prim`, whose operations are `ops`, has a transform of its own: a transformable
 /// type, or transform operations whatever its type.
 pub(crate) fn is_transformable(prim: &usd::Prim, ops: &OpOrder) -> Result<bool, SceneRefusal> {
+    has_a_transform_of_its_own(prim, &ops.order)
+}
+
+/// [`is_transformable`] of `prim` with the operations `order` lists.
+pub(crate) fn has_a_transform_of_its_own(
+    prim: &usd::Prim,
+    order: &[tf::Token],
+) -> Result<bool, SceneRefusal> {
     let type_name = prim.type_name().map_err(SceneRefusal::stage)?;
-    Ok(!ops.order.is_empty()
+    Ok(!order.is_empty()
         || type_name.is_some_and(|name| TRANSFORMABLE_TYPES.contains(&name.as_str())))
 }
 

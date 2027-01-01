@@ -14,8 +14,8 @@ use super::{SceneStage, a_new_geometry_generation, every_composed_path};
 use crate::scene_drawing::{TRANSFORM_OPERATION_NAMESPACE, XFORM_OP_ORDER, ancestors_and_self};
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{
-    AN_EMPTY_OVERRIDE_LAYER, REPLACING_OVERRIDE_LAYER_FILE_NAME, layer_path,
-    refuse_an_unreadable_override_layer, written_into,
+    AN_EMPTY_OVERRIDE_LAYER, DRIVEN_LAYER_FILE_NAME, REPLACING_OVERRIDE_LAYER_FILE_NAME,
+    defined_prim, layer_path, refuse_an_unreadable_override_layer, written_into,
 };
 
 /// The field of an attribute that holds its time samples.
@@ -81,18 +81,35 @@ impl SharedPrims {
 
 impl SceneStage {
     /// The folder that holds the override layer's file.
-    fn scratch_folder(&self) -> &Path {
+    pub(super) fn scratch_folder(&self) -> &Path {
         self.override_layer_file.parent().unwrap_or(Path::new("."))
     }
 
     /// The file `overrides_usda` is written to beside the override layer's, before it replaces that
     /// one or is only compared with it.
-    fn candidate_override_layer(&self, overrides_usda: &str) -> Result<PathBuf, SceneRefusal> {
+    pub(super) fn candidate_override_layer(
+        &self,
+        overrides_usda: &str,
+    ) -> Result<PathBuf, SceneRefusal> {
         written_into(
             self.scratch_folder(),
             REPLACING_OVERRIDE_LAYER_FILE_NAME,
             override_layer_text(overrides_usda),
         )
+    }
+
+    /// Make `candidate` the override layer's file, which the stage reads once it takes it in.
+    pub(super) fn keep_as_the_override_layers_file(
+        &self,
+        candidate: &Path,
+    ) -> Result<(), SceneRefusal> {
+        std::fs::rename(candidate, &self.override_layer_file)
+            .map_err(|failure| SceneRefusal::scratch_folder(self.scratch_folder(), failure))
+    }
+
+    /// What the override layer the stage has taken in says.
+    pub(super) fn override_opinions_the_stage_holds(&self) -> Result<LayerOpinions, SceneRefusal> {
+        LayerOpinions::of(&self.held_override_layer()?.borrow())
     }
 
     /// Replace the override layer with `overrides_usda`, as when the node's `overrides` input
@@ -101,11 +118,12 @@ impl SceneStage {
     pub fn replace_overrides(&self, overrides_usda: &str) -> Result<(), SceneRefusal> {
         let candidate = self.candidate_override_layer(overrides_usda)?;
         refuse_an_unreadable_override_layer(layer_path(&candidate)?)?;
-        std::fs::rename(&candidate, &self.override_layer_file)
-            .map_err(|failure| SceneRefusal::scratch_folder(self.scratch_folder(), failure))?;
-        let layer = self.override_layer_handle()?;
+        self.keep_as_the_override_layers_file(&candidate)?;
+        let layer = self.held_override_layer()?;
         let before = LayerOpinions::of(&layer.borrow())?;
         layer.reload(true).map_err(SceneRefusal::stage)?;
+        // It says every place the last one did.
+        self.forget_the_places_waiting();
         let now = LayerOpinions::of(&layer.borrow())?;
         if !now.differs_in_no_geometry_from(&before) {
             self.geometry_generation.set(a_new_geometry_generation());
@@ -113,6 +131,7 @@ impl SceneStage {
         let Some(places) = now.places_differing_from(&before) else {
             self.forget_the_moved_prims();
             self.forget_the_shared_prims();
+            self.forget_the_drawn_prims();
             return Ok(());
         };
         for (prim, attribute) in &places {
@@ -135,25 +154,81 @@ impl SceneStage {
         overrides_usda: &str,
     ) -> Result<Option<Vec<(String, String)>>, SceneRefusal> {
         let candidate = self.candidate_override_layer(overrides_usda)?;
-        let Ok(layer) = sdf::Layer::open(layer_path(&candidate)?) else {
+        let Some(wanted) = LayerOpinions::of_the_file(&candidate)? else {
             return Ok(None);
         };
-        let held = LayerOpinions::of(&self.override_layer_handle()?.borrow())?;
-        let Some(places) = LayerOpinions::of(&layer)?.places_differing_from(&held) else {
-            return Ok(None);
-        };
-        let moved: HashSet<&str> = places.iter().map(|(prim, _)| prim.as_str()).collect();
-        for path in moved {
-            let prim = match self.defined_prim(path) {
-                Ok(prim) => prim,
-                Err(SceneRefusal::NoSuchPrim { .. }) => return Ok(None),
-                Err(refusal) => return Err(refusal),
-            };
-            if has_animated_operations(&prim)? || self.is_shared(prim.path())? {
-                return Ok(None);
+        match self.places_waiting.borrow().overrides() {
+            Some(newest) => self.places_alone_differing(&wanted, newest),
+            None => {
+                self.places_alone_differing(&wanted, &self.override_opinions_the_stage_holds()?)
             }
         }
-        Ok(Some(places))
+    }
+
+    /// Each `(prim, attribute)` that places a prim an override layer saying `wanted` has otherwise
+    /// than one saying `other`; `None` where anything else differs, or one of those prims does not
+    /// stand alone.
+    pub(super) fn places_alone_differing(
+        &self,
+        wanted: &LayerOpinions,
+        other: &LayerOpinions,
+    ) -> Result<Option<Vec<(String, String)>>, SceneRefusal> {
+        let Some(places) = wanted.places_differing_from(other) else {
+            return Ok(None);
+        };
+        Ok(self.stand_alone(&places)?.then_some(places))
+    }
+
+    /// Whether the stage defines each prim `places` names, as `(prim, attribute)`, takes opinions of
+    /// it, as it does of none inside an instance, no animation plays where it stands and no other
+    /// prim composes it.
+    fn stand_alone(&self, places: &[(String, String)]) -> Result<bool, SceneRefusal> {
+        let stage = self.stage_but_for_places_waiting()?;
+        let moved: HashSet<&str> = places.iter().map(|(prim, _)| prim.as_str()).collect();
+        for path in moved {
+            let prim = match defined_prim(stage, path) {
+                Ok(prim) => prim,
+                Err(SceneRefusal::NoSuchPrim { .. }) => return Ok(false),
+                Err(refusal) => return Err(refusal),
+            };
+            let is_in_an_instance = prim.is_instance_proxy().map_err(SceneRefusal::stage)?;
+            if is_in_an_instance
+                || has_animated_operations(&prim)?
+                || self.is_shared(prim.path())?
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// The first of `attributes`, each `(prim, attribute)`, that a wire drives over the override
+    /// layer.
+    pub(super) fn driven_among<'a>(
+        &self,
+        mut attributes: impl Iterator<Item = (&'a str, &'a str)>,
+    ) -> Result<Option<(&'a str, &'a str)>, SceneRefusal> {
+        let stage = &self.but_for_what_waits;
+        let wired_layer = stage.session_layer().ok_or(SceneRefusal::NoWiredLayer)?;
+        let driven_layer = stage
+            .layer(layer_path(
+                &self.scratch_folder().join(DRIVEN_LAYER_FILE_NAME),
+            )?)
+            .map_err(SceneRefusal::stage)?
+            .ok_or(SceneRefusal::NoAddedLayer)?;
+        let layers = [wired_layer, driven_layer];
+        let layers = layers
+            .iter()
+            .map(|layer| layer.try_borrow().map_err(SceneRefusal::stage))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(attributes.find(|(prim, attribute)| {
+            let path = sdf::Path::new(prim).and_then(|prim| prim.append_property(*attribute));
+            path.is_ok_and(|path| {
+                layers
+                    .iter()
+                    .any(|layer| layer.attribute(path.clone()).ok().flatten().is_some())
+            })
+        }))
     }
 
     /// Whether another prim of the stage composes the one at `path`.
@@ -167,7 +242,7 @@ impl SceneStage {
     /// changed which they are.
     pub(super) fn find_the_shared_prims(&self) -> Result<(), SceneRefusal> {
         if self.shared_prims.borrow().is_none() {
-            let shared = SharedPrims::of(self.stage()?)?;
+            let shared = SharedPrims::of(self.stage_but_for_places_waiting()?)?;
             self.shared_prims.replace(Some(shared));
         }
         Ok(())
