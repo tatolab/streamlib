@@ -53,6 +53,8 @@ struct ShadowedPoint {
     float texel_span;
     float slope;
     float span;
+    // How much deeper the surface's plane lies the light's view across and up, for a dome's sun.
+    float2 deeper_across;
     bool perspective;
     // Whether the light is one of the dome's suns.
     bool dome_sun;
@@ -87,7 +89,7 @@ float shadow_texel_width(ShadowedPoint point) {
 float built_in_shadow(ShadowedPoint point) {
     return soft_shadow_over(false, point.tile, point.st, point.depth, point.search, point.bias,
                             point.texel_span, point.slope, point.span, point.softness, point.perspective,
-                            point.dome_sun);
+                            point.dome_sun, point.deeper_across);
 }
 
 namespace the_project_s_own_shadows {
@@ -110,6 +112,7 @@ _OWN_READ = """    ShadowedPoint shadowed;
     shadowed.texel_span = texel_span;
     shadowed.slope = slope;
     shadowed.span = span;
+    shadowed.deeper_across = deeper_across;
     shadowed.perspective = perspective;
     shadowed.dome_sun = dome_sun;
     float lit = the_project_s_own_shadows::shadow(shadowed);
