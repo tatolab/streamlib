@@ -22,7 +22,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from .materialx_textures_left_out import IN_PLACE_OF_A_TEXTURE, stand_in_for, with_stand_ins
-from .scene_render_area_lights_reaching import AREA_LIGHTS_REACHING_SLANG
+from .scene_render_area_lights_reaching import AREA_LIGHTS_REACHING_SLANG, AREA_LIGHTS_TOLD_SLANG
 from .scene_render_lights_at_hand import LIGHT_RECORDS_SLANG
 
 #: The `cbuffer` the generator keeps a pixel shader's values in.
@@ -764,10 +764,10 @@ def scene_render_fragment(
         source = source.replace(
             f"Sampler2D {name};\n", f"#define {name} {bindings.images}[{image_of_texture[name]}]\n", 1
         )
-    lights_read = light_reaches = ""
+    lights_read = light_reaches = lights_told = ""
     if not shader.unlit:
         source, lights_read = _lit_by_the_scene(source, shader, bindings, dome_reflection_occlusion, dome_scatter_occlusion)
-        light_reaches = _LIGHT_REACHES_THE_FRAGMENT
+        light_reaches, lights_told = _LIGHT_REACHES_THE_FRAGMENT, AREA_LIGHTS_TOLD_SLANG
     source = source.replace(
         f"cbuffer {PIXEL_UNIFORM_BUFFER}", f"[[vk::binding({bindings.uniforms_binding}, 0)]] cbuffer {PIXEL_UNIFORM_BUFFER}", 1
     )
@@ -809,5 +809,5 @@ def scene_render_fragment(
     if not source.rstrip().endswith(returned):
         raise MaterialXShaderNotGenerated("the generated shader's entry point does not end returning `out1`")
     light = "out1.rgb" if tint is None else f"out1.rgb * {tint}"
-    source = source.rstrip()[: -len(returned)] + f"    return float4(min({light}, {bindings.brightest!r}), out1.a);\n}}\n"
+    source = source.rstrip()[: -len(returned)] + f"{lights_told}    return float4(min({light}, {bindings.brightest!r}), out1.a);\n}}\n"
     return declared + source
