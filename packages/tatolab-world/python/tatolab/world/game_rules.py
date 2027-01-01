@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 import random
 import traceback
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import CodeType
@@ -76,10 +76,38 @@ class WorldBody:
     def spin(self, spin: Numbers3) -> None:
         self._bodies.set_spin(self.path, spin)
 
+    def drive(self, force: float = 0.0, steer: float = 0.0, brake: float = 0.0) -> None:
+        """Push one on wheels ahead by `force`, back where it is below 0, turn its front wheels
+        `steer` radians to the right, and hold it back by `brake`. They last until the next
+        `drive`. Forces are a mass times a change of speed each second, newtons in meters and
+        kilograms."""
+        self._bodies.drive(self.path, force=force, steer=steer, brake=brake)
+
+    @property
+    def g_force(self) -> float:
+        """The force it feels, in g, over the last 20th of a second: 1 at rest on the ground, 0 as
+        it falls, and many as it crashes. One physics does not move feels none. A g is 9.81 of the
+        scene's units a second each second, as in a scene in meters."""
+        return self._bodies.felt_g(self.path)
+
     def push(self, impulse: Numbers3, at: "Numbers3 | None" = None) -> None:
         """Change its speed at once by `impulse` over its mass, at a point of the world or at its
         middle. Push by a force times `world.dt` at each step for a steady force."""
         self._bodies.push(self.path, impulse, at)
+
+
+def the_path_named(name: str, paths: "Collection[str]") -> str:
+    """The one of `paths` that is `name`, or whose last name it is. Raises `KeyError` saying why
+    there is none."""
+    if name in paths:
+        return name
+    named = [path for path in paths if path.rsplit("/", 1)[1] == name]
+    if len(named) == 1:
+        return named[0]
+    if named:
+        raise KeyError(f"{len(named)} bodies are named {name}; name one by its path, such as {named[0]}")
+    there = ", ".join(dict.fromkeys(path.rsplit("/", 1)[1] for path in paths)) or "none"
+    raise KeyError(f"the world has no body {name}; it has {there}")
 
 
 class BodiesByName(Mapping[str, WorldBody]):
@@ -87,19 +115,13 @@ class BodiesByName(Mapping[str, WorldBody]):
 
     def __init__(self, bodies: "list[WorldBody]") -> None:
         self._by_path = {body.path: body for body in bodies}
-        self._by_name: "dict[str, list[WorldBody]]" = {}
-        for body in bodies:
-            self._by_name.setdefault(body.name, []).append(body)
+        # Each name asked for and the body it is of, as the rules ask for the same at each step.
+        self._asked_for = dict(self._by_path)
 
     def __getitem__(self, name: str) -> WorldBody:
-        if name in self._by_path:
-            return self._by_path[name]
-        named = self._by_name.get(name, [])
-        if len(named) == 1:
-            return named[0]
-        if named:
-            raise KeyError(f"{len(named)} bodies are named {name}; name one by its path, such as {named[0].path}")
-        raise KeyError(f"the world has no body {name}; it has {', '.join(self._by_name) or 'none'}")
+        if name not in self._asked_for:
+            self._asked_for[name] = self._by_path[the_path_named(name, self._by_path)]
+        return self._asked_for[name]
 
     def __iter__(self) -> Any:
         return iter(self._by_path)

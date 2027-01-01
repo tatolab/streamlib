@@ -13,9 +13,9 @@ from typing import Any
 from tatolab.scene import SceneState
 from tatolab.sdk import Vector3
 
-from tatolab.world import BodyState, World
+from tatolab.world import BodyState, ChaseCameraState, World
 from tatolab.world.player_actions import WiredAction
-from tatolab.world.world import WiredBody
+from tatolab.world.world import WiredBody, WiredCamera
 
 SECOND = 1_000_000_000
 
@@ -111,6 +111,7 @@ class RunningWorld:
 
     def __init__(
         self, folder: Path, scene: SceneState, *bodies: BodyState, rules: str = "", actions: "tuple[str, ...]" = (),
+        cameras: "tuple[ChaseCameraState, ...]" = (),
         **given: Any,
     ) -> None:
         self.ctx = ProjectContext(str(folder))
@@ -125,13 +126,14 @@ class RunningWorld:
                 WiredAction(MessageInput(), MessageInput(), name, player)  # type: ignore[arg-type]
                 for name in actions for player in (1, 2)
             )),
+            "cameras": ValueInput(tuple(WiredCamera(camera) for camera in cameras)),
             "rules": ValueInput("rules.py" if rules else ""),
             "speed": ValueInput(1.0),
             "gravity": ValueInput(Vector3(0.0, -9.81, 0.0)),
             "steps_per_second": ValueInput(120),
             **{name: ValueInput(value) for name, value in given.items()},
         }
-        self.outputs = {name: RecordingOutputPin() for name in ("stage", "score", "hit", "hit_strength", "step")}
+        self.outputs = {name: RecordingOutputPin() for name in ("stage", "score", "hit", "hit_strength", "motion", "step")}
         self.each_look = World.__wrapped__(scene=self.scene, reset=self.reset, **self.pins, **self.outputs)
 
     def look(self, now_ns: int) -> SceneState:

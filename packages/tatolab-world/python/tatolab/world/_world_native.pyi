@@ -34,13 +34,39 @@ class RigidBodies:
         mass: float,
         friction: float,
         bounce: float,
+        triangles: bytes = ...,
     ) -> None:
         """Add a body moved by `nothing`, `physics` or `rules`, colliding as a `box`, a `sphere` or a
-        `capsule` that fills `size`, its middle at `position`, turned by a quaternion's x, y, z, w.
+        `capsule` that fills `size`, or as a `mesh` of `triangles`, little-endian 32-bit floats, three
+        for each corner and three corners for each, its middle at `position`, turned by a quaternion's x, y, z, w.
         Raises `ValueError` saying why there can be no such body."""
 
     def retune(self, name: str, *, mass: float, friction: float, bounce: float) -> None:
         """Give a body another weight, grip and bounce as it goes on."""
+
+    def put_on_wheels(
+        self,
+        name: str,
+        facing: tuple[float, float, float],
+        wheels: list[tuple[tuple[float, float, float], float]],
+    ) -> None:
+        """Set a body physics moves on wheels, each `(middle, radius)` along the body's own axes from
+        its middle, facing a way along them, its own Y up. Those ahead of their middle steer."""
+
+    def drive(self, name: str, *, force: float, steer: float, brake: float) -> None:
+        """Push a body on wheels on by `force` and hold it back by `brake`, its front wheels turned
+        `steer` radians to the right, until it is told again. Raises `ValueError` for one without
+        wheels."""
+
+    def wheels_between_steps(
+        self, name: str, fraction: float
+    ) -> list[tuple[tuple[float, float, float], tuple[float, float, float, float]]]:
+        """How each wheel of a body stands on it `fraction` of the way from a step ago to now, as
+        `(middle, turn)` along the body's own axes, in the order they were put on."""
+
+    def felt_g(self, name: str) -> float:
+        """The force a body physics moves feels, in g: 1 at rest on the ground, 0 as it falls.
+        One physics does not move feels none."""
 
     def step(self) -> None:
         """Move and collide every body by one step."""
@@ -54,8 +80,8 @@ class RigidBodies:
     def placed_between_steps(
         self, fraction: float
     ) -> list[tuple[str, tuple[float, float, float], tuple[float, float, float, float]]]:
-        """Where every body is drawn `fraction` of the way from a step ago to now, by name, as
-        `(name, position, turn)`."""
+        """Where each body but those nothing moves is drawn `fraction` of the way from a step ago to
+        now, by name, as `(name, position, turn)`."""
 
     def place(
         self, name: str, position: tuple[float, float, float], turn: tuple[float, float, float, float]

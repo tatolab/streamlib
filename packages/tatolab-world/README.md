@@ -35,3 +35,19 @@ def step(world):
 
 A World takes the same number of steps for each second at any frame rate, so the same presses at
 the same times end the same way, and `reset` starts it over exactly.
+
+## A car to drive
+
+Name a Body's `wheels`, objects under it such as `Wheel*`, and the way it `faces`, and it stands on
+springs, rolls and grips. The rules drive it:
+
+```python
+def step(world):
+    car = world.bodies["Car"]
+    gas, right = world.action("gas").held, world.action("right").held
+    car.drive(force=6000.0 * gas, steer=0.4 * right)
+```
+
+A `ChaseCamera` node's `camera`, linked to one of the World's `cameras`, follows the car, and a
+`BodyMotion` node linked to the World's `motion` hands its speed and the force it feels, in g, to
+the rest of the graph.

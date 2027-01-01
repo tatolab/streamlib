@@ -3,13 +3,16 @@
 
 //! `tatolab.world._world_native`: a world's bodies, in Rust, for the World node.
 
+mod felt_force;
 pub mod rigid_bodies;
+pub mod wheels;
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
 use crate::rigid_bodies::{BodyShape, MovedBy, NewBody, PlacedAt, RigidBodies, WorldRefusal};
+use crate::wheels::NewWheel;
 
 impl From<WorldRefusal> for PyErr {
     fn from(refusal: WorldRefusal) -> Self {
@@ -41,12 +44,13 @@ impl PyRigidBodies {
     }
 
     /// Add a body moved by `nothing`, `physics` or `rules`, colliding as a `box`, a `sphere` or a
-    /// `capsule` that fills `size`, its middle at `position`, turned by a quaternion's x, y, z, w.
+    /// `capsule` that fills `size`, or as a `mesh` of `triangles`, nine little-endian 32-bit
+    /// floats for each, its middle at `position`, turned by a quaternion's x, y, z, w.
     #[expect(
         clippy::too_many_arguments,
         reason = "each is one thing a body is, and Python names them"
     )]
-    #[pyo3(signature = (name, moved_by, shape, size, position, turn, *, mass, friction, bounce))]
+    #[pyo3(signature = (name, moved_by, shape, size, position, turn, *, mass, friction, bounce, triangles=&b""[..]))]
     fn add(
         &mut self,
         name: String,
@@ -58,11 +62,12 @@ impl PyRigidBodies {
         mass: f64,
         friction: f64,
         bounce: f64,
+        triangles: &[u8],
     ) -> PyResult<()> {
         Ok(self.bodies.add(&NewBody {
             name,
             moved_by: moved_by_named(moved_by)?,
-            shape: shape_named(shape, size)?,
+            shape: shape_named(shape, size, triangles)?,
             at: PlacedAt { position, turn },
             mass,
             friction,
@@ -79,6 +84,43 @@ impl PyRigidBodies {
     #[pyo3(signature = (name, *, mass, friction, bounce))]
     fn retune(&mut self, name: &str, mass: f64, friction: f64, bounce: f64) -> PyResult<()> {
         Ok(self.bodies.retune(name, mass, friction, bounce)?)
+    }
+
+    /// Set a body physics moves on wheels, each `(middle, radius)` along the body's own axes from
+    /// its middle, facing a way along them, its own Y up. Those ahead of their middle steer.
+    fn put_on_wheels(
+        &mut self,
+        name: &str,
+        facing: Position,
+        wheels: Vec<(Position, f64)>,
+    ) -> PyResult<()> {
+        let wheels: Vec<NewWheel> = wheels
+            .into_iter()
+            .map(|(middle, radius)| NewWheel { middle, radius })
+            .collect();
+        Ok(self.bodies.put_on_wheels(name, facing, &wheels)?)
+    }
+
+    /// Push a body on wheels on by `force` and hold it back by `brake`, its front wheels turned
+    /// `steer` radians to the right, until it is told again.
+    #[pyo3(signature = (name, *, force, steer, brake))]
+    fn drive(&mut self, name: &str, force: f64, steer: f64, brake: f64) -> PyResult<()> {
+        Ok(self.bodies.drive(name, force, steer, brake)?)
+    }
+
+    /// How each wheel of a body stands on it `fraction` of the way from a step ago to now, as
+    /// `(middle, turn)` along the body's own axes, in the order they were put on.
+    fn wheels_between_steps(&self, name: &str, fraction: f64) -> PyResult<Vec<(Position, Turn)>> {
+        let wheels = self.bodies.wheels_between_steps(name, fraction)?;
+        Ok(wheels
+            .into_iter()
+            .map(|wheel| (wheel.middle, wheel.turn))
+            .collect())
+    }
+
+    /// The force a body physics moves feels, in g: 1 at rest on the ground, 0 as it falls.
+    fn felt_g(&self, name: &str) -> PyResult<f64> {
+        Ok(self.bodies.felt_g(name)?)
     }
 
     /// Move and collide every body by one step.
@@ -107,8 +149,8 @@ impl PyRigidBodies {
         Ok((at.position, at.turn))
     }
 
-    /// Where every body is drawn `fraction` of the way from a step ago to now, as
-    /// `(name, position, turn)`.
+    /// Where each body but those nothing moves is drawn `fraction` of the way from a step ago to
+    /// now, as `(name, position, turn)`.
     fn placed_between_steps(&self, fraction: f64) -> Vec<(String, Position, Turn)> {
         self.bodies
             .placed_between_steps(fraction)
@@ -169,8 +211,8 @@ fn moved_by_named(name: &str) -> PyResult<MovedBy> {
     }
 }
 
-/// The shape `name` names, as large as fits in a box of `size`.
-fn shape_named(name: &str, size: Position) -> PyResult<BodyShape> {
+/// The shape `name` names, as large as fits in a box of `size`, or of `triangles`.
+fn shape_named(name: &str, size: Position, triangles: &[u8]) -> PyResult<BodyShape> {
     let [x, y, z] = size;
     match name {
         "box" => Ok(BodyShape::Box(size)),
@@ -181,10 +223,22 @@ fn shape_named(name: &str, size: Position) -> PyResult<BodyShape> {
             radius: x.max(z) / 2.0,
             height: y,
         }),
+        "mesh" => Ok(BodyShape::Triangles(triangles_of(triangles))),
         other => Err(PyValueError::new_err(format!(
-            "a body's shape is box, sphere or capsule, not {other:?}"
+            "a body's shape is box, sphere, capsule or mesh, not {other:?}"
         ))),
     }
+}
+
+/// The triangles whose corners' numbers `bytes` holds, one after another.
+fn triangles_of(bytes: &[u8]) -> Vec<[[f32; 3]; 3]> {
+    let (numbers, _) = bytes.as_chunks::<4>();
+    let (corners, _) = numbers.as_chunks::<3>();
+    let (triangles, _) = corners.as_chunks::<3>();
+    triangles
+        .iter()
+        .map(|corners| corners.map(|corner| corner.map(f32::from_le_bytes)))
+        .collect()
 }
 
 #[pymodule]
