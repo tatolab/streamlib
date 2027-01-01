@@ -12,11 +12,12 @@ use super::finished_events_awaiting_their_file::{
     FinishedEventOfARecording, FinishedEventsAwaitingTheirFile,
 };
 use super::finished_node_run::TickOfARecordedRun;
+use super::graphics_work_to_count::GraphicsWorkToCount;
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
 use super::what_each_node_did_lately::{HowASubmissionEnded, WhatEachNodeDidLately};
 use super::work_counted_in_a_pass::work_of_both;
 use crate::core::media_clock::MediaClock;
-use crate::vulkan::rhi::MeshCountedInAPass;
+use crate::vulkan::rhi::{MeshCountedInAPass, NumberToldInAPass};
 
 /// The queue of the graphics card a node's passes ran on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -85,6 +86,8 @@ pub(crate) struct WhenGraphicsPassesRan<'names> {
     pub(crate) work_counted: Vec<WorkOfAGraphicsPass>,
     /// What was counted of each mesh in each pass; empty where no mesh was counted by itself.
     pub(crate) meshes_counted: Vec<Vec<MeshCountedInAPass>>,
+    /// The numbers the shader of each pass told; empty where none were added up.
+    pub(crate) numbers_told: Vec<Vec<NumberToldInAPass>>,
 }
 
 impl WhenGraphicsPassesRan<'_> {
@@ -154,11 +157,12 @@ impl RunGraphicsWorkIsFor {
         self.finished_events.is_some()
     }
 
-    /// Whether the recording it is under counts the work of each graphics pass.
-    pub(crate) fn counts_the_work_of_passes(&self) -> bool {
+    /// What the recording it is under counts of the card's work.
+    pub(crate) fn graphics_work(&self) -> GraphicsWorkToCount {
         self.finished_events
             .as_ref()
-            .is_some_and(|finished_events| finished_events.counts_the_work_of_passes())
+            .map(|finished_events| finished_events.graphics_work())
+            .unwrap_or_default()
     }
 
     /// Record what `work` answers, which this thread did for the run in the last `elapsed`, where
@@ -232,15 +236,9 @@ pub(crate) enum WhetherTheCardTimesASubmission {
 }
 
 impl SubmissionForARun {
-    /// Whether the recording that waits for it counts the work of each graphics pass.
-    pub(crate) fn counts_the_work_of_passes(&self) -> bool {
-        self.made_for.counts_the_work_of_passes()
-    }
-
-    /// Whether the recording that waits for it counts each mesh of a pass by itself.
-    pub(crate) fn counts_each_mesh(&self) -> bool {
-        let finished_events = self.made_for.finished_events.as_ref();
-        finished_events.is_some_and(|finished_events| finished_events.counts_each_mesh())
+    /// What the recording that waits for it counts of the card's work.
+    pub(crate) fn graphics_work(&self) -> GraphicsWorkToCount {
+        self.made_for.graphics_work()
     }
 
     /// The submission, now with the graphics card: one the card `times` that is dropped before its
@@ -278,7 +276,7 @@ impl SubmissionForARun {
         let Some(finished_events) = &self.made_for.finished_events else {
             return;
         };
-        finished_events.add_the_meshes_counted(self.made_for.row, ran);
+        finished_events.add_the_meshes_and_shader_numbers(self.made_for.row, ran);
         let passes = ran.as_bars();
         if !passes.is_empty() {
             finished_events.hold(FinishedEventOfARecording::GraphicsPasses(Box::new(

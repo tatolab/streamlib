@@ -77,7 +77,7 @@ impl Runner {
                     .node_types_installed_modules_declare(),
             )
         });
-        let the_card_counts = engine.the_graphics_device_counts_the_work_of_passes();
+        let graphics_work = engine.what_the_graphics_device_counts_of(graphics_work);
         let what_it_is_of = WhatARecordingIsOf {
             project_id: project_id.to_owned(),
             project_name: TatolabProjectFile::read_from_project_directory(
@@ -92,9 +92,9 @@ impl Runner {
                 .map(|started| started.project_clock.beat()),
             graphics_device: engine.graphics_device_a_recording_names(),
             packages,
-            counts_graphics_work: graphics_work != GraphicsWorkToCount::Nothing && the_card_counts,
-            counts_each_mesh: graphics_work == GraphicsWorkToCount::EachPassAndMesh
-                && the_card_counts,
+            counts_graphics_work: graphics_work.each_pass,
+            counts_each_mesh: graphics_work.each_mesh,
+            counts_shader_numbers: graphics_work.shader_numbers,
             nodes,
         };
         loaded.log_route().run_entered(|| {

@@ -17,7 +17,7 @@ use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 use crate::vulkan::rhi::{
     HostVulkanDevice, HostVulkanQueueSubmissionsSnapshot, HostVulkanQueueSubmissionsUsingAResource,
-    HostVulkanTimelineSemaphore, PassCountingItsRays, VulkanAccess, VulkanBufferLike,
+    HostVulkanTimelineSemaphore, PassCountingInItsShader, VulkanAccess, VulkanBufferLike,
     VulkanComputeKernel, VulkanGraphicsKernel, VulkanStage, WhatASubmissionUses,
 };
 
@@ -30,7 +30,7 @@ mod command_recorder_dispatch_and_submission;
 mod command_recorder_gpu_timing;
 mod command_recorder_mip_chain;
 mod command_recorder_offscreen_draw;
-mod command_recorder_ray_counts;
+mod command_recorder_shader_counts;
 mod command_recorder_submission_with_others;
 mod command_recorder_work_counts;
 mod command_recorder_work_known_while_recording;
@@ -46,7 +46,7 @@ pub(crate) use command_recorder_submission_with_others::{
     ARecordingSubmittedWithOthers, submit_each_recording_with_the_others,
 };
 pub(crate) use command_recorder_work_counts::{
-    DrawsOfAPass, MeshCountedInAPass, PassesToCount, WhatAPassWasGiven,
+    DrawsOfAPass, MeshCountedInAPass, NumberToldInAPass, PassesToCount, WhatAPassWasGiven,
 };
 pub(crate) use command_recorder_work_known_while_recording::WorkKnownWhileRecording;
 pub use rhi_command_recorder_handle::RhiCommandRecorder;
