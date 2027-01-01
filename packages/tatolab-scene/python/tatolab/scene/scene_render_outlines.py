@@ -41,6 +41,11 @@ LINE_WIDTH, EDGE_WIDTH = 1.5, 4.0
 SELECTED_LINE_WIDTH, SELECTED_EDGE_WIDTH = 2.0, 5.0
 PICKED_WIDTH = 10.0
 
+OUTLINES_DESCRIPTION = (
+    "Outline each light and camera in the editor view, hidden by the objects in front of it, and pick it "
+    "by its lines."
+)
+
 #: Each row, of a line or of a filled triangle: where the light or camera stands and the line's
 #: width in points, 0 for a triangle; then three corners from there in pixels of the view, a line
 #: having two, with the color's index, the number a pick answers and a float over.
@@ -99,7 +104,7 @@ float3 clip_of(float3 at) {{
 // The depth of what is `along` the view. The near and far sides are fitted to the meshes, and a light
 // or camera is drawn before the one as before every mesh, and past the other as over the background.
 float depth_at(float along) {{
-    return clamp(view.far * (along - view.near) / ((view.far - view.near) * along), 0.0, 0.9999999);
+    return clamp(view.near * (view.far - along) / ((view.far - view.near) * along), 1e-9, 1.0);
 }}
 
 bool is_behind_the_eye(float3 clip) {{
@@ -312,7 +317,7 @@ class SceneOutlines:
                 fragment_source=fragment,
                 vertex_input=[OUTLINE_INPUT],
                 push_constant_size=struct.calcsize(OUTLINE_PUSH_CONSTANT_FORMAT),
-                depth_test="less",
+                depth_test="greater",
                 depth_write=False,
                 cull_mode="none",
                 label=label,

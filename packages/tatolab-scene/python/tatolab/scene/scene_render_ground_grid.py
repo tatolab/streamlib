@@ -32,6 +32,11 @@ DRAWN_BEHIND = 0.0005
 LINE_COLOR = (0.62, 0.62, 0.66)
 AXIS_COLORS = ((1.0, 0.42, 0.384), (0.435, 0.827, 0.541), (0.435, 0.608, 1.0))
 
+GROUND_GRID_DESCRIPTION = (
+    "Draw a grid on the ground of the editor view, with the axis lines through the stage's origin, "
+    "which objects stand on and hide."
+)
+
 #: `float4 ground_from_clip[3]; float4 across_line_color; float4 along_line_color; float2 picture;
 #: float near; float far; float line_width;`, and three floats over: the rows taking a pixel's clip
 #: x, y and 1 to where it is on the ground and 1, each over its distance; then the colors of the
@@ -77,7 +82,7 @@ float squares_coverage(float2 at, float2 pixel, float square, float width) {{
 GroundDrawn grid_at(float2 position) {{
     GroundDrawn drawn;
     drawn.color = float4(0.0, 0.0, 0.0, 0.0);
-    drawn.depth = 1.0;
+    drawn.depth = 0.0;
     float3 clip = float3(position / ground.picture * 2.0 - 1.0, 1.0);
     float3 over_distance = float3(dot(ground.ground_from_clip[0].xyz, clip),
                                   dot(ground.ground_from_clip[1].xyz, clip),
@@ -112,7 +117,7 @@ GroundDrawn grid_at(float2 position) {{
     drawn.color = color * closing;
     float behind = clamp(distance * {1.0 + DRAWN_BEHIND!r}, ground.near, ground.far);
     // Short of the far side, which the picture's background is at: past the scene it still shows.
-    drawn.depth = min(ground.far * (behind - ground.near) / ((ground.far - ground.near) * behind), 0.9999999);
+    drawn.depth = max(ground.near * (ground.far - behind) / ((ground.far - ground.near) * behind), 1e-9);
     return drawn;
 }}
 
@@ -161,7 +166,7 @@ class GroundGrid:
             vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
             fragment_source=GROUND_GRID_FRAGMENT_SLANG,
             push_constant_size=struct.calcsize(GROUND_GRID_PUSH_CONSTANT_FORMAT),
-            depth_test="less",
+            depth_test="greater",
             depth_write=False,
             label="scene-render-ground-grid",
         )

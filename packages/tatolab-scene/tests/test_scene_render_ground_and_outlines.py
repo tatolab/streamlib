@@ -53,7 +53,7 @@ def test_the_grid_and_the_outlines_are_drawn_only_while_asked_for(tmp_path: Path
     for label in (GRID, OUTLINES):
         kernel = kernel_labeled(ctx, label)
         (draw,) = kernel.draws
-        assert kernel.arguments["depth_test"] == "less" and kernel.arguments["depth_write"] is False
+        assert kernel.arguments["depth_test"] == "greater" and kernel.arguments["depth_write"] is False
         assert draw["keep"] == [*draw["color_targets"], draw["depth_target"]], "behind what the scene drew"
 
     editor.ground_grid.value = editor.outlines.value = False
@@ -172,9 +172,9 @@ def a_view_from_the_eye(z_up: bool) -> "tuple[Any, ...]":
 
 
 def seen_at(view: "tuple[Any, ...]", place: "tuple[float, float, float]") -> "tuple[float, float, float]":
-    """The pixel `place` is seen at, and its depth."""
+    """The pixel `place` is seen at, and its depth, 1 on the near side and 0 on the far."""
     x, y, z, w = numpy.array(view[0]).reshape(4, 4) @ (*place, 1.0)
-    return (x / w * 0.5 + 0.5) * EXTENT[0], (y / w * 0.5 + 0.5) * EXTENT[1], z / w
+    return (x / w * 0.5 + 0.5) * EXTENT[0], (y / w * 0.5 + 0.5) * EXTENT[1], 1.0 - z / w
 
 
 def evaluated(tmp_path: Path, shader: str, count: int) -> "numpy.ndarray":
@@ -230,10 +230,10 @@ def test_an_outline_nearer_than_every_mesh_or_past_them_all_is_drawn_and_one_beh
     )
 
     depths = dict(zip(along, drawn[:, 2] / drawn[:, 3]))
-    assert depths["before the near side"] == 0.0, "before every mesh"
-    assert depths["among the meshes"] == pytest.approx(far * (5.0 - near) / ((far - near) * 5.0), abs=1e-5)
-    assert 0.9999 < depths["past the far side"] < 1.0, "over the background"
-    assert depths["behind the eye"] < 0.0, "outside what is drawn"
+    assert depths["before the near side"] == 1.0, "before every mesh"
+    assert depths["among the meshes"] == pytest.approx(near * (far - 5.0) / ((far - near) * 5.0), abs=1e-5)
+    assert 0.0 < depths["past the far side"] < 1e-4, "over the background"
+    assert not 0.0 <= depths["behind the eye"] <= 1.0, "outside what is drawn"
     middle = drawn[:3, :2] / drawn[:3, 3:]
     assert numpy.abs(middle).max() < 0.02, "each in the middle of the view"
 
@@ -262,14 +262,14 @@ def test_the_grids_lines_lie_on_the_ground_a_unit_apart_with_the_axes_through_th
     assert line.max() > between.max() + 0.2 and numpy.ptp(line) < 0.1, "a gray line, and little between them"
     assert sky.tolist() == [0.0, 0.0, 0.0]
     for (_, _, depth), behind in zip(seen.values(), drawn[:, 3]):
-        assert depth < behind < depth + 1e-4, "where it lies, a little behind a floor lying there"
+        assert depth - 1e-4 < behind < depth, "where it lies, a little behind a floor lying there"
 
 
 def test_the_grid_is_drawn_past_the_far_side_and_not_seen_by_an_eye_in_the_ground(tmp_path: Path):
     view = a_view_from_the_eye(False)
     x, y, depth = seen_at(view, (-100.0, 0.0, -100.0))
     (drawn,) = grid_drawn_at(tmp_path, ground_grid_push_constants(view, EXTENT, False, 1.0), [(x, y)])
-    assert depth > 1.0 and drawn[:3].max() > 0.05 and drawn[3] < 1.0
+    assert depth < 0.0 and drawn[:3].max() > 0.05 and drawn[3] > 0.0
 
     clip, eye, *rest = view
     assert ground_grid_push_constants((clip, (eye[0], 0.0, eye[2]), *rest), EXTENT, False, 1.0) is None
