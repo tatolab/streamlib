@@ -197,6 +197,10 @@ pub(crate) mod tests {
     fn a_stub_local_apis_control_websocket_route() -> ControlWebSocketRouteForTheLoopbackListener {
         crate::handlers::build_router(
             crate::handlers::router_surface_tests::a_control_plane_router_stub_runtime(),
+            crate::external_controls_of_this_runtime::ExternalControlsOfThisRuntime::new(
+                None,
+                CancellationToken::new(),
+            ),
             CancellationToken::new(),
         )
         .control_websocket_route_for_the_loopback_listener

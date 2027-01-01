@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 56
+    "x-contract-revision": 57
   },
   "methods": [
     {
@@ -2989,6 +2989,466 @@
       ],
       "x-effect": "reads_only",
       "x-agent-tool-listing": "reached_through_call_operation"
+    },
+    {
+      "name": "list_external_controls",
+      "summary": "List the MIDI devices connected, whether OSC is listened for, and a project's bindings.",
+      "description": "`midi_devices` are the ones connected now, each by the name its system gives it: one that `sends` has controls to learn, and one that `takes` can show a value on a motor fader or a light. `midi_unavailable_because` says why this machine has no MIDI at all. `osc` is whether and where OSC messages are listened for; `not_listening_because` says why none is heard though it was turned on. With `project_directory`, `bindings` are that project's: `control_is_heard` says whether the control is connected or listened for now, and `input_does_not_follow_because` why the input does not move, such as that the project is not open, absent while it does.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ListExternalControlsRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "list_external_controls_result",
+        "schema": {
+          "$ref": "#/components/schemas/ListExternalControlsToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "list_external_controls_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {}
+            }
+          ],
+          "result": {
+            "name": "list_external_controls_result",
+            "value": {
+              "midi_devices": [
+                {
+                  "name": "X-TOUCH MINI",
+                  "sends": true,
+                  "takes": true
+                }
+              ],
+              "osc": {
+                "listening": false,
+                "port": 9000,
+                "from_other_machines": false
+              },
+              "bindings": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "learn_external_control",
+      "summary": "Wait for a person to move a control, and answer which one it was.",
+      "description": "Ask the person to turn a knob, move a fader or press a pad or a button, then call this: it answers the first `control` moved or pressed within `seconds`, `null` when none was. A knob or a fader is answered once it has moved a little, so one that only trembles is not. OSC messages are heard only once `set_osc_listening` turned them on. Nothing is changed. Refused when no MIDI device can be read and OSC is not listened for.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/LearnExternalControlRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "learn_external_control_result",
+        "schema": {
+          "$ref": "#/components/schemas/LearnExternalControlToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "learn_external_control_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "seconds": 20
+              }
+            }
+          ],
+          "result": {
+            "name": "learn_external_control_result",
+            "value": {
+              "control": {
+                "kind": "midi",
+                "device": "X-TOUCH MINI",
+                "channel": 11,
+                "message": "control_change",
+                "number": 1
+              },
+              "acted_as_a_button": false,
+              "sent": 0.5
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "set_external_control_binding",
+      "summary": "Join a MIDI control or an OSC address to an input of a project.",
+      "description": "Join a control to an input, saved in the project as one transaction that undo reverses, and working as soon as the project is open. Take `control` from `learn_external_control`. A knob or a fader suits `follow`, a button or a pad `toggle`, `hold` or `fire`. Setting a binding again under its UUID replaces it whole. One control may have many bindings, and one input many. A binding whose node or input the project no longer has is kept and moves nothing, and `list_external_controls` says so in `input_does_not_follow_because`; an input a wire feeds and a setting its node reads only as it starts do not follow. Each move is a live value, never saved. Answers the `binding` as the project saves it, with the `transaction` and the `commit`. Refused for a control there is none of, such as a MIDI channel 17.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/SetExternalControlBindingRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "set_external_control_binding_result",
+        "schema": {
+          "$ref": "#/components/schemas/ExternalControlBindingTransactionToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "project",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "changes",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "set_external_control_binding_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "high": 0.8,
+                "control": {
+                  "kind": "midi",
+                  "device": "X-TOUCH MINI",
+                  "channel": 11,
+                  "message": "control_change",
+                  "number": 1
+                },
+                "target": {
+                  "kind": "input",
+                  "node": "c4e81b20-7d5a-4c93-a6f2-8b1e0d9c7a54",
+                  "input": "maximum"
+                },
+                "behavior": "follow",
+                "low": 0.0,
+                "project_directory": "/home/ada/Tatolab/night-show"
+              }
+            }
+          ],
+          "result": {
+            "name": "set_external_control_binding_result",
+            "value": {
+              "binding": {
+                "binding": "d3c5a7e9-1b2f-4a6c-8e0d-5f7b9a1c3e24",
+                "control": {
+                  "kind": "midi",
+                  "device": "X-TOUCH MINI",
+                  "channel": 11,
+                  "message": "control_change",
+                  "number": 1
+                },
+                "target": {
+                  "kind": "input",
+                  "node": "c4e81b20-7d5a-4c93-a6f2-8b1e0d9c7a54",
+                  "input": "maximum"
+                },
+                "behavior": "follow",
+                "low": 0.0,
+                "high": 0.8
+              },
+              "transaction": "e2b7d4c1-5a8f-4e3b-9c6d-0f1a2b3c4d5e",
+              "commit": "4f9c2e7a1b3d5f8e0a6c9b2d4e7f1a3c5b8d0e2f"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "remove_external_control_binding",
+      "summary": "Take a control off the input it moves.",
+      "description": "Take the binding away, as one transaction that undo reverses. The input keeps the value it has. Answers `binding` `null`, with the `transaction` and the `commit`. Refused for a UUID none of the project's bindings has.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/RemoveExternalControlBindingRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "remove_external_control_binding_result",
+        "schema": {
+          "$ref": "#/components/schemas/ExternalControlBindingTransactionToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "project",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "changes",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "remove_external_control_binding_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "project_directory": "/home/ada/Tatolab/night-show",
+                "binding": "d3c5a7e9-1b2f-4a6c-8e0d-5f7b9a1c3e24"
+              }
+            }
+          ],
+          "result": {
+            "name": "remove_external_control_binding_result",
+            "value": {
+              "binding": null,
+              "transaction": "e2b7d4c1-5a8f-4e3b-9c6d-0f1a2b3c4d5e",
+              "commit": "4f9c2e7a1b3d5f8e0a6c9b2d4e7f1a3c5b8d0e2f"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "set_osc_listening",
+      "summary": "Turn listening for OSC messages on or off.",
+      "description": "OSC messages are not listened for until a person turns this on, so ask before you do. Messages come over UDP to `port`, from programs on this machine alone unless `from_other_machines`, which takes them from anyone on the network: OSC has no password. It holds from now on and across the runtime's restarts, for every project. Answers `osc` as it stands. Refused when the port cannot be listened on, such as one another program holds, leaving it as it was.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/SetOscListeningRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "set_osc_listening_result",
+        "schema": {
+          "$ref": "#/components/schemas/SetOscListeningToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "changes",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "set_osc_listening_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "listening": true,
+                "port": 9000
+              }
+            }
+          ],
+          "result": {
+            "name": "set_osc_listening_result",
+            "value": {
+              "osc": {
+                "listening": true,
+                "port": 9000,
+                "from_other_machines": false
+              }
+            }
+          }
+        }
+      ]
     },
     {
       "name": "list_open_projects",
@@ -15557,6 +16017,637 @@
       "SubscribeRecordingChangesResult": {
         "type": "object",
         "description": "What `subscribe_recording_changes` answers: nothing but that the connection is subscribed."
+      },
+      "ListExternalControlsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_directory": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The project whose bindings are listed, by its directory; absent, only the devices and the OSC port are.",
+            "default": null
+          }
+        },
+        "description": "`list_external_controls`' params."
+      },
+      "ListExternalControlsToolResult": {
+        "type": "object",
+        "properties": {
+          "midi_devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MidiDeviceOnTheWire"
+            },
+            "description": "The MIDI devices connected now, by name."
+          },
+          "midi_unavailable_because": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why this machine's MIDI devices cannot be read; absent when they can."
+          },
+          "osc": {
+            "$ref": "#/components/schemas/OscListeningOnTheWire",
+            "description": "Whether and where OSC messages are listened for."
+          },
+          "bindings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExternalControlBindingListed"
+            },
+            "description": "The bindings of the project asked for, in the order they were made; empty when none was."
+          }
+        },
+        "required": [
+          "midi_devices",
+          "osc",
+          "bindings"
+        ],
+        "description": "The result of `list_external_controls`."
+      },
+      "MidiDeviceOnTheWire": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name its system gives it, which its controls name it by."
+          },
+          "sends": {
+            "type": "boolean",
+            "description": "Whether it sends messages, so its controls are heard."
+          },
+          "takes": {
+            "type": "boolean",
+            "description": "Whether it takes messages, so a motor fader or a light of it can show a value."
+          }
+        },
+        "required": [
+          "name",
+          "sends",
+          "takes"
+        ],
+        "description": "A MIDI device connected to this machine."
+      },
+      "OscListeningOnTheWire": {
+        "type": "object",
+        "properties": {
+          "listening": {
+            "type": "boolean",
+            "description": "Whether it was turned on. It is off until someone turns it on, and stays as it was left\nwhen the runtime starts again."
+          },
+          "port": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The UDP port."
+          },
+          "from_other_machines": {
+            "type": "boolean",
+            "description": "Whether it takes messages from other machines on the network; otherwise only programs on\nthis one are heard."
+          },
+          "not_listening_because": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why nothing is heard though it was turned on, such as a port another program holds."
+          }
+        },
+        "required": [
+          "listening",
+          "port",
+          "from_other_machines"
+        ],
+        "description": "Whether this runtime listens for OSC messages, and where."
+      },
+      "ExternalControlBindingListed": {
+        "type": "object",
+        "description": "One binding a project saves, and whether it works now.",
+        "properties": {
+          "binding": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The binding's UUID."
+          },
+          "control": {
+            "$ref": "#/components/schemas/ExternalControl",
+            "description": "The control."
+          },
+          "target": {
+            "$ref": "#/components/schemas/ExternalControlTarget",
+            "description": "What it moves."
+          },
+          "behavior": {
+            "$ref": "#/components/schemas/ExternalControlBehavior",
+            "description": "What a move or a press does."
+          },
+          "low": {
+            "description": "The input's value at the control's low end, or while it is off; absent, the low end of the\nrange the input declares, `false`, or a menu's first option."
+          },
+          "high": {
+            "description": "The input's value at the control's high end, or while it is on; absent, the high end of the\nrange the input declares, `true`, or a menu's last option. Less than `low`, the input falls\nas the control rises."
+          },
+          "control_low": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The number the control sends at its low end; absent, 0. A MIDI control sends from 0 to 1."
+          },
+          "control_high": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The number the control sends at its high end; absent, 1."
+          },
+          "control_is_heard": {
+            "type": "boolean",
+            "description": "Whether its control can be heard now: its MIDI device is connected, or OSC is listened for."
+          },
+          "input_does_not_follow_because": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the input does not follow the control, such as an input the project no longer has or one\na wire feeds, or a project that is not open; absent while it does."
+          }
+        },
+        "required": [
+          "binding",
+          "control",
+          "target",
+          "behavior",
+          "control_is_heard"
+        ]
+      },
+      "ExternalControl": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "device": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The device by the name its system gives it; absent, any device."
+              },
+              "channel": {
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 1,
+                "description": "The MIDI channel, 1 to 16."
+              },
+              "message": {
+                "$ref": "#/components/schemas/MidiControlMessageKind",
+                "description": "The kind of message it sends."
+              },
+              "number": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint32",
+                "minimum": 0,
+                "description": "The controller, note or program number, 0 to 127; absent for `pitch_bend`."
+              },
+              "kind": {
+                "type": "string",
+                "const": "midi"
+              }
+            },
+            "required": [
+              "kind",
+              "channel",
+              "message"
+            ],
+            "description": "A control of a MIDI device."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "address": {
+                "type": "string",
+                "description": "The address, such as `/mixer/fader/1`."
+              },
+              "argument": {
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0,
+                "description": "Which of the message's arguments is read, from 0.",
+                "default": 0
+              },
+              "kind": {
+                "type": "string",
+                "const": "osc"
+              }
+            },
+            "required": [
+              "kind",
+              "address"
+            ],
+            "description": "The messages sent to one OSC address."
+          }
+        ],
+        "description": "One control outside a project, as `learn_external_control` answers it."
+      },
+      "MidiControlMessageKind": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "control_change",
+            "description": "A knob, a fader or a button, by its controller number."
+          },
+          {
+            "type": "string",
+            "const": "note",
+            "description": "A key or a pad, by its note number."
+          },
+          {
+            "type": "string",
+            "const": "pitch_bend",
+            "description": "A pitch wheel or a motor fader, of which a channel has one."
+          },
+          {
+            "type": "string",
+            "const": "program_change",
+            "description": "A foot switch or a button that picks a program, by its program number; it sends nothing\nwhen let go."
+          }
+        ],
+        "description": "What a MIDI control sends, by the kind of its messages."
+      },
+      "ExternalControlTarget": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "node": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The node, by the `id` `graph` lists it under."
+              },
+              "input": {
+                "type": "string",
+                "description": "The input, by name."
+              },
+              "member": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The member of a bundle input, by name."
+              },
+              "component": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Which number of a value made of several is moved, by its key, such as `y` of a vector or\n`red` of a color; the others keep what they are."
+              },
+              "kind": {
+                "type": "string",
+                "const": "input"
+              }
+            },
+            "required": [
+              "kind",
+              "node",
+              "input"
+            ],
+            "description": "An input of a node, at any level of the project."
+          }
+        ],
+        "description": "What a binding moves."
+      },
+      "ExternalControlBehavior": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "follow",
+            "description": "The input is as far between `low` and `high` as the control is between its ends."
+          },
+          {
+            "type": "string",
+            "const": "toggle",
+            "description": "Each press changes the input from `low` to `high`, or back."
+          },
+          {
+            "type": "string",
+            "const": "hold",
+            "description": "The input is `high` while the control is pressed, and `low` once everyone pressing it lets\ngo."
+          },
+          {
+            "type": "string",
+            "const": "fire",
+            "description": "Each press fires the Trigger input."
+          }
+        ],
+        "description": "What a binding does as its control moves."
+      },
+      "LearnExternalControlRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 1,
+            "description": "How many seconds it waits for a control to be moved or pressed, from 1 to 120; 30 when absent.",
+            "default": null
+          }
+        },
+        "description": "`learn_external_control`'s params."
+      },
+      "LearnExternalControlToolResult": {
+        "type": "object",
+        "properties": {
+          "control": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExternalControl"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The control that was moved or pressed; `null` when none was in the time given."
+          },
+          "acted_as_a_button": {
+            "type": "boolean",
+            "description": "Whether it acted as a button or a pad rather than a knob or a fader."
+          },
+          "sent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The number it sent last: from 0 to 1 for a MIDI control, as sent for an OSC address."
+          }
+        },
+        "required": [
+          "acted_as_a_button"
+        ],
+        "description": "The result of `learn_external_control`."
+      },
+      "SetExternalControlBindingRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_directory": {
+            "type": "string",
+            "description": "The project, by absolute path: a folder holding `tatolab-project.json` and its comp assets' graph documents."
+          },
+          "binding": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The binding to replace whole, by the UUID `list_external_controls` lists it under; absent, one more is made.",
+            "default": null
+          },
+          "control": {
+            "$ref": "#/components/schemas/ExternalControl",
+            "description": "The control, as `learn_external_control` answered it."
+          },
+          "target": {
+            "$ref": "#/components/schemas/ExternalControlTarget",
+            "description": "What it moves: `{\"kind\": \"input\", \"node\": …, \"input\": …}`, the node by the `id` `graph` lists it under, at any level. `member` names one member of a bundle, and `component` one number of a vector, a color or a rectangle, such as `y`."
+          },
+          "behavior": {
+            "$ref": "#/components/schemas/ExternalControlBehavior",
+            "description": "What a move or a press does: `follow`, the input is as far between `low` and `high` as the control is between its ends; `toggle`, each press changes it from one to the other; `hold`, it is `high` while the control is pressed; `fire`, each press fires a Trigger input."
+          },
+          "low": {
+            "description": "The value at the control's low end, or while it is off, of the type the input takes; absent, the low end of the range the input declares, else 0, `false` or a menu's first option.",
+            "default": null
+          },
+          "high": {
+            "description": "The value at the control's high end, or while it is on; absent, the high end of the range the input declares, else 1, `true` or a menu's last option. Less than `low`, the input falls as the control rises.",
+            "default": null
+          },
+          "control_low": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The number the control sends at its low end, 0 when absent. A MIDI control sends from 0 to 1; an OSC address sends what its sender chose, such as 0 to 255.",
+            "default": null
+          },
+          "control_high": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The number the control sends at its high end, 1 when absent.",
+            "default": null
+          },
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectTransactionAuthorArgument"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
+          },
+          "idempotency_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A key the caller mints once per user gesture, such as a slider drag committed on release. Sent again under a key the project's history holds, the action applies nothing and answers the transaction the key first applied. Omit it to apply the action each time it is sent. A `live` edit is never recorded, so its key is not kept."
+          }
+        },
+        "required": [
+          "project_directory",
+          "control",
+          "target",
+          "behavior"
+        ],
+        "description": "`set_external_control_binding`'s params."
+      },
+      "ExternalControlBindingTransactionToolResult": {
+        "type": "object",
+        "properties": {
+          "binding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExternalControlBinding"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The binding as the project saves it now; `null` once removed."
+          },
+          "transaction": {
+            "type": "string",
+            "description": "The transaction's UUID."
+          },
+          "commit": {
+            "type": "string",
+            "description": "The commit on the project history's `main` that records it."
+          }
+        },
+        "required": [
+          "transaction",
+          "commit"
+        ],
+        "description": "The result of `set_external_control_binding` and `remove_external_control_binding`."
+      },
+      "ExternalControlBinding": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "binding": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The binding's UUID."
+          },
+          "control": {
+            "$ref": "#/components/schemas/ExternalControl",
+            "description": "The control."
+          },
+          "target": {
+            "$ref": "#/components/schemas/ExternalControlTarget",
+            "description": "What it moves."
+          },
+          "behavior": {
+            "$ref": "#/components/schemas/ExternalControlBehavior",
+            "description": "What a move or a press does."
+          },
+          "low": {
+            "description": "The input's value at the control's low end, or while it is off; absent, the low end of the\nrange the input declares, `false`, or a menu's first option."
+          },
+          "high": {
+            "description": "The input's value at the control's high end, or while it is on; absent, the high end of the\nrange the input declares, `true`, or a menu's last option. Less than `low`, the input falls\nas the control rises."
+          },
+          "control_low": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The number the control sends at its low end; absent, 0. A MIDI control sends from 0 to 1."
+          },
+          "control_high": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The number the control sends at its high end; absent, 1."
+          }
+        },
+        "required": [
+          "binding",
+          "control",
+          "target",
+          "behavior"
+        ],
+        "description": "One control bound to what it moves."
+      },
+      "RemoveExternalControlBindingRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_directory": {
+            "type": "string",
+            "description": "The project, by absolute path: a folder holding `tatolab-project.json` and its comp assets' graph documents."
+          },
+          "binding": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The binding, by the UUID `list_external_controls` lists it under."
+          },
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectTransactionAuthorArgument"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
+          },
+          "idempotency_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A key the caller mints once per user gesture, such as a slider drag committed on release. Sent again under a key the project's history holds, the action applies nothing and answers the transaction the key first applied. Omit it to apply the action each time it is sent. A `live` edit is never recorded, so its key is not kept."
+          }
+        },
+        "required": [
+          "project_directory",
+          "binding"
+        ],
+        "description": "`remove_external_control_binding`'s params."
+      },
+      "SetOscListeningRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "listening": {
+            "type": "boolean",
+            "description": "Whether OSC messages are listened for."
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 1,
+            "description": "The UDP port, from 1 to 65535; as before when absent, 9000 at first.",
+            "default": null
+          },
+          "from_other_machines": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether messages from other machines on the network are taken, which lets any of them move what a person joined to an OSC address; as before when absent, only this machine's at first.",
+            "default": null
+          }
+        },
+        "required": [
+          "listening"
+        ],
+        "description": "`set_osc_listening`'s params."
+      },
+      "SetOscListeningToolResult": {
+        "type": "object",
+        "properties": {
+          "osc": {
+            "$ref": "#/components/schemas/OscListeningOnTheWire",
+            "description": "Whether and where OSC messages are listened for now."
+          }
+        },
+        "required": [
+          "osc"
+        ],
+        "description": "The result of `set_osc_listening`."
       },
       "ListOpenProjectsRequest": {
         "type": "object",

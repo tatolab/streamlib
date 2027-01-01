@@ -44,23 +44,44 @@ pub fn generated_tangents(
         .tangents
         .iter()
         .zip(normals)
-        .map(|(&tangent, &normal)| usable_or_perpendicular(tangent, normal))
+        .map(|(&tangent, &normal)| {
+            // MikkTSpace hands +X back for a triangle whose texture coordinates are all the same,
+            // which on a surface facing +X stands straight out of it.
+            usable(tangent, normal, GENERATED_MOST_SQUARED_COSINE)
+                .unwrap_or_else(|| tangent_perpendicular_to(normal))
+        })
         .collect()
 }
 
-/// `tangent` where it is a direction along the surface, or one at a right angle to `normal` where
-/// MikkTSpace found none, as for a triangle whose texture coordinates are all the same: it hands +X
-/// back for those, which on a surface facing +X stands straight out of it.
-fn usable_or_perpendicular(tangent: [f32; 4], normal: [f32; 3]) -> [f32; 4] {
+/// A mesh's `authored` tangents, one a corner, each `w` made `1` or `-1`, or `None` where any of them
+/// says no way along the surface whose `normals` they are of: it is no direction, or runs straight
+/// out of the surface.
+pub fn authored_tangents(authored: &[[f32; 4]], normals: &[[f32; 3]]) -> Option<Arc<[[f32; 4]]>> {
+    authored
+        .iter()
+        .zip(normals)
+        .map(|(&tangent, &normal)| usable(tangent, normal, AUTHORED_MOST_SQUARED_COSINE))
+        .collect()
+}
+
+/// The most the square of the cosine of a generated tangent's angle to the normal may be: it hardly
+/// leans out of the surface.
+const GENERATED_MOST_SQUARED_COSINE: f32 = 1e-4;
+/// The most of an authored one, 6 degrees off the normal. A file's may lean, and a highlight
+/// straightens it against the normal, which needs some of it left along the surface.
+const AUTHORED_MOST_SQUARED_COSINE: f32 = 0.99;
+
+/// `tangent`, its `w` made `1` or `-1`, where it is a direction whose angle to `normal` has a cosine
+/// whose square is no more than `most_squared_cosine`.
+fn usable(tangent: [f32; 4], normal: [f32; 3], most_squared_cosine: f32) -> Option<[f32; 4]> {
     let [x, y, z, w] = tangent;
     let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let length_squared = dot([x, y, z], [x, y, z]);
-    let out_of_the_surface = dot([x, y, z], normal).powi(2);
+    let along_the_normal = dot([x, y, z], normal).powi(2);
     let is_a_direction = length_squared.is_finite() && length_squared > 1e-12 && w.is_finite();
-    if is_a_direction && out_of_the_surface <= 1e-4 * length_squared * dot(normal, normal) {
-        return [x, y, z, if w < 0.0 { -1.0 } else { 1.0 }];
-    }
-    tangent_perpendicular_to(normal)
+    (is_a_direction
+        && along_the_normal <= most_squared_cosine * length_squared * dot(normal, normal))
+    .then_some([x, y, z, if w < 0.0 { -1.0 } else { 1.0 }])
 }
 
 /// A tangent at a right angle to `normal`, for a surface that maps no texture: `normal` crossed

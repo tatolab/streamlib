@@ -551,23 +551,42 @@ void scene_light<Records : LightRecords>(int index, float3 position, float3 surf
 """
 
 #: The scene's lights as a loop over them reads them: `SCENE_LIGHT_SLANG` over the records the
-#: scene's passes read, as many as the scene has, and in a scene without lights the one a viewer opens a
-#: model with, from above the camera.
+#: scene's passes read, of those at hand the ones that shine from a point or from far off, as the rest
+#: send nothing here, every one past those, and in a scene without lights the one a viewer opens a
+#: model with, from above the camera. Each loop starts at its first light and takes them in turn.
 SCENE_LIGHTS_SLANG = (
     SCENE_LIGHT_SLANG
     + """
+// The lights at hand that shine from a point, or from far off along one way, the loop has yet to take.
+static uint2 yet_to_shine;
+
 int numActiveLightSources()
 {
     if (!THE_LIGHTS_LIGHT) return 0;
-    return max(int(view.light_count), 1);
+    if (view.light_count == 0u) return 1;
+    yet_to_shine = uint2(shining_from_a_point_0, shining_from_a_point_1);
+    int past = LIGHTS_PAST_THOSE_AT_HAND ? max(int(view.light_count) - int(MOST_LIGHTS_AT_HAND), 0) : 0;
+    return countbits(yet_to_shine.x) + countbits(yet_to_shine.y) + past;
 }
 
 void light_reaching(int index, float3 position, float3 surface_normal, float3 eye, out lightshader result)
 {
     if (view.light_count > 0u) {
         [branch]
-        if (!LIGHTS_PAST_THOSE_AT_HAND || uint(index) < MOST_LIGHTS_AT_HAND) scene_light<LightsAtHand>(index, position, surface_normal, eye, result);
-        else scene_light<LightsInTheTexture>(index, position, surface_normal, eye, result);
+        if (!LIGHTS_PAST_THOSE_AT_HAND || any(yet_to_shine != 0u)) {
+            uint light;
+            if (yet_to_shine.x != 0u) {
+                light = firstbitlow(yet_to_shine.x);
+                yet_to_shine.x &= yet_to_shine.x - 1u;
+            } else {
+                light = 32u + firstbitlow(yet_to_shine.y);
+                yet_to_shine.y &= yet_to_shine.y - 1u;
+            }
+            scene_light<LightsAtHand>(light, position, surface_normal, eye, result);
+        } else {
+            uint before = countbits(shining_from_a_point_0) + countbits(shining_from_a_point_1);
+            scene_light<LightsInTheTexture>(MOST_LIGHTS_AT_HAND + index - before, position, surface_normal, eye, result);
+        }
         return;
     }
     float3 up = (view.flags & FLAG_Z_UP) != 0u ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);

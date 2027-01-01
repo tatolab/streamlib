@@ -1,0 +1,233 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use serde_json::json;
+
+use super::*;
+use crate::external_controls_of_this_runtime::bindings_tests::{
+    a_binding, a_press_of_the_pad, the_input,
+};
+use streamlib_runtime_client_contract::local_api_wire_contract::MidiControlMessageKind;
+
+/// A binding of `control` at work on a Float from 0 to 1 that reads 0.
+fn a_binding_at_work(control: ExternalControl, behavior: ExternalControlBehavior) -> BindingAtWork {
+    let saved = ExternalControlBinding {
+        control,
+        low: Some(json!(0.0)),
+        high: Some(json!(1.0)),
+        ..a_binding(behavior)
+    };
+    BindingAtWork {
+        input: the_input(json!({ "type": "float" }), json!(0.0), None, &saved),
+        ..BindingAtWork::of(saved)
+    }
+}
+
+fn a_fader(device: &str) -> ExternalControl {
+    ExternalControl::Midi {
+        device: Some(device.to_owned()),
+        channel: 1,
+        message: MidiControlMessageKind::ControlChange,
+        number: Some(7),
+    }
+}
+
+fn moved_to(control: &ExternalControl, sent: u8) -> ExternalControlMove {
+    ExternalControlMove {
+        control: control.clone(),
+        position: f64::from(sent) / 127.0,
+        is_a_press_with_no_release: false,
+        source: None,
+    }
+}
+
+fn the_last_byte_shown(at_work: &mut BindingAtWork) -> Option<u8> {
+    at_work
+        .the_message_to_show()
+        .map(|(_, [_, _, shown])| shown)
+}
+
+#[test]
+fn a_motor_fader_goes_where_the_value_goes_and_never_back_to_a_value_it_sent() {
+    let control = a_fader("a mixer");
+    let moved = |sent| moved_to(&control, sent);
+    let mut held = WhoHoldsEachTarget::default();
+    let mut fader = a_binding_at_work(control.clone(), ExternalControlBehavior::Follow);
+    assert_eq!(the_last_byte_shown(&mut fader), Some(0));
+    assert_eq!(the_last_byte_shown(&mut fader), None);
+
+    for sent in [60, 90] {
+        assert_eq!(fader.take_a_move(&moved(sent), &mut held).len(), 1);
+        fader.own_sets_unheard += 1;
+    }
+    fader.take_a_value_read(Some(json!(60.0 / 127.0)));
+    assert_eq!(the_last_byte_shown(&mut fader), None);
+    fader.take_a_value_read(Some(json!(90.0 / 127.0)));
+    assert_eq!(the_last_byte_shown(&mut fader), None);
+
+    fader.take_a_value_read(Some(json!(1.0)));
+    assert_eq!(the_last_byte_shown(&mut fader), Some(127));
+    assert!(fader.take_a_move(&moved(127), &mut held).is_empty());
+}
+
+#[test]
+fn a_value_announced_while_a_later_one_waits_to_be_set_brings_nothing_back() {
+    let control = a_fader("a mixer");
+    let fader = a_binding_at_work(control.clone(), ExternalControlBehavior::Follow);
+    let mut at_work = BindingsAtWork {
+        bindings: vec![fader],
+        ..BindingsAtWork::default()
+    };
+    let moves_to = |at_work: &mut BindingsAtWork, sent| {
+        let sets = at_work.take_a_move(&moved_to(&control, sent)).pop();
+        let set = sets.expect("the move sets a value").set;
+        at_work.know_that_it_waits(&set);
+        set
+    };
+    let earlier = moves_to(&mut at_work, 60);
+    at_work.know_that_it_was_set(&earlier, false);
+
+    moves_to(&mut at_work, 90);
+    at_work.bindings[0].take_a_value_read(earlier.value.clone());
+    assert_eq!(the_last_byte_shown(&mut at_work.bindings[0]), None);
+    let back = moves_to(&mut at_work, 60);
+    assert_eq!(back.value, earlier.value);
+
+    at_work.know_that_it_was_set(&back, false);
+    at_work.bindings[0].take_a_value_read(back.value);
+    at_work.bindings[0].take_a_value_read(Some(json!(1.0)));
+    assert_eq!(the_last_byte_shown(&mut at_work.bindings[0]), Some(127));
+}
+
+#[test]
+fn a_motor_fader_answering_late_for_a_value_sent_before_moves_nothing() {
+    let control = a_fader("a mixer");
+    let mut held = WhoHoldsEachTarget::default();
+    let mut fader = a_binding_at_work(control.clone(), ExternalControlBehavior::Follow);
+    for (read, sent) in [(60.0, 60), (90.0, 90)] {
+        fader.take_a_value_read(Some(json!(read / 127.0)));
+        assert_eq!(the_last_byte_shown(&mut fader), Some(sent));
+    }
+    for answered in [60, 90] {
+        assert!(
+            fader
+                .take_a_move(&moved_to(&control, answered), &mut held)
+                .is_empty()
+        );
+    }
+    assert_eq!(
+        fader.take_a_move(&moved_to(&control, 60), &mut held).len(),
+        1
+    );
+}
+
+#[test]
+fn a_motor_fader_bound_upside_down_is_shown_the_value_upside_down() {
+    let mut fader = a_binding_at_work(a_fader("a mixer"), ExternalControlBehavior::Follow);
+    fader.saved.control_low = Some(1.0);
+    fader.saved.control_high = Some(0.0);
+    assert_eq!(the_last_byte_shown(&mut fader), Some(127));
+    fader.take_a_value_read(Some(json!(1.0)));
+    assert_eq!(the_last_byte_shown(&mut fader), Some(0));
+}
+
+#[test]
+fn two_controls_of_one_color_each_move_their_own_number_of_it() {
+    let follow = |number, component: &str| {
+        let saved = ExternalControlBinding {
+            control: ExternalControl::Osc {
+                address: "/xy".to_owned(),
+                argument: number,
+            },
+            target: ExternalControlTarget::Input {
+                node: Uuid::from_u128(1),
+                input: "value".to_owned(),
+                member: None,
+                component: Some(component.to_owned()),
+            },
+            low: Some(json!(0.0)),
+            high: Some(json!(1.0)),
+            ..a_binding(ExternalControlBehavior::Follow)
+        };
+        let reads = json!({ "red": 0.0, "green": 0.0, "blue": 0.5, "alpha": 1.0 });
+        BindingAtWork {
+            input: the_input(json!({ "type": "color" }), reads, Some(component), &saved),
+            ..BindingAtWork::of(saved)
+        }
+    };
+    let mut at_work = BindingsAtWork {
+        bindings: vec![follow(0, "red"), follow(1, "green")],
+        ..BindingsAtWork::default()
+    };
+    let mut last = None;
+    for (argument, position) in [(0, 0.25), (1, 0.75)] {
+        let moved = ExternalControlMove {
+            control: ExternalControl::Osc {
+                address: "/xy".to_owned(),
+                argument,
+            },
+            position,
+            is_a_press_with_no_release: false,
+            source: None,
+        };
+        last = at_work
+            .take_a_move(&moved)
+            .pop()
+            .and_then(|sets| sets.set.value);
+    }
+    assert_eq!(
+        last,
+        Some(json!({ "red": 0.25, "green": 0.75, "blue": 0.5, "alpha": 1.0 }))
+    );
+}
+
+#[test]
+fn a_pad_unplugged_while_held_lets_go_of_its_own_hold_alone() {
+    let held_by = |device: &str, how_hard| {
+        let mut moved = a_press_of_the_pad(how_hard, None);
+        if let ExternalControl::Midi { device: named, .. } = &mut moved.control {
+            *named = Some(device.to_owned());
+        }
+        moved
+    };
+    let mut any_pad = a_press_of_the_pad(1.0, None).control;
+    if let ExternalControl::Midi { device, .. } = &mut any_pad {
+        *device = None;
+    }
+    let mut at_work = BindingsAtWork {
+        bindings: vec![a_binding_at_work(any_pad, ExternalControlBehavior::Hold)],
+        ..BindingsAtWork::default()
+    };
+    let values = |sets: Vec<WhatABindingSets>| -> Vec<Option<Value>> {
+        sets.into_iter().map(|sets| sets.set.value).collect()
+    };
+    assert_eq!(
+        values(at_work.take_a_move(&held_by("one", 1.0))),
+        [Some(json!(1.0))]
+    );
+    assert_eq!(values(at_work.take_a_move(&held_by("two", 1.0))), []);
+    assert_eq!(values(at_work.take_the_unplugged(&["one".to_owned()])), []);
+    assert_eq!(
+        values(at_work.take_the_unplugged(&["two".to_owned()])),
+        [Some(json!(0.0))]
+    );
+    assert_eq!(
+        values(at_work.take_a_move(&held_by("one", 1.0))),
+        [Some(json!(1.0))]
+    );
+}
+
+#[test]
+fn a_toggled_pad_stays_lit_after_it_is_let_go() {
+    let mut held = WhoHoldsEachTarget::default();
+    let mut pad = a_binding_at_work(
+        a_press_of_the_pad(1.0, None).control,
+        ExternalControlBehavior::Toggle,
+    );
+    assert_eq!(the_last_byte_shown(&mut pad), Some(0));
+    for (how_hard, sets, lit) in [(1.0, 1, 127), (0.0, 0, 127), (1.0, 1, 0), (0.0, 0, 0)] {
+        let moved = a_press_of_the_pad(how_hard, None);
+        assert_eq!(pad.take_a_move(&moved, &mut held).len(), sets);
+        assert_eq!(the_last_byte_shown(&mut pad), Some(lit));
+    }
+}

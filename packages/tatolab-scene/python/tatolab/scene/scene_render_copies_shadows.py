@@ -137,9 +137,11 @@ class CopiesShadows:
         self._rows_filled_through = TexelsCopiedInOnTheGpu()
         self._written: "bytes | None" = None
 
-    def take_up(self, gpu: Any, copies: CopiesDrawn, shadows: Shadows) -> None:
-        """Write the rows of `copies` as they are now where the atlas `shadows` lays them over is
-        drawn next. Raises `RuntimeError` when the GPU refuses the texture, keeping the one held."""
+    def take_up(self, gpu: Any, textures: Any, copies: CopiesDrawn, shadows: Shadows) -> None:
+        """Have the views of `shadows` reach over `copies`, those of the drawing `textures`, and write
+        their rows as they are now where the atlas `shadows` lays them over is drawn next. Raises
+        `RuntimeError` when the GPU refuses the texture, keeping the one held."""
+        shadows.reach_over_the_copies(gpu, textures, copies.box_of_each)
         if shadows.with_copies is None or not copies.each_object:
             return
         texels = texels_of_the_rows(copies.rows_as_drawn, shadows.tiles)
