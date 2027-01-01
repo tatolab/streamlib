@@ -341,6 +341,9 @@ async fn the_engines_local_api_is_served_at_the_fixed_socket_path_under_the_test
         test_machine_root
             .state_directory()
             .join("osc-listening.json"),
+        test_machine_root
+            .state_directory()
+            .join("remote-events.json"),
     )
     .expect("the local API binds the fixed socket under this run's test machine root");
 

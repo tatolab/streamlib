@@ -38,14 +38,15 @@ use crate::control_operation_requests::{
     SetExternalControlBindingRequest, SetGroupFieldsRequest, SetNodeInputValueRequest,
     SetNodeTypeGroupRequest, SetNoteFieldsRequest, SetOscListeningRequest,
     SetProjectClockScaleRequest, SetProjectCoverRequest, SetProjectDescriptionRequest,
-    SetProjectOcioRequest, SetProjectTimeHeldRequest, SetStudioFieldsRequest,
-    StartRecordingRequest, StopRecordingRequest, SubscribeFinishedPicturesRequest,
-    SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
-    SubscribeLivePerformanceRequest, SubscribeProjectActionChangesRequest,
-    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
-    SubscribeRecordingChangesRequest, TotalRecordedBlocksRequest, TotalRecordedMeshesRequest,
-    TotalRecordedRunsByNodeRequest, TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest,
-    UpdateDependencyRequest, UseDependencyCompRequest, WriteProjectFileRequest,
+    SetProjectOcioRequest, SetProjectTimeHeldRequest, SetRemoteEventsRequest,
+    SetStudioFieldsRequest, StartRecordingRequest, StopRecordingRequest,
+    SubscribeFinishedPicturesRequest, SubscribeGraphChangesRequest,
+    SubscribeInputValueChangesRequest, SubscribeLivePerformanceRequest,
+    SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
+    SubscribeProjectLogRecordsRequest, SubscribeRecordingChangesRequest,
+    TotalRecordedBlocksRequest, TotalRecordedMeshesRequest, TotalRecordedRunsByNodeRequest,
+    TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest, UpdateDependencyRequest,
+    UseDependencyCompRequest, WriteProjectFileRequest,
 };
 
 mod assets_and_comps;
@@ -78,7 +79,7 @@ pub use discovery_and_subscriptions::{
 };
 pub use external_controls::{
     LearnExternalControl, ListExternalControls, RemoveExternalControlBinding,
-    ReportExternalControlMove, SetExternalControlBinding, SetOscListening,
+    ReportExternalControlMove, SetExternalControlBinding, SetOscListening, SetRemoteEvents,
 };
 pub use graph_edits::{
     AddGroup, AddNode, AddNote, CheckLink, CheckLinkCandidates, CollapseSelectionIntoSubgraph,
@@ -171,6 +172,7 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<RemoveExternalControlBinding>(),
     ControlOperationDeclaration::of::<SetOscListening>(),
     ControlOperationDeclaration::of::<ReportExternalControlMove>(),
+    ControlOperationDeclaration::of::<SetRemoteEvents>(),
     ControlOperationDeclaration::of::<ListOpenProjects>(),
     ControlOperationDeclaration::of::<Graph>(),
     ControlOperationDeclaration::of::<Transact>(),
@@ -338,6 +340,8 @@ pub enum ControlOperationCall {
     SetOscListening(SetOscListeningRequest),
     /// A `report_external_control_move` call.
     ReportExternalControlMove(ReportExternalControlMoveRequest),
+    /// A `set_remote_events` call.
+    SetRemoteEvents(SetRemoteEventsRequest),
     /// A `list_open_projects` call.
     ListOpenProjects(ListOpenProjectsRequest),
     /// A `graph` call.
@@ -666,6 +670,9 @@ impl ControlOperationCall {
                 the_request_of::<RemoveExternalControlBinding>(params)
                     .map(Self::RemoveExternalControlBinding)
             }
+            SetRemoteEvents::METHOD_NAME => {
+                the_request_of::<SetRemoteEvents>(params).map(Self::SetRemoteEvents)
+            }
             SetOscListening::METHOD_NAME => {
                 the_request_of::<SetOscListening>(params).map(Self::SetOscListening)
             }
@@ -930,6 +937,7 @@ impl ControlOperationCall {
             Self::SetExternalControlBinding(_) => SetExternalControlBinding::METHOD_NAME,
             Self::RemoveExternalControlBinding(_) => RemoveExternalControlBinding::METHOD_NAME,
             Self::SetOscListening(_) => SetOscListening::METHOD_NAME,
+            Self::SetRemoteEvents(_) => SetRemoteEvents::METHOD_NAME,
             Self::ReportExternalControlMove(_) => ReportExternalControlMove::METHOD_NAME,
             Self::SubscribeRecordingChanges(_) => SubscribeRecordingChanges::METHOD_NAME,
             Self::ListOpenProjects(_) => ListOpenProjects::METHOD_NAME,

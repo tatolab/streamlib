@@ -7,6 +7,7 @@
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ExternalControlBindingTransactionToolResult, LearnExternalControlToolResult,
     ListExternalControlsToolResult, ReportExternalControlMoveToolResult, SetOscListeningToolResult,
+    SetRemoteEventsToolResult,
 };
 
 use super::{EVERY_SURFACE, worked_examples};
@@ -18,6 +19,7 @@ use crate::control_operation::{
 use crate::control_operation_requests::{
     LearnExternalControlRequest, ListExternalControlsRequest, RemoveExternalControlBindingRequest,
     ReportExternalControlMoveRequest, SetExternalControlBindingRequest, SetOscListeningRequest,
+    SetRemoteEventsRequest,
 };
 
 /// `list_external_controls`: list the MIDI devices connected, whether OSC is listened for, and a
@@ -99,6 +101,26 @@ impl ControlOperation for SetOscListening {
     const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
         ControlOperationAgentToolListing::ReachedThroughCallOperation;
     const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::SET_OSC_LISTENING);
+}
+
+/// `set_remote_events`: turn taking a project's events from other programs on or off.
+pub struct SetRemoteEvents;
+
+impl ControlOperation for SetRemoteEvents {
+    type Request = SetRemoteEventsRequest;
+    type Result = SetRemoteEventsToolResult;
+    const METHOD_NAME: &'static str = "set_remote_events";
+    const ONE_LINE_DOC: &'static str =
+        "Turn taking a project's events from other programs on or off.";
+    const AGENT_USAGE_NOTE: &'static str = "No project takes events from other programs until a person turns this on, so ask before you do. Once on, a program sends an event with one HTTP request, `POST http://<this machine>:<port>/events/<name>` with the header `Authorization: Bearer <token>`, and is answered 204. Only an event a binding of the open project names is taken, and nothing else can be read or changed: 401 is a wrong token, 404 an event no binding names, 409 a project that is not open, and 429 more than 60 events a second. The `token` is the project's password: show it to the person alone, and never write it in a project's files. Programs on other machines are heard only with `from_other_machines`, over plain HTTP, so use it on a network the person trusts. It holds from now on and across the runtime's restarts; turning it off refuses every request at once. Answers `remote_events` as it stands, with the `token` while it is on. Refused when the port cannot be listened on, such as one another program holds, leaving it as it was.";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Project;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::Changes;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ReachedThroughCallOperation;
+    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::SET_REMOTE_EVENTS);
 }
 
 /// `set_external_control_binding`: join a control to an input or a named action of a

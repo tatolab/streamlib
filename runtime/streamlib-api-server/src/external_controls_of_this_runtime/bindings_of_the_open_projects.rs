@@ -183,7 +183,39 @@ pub(super) struct BindingsOfTheOpenProjects {
     projects: BTreeMap<String, OpenProjectWithBindings>,
 }
 
+/// Whether a project joins anything to an event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum WhetherAnEventIsListenedFor {
+    Yes,
+    No,
+    TheProjectIsNotOpen,
+}
+
 impl BindingsOfTheOpenProjects {
+    /// Whether the project `project` joins the event `name` to anything.
+    pub(super) fn whether_an_event_is_listened_for(
+        &self,
+        project: Uuid,
+        name: &str,
+    ) -> WhetherAnEventIsListenedFor {
+        let mut open = self
+            .projects
+            .values()
+            .filter(|open| open.location.project == project)
+            .peekable();
+        if open.peek().is_none() {
+            return WhetherAnEventIsListenedFor::TheProjectIsNotOpen;
+        }
+        let joined = open.flat_map(|open| &open.bindings).any(|at_work| {
+            matches!(&at_work.saved.control, ExternalControl::Event { name: heard } if heard == name)
+        });
+        if joined {
+            WhetherAnEventIsListenedFor::Yes
+        } else {
+            WhetherAnEventIsListenedFor::No
+        }
+    }
+
     /// Why the input of the binding `binding` of the project `project` does not follow its
     /// control; `None` while it does.
     pub(super) fn why_the_input_does_not_follow(

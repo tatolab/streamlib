@@ -23,10 +23,12 @@ use crate::loopback_http_listener::ControlWebSocketRouteForTheLoopbackListener;
 /// over its local API does not run.
 ///
 /// Whether OSC messages are listened for is kept at `osc_listening_kept_at`, and they are listened
-/// for from here on when it was left on.
+/// for from here on when it was left on; so are the projects that take events from other programs,
+/// at `remote_events_kept_at`.
 pub fn serve_the_local_api_for_an_engine(
     engine: &Arc<Runner>,
     osc_listening_kept_at: PathBuf,
+    remote_events_kept_at: PathBuf,
 ) -> Result<LocalApiServedForAnEngine> {
     let local_api_socket_path = engine.runtime_directory().local_api_socket_path();
     let operations_on_the_loaded_projects =
@@ -36,8 +38,9 @@ pub fn serve_the_local_api_for_an_engine(
     let running_local_api_socket_server = bind_local_api_socket(&local_api_socket_path)?
         .serve_router(
             |local_api_stopping_token| {
-                let external_controls = ExternalControlsOfThisRuntime::new(
+                let external_controls = ExternalControlsOfThisRuntime::with_remote_events_kept_at(
                     Some(osc_listening_kept_at),
+                    Some(remote_events_kept_at),
                     local_api_stopping_token.clone(),
                 );
                 let local_api_routers = crate::handlers::build_router(
@@ -52,6 +55,7 @@ pub fn serve_the_local_api_for_an_engine(
                 );
                 engine.tokio_handle().spawn(async move {
                     external_controls.listen_for_osc_as_it_was_left().await;
+                    external_controls.take_remote_events_as_it_was_left().await;
                 });
                 control_websocket_route_for_the_loopback_listener =
                     Some(local_api_routers.control_websocket_route_for_the_loopback_listener);

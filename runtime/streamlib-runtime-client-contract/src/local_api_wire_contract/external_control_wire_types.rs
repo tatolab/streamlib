@@ -12,6 +12,9 @@ use uuid::Uuid;
 /// The UDP port OSC messages are listened for on when none was named.
 pub const DEFAULT_OSC_PORT: u16 = 9000;
 
+/// The TCP port a project's events are taken on from other programs when none was named.
+pub const DEFAULT_REMOTE_EVENTS_PORT: u16 = 9010;
+
 /// What a MIDI control sends, by the kind of its messages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -194,6 +197,43 @@ pub struct OscListeningOnTheWire {
     pub not_listening_because: Option<String>,
 }
 
+/// Whether a project takes events from other programs, and where.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct RemoteEventsOnTheWire {
+    /// Whether it was turned on for the project. It is off until someone turns it on, and stays as
+    /// it was left when the runtime starts again.
+    pub taking: bool,
+    /// The TCP port, the same for every project.
+    pub port: u16,
+    /// Whether programs on other machines on the network reach it; otherwise only ones on this
+    /// machine do. The same for every project.
+    pub from_other_machines: bool,
+    /// Why no event is taken though it was turned on, such as a port another program holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_taking_because: Option<String>,
+}
+
+/// The result of `set_remote_events`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct SetRemoteEventsToolResult {
+    /// Whether and where the project takes events from other programs now.
+    pub remote_events: RemoteEventsOnTheWire,
+    /// The token a program sends with each event, as a password; `null` once turned off.
+    pub token: Option<String>,
+}
+
+/// Without the token, so no log holds it.
+impl std::fmt::Debug for SetRemoteEventsToolResult {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SetRemoteEventsToolResult")
+            .field("remote_events", &self.remote_events)
+            .finish_non_exhaustive()
+    }
+}
+
 /// One binding a project saves, and whether it works now.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -221,6 +261,10 @@ pub struct ListExternalControlsToolResult {
     pub midi_unavailable_because: Option<String>,
     /// Whether and where OSC messages are listened for.
     pub osc: OscListeningOnTheWire,
+    /// Whether and where the project asked for takes events from other programs; absent when none
+    /// was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_events: Option<RemoteEventsOnTheWire>,
     /// The bindings of the project asked for, in the order they were made; empty when none was.
     pub bindings: Vec<ExternalControlBindingListed>,
 }

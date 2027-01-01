@@ -12,7 +12,7 @@ use streamlib_control_contract::{
     LONGEST_SECONDS_A_CONTROL_IS_LEARNED_FOR, LearnExternalControlRequest, ListExternalControls,
     ListExternalControlsRequest, RemoveExternalControlBinding, RemoveExternalControlBindingRequest,
     ReportExternalControlMoveRequest, SetExternalControlBinding, SetExternalControlBindingRequest,
-    SetOscListeningRequest,
+    SetOscListeningRequest, SetRemoteEvents, SetRemoteEventsRequest,
 };
 use streamlib_external_control_devices::{ExternalControlMove, the_midi_devices_connected};
 use streamlib_project_repository::{
@@ -23,6 +23,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     ExternalControl, ExternalControlBinding, ExternalControlBindingListed,
     ExternalControlBindingTransactionToolResult, LearnExternalControlToolResult,
     ListExternalControlsToolResult, ReportExternalControlMoveToolResult, SetOscListeningToolResult,
+    SetRemoteEventsToolResult,
 };
 
 use uuid::Uuid;
@@ -31,7 +32,7 @@ use crate::control_operation_dispatcher::{
     ControlOperationDispatcher, ControlOperationRefusal, ControlRequestOrigin,
     the_author_of_a_change,
 };
-use crate::external_controls_of_this_runtime::OscListeningAsked;
+use crate::external_controls_of_this_runtime::{OscListeningAsked, RemoteEventsAsked};
 
 impl ControlOperationDispatcher {
     pub(crate) async fn list_external_controls(
@@ -55,34 +56,44 @@ impl ControlOperationDispatcher {
             ExternalControl::Osc { .. } => osc.listening && osc.not_listening_because.is_none(),
             ExternalControl::Key { .. } | ExternalControl::Event { .. } => true,
         };
-        let bindings = match project_directory {
-            None => Vec::new(),
-            Some(project_directory) => self
-                .the_external_control_bindings_saved_in(project_directory)
-                .await?
-                .into_iter()
-                .map(
-                    |(saved, input_does_not_follow_because)| ExternalControlBindingListed {
-                        control_is_heard: is_heard(&saved.control),
-                        saved,
-                        input_does_not_follow_because,
-                    },
-                )
-                .collect(),
+        let (project, saved) = match project_directory {
+            None => (None, Vec::new()),
+            Some(project_directory) => {
+                let (project, saved) = self
+                    .the_external_control_bindings_saved_in(project_directory)
+                    .await?;
+                (Some(project), saved)
+            }
         };
+        let remote_events = match project {
+            None => None,
+            Some(project) => Some(self.external_controls.remote_events_of(project).await),
+        };
+        let bindings = saved
+            .into_iter()
+            .map(
+                |(saved, input_does_not_follow_because)| ExternalControlBindingListed {
+                    control_is_heard: is_heard(&saved.control),
+                    saved,
+                    input_does_not_follow_because,
+                },
+            )
+            .collect();
         Ok(ListExternalControlsToolResult {
             midi_devices,
             midi_unavailable_because,
             osc,
+            remote_events,
             bindings,
         })
     }
 
-    /// Each binding the project in `project_directory` saves, and why its input does not follow.
+    /// The project in `project_directory`, with each binding it saves and why its input does not follow.
     async fn the_external_control_bindings_saved_in(
         &self,
         project_directory: PathBuf,
-    ) -> Result<Vec<(ExternalControlBinding, Option<String>)>, ControlOperationRefusal> {
+    ) -> Result<(Uuid, Vec<(ExternalControlBinding, Option<String>)>), ControlOperationRefusal>
+    {
         let external_controls = Arc::clone(&self.external_controls);
         let (project, saved) = self
             .a_project_repository_call_off_the_async_runtime(
@@ -98,14 +109,15 @@ impl ControlOperationDispatcher {
             )
             .await?;
         tokio::task::spawn_blocking(move || {
-            saved
+            let saved = saved
                 .into_iter()
                 .map(|saved| {
                     let why =
                         external_controls.why_the_input_does_not_follow(project, saved.binding);
                     (saved, why)
                 })
-                .collect()
+                .collect();
+            (project, saved)
         })
         .await
         .map_err(ControlOperationRefusal::the_task_did_not_finish(
@@ -274,6 +286,45 @@ impl ControlOperationDispatcher {
             Some(project),
         );
         Ok(ReportExternalControlMoveToolResult { project_id })
+    }
+
+    pub(crate) async fn set_remote_events(
+        &self,
+        SetRemoteEventsRequest {
+            project_directory,
+            taking,
+            port,
+            from_other_machines,
+            replace_token,
+        }: SetRemoteEventsRequest,
+    ) -> Result<SetRemoteEventsToolResult, ControlOperationRefusal> {
+        let project = self
+            .a_project_repository_call_off_the_async_runtime(
+                SetRemoteEvents::METHOD_NAME,
+                project_directory,
+                |project_repository| Ok(project_repository.project_file().project),
+            )
+            .await?;
+        let external_controls = Arc::clone(&self.external_controls);
+        // On a task of its own, so a caller that hangs up midway leaves no port half changed.
+        tokio::spawn(async move {
+            external_controls
+                .set_remote_events(
+                    project,
+                    RemoteEventsAsked {
+                        taking,
+                        port,
+                        from_other_machines,
+                        replace_token,
+                    },
+                )
+                .await
+        })
+        .await
+        .map_err(ControlOperationRefusal::the_task_did_not_finish(
+            "the change of who sends events",
+        ))?
+        .map_err(|not_taken| ControlOperationRefusal::failed(not_taken.to_string()))
     }
 
     pub(crate) async fn set_osc_listening(

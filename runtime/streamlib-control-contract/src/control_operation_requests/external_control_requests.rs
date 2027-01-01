@@ -97,6 +97,37 @@ pub struct SetOscListeningRequest {
     pub from_other_machines: Option<bool>,
 }
 
+/// `set_remote_events`' params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetRemoteEventsRequest {
+    /// The project's directory.
+    #[schemars(description = PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION)]
+    pub project_directory: PathBuf,
+    /// Whether the project takes events from other programs.
+    #[schemars(description = "Whether the project takes events from other programs.")]
+    pub taking: bool,
+    /// The TCP port.
+    #[serde(default)]
+    #[schemars(
+        range(min = 1),
+        description = "The TCP port, from 1 to 65535, the same for every project; as before when absent, 9010 at first."
+    )]
+    pub port: Option<u16>,
+    /// Whether events from other machines are taken.
+    #[serde(default)]
+    #[schemars(
+        description = "Whether programs on other machines on the network reach the port, the same for every project; as before when absent, only this machine's at first."
+    )]
+    pub from_other_machines: Option<bool>,
+    /// Whether the token is replaced.
+    #[serde(default)]
+    #[schemars(
+        description = "Whether the project's token is replaced, so the one before is refused from now on; `false` when absent. Turning events off and on again replaces it too."
+    )]
+    pub replace_token: bool,
+}
+
 /// `set_external_control_binding`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

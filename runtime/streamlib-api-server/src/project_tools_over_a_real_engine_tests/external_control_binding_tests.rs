@@ -345,3 +345,73 @@ async fn a_key_and_an_event_reported_move_the_inputs_of_the_project_they_name() 
         );
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_program_sends_an_event_the_project_listens_for_and_no_other() {
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_whose_main_comp_holds_a_mixer();
+    let (project_id, served) = engine
+        .the_comp_main_of_the_project_started_and_served(&project)
+        .await;
+    bound_to(
+        &served,
+        &project,
+        json!({ "kind": "event", "name": "goal scored" }),
+        (MIXER_NODE_UUID, "frame_width"),
+        json!({ "behavior": "toggle", "low": 640, "high": 1920 }),
+    )
+    .await;
+    every_binding_follows(&served, &project).await;
+    let port = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .and_then(|listener| listener.local_addr())
+        .expect("a loopback port binds")
+        .port();
+    let turned_on = served
+        .control_call(
+            "set_remote_events",
+            json!({ "project_directory": project.path(), "taking": true, "port": port }),
+        )
+        .await;
+    let token = turned_on["result"]["token"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{turned_on}"))
+        .to_owned();
+    let sends = what_sends_events_to(port, token);
+
+    assert_eq!(sends("another").await, 404);
+    assert_eq!(sends("goal%20scored").await, 204);
+    engine
+        .the_mixer_reads(&project_id, "frame_width", json!(1920))
+        .await;
+
+    let listed = served
+        .control_call(
+            "list_external_controls",
+            json!({ "project_directory": project.path() }),
+        )
+        .await;
+    assert_eq!(listed["result"]["remote_events"]["taking"], true);
+    assert!(listed["result"]["remote_events"]["token"].is_null());
+}
+
+/// Sends the event of a name to `port` under `token`, answering the status.
+fn what_sends_events_to(port: u16, token: String) -> impl AsyncFn(&str) -> u16 {
+    async move |name: &str| {
+        let (url, token) = (
+            format!("http://127.0.0.1:{port}/events/{name}"),
+            token.clone(),
+        );
+        tokio::task::spawn_blocking(move || {
+            reqwest::blocking::Client::builder()
+                .no_proxy()
+                .build()
+                .and_then(|client| client.post(url).bearer_auth(token).send())
+                .expect("the event is answered")
+                .status()
+                .as_u16()
+        })
+        .await
+        .expect("the request does not panic")
+    }
+}

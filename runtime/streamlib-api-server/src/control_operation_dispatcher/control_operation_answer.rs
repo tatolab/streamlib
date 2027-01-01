@@ -33,8 +33,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult,
     RemoveProjectToolResult, ReportExternalControlMoveToolResult, ReportPresentationToolResult,
     SetNodeTypeGroupToolResult, SetOscListeningToolResult, SetProjectClockScaleToolResult,
-    SetProjectTimeHeldToolResult, StartRecordingToolResult, StopRecordingToolResult,
-    TotalRecordedBlocksToolResult, TotalRecordedMeshesToolResult,
+    SetProjectTimeHeldToolResult, SetRemoteEventsToolResult, StartRecordingToolResult,
+    StopRecordingToolResult, TotalRecordedBlocksToolResult, TotalRecordedMeshesToolResult,
     TotalRecordedRunsByNodeToolResult, UpdateDependencyToolResult,
 };
 
@@ -119,6 +119,8 @@ pub(crate) enum ControlOperationAnswer {
     ExternalControlBindingTransaction(ExternalControlBindingTransactionToolResult),
     /// `set_osc_listening`'s.
     SetOscListening(SetOscListeningToolResult),
+    /// `set_remote_events`'.
+    SetRemoteEvents(SetRemoteEventsToolResult),
     /// `report_external_control_move`'s.
     ReportExternalControlMove(ReportExternalControlMoveToolResult),
     /// `list_open_projects`'s.

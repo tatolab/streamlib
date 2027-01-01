@@ -73,6 +73,18 @@ pub(in crate::control_operations) const SET_OSC_LISTENING: ControlOperationExamp
         refusal: None,
     };
 
+pub(in crate::control_operations) const SET_REMOTE_EVENTS: ControlOperationExample =
+    ControlOperationExample {
+        params: || json!({ "project_directory": PROJECT_DIRECTORY, "taking": true }),
+        answer: Some(|| {
+            json!({
+                "remote_events": { "taking": true, "port": 9010, "from_other_machines": false },
+                "token": "5b0f8a1c2d3e4f5061728394a5b6c7d85b0f8a1c2d3e4f5061728394a5b6c7d8",
+            })
+        }),
+        refusal: None,
+    };
+
 pub(in crate::control_operations) const SET_EXTERNAL_CONTROL_BINDING: ControlOperationExample =
     ControlOperationExample {
         params: || {

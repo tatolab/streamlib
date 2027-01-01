@@ -279,6 +279,7 @@ pub(crate) fn host_the_machines_projects_until_a_machine_shutdown(
             let local_api_served = serve_the_local_api_for_an_engine(
                 &engine,
                 tatolab_state_directory.osc_listening_path(),
+                tatolab_state_directory.remote_events_path(),
             )?;
             loopback_http_listener = serve_the_loopback_http_listener_of_this_runtime(
                 &engine,
