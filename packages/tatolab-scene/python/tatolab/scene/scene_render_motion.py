@@ -130,10 +130,10 @@ SCENE_RENDER_DEPTH_AND_MOTION_VERTEX_SLANG = _replaced(
 """,
     ),
     (
-        """                        : output.clip_position.w;
+        """                           : view.near * (view.far - output.camera_depth) / (view.far - view.near);
     return output;
 }""",
-        f"""                        : output.clip_position.w;
+        f"""                           : view.near * (view.far - output.camera_depth) / (view.far - view.near);
     output.clip_now = output.clip_position;
     output.clip_before = output.clip_position;
     if (before_settings.w > 0.5) {{

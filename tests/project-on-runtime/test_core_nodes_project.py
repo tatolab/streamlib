@@ -567,22 +567,33 @@ def FiringReporter(*, every: InputPin[Trigger], after: InputPin[Trigger]):
 """
 
 
-def test_every_and_after_run_a_reactive_node_once_a_firing_on_exact_steps_of_a_stepped_clock(
-    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
-    tmp_path: Path,
-):
-    project_directory = tmp_path / "a-schedule"
+def a_project_with_one_node_of_its_own(
+    project_directory: Path,
+    module_name: str,
+    module_source: str,
+    clock: "dict[str, Any] | None" = None,
+) -> Path:
+    """A project running on `clock`, holding the node module `nodes/<module_name>.py` and no comp yet."""
     (project_directory / "comps").mkdir(parents=True)
     (project_directory / "nodes").mkdir()
-    write_the_project_file_unless_there(
-        project_directory, clock=stepped_project_clock(step_ns=1_000_000_000)
-    )
+    write_the_project_file_unless_there(project_directory, clock=clock)
     (project_directory / "pyproject.toml").write_text(
         PYPROJECT_OF_A_PROJECT_WITH_NO_NODE_OF_ITS_OWN, encoding="utf-8"
     )
     (project_directory / ".python-version").write_text("3.12\n", encoding="utf-8")
-    (project_directory / "nodes" / "firing_reporter.py").write_text(
-        A_REACTIVE_NODE_THAT_REPORTS_THE_STEP_OF_EACH_FIRING, encoding="utf-8"
+    (project_directory / "nodes" / f"{module_name}.py").write_text(module_source, encoding="utf-8")
+    return project_directory
+
+
+def test_every_and_after_run_a_reactive_node_once_a_firing_on_exact_steps_of_a_stepped_clock(
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
+    tmp_path: Path,
+):
+    project_directory = a_project_with_one_node_of_its_own(
+        tmp_path / "a-schedule",
+        "firing_reporter",
+        A_REACTIVE_NODE_THAT_REPORTS_THE_STEP_OF_EACH_FIRING,
+        clock=stepped_project_clock(step_ns=1_000_000_000),
     )
     every, after, reporter = (str(uuid.uuid4()) for _ in range(3))
     schedule_module = f"{CORE_NODES_IMPORT_FOLDER}/core_nodes.every_and_after"
@@ -646,3 +657,203 @@ def test_every_and_after_run_a_reactive_node_once_a_firing_on_exact_steps_of_a_s
     assert last["every"] - first["every"] == (last["step"] - first["step"]) * 1_000_000_000, (
         f"each firing is stamped with its step's project time: {runs}"
     )
+
+
+FIRES_OF_THE_EVENT = 3
+
+A_REACTIVE_NODE_THAT_REPORTS_WHEN_EACH_FIRE_IT_HEARD_WAS_MADE = f"""\
+import json
+
+from tatolab.sdk import Input, InputPin, Trigger, log, node
+
+
+@node(execution="reactive")
+def FireListener(*, marker: Input[str] = Input(""), heard: InputPin[Trigger]):
+    made_at_ns = []
+
+    def each_wake(ctx):
+        while (fire := heard.read_message()) is not None:
+            made_at_ns.append(fire.timestamp_ns)
+        if len(made_at_ns) >= {FIRES_OF_THE_EVENT}:
+            log.info("MARKER:" + marker.get() + " " + json.dumps({{"made_at_ns": made_at_ns}}))
+
+    return each_wake
+"""
+
+
+def test_each_live_fire_of_an_unwired_event_reaches_every_node_wired_to_it_once(
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
+    tmp_path: Path,
+):
+    project_directory = a_project_with_one_node_of_its_own(
+        tmp_path / "an-event",
+        "fire_listener",
+        A_REACTIVE_NODE_THAT_REPORTS_WHEN_EACH_FIRE_IT_HEARD_WAS_MADE,
+    )
+    event = str(uuid.uuid4())
+    listeners = {"FIRST_LISTENER_HEARD": str(uuid.uuid4()), "SECOND_LISTENER_HEARD": str(uuid.uuid4())}
+    comp_document = {
+        "asset": str(uuid.uuid4()),
+        "display_name": "Main",
+        "nodes": [
+            {
+                "id": event,
+                "name": "event",
+                "type": f"{CORE_NODES_IMPORT_FOLDER}/core_nodes.event:Event",
+                "config": {},
+            },
+            *(
+                {
+                    "id": listener,
+                    "name": marker.lower(),
+                    "type": "nodes.fire_listener:FireListener",
+                    "config": {"marker": marker},
+                }
+                for marker, listener in listeners.items()
+            ),
+        ],
+        "links": [
+            {
+                "source": {"node": event, "port": "fired"},
+                "target": {"node": listener, "port": "heard"},
+            }
+            for listener in listeners.values()
+        ],
+    }
+    (project_directory / "comps" / "main.comp.json").write_text(
+        json.dumps(comp_document, indent=2) + "\n", encoding="utf-8"
+    )
+
+    tatolabd = start_tatolabd_running_project(
+        TatolabRunOfAProject(working_directory=project_directory)
+    )
+    project_id = tatolabd.await_the_latest_project_loaded(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
+    local_api = tatolabd.local_api_client()
+    # A node runs once its helper is set up with its links, before which a fire is refused or unheard.
+    local_api.await_every_node_running(project=project_id, timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
+    for _ in range(FIRES_OF_THE_EVENT):
+        local_api.call_tool(
+            "set_node_input_value",
+            {
+                "comp": local_api.the_comp_placed_alone(project_id),
+                "node": event,
+                "input": "fire",
+                "mode": "live",
+            },
+        )
+    heard = [tatolabd.await_marker(marker)["made_at_ns"] for marker in listeners]
+    tatolabd.interrupt()
+    tatolabd.await_clean_exit()
+
+    first, second = heard
+    assert first == second, "both listeners hear the same fires, each at the time it was made"
+    assert len(first) == FIRES_OF_THE_EVENT
+    assert first == sorted(set(first)), f"each fire keeps a time of its own: {first}"
+
+
+THROTTLE_SET_LIVE = 0.75
+
+A_REACTIVE_NODE_THAT_REPORTS_AN_ACTION_PRESSED_PUSHED_AND_LET_GO = f"""\
+import json
+
+from tatolab.sdk import InputPin, Trigger, log, node
+
+
+@node(execution="reactive")
+def ActionListener(
+    *,
+    pressed: InputPin[Trigger],
+    released: InputPin[Trigger],
+    held: InputPin[bool],
+    amount: InputPin[float],
+):
+    heard = {{"pressed": [], "released": [], "held": [], "amount": []}}
+    ports = {{"pressed": pressed, "released": released, "held": held, "amount": amount}}
+    reported_held = []
+
+    def each_wake(ctx):
+        for name, port in ports.items():
+            while (message := port.read_message()) is not None:
+                heard[name].append([message.payload, message.timestamp_ns])
+        if not reported_held and any(is_held for is_held, _ in heard["held"]):
+            reported_held.append(True)
+            log.info("MARKER:ACTION_HELD " + json.dumps(heard))
+        last = {{name: messages[-1][0] for name, messages in heard.items() if messages}}
+        if "released" in last and last.get("held") is False and last.get("amount") == {THROTTLE_SET_LIVE}:
+            log.info("MARKER:ACTION_HEARD " + json.dumps(heard))
+
+    return each_wake
+"""
+
+
+def test_an_action_set_live_gives_the_graph_its_press_release_hold_and_amount(
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
+    tmp_path: Path,
+):
+    project_directory = a_project_with_one_node_of_its_own(
+        tmp_path / "an-action",
+        "action_listener",
+        A_REACTIVE_NODE_THAT_REPORTS_AN_ACTION_PRESSED_PUSHED_AND_LET_GO,
+    )
+    action, listener = str(uuid.uuid4()), str(uuid.uuid4())
+    comp_document = {
+        "asset": str(uuid.uuid4()),
+        "display_name": "Main",
+        "nodes": [
+            {
+                "id": action,
+                "name": "throttle",
+                "type": f"{CORE_NODES_IMPORT_FOLDER}/core_nodes.action:Action",
+                "config": {"action": "throttle"},
+            },
+            {
+                "id": listener,
+                "name": "listener",
+                "type": "nodes.action_listener:ActionListener",
+                "config": {},
+            },
+        ],
+        "links": [
+            {
+                "source": {"node": action, "port": port},
+                "target": {"node": listener, "port": port},
+            }
+            for port in ("pressed", "released", "held", "amount")
+        ],
+    }
+    (project_directory / "comps" / "main.comp.json").write_text(
+        json.dumps(comp_document, indent=2) + "\n", encoding="utf-8"
+    )
+
+    tatolabd = start_tatolabd_running_project(
+        TatolabRunOfAProject(working_directory=project_directory)
+    )
+    project_id = tatolabd.await_the_latest_project_loaded(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
+    local_api = tatolabd.local_api_client()
+    local_api.await_every_node_running(project=project_id, timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
+
+    def set_live(live_set: "dict[str, object]") -> None:
+        local_api.call_tool(
+            "set_node_input_value",
+            {
+                "comp": local_api.the_comp_placed_alone(project_id),
+                "node": action,
+                "mode": "live",
+                **live_set,
+            },
+        )
+
+    set_live({"input": "press"})
+    # A Boolean link keeps only its newest value, so the release waits until the press was heard.
+    tatolabd.await_marker("ACTION_HELD")
+    set_live({"input": "move_to", "value": THROTTLE_SET_LIVE})
+    set_live({"input": "release"})
+    heard = tatolabd.await_marker("ACTION_HEARD")
+    tatolabd.interrupt()
+    tatolabd.await_clean_exit()
+
+    [[_, pressed_at_ns]] = heard["pressed"]
+    [[_, released_at_ns]] = heard["released"]
+    assert pressed_at_ns < released_at_ns
+    assert heard["held"][-2:] == [[True, pressed_at_ns], [False, released_at_ns]]
+    assert heard["amount"][-1][0] == THROTTLE_SET_LIVE
