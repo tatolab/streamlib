@@ -232,11 +232,11 @@ pub(crate) struct HelperProcessGpuExchangeClient {
     /// Device exports memoised per surface id: the CUDA import and the
     /// timeline import are per-surface setup costs, never per-frame ones.
     ///
-    /// Keyed by the source surface's id and held for this child's
-    /// lifetime. The parent can evict a staging (its surface was
-    /// unregistered), and this side cannot observe that — the next
-    /// refill's escalate round trip fails by name instead, which is the
-    /// honest answer to a surface that is gone.
+    /// Keyed by the source surface's pool slot and held for this child's
+    /// lifetime, or, for a surface this child acquired outside a pool, until
+    /// it lets go of it, when the parent evicts the staging. Any other
+    /// eviction this side cannot observe: the next refill's escalate round
+    /// trip fails by name instead.
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     device_exports_by_surface: Mutex<std::collections::HashMap<String, Arc<HelperDeviceExport>>>,
     /// CPU-readback exports memoised on the same key, for the same reason:

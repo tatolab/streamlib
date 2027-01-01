@@ -549,8 +549,8 @@ impl SurfaceShareUnderTest {
         Python::attach(|python| {
             Arc::new(
                 crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient::new(
+                    escalate_request_to_parent.clone_ref(python),
                     escalate_request_to_parent,
-                    python.None(),
                     self.channel_name_for_the_helper(),
                     vulkan_device_uuid_the_runtime_named,
                     format!("helper:{label}"),

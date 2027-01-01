@@ -10,6 +10,7 @@ use std::sync::Arc;
 use pyo3::exceptions::{PyKeyError, PyRuntimeError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
+use streamlib::sdk::rhi::split_pool_slot_and_frame_generation;
 use streamlib_consumer_rhi::ConsumerVulkanDevice;
 use streamlib_gpu_frame_import_client::SurfaceShareTransferredHandle;
 
@@ -227,19 +228,39 @@ pub(super) type SurfaceShareAnswer = (serde_json::Value, Vec<SurfaceShareTransfe
 
 impl HelperProcessGpuExchangeClient {
     pub(super) fn release_debt_unless_pooled(
-        &self,
-        python: Python<'_>,
+        self: &Arc<Self>,
         node_output_pool: Option<NodeOutputPoolRequest<'_>>,
         handle_id: &str,
     ) -> Option<HelperSurfaceReleaseDebt> {
         node_output_pool
             .is_none()
             .then(|| HelperSurfaceReleaseDebt {
-                release_to_parent_without_waiting: self
-                    .release_to_parent_without_waiting
-                    .clone_ref(python),
+                exchange_client: Arc::clone(self),
                 handle_id: handle_id.to_owned(),
             })
+    }
+
+    /// Drop this helper's imports of the export stagings of `surface_id`, an
+    /// acquired surface it has let go of: the parent evicts those stagings
+    /// with the surface, and no later surface takes its id. A pool slot's
+    /// stay, for the next frame over the slot.
+    pub(super) fn let_go_of_the_export_stagings_of_a_released_surface(&self, surface_id: &str) {
+        if split_pool_slot_and_frame_generation(surface_id).is_some() {
+            return;
+        }
+        self.write_back_answers_by_pool_slot
+            .lock()
+            .remove(surface_id);
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        {
+            // Each is taken out first, so it is freed past its map's lock.
+            let device_export = self.device_exports_by_surface.lock().remove(surface_id);
+            let cpu_readback_export = self
+                .cpu_readback_exports_by_pool_slot
+                .lock()
+                .remove(surface_id);
+            drop((device_export, cpu_readback_export));
+        }
     }
 
     /// Ask the parent to allocate, then check the result out and import it.
@@ -273,9 +294,7 @@ impl HelperProcessGpuExchangeClient {
         // path and pays the `release_handle`, instead of stranding the
         // parent's pool slot and surface-share entry until teardown.
         let release_to_parent = HelperSurfaceReleaseDebt {
-            release_to_parent_without_waiting: self
-                .release_to_parent_without_waiting
-                .clone_ref(python),
+            exchange_client: Arc::clone(self),
             handle_id: handle_id.clone(),
         };
         let checked_out = python.detach(|| self.check_out_and_import(&handle_id))?;

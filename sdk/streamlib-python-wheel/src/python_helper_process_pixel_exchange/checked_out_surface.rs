@@ -26,7 +26,7 @@ use super::{
     HelperIOSurfaceCpuLock, HelperIOSurfacePixelBufferPoolSlotImport, HelperIOSurfaceUseCountClaim,
     HelperParentOnlyTexture,
 };
-use crate::python_attached_from_any_thread::attached_from_any_thread;
+use crate::python_attached_from_any_thread::{attached_from_any_thread, detached_from_any_thread};
 
 /// The refusal every pixel-shaped door gives a tensor surface.
 pub(crate) fn a_tensor_surface_is_not_a_pixel_surface() -> PyErr {
@@ -200,21 +200,22 @@ impl HelperCheckedOutSurface {
 
 /// The release an acquired surface owes its parent: one `release_handle`
 /// escalate op, which drops the parent registry's strong reference and the
-/// surface-share service entry together.
+/// surface-share service entry together. This helper's own imports of the
+/// surface's export stagings go with it.
 pub(crate) struct HelperSurfaceReleaseDebt {
-    pub(super) release_to_parent_without_waiting: Py<PyAny>,
+    pub(super) exchange_client: Arc<HelperProcessGpuExchangeClient>,
     pub(super) handle_id: String,
 }
 
 #[cfg(test)]
 impl HelperSurfaceReleaseDebt {
-    /// The release of `handle_id` owed through `release_to_parent_without_waiting`.
+    /// The release of `handle_id` owed through `exchange_client`.
     pub(crate) fn owed_through(
-        release_to_parent_without_waiting: Py<PyAny>,
+        exchange_client: Arc<HelperProcessGpuExchangeClient>,
         handle_id: &str,
     ) -> Self {
         Self {
-            release_to_parent_without_waiting,
+            exchange_client,
             handle_id: handle_id.to_string(),
         }
     }
@@ -226,11 +227,15 @@ impl Drop for HelperSurfaceReleaseDebt {
     /// the interpreter is gone, as in a capsule deleter run past it, so is
     /// the channel to the parent, and nothing is handed over.
     fn drop(&mut self) {
+        detached_from_any_thread(|| {
+            self.exchange_client
+                .let_go_of_the_export_stagings_of_a_released_surface(&self.handle_id)
+        });
         attached_from_any_thread(|python| {
             note_a_step_taken(&self.handle_id, THE_RELEASE_HANDED_TO_THE_PARENT);
             if let Err(release_failure) = hand_a_release_handle_to_the_release_worker(
                 python,
-                &self.release_to_parent_without_waiting,
+                &self.exchange_client.release_to_parent_without_waiting,
                 &self.handle_id,
             ) {
                 tracing::warn!(
