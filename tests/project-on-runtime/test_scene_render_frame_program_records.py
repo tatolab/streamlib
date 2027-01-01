@@ -18,11 +18,11 @@ from scene_render_frame_program_records import (
     steady_pictures_drawn_through_every_preview_surface_kernel,
     why_the_measured_frames_cannot_come,
 )
-from tatolab.scene.preview_surface_materialx import SurfaceShape
+from tatolab.scene.preview_surface_materialx import SurfaceShape, TextureFed
 from tatolab.scene.scene_render_surface_shaders import SurfaceKind
 
 SURFACES_READING_THEIR_COLOR = SurfaceKind(
-    SurfaceShape((("diffuseColor", "rgb", True),), "UsdPreviewSurface", glass=False), see_through=False
+    SurfaceShape((TextureFed("diffuseColor", "rgb", True),), "UsdPreviewSurface", glass=False), see_through=False
 ).named
 GENERATED = f"Scene Render generated the MaterialX shader of {SURFACES_READING_THEIR_COLOR} in 40 ms"
 READY = (
