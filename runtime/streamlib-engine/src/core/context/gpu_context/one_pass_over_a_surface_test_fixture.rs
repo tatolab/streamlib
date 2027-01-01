@@ -496,6 +496,24 @@ impl OnePassOverASurface {
     /// One list of this one's pass and `later`'s after it, keeping this one's
     /// picture.
     pub(crate) fn followed_by(mut self, mut later: Self) -> Self {
+        // `later` was lowered as a list of its own, whose table's places come
+        // after this list's in the one they make together.
+        let places_of_this_list = self
+            .lowered
+            .iter()
+            .flat_map(|named| &named.accesses)
+            .filter_map(|access| access.place_in_the_list)
+            .max()
+            .map_or(0, |last| last + 1);
+        for access in later
+            .lowered
+            .iter_mut()
+            .flat_map(|named| &mut named.accesses)
+        {
+            if let Some(place) = &mut access.place_in_the_list {
+                *place += places_of_this_list;
+            }
+        }
         self.lowered.append(&mut later.lowered);
         self
     }

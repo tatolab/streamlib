@@ -29,8 +29,8 @@ pub(crate) use accesses_of_a_lowered_pass::LoweredAccess;
 use accesses_of_a_lowered_pass::the_accesses_of;
 use lowered_passes::refused_in_the_pass_named;
 pub(crate) use lowered_passes::{
-    LoweredBoundStorageBuffer, LoweredBoundTexture, LoweredComputeBinding, LoweredComputePass,
-    LoweredPass, LoweredPassNamed, LoweredRasterPass, LoweredTarget,
+    LoweredBoundStorageBuffer, LoweredComputeBinding, LoweredComputePass, LoweredPass,
+    LoweredPassNamed, LoweredRasterPass, LoweredTarget,
 };
 use meshes_built_again::lower_meshes_built_again;
 pub(crate) use mip_chain_fill::LoweredMipChainFill;

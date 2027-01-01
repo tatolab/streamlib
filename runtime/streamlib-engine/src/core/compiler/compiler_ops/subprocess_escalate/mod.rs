@@ -41,6 +41,7 @@ mod raw_handle_export;
 mod ray_tracing;
 #[cfg(test)]
 pub(crate) mod registered_texture_readback_test_fixture;
+mod room_for_another_frame;
 pub(crate) mod shared_native_service_lease;
 mod surface_bound_kernel_binding;
 mod surface_color_conversion;
@@ -98,6 +99,12 @@ pub(crate) const ESCALATE_OPS_BUILDING_A_KERNEL: [&str; 2] = [
     ESCALATE_OP_BUILDING_A_GRAPHICS_KERNEL,
 ];
 
+/// The `op` tag of the wait for room for another frame,
+/// [`EscalateRequest::WaitForRoomForAnotherFrame`], which the bridge answers on
+/// a worker of its own: the helper's other threads load and release meanwhile.
+pub(crate) const ESCALATE_OP_WAITING_FOR_ROOM_FOR_ANOTHER_FRAME: &str =
+    "wait_for_room_for_another_frame";
+
 /// Whether `request`, a kernel build, registers a kernel the helper's handle
 /// registry counts, which an answer made after the helper was given up on
 /// releases: a compute kernel does; a graphics kernel stays in the context's
@@ -128,6 +135,7 @@ fn request_id(op: &EscalateRequest) -> Option<&str> {
         EscalateRequest::CreateGeometryBuffer(p) => Some(&p.request_id),
         EscalateRequest::ConvertSurfaceInto(p) => Some(&p.request_id),
         EscalateRequest::WaitDeviceIdle(p) => Some(&p.request_id),
+        EscalateRequest::WaitForRoomForAnotherFrame(p) => Some(&p.request_id),
         EscalateRequest::OpenCpuReadbackStaging(p) => Some(&p.request_id),
         EscalateRequest::OpenDeviceExportStaging(p) => Some(&p.request_id),
         EscalateRequest::ReadInboundLinkStreamFacts(p) => Some(&p.request_id),
@@ -205,6 +213,7 @@ fn asks_for_the_gpu(op: &EscalateRequest) -> bool {
         | EscalateRequest::SetNotReadyBecause(_)
         | EscalateRequest::SetOutputPortStreamFacts(_)
         | EscalateRequest::SetProcessRaisingBecause(_)
+        | EscalateRequest::WaitForRoomForAnotherFrame(_)
         | EscalateRequest::WriteNodeStoreKey(_) => false,
     }
 }
@@ -288,6 +297,11 @@ pub(crate) fn handle_escalate_op(
         EscalateRequest::WaitDeviceIdle(req) => {
             Some(device_idle::handle_wait_device_idle(sandbox, rid, req))
         }
+        EscalateRequest::WaitForRoomForAnotherFrame(req) => Some(
+            room_for_another_frame::handle_wait_for_room_for_another_frame(
+                sandbox, registry, rid, req,
+            ),
+        ),
         EscalateRequest::SetOutputPortStreamFacts(req) => Some(
             port_stream_facts::handle_set_output_port_stream_facts(what_the_node_reaches, rid, req),
         ),

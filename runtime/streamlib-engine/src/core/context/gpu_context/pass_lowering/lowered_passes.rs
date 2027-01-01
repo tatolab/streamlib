@@ -17,13 +17,6 @@ pub(crate) struct LoweredTarget<V> {
     pub(crate) cleared_to: V,
 }
 
-/// A texture a lowered raster pass binds.
-pub(crate) struct LoweredBoundTexture {
-    pub(crate) registration: TextureRegistration,
-    /// Whether the pass writes it, through a storage image.
-    pub(crate) written: bool,
-}
-
 /// A storage buffer a lowered raster pass binds.
 pub(crate) struct LoweredBoundStorageBuffer {
     pub(crate) buffer: crate::core::rhi::Buffer,
@@ -47,7 +40,8 @@ impl LoweredBoundStorageBuffer {
 /// everything it barriers, and its attachments.
 pub(crate) struct LoweredRasterPass {
     pub(crate) draw_bindings: StagedGraphicsDrawBindings,
-    pub(crate) bound_textures: Vec<LoweredBoundTexture>,
+    /// The textures it writes through a storage image.
+    pub(crate) storage_images_written: Vec<TextureRegistration>,
     pub(crate) bound_storage_buffers: Vec<LoweredBoundStorageBuffer>,
     /// The buffers its vertex input pulls vertices or indices from.
     pub(crate) geometry_buffers: Vec<crate::core::rhi::Buffer>,

@@ -52,6 +52,9 @@ pub(crate) struct PassListsOfOneHelper {
     frames_in_flight: Option<Arc<GraphicsFramesInFlightOfOneNode>>,
     /// The frame of the node a batch was last admitted for.
     latest_frame_admitted: Option<u64>,
+    /// The depth the node's latest frame on a tick of the beat ran at, `None`
+    /// once a frame of it runs on none.
+    depth_in_its_latest_tick: Option<u32>,
     graphics_time_of_the_node: Arc<GraphicsTimeMeasuredOfANode>,
 }
 
@@ -134,6 +137,21 @@ impl PassListsOfOneHelper {
         std::mem::take(&mut self.handed_off_at_their_submit)
             .into_iter()
             .map(|handed_off| (handed_off.numbered.batch_number, handed_off.in_flight))
+    }
+
+    /// Note the depth the node's frame runs at in its tick of the beat, `None`
+    /// for a frame on none.
+    pub(crate) fn note_the_depth_in_its_tick(&mut self, depth: Option<u32>) {
+        self.depth_in_its_latest_tick = depth;
+    }
+
+    /// The node's frames counted against its project's budget, and the depth
+    /// its latest ran at in its tick of the beat; `None` before its first.
+    pub(crate) fn frames_counted_and_the_depth_of_the_latest(
+        &self,
+    ) -> Option<(Arc<GraphicsFramesInFlightOfOneNode>, Option<u32>)> {
+        let frames = self.frames_in_flight.as_ref()?;
+        Some((Arc::clone(frames), self.depth_in_its_latest_tick))
     }
 
     /// Whether a batch of the node's frame `frame_number` was admitted already;

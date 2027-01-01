@@ -23,6 +23,10 @@ use super::{NodeInterpreterSpawnHost, await_the_reply_to};
 const HOW_LONG_THE_ENGINE_WAITS_ON_A_HOSTS_THREAD: Duration =
     NodeThreadJoinBudgets::ENGINE_CHOSEN.budget_for(NodeThreadKind::HelperProcessHost);
 
+/// How long a closing helper waits on the kernels still being built for it
+/// before it leaves them to the engine: long enough for one about to finish.
+const HOW_LONG_A_CLOSING_HELPER_WAITS_ON_ITS_KERNEL_BUILDS: Duration = Duration::from_millis(100);
+
 impl NodeInterpreterSpawnHost {
     /// Stop treating the child as reachable: no lifecycle command is exchanged
     /// with it again, and every link wired into it from now on is refused.
@@ -128,7 +132,8 @@ impl NodeInterpreterSpawnHost {
         );
     }
 
-    /// Join the threads of every bridge this host tore down. One still running
+    /// Join the threads of every bridge this host tore down, leaving the kernel
+    /// builds that outlast it to the engine. Any other thread still running
     /// past `bound` is named in an error and waited on all the same, so this
     /// host's thread outlives it and the engine abandons that thread, leaving
     /// the GPU device alive beneath the bridge thread rather than tearing the
@@ -137,6 +142,21 @@ impl NodeInterpreterSpawnHost {
         let still_running = self
             .threads_of_its_torn_down_bridges
             .join_each_thread_ending_within(bound);
+        let kernel_builds_left_running = self
+            .threads_of_its_torn_down_bridges
+            .leave_each_kernel_build_outlasting(
+                HOW_LONG_A_CLOSING_HELPER_WAITS_ON_ITS_KERNEL_BUILDS,
+                &self
+                    .the_project_this_helper_belongs_to
+                    .kernel_builds_left_running,
+            );
+        if kernel_builds_left_running > 0 {
+            tracing::info!(
+                "[{}] {kernel_builds_left_running} kernel build(s) still ran as its helper \
+                 process ended; the engine lets each finish and drops what it built",
+                self.node_display_name,
+            );
+        }
         if still_running.is_empty() {
             return;
         }

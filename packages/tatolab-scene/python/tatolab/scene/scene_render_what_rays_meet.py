@@ -7,7 +7,8 @@ of the scene's lights reaching it, whose shadow a second ray finds."""
 
 from __future__ import annotations
 
-from .materialx_shaders import AREA_LIGHTS_REACHING_SLANG, SCENE_LIGHT_SLANG
+from .materialx_shaders import SCENE_LIGHT_SLANG
+from .scene_render_area_lights_reaching import AREA_LIGHTS_REACHING_SLANG
 from .scene_render_area_lights import AREA_LIGHT_FACES_SLANG
 from .scene_render_color_pass_bindings import (
     AREA_LIGHT_TABLE_BINDING_NUMBER,

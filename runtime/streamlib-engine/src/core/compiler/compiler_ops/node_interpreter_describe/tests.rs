@@ -15,6 +15,7 @@ fn a_project_whose_shutdown_is_not_requested() -> LoadedProjectAHelperProcessBel
         project_tag: crate::core::runtime::LoadedProjectTag::next_in_this_process()
             .expect("a fresh project tag"),
         shutdown_escalation: crate::core::runtime::ShutdownEscalationOfOneProject::default(),
+        kernel_builds_left_running: Default::default(),
     }
 }
 

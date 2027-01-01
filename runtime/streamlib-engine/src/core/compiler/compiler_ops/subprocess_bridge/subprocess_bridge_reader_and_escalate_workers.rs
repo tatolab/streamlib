@@ -13,7 +13,10 @@ use parking_lot::Mutex;
 
 use crate::core::bytes_read_from_a_helper_process::BytesReadFromAHelperProcess;
 use crate::core::error::{Error, Result};
-use crate::core::logging::carrying_this_threads_project_log_route_entry_and_reading_a_helper_pipe;
+use crate::core::logging::{
+    carrying_this_threads_project_log_route_entry,
+    carrying_this_threads_project_log_route_entry_and_reading_a_helper_pipe,
+};
 use crate::core::nodes::{
     LinksAwaitingTheirOutOfProcessWireReply, OutOfProcessCommandId, OutOfProcessLinkWireAnswerNoted,
 };
@@ -39,6 +42,7 @@ use super::{
 pub(super) struct SubprocessBridgeThreads {
     pub(super) frame_demultiplexing_reader_thread: JoinHandle<()>,
     pub(super) escalate_worker_thread: JoinHandle<()>,
+    pub(super) room_worker_thread: JoinHandle<()>,
     pub(super) kernel_build_worker_threads: Vec<JoinHandle<()>>,
 }
 
@@ -90,7 +94,8 @@ pub(super) fn kernels_one_helper_has_built_at_once() -> usize {
         .clamp(1, MOST)
 }
 
-/// Spawn the escalate worker and the kernel build workers,
+/// Spawn the escalate worker, the worker that waits for room for another
+/// frame, and the kernel build workers,
 /// `kernels_built_at_once` of them taking their requests off one queue, then
 /// the reader that feeds them, reading `socket` and counting each byte it reads
 /// on `parent_side`.
@@ -118,6 +123,16 @@ pub(super) fn spawn_the_reader_and_its_escalate_workers(
         "br-esc",
         "escalate worker",
         escalate_requests_rx,
+        Arc::clone(&parent_side),
+        Arc::clone(&escalate_request_dispatch),
+        AnAnswerMadeAfterTheGiveUp::IsWrittenLikeAnyOther,
+    )?;
+    let (waits_for_room_tx, waits_for_room_rx) =
+        mpsc::sync_channel(ESCALATE_REQUESTS_QUEUED_PER_HELPER);
+    let room_worker_thread = spawn_a_worker_answering_each_queued_request_in_order(
+        "br-rm",
+        "worker waiting for room for another frame",
+        waits_for_room_rx,
         Arc::clone(&parent_side),
         Arc::clone(&escalate_request_dispatch),
         AnAnswerMadeAfterTheGiveUp::IsWrittenLikeAnyOther,
@@ -152,6 +167,10 @@ pub(super) fn spawn_the_reader_and_its_escalate_workers(
                     tx: kernel_builds_tx,
                     worker_named_in_a_refusal: "kernel build worker",
                 },
+                QueueToOneWorker {
+                    tx: waits_for_room_tx,
+                    worker_named_in_a_refusal: "worker waiting for room for another frame",
+                },
                 lifecycle_tx,
             );
         })?;
@@ -159,24 +178,40 @@ pub(super) fn spawn_the_reader_and_its_escalate_workers(
     Ok(SubprocessBridgeThreads {
         frame_demultiplexing_reader_thread,
         escalate_worker_thread,
+        room_worker_thread,
         kernel_build_worker_threads,
     })
 }
 
 /// Start one named bridge thread carrying the caller's log route, its name
-/// `<thread_name_prefix>-<node run id, shortened>`.
+/// `<thread_name_prefix>-<node run id, shortened>`. A sync of that route's
+/// records waits for it, so the last lines it writes are in them.
 pub(super) fn spawn_a_bridge_thread(
     thread_name_prefix: &str,
     node_run_id: &str,
     what_the_thread_is: &str,
     body: impl FnOnce() + Send + 'static,
 ) -> Result<JoinHandle<()>> {
+    start_a_named_bridge_thread(
+        thread_name_prefix,
+        node_run_id,
+        what_the_thread_is,
+        carrying_this_threads_project_log_route_entry_and_reading_a_helper_pipe(body),
+    )
+}
+
+fn start_a_named_bridge_thread(
+    thread_name_prefix: &str,
+    node_run_id: &str,
+    what_the_thread_is: &str,
+    body_carrying_its_log_route: impl FnOnce() + Send + 'static,
+) -> Result<JoinHandle<()>> {
     thread::Builder::new()
         .name(format!(
             "{thread_name_prefix}-{}",
             node_run_id_shortened_for_a_thread_name(node_run_id)
         ))
-        .spawn(carrying_this_threads_project_log_route_entry_and_reading_a_helper_pipe(body))
+        .spawn(body_carrying_its_log_route)
         .map_err(|spawn_failure| {
             Error::Runtime(format!(
                 "[{node_run_id}] could not start its bridge's {what_the_thread_is}: \
@@ -193,6 +228,7 @@ fn reader_loop(
     escalate_request_dispatch: &EscalateRequestDispatch,
     escalate_worker_queue: QueueToOneWorker,
     kernel_build_worker_queue: QueueToOneWorker,
+    waiting_for_room_queue: QueueToOneWorker,
     lifecycle_tx: mpsc::Sender<serde_json::Value>,
 ) {
     let node_run_id = &parent_side.node_run_id;
@@ -298,6 +334,15 @@ fn reader_loop(
                 }
                 continue;
             }
+            IncomingSubprocessFrame::EscalateRequestWaitingForRoom => {
+                parent_side
+                    .bytes_read_from_the_subprocess
+                    .count_as_a_request(frame_bytes);
+                if !waiting_for_room_queue.queue_or_refuse(msg, parent_side) {
+                    break;
+                }
+                continue;
+            }
         }
 
         // Lifecycle response — forward to main thread. Send failure
@@ -388,20 +433,33 @@ fn spawn_a_worker_answering_each_queued_request_in_order(
     an_answer_made_after_the_give_up: AnAnswerMadeAfterTheGiveUp,
 ) -> Result<JoinHandle<()>> {
     let node_run_id = parent_side.node_run_id.clone();
-    spawn_a_bridge_thread(
-        thread_name_prefix,
-        &node_run_id,
-        what_the_thread_is,
-        move || {
-            answer_each_queued_request_in_order(
+    let answer_each_request = move || {
+        answer_each_queued_request_in_order(
+            what_the_thread_is,
+            queued_requests,
+            &parent_side,
+            &escalate_request_dispatch,
+            an_answer_made_after_the_give_up,
+        );
+    };
+    match an_answer_made_after_the_give_up {
+        AnAnswerMadeAfterTheGiveUp::IsWrittenLikeAnyOther => spawn_a_bridge_thread(
+            thread_name_prefix,
+            &node_run_id,
+            what_the_thread_is,
+            answer_each_request,
+        ),
+        // A build outlasts its helper by as long as the driver takes, so no
+        // close of the project's log waits for one.
+        AnAnswerMadeAfterTheGiveUp::ReleasesACountedKernelItRegistered => {
+            start_a_named_bridge_thread(
+                thread_name_prefix,
+                &node_run_id,
                 what_the_thread_is,
-                queued_requests,
-                &parent_side,
-                &escalate_request_dispatch,
-                an_answer_made_after_the_give_up,
-            );
-        },
-    )
+                carrying_this_threads_project_log_route_entry(answer_each_request),
+            )
+        }
+    }
 }
 
 /// Dispatch each request queued in the order the helper sent it and write its

@@ -200,7 +200,7 @@ class Surfaces:
         """Find what each surface of `textures` draws through this frame, asking for the shader and
         kernel of each kind met for the first time, each input `pictures` names by its material's
         path and its name fed by the image it holds, once the kernel reading it is ready."""
-        self._values_built_in.begin_frame(self._settled)
+        self._values_built_in.begin_frame(self._settled, textures)
         if self._rows_of is not textures or self._rows_with != pictures:
             self._rows_of, self._rows_with, self.see_through = textures, dict(pictures), textures.see_through
             self._images_of_materials, self._images_of_lights = textures.images_read

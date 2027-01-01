@@ -369,6 +369,9 @@ impl LoadedProjectInThisRuntime {
                 LoadedProjectAHelperProcessBelongsTo {
                     project_tag,
                     shutdown_escalation: shutdown_escalation.clone(),
+                    kernel_builds_left_running: Arc::clone(
+                        &engine_resources_shared_by_every_project.kernel_builds_left_running,
+                    ),
                 },
             )),
             node_types_this_project_resolves,

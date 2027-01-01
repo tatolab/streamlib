@@ -31,6 +31,7 @@ mod port_stream_facts;
 mod process_raising_the_node_reports;
 mod raw_handle_export;
 mod ray_tracing;
+mod room_for_another_frame;
 mod shared_native_service_lease;
 mod surface_color_conversion;
 
@@ -55,6 +56,7 @@ pub(crate) use port_stream_facts::*;
 pub(crate) use process_raising_the_node_reports::*;
 pub(crate) use raw_handle_export::*;
 pub(crate) use ray_tracing::*;
+pub(crate) use room_for_another_frame::*;
 pub(crate) use shared_native_service_lease::*;
 pub(crate) use surface_color_conversion::*;
 
@@ -190,6 +192,9 @@ pub(crate) enum EscalateRequest {
 
     #[serde(rename = "wait_device_idle")]
     WaitDeviceIdle(EscalateRequestWaitDeviceIdle),
+
+    #[serde(rename = "wait_for_room_for_another_frame")]
+    WaitForRoomForAnotherFrame(EscalateRequestWaitForRoomForAnotherFrame),
 
     #[serde(rename = "write_node_store_key")]
     WriteNodeStoreKey(EscalateRequestWriteNodeStoreKey),
