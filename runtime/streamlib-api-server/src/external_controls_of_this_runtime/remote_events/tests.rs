@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::sync::CancellationToken;
@@ -205,7 +206,7 @@ fn a_machine_that_opens_too_many_connections_keeps_no_other_out() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn events_stay_as_they_were_left_when_the_runtime_starts_again() {
-    let state = tempfile::tempdir().expect("a temporary folder");
+    let state = a_temporary_directory_at_owner_only_mode().expect("a temporary folder");
     let kept_at = state.path().join("remote-events.json");
     let project = Uuid::new_v4();
     let port = a_free_port().await;

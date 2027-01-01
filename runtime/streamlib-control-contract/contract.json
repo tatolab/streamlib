@@ -16085,9 +16085,8 @@
           },
           "port": {
             "type": "integer",
-            "format": "uint16",
+            "format": "uint32",
             "minimum": 0,
-            "maximum": 65535,
             "description": "The TCP port, the same for every project."
           },
           "from_other_machines": {
@@ -16727,7 +16726,6 @@
             "format": "double",
             "description": "From 0 to 1, 1 when absent: a key is 1 as it is pressed and 0 as it is let go. An event is a press each time, and its number is how far it pushes what `follow`s it.",
             "minimum": 0,
-            "maximum": 1,
             "default": null
           },
           "source": {
@@ -16775,9 +16773,8 @@
               "integer",
               "null"
             ],
-            "format": "uint16",
+            "format": "uint32",
             "minimum": 1,
-            "maximum": 65535,
             "description": "The TCP port, from 1 to 65535, the same for every project; as before when absent, 9010 at first.",
             "default": null
           },

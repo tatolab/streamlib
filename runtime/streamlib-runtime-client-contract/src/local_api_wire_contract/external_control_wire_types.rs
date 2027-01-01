@@ -206,6 +206,7 @@ pub struct RemoteEventsOnTheWire {
     /// it was left when the runtime starts again.
     pub taking: bool,
     /// The TCP port, the same for every project.
+    #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
     pub port: u16,
     /// Whether programs on other machines on the network reach it; otherwise only ones on this
     /// machine do. The same for every project.

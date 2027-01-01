@@ -63,7 +63,7 @@ pub struct ReportExternalControlMoveRequest {
     /// Where it is.
     #[serde(default)]
     #[schemars(
-        range(min = 0, max = 1),
+        range(min = 0),
         description = "From 0 to 1, 1 when absent: a key is 1 as it is pressed and 0 as it is let go. An event is a press each time, and its number is how far it pushes what `follow`s it."
     )]
     pub position: Option<f64>,
@@ -111,6 +111,7 @@ pub struct SetRemoteEventsRequest {
     /// The TCP port.
     #[serde(default)]
     #[schemars(
+        with = "Option<u32>",
         range(min = 1),
         description = "The TCP port, from 1 to 65535, the same for every project; as before when absent, 9010 at first."
     )]
