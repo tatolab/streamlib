@@ -12,7 +12,7 @@ from .scene_render_traced_shadows_read import TRACED_SHADOWS_READ_SLANG
 #: so every closure lights from a whole face as it does from the whole sky. It reads
 #: A measurement's: "as built", "few" where no surface ever adds up every light, and "none" where
 #: none is added up at all with every line of the code in place. Never merged.
-TRIAL_LIGHTS = "none"
+TRIAL_LIGHTS = "as built"
 
 #: `AREA_LIGHT_FACES_SLANG` and `shadow_reaching`. The entry point calls `area_lights_reach` first.
 AREA_LIGHTS_REACHING_SLANG = """
