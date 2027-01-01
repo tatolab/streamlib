@@ -392,7 +392,8 @@ class _DepthOfFieldProgram:
         """Blur `picture` by how far its `depth` is from `depth_in_focus`, a depth 1 away covering a
         disc `blur` of the picture's height across, and answer the texture drawn into; with no
         `depth` it is drawn as it is. `None` where
-        the GPU still wrote one of them, and the frame read the one before it."""
+        the node that made one of them had let go of it, or an older runtime read the one before it as
+        the GPU still wrote it."""
         if self._program is None:
             self._program = frame_ctx.gpu_limited_access.frame_program("depth of field")
         tile_shift = SMALL_TILE_SHIFT if picture.height <= TALLEST_WITH_SMALL_TILES else LARGE_TILE_SHIFT
@@ -409,8 +410,10 @@ class _DepthOfFieldProgram:
         try:
             with self._program.frame() as this_frame:
                 this_frame.set_extent(picture.width, picture.height)
+                # Another picture's are of no use, and a runtime older than this node has one way alone.
+                read = getattr(this_frame, "import_frame_waiting_for_it", this_frame.import_frame)
                 for name, imported in declared.imports.items():
-                    this_frame.import_frame(imported, brought[name].surface_id)
+                    read(imported, brought[name].surface_id)
                 this_frame.set(
                     declared.settings,
                     _SETTINGS.pack(
@@ -574,7 +577,7 @@ def DepthOfField[Picture: Texture](
             pictures.cannot_be_drawn(frame)
             raise
         if texture is None:
-            # The GPU had yet to finish one of them: they are named again in the next run.
+            # The frame read an earlier one of them: they are named again in the next run.
             return
         pictures.drawn(frame)
         focused.write(TextureToWrite.of_texture(texture, frame.color), timestamp_ns=frame.timestamp_ns)
