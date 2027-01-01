@@ -433,7 +433,7 @@ async fn removing_a_project_ends_its_remote_events_whatever_its_path_was() {
     let (_, served) = engine
         .the_comp_main_of_the_project_started_and_served(&project)
         .await;
-    let links = tempfile::tempdir().expect("a temporary folder");
+    let links = a_temporary_directory_at_owner_only_mode().expect("a temporary folder");
     let linked = links.path().join("linked");
     std::os::unix::fs::symlink(project.path(), &linked).expect("the link is made");
     let port = tokio::net::TcpListener::bind("127.0.0.1:0")
