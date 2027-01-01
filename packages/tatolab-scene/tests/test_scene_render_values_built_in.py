@@ -69,6 +69,21 @@ def test_a_material_at_rest_draws_with_its_values_built_in_until_another_value(d
     assert not draws_with_its_values_built_in(moved_since) and draws_with_its_values_built_in(at_rest)
 
 
+def test_a_kernel_ready_as_its_material_takes_another_value_is_not_said_to_draw(document: Path, rests, logged):
+    gpu, textures = StandInGpu(), StandInTextures(document, images=IMAGES)
+    materials = a_scene_render_s_materials(gpu)
+    ready_passes(materials, gpu, textures)
+    drawn_by(materials, gpu, textures)
+    drawn_by(materials, gpu, textures)
+    gpu.build_all()
+
+    given = [("surface:metalness", [0.875])]
+    (edited,) = drawn_by(materials, gpu, StandInTextures(document, images=IMAGES, given=given))
+
+    assert not draws_with_its_values_built_in(edited)
+    assert not any("with their values built in from this frame on" in line for line in logged)
+
+
 def test_a_material_whose_values_have_not_rested_asks_for_no_other_kernel(document: Path, logged):
     gpu, textures = StandInGpu(), StandInTextures(document, images=IMAGES)
     materials = a_scene_render_s_materials(gpu)

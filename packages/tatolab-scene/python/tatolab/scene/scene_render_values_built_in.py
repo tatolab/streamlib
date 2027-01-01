@@ -103,8 +103,10 @@ class _Rested:
     given: Any
     since: float
     request: Any = None
-    #: Whether it draws with the kernel, which is built, and whether the engine refused it.
+    #: Whether it draws with the kernel, which is built, whether the log says so, and whether the
+    #: engine refused it.
     drawn: bool = False
+    said_drawn: bool = False
     refused: bool = False
 
 
@@ -139,9 +141,7 @@ class ValuesBuiltIn:
         if asked and all(each.request.state in ("ready", "refused") for each in asked.values()):
             for (_kind, _number, materials), each in asked.items():
                 each.drawn, each.refused = each.request.state == "ready", each.request.state == "refused"
-                if each.drawn:
-                    log.info(f"Scene Render draws {_named(materials)} with their values built in from this frame on")
-                else:
+                if each.refused:
                     log.info(f"Scene Render goes on reading the values of {_named(materials)}: {each.request.refusal}")
         self._asks_no_more = not others_are_built
 
@@ -155,6 +155,9 @@ class ValuesBuiltIn:
             self._rested[surface] = _Rested(given, time.monotonic())
             return reading
         if held.drawn:
+            if not held.said_drawn:
+                held.said_drawn = True
+                log.info(f"Scene Render draws {_named(surface[2])} with their values built in from this frame on")
             return held.request.kernel()
         rests_for = RESTED_AFTER_SECONDS * 2 ** max(0, self._made[surface] + 1 - KERNELS_MADE_SOON)
         if held.request is None and not self._asks_no_more and time.monotonic() - held.since >= rests_for:
