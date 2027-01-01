@@ -206,6 +206,15 @@ jobs:
       extension_distribution_name: tatolab-scene
       ref: ${{ inputs.tag_name }}
 
+  build-tatolab-world-distribution:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/reusable-extension-wheel.yml
+    with:
+      extension_package_directory: packages/tatolab-world
+      extension_distribution_name: tatolab-world
+      ref: ${{ inputs.tag_name }}
+
   # The node side of a web page source: its wheel carries no browser, which is
   # the shared browser host the runtime unit ships.
   build-tatolab-browser-distribution:
@@ -467,6 +476,7 @@ jobs:
       - build-tatolab-opus-distribution
       - build-tatolab-moq-distribution
       - build-tatolab-scene-distribution
+      - build-tatolab-world-distribution
       - build-tatolab-browser-distribution
       - build-tatolab-virtualcamera-distribution
       - build-tatolab-h264-distribution

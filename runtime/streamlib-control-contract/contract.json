@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 54
+    "x-contract-revision": 57
   },
   "methods": [
     {
@@ -866,7 +866,7 @@
     {
       "name": "start_recording",
       "summary": "Record when each node of an open project runs, into a file Perfetto opens.",
-      "description": "Record the open project `project_id` from now on into a new file outside the project's folder, and answer at once with its `recording_id`, its `path` on the runtime's machine and `ends_by_itself_after_seconds`. Wait as long as you want to record, then call `stop_recording` with the `recording_id`, which saves it; one left alone ends and is saved by itself after `seconds`, the longest the limits `list_recordings` answers allow when absent, or as the disk is nearly full. The file is Perfetto's own trace format: https://ui.perfetto.dev and Perfetto's `trace_processor` open it. It holds one track for each node that ran, under the project's, by the node's path of names, and on it one slice for each run, as long as the run took, with, for a run on a tick, `debug.tick` (its index), `debug.tick_counts` (`beat`, `step`, or `interval` for a node on an interval of its own) and `debug.beat_epoch` (raised each time what drives the beat changes), which a run started by a message as it arrives has not, and with `debug.thread_processor_time_ns` (the processor time its thread spent in it, left out on Windows) and `debug.node` (the node's UUID). Shader nodes the engine joined into one share one track, named for all of them in the order they run, their paths of names joined by ` + `, whose `debug.node` is the last one's. A function node that runs inside the runs of the nodes that read it has no track: each call of it is a block, below, in the run that made it. Under a node's track, `graphics card` holds one slice for each pass its frame programs and draws ran there, by the pass's name, or `pass` and its place in the submission for one its node left unnamed, from the one before it finishing to its own finishing, and one for each other piece of work the engine handed the card for it, by what that does, such as `texture upload`, `texture readback` or a conversion of a picture's color, which says in `debug.bytes_uploaded` how much it copied from memory the processor writes into the card's own, as a pass that copies does, from all that was handed over before it finishing to its own finishing; `graphics card, compute queue` and `graphics card, transfer queue` hold those of these that ran on another queue. Each has the tick facts of the run that submitted it where that is known; passes the card timed as one are one slice, their names joined by commas, and one drawn shorter or later than it ran, as another on its track ran then too, says by how much in `debug.moved_by_at_most_ns`. With `count_graphics_work`, a pass that draws or computes also says what it was given, `debug.draws`, `debug.instances`, `debug.picture_width` and `debug.picture_height`, or `debug.dispatches` and `debug.workgroups`, and what the card counted in it, `debug.vertices`, `debug.vertex_shader_runs`, `debug.triangles`, `debug.triangles_after_clipping` (those left inside the picture) and `debug.pixel_shader_runs`, or `debug.compute_shader_runs` and, for one whose compute shader starts ray queries, `debug.rays_traced`; the answer's `counts_graphics_work` is false on a card that does not count, and before any project has started on the card. With `count_each_mesh`, which counts the same, it also counts each mesh of a pass by itself, which `total_recorded_meshes` answers and the file does not hold. Counting slows the card a little, and counting each mesh much more, so compare times only between recordings that both count the same. The slice of the project's own track says in `debug.graphics_clock_off_by_at_most_ns` how far those may be from the runs in time. A card that does not tell when a pass ran shows none. Under a node's track, too, what the engine did for its runs, each slice and instant with their tick facts where they are known: `waits on the graphics card` (one slice, `wait`, for each time a thread of the engine blocked until the card finished something; one a node's own process made is not known) and `shader compiles` (one slice for each shader compiled or pipeline made, by its name), each a track for each thread that did it; `submissions` (an instant for each time work was handed to the card, whose `debug.submission` is the same number under each node whose work it carried); and `frames in flight` (a row of `counter` as each frame is handed over). What a node's own code marked is under its track as well: each block it timed is a slice on `blocks`, by the block's name, inside the block around it, with the tick facts of its run and `debug.thread_processor_time_ns` where they are known, `debug.raised` on one that ended by raising, and `debug.its_process_died` on one its process died in, drawn up to when that was seen; threads and async tasks with a block under way at once each have a track of that name. Python's garbage collections in a node's process are blocks too, and so is each call of a function node that the node's run made, by the function node's path of names. Each value it reported is a row of `counter` on a track by the value's name, under `values`. Past 256 names a node's others share `other names`, whose value counts how many were reported. Each message a run sent is an arrow, Perfetto's flow, from that run to the run that read it, one for each node that did, on whichever thread or process: table `flow` holds them, `slice_out` and `slice_in` the two ends. A node's track `messages` holds an instant, with `debug.channel` (the node that sent it, by its path of names, and the output) and, but for one sent, `debug.input`, for each message no run can hold: `message sent` and `message read`, an arrow's end, for one a thread of the node's own sent or read in no run, or a run read that began before it was sent; and `messages passed over` (an input that reads the newest took a newer one) and `messages lost` (an input that reads each never got it), of `debug.messages` messages, which no arrow ends at. A message sent again to a node linked since has no arrow to it. Each line the project's nodes and what runs them logged while recording is an instant named by the line, with `debug.level` and `debug.target`; one a node's process sent as the recording ended may be missing, as is what loading the project logs. It is on the track `log lines` under its node's, or, for a line of no one node, on one under `of the project`, a track under the project's own that no run is on. There, too, `edits` holds an instant for each edit saved to the project, named by its words as the project's history has them, as it took effect, or for one of a file as it was written, and `markers` one for each `add_recording_marker` added, each with `debug.author` and `debug.author_kind`; a value set live and not saved makes none. Under the project's own track, a track `graphics card` that has no slices holds what the card said of itself about once a second, with every program's work on it: a row of `counter` each on `busy, all programs, %`, `clock, MHz`, `temperature, °C`, `power, W` and `memory, all programs, GB`, which only an NVIDIA card gives, and `memory, runtime only, GB`, the runtime's own process, with what it made there on `memory, runtime's pictures, GB`, `memory, runtime's meshes, GB`, `memory, runtime's ray tracing structures, GB` and `memory, runtime's other buffers, GB`; the rest of it is the driver's, what other programs share with it, and room kept for more. One the card does not give has no track. A run or a block is in the file when it both began and finished while recording. The runs of a node in a process of its own that dies while recording are in the file up to then. `stop_recording` answers how many events were lost before they reached the file, among them the runs, blocks, values and messages a node in a process of its own wrote faster than they were read, each message past the 256 sent or the 256 read of one run, and each submission to the graphics card not known to have finished a quarter of a second after the end; the track `events lost`, under `of the project`, holds a slice for each stretch of the recording in which some were, mostly a tenth of a second long, with how many in `debug.events_lost`. Refused while the project is being recorded, for a project not open, for `seconds` outside 1 to that longest, and while the disk has less free than the limits leave.",
+      "description": "Record the open project `project_id` from now on into a new file outside the project's folder, and answer at once with its `recording_id`, its `path` on the runtime's machine and `ends_by_itself_after_seconds`. Wait as long as you want to record, then call `stop_recording` with the `recording_id`, which saves it; one left alone ends and is saved by itself after `seconds`, the longest the limits `list_recordings` answers allow when absent, or as the disk is nearly full. The file is Perfetto's own trace format: https://ui.perfetto.dev and Perfetto's `trace_processor` open it. It holds one track for each node that ran, under the project's, by the node's path of names, and on it one slice for each run, as long as the run took, with, for a run on a tick, `debug.tick` (its index), `debug.tick_counts` (`beat`, `step`, or `interval` for a node on an interval of its own) and `debug.beat_epoch` (raised each time what drives the beat changes), which a run started by a message as it arrives has not, and with `debug.thread_processor_time_ns` (the processor time its thread spent in it, left out on Windows) and `debug.node` (the node's UUID). Shader nodes the engine joined into one share one track, named for all of them in the order they run, their paths of names joined by ` + `, whose `debug.node` is the last one's. A function node that runs inside the runs of the nodes that read it has no track: each call of it is a block, below, in the run that made it. Under a node's track, `graphics card` holds one slice for each pass its frame programs and draws ran there, by the pass's name, or `pass` and its place in the submission for one its node left unnamed, from the one before it finishing to its own finishing, and one for each other piece of work the engine handed the card for it, by what that does, such as `texture upload`, `texture readback` or a conversion of a picture's color, which says in `debug.bytes_uploaded` how much it copied from memory the processor writes into the card's own, as a pass that copies does, from all that was handed over before it finishing to its own finishing; `graphics card, compute queue` and `graphics card, transfer queue` hold those of these that ran on another queue. Each has the tick facts of the run that submitted it where that is known; passes the card timed as one are one slice, their names joined by commas, and one drawn shorter or later than it ran, as another on its track ran then too, says by how much in `debug.moved_by_at_most_ns`. With `count_graphics_work`, a pass that draws or computes also says what it was given, `debug.draws`, `debug.instances`, `debug.picture_width` and `debug.picture_height`, or `debug.dispatches` and `debug.workgroups`, and what the card counted in it, `debug.vertices`, `debug.vertex_shader_runs`, `debug.triangles`, `debug.triangles_after_clipping` (those left inside the picture) and `debug.pixel_shader_runs`, or `debug.compute_shader_runs` and, for one whose compute shader starts ray queries, `debug.rays_traced` and, of the structure it traces them through, `debug.structure_triangles`, `debug.structure_placings` (the meshes placed in it), `debug.structure_bytes`, and where the node that built it said the meshes' boxes, `debug.structure_boxes_around_1000_points` and `debug.structure_boxes_met_by_1000_rays`, how many of the placed meshes' boxes that many points, and that many lines, spread evenly over the box around them all, lie in and pass through; the answer's `counts_graphics_work` is false on a card that does not count, and before any project has started on the card. With `count_each_mesh`, which counts the same, it also counts each mesh of a pass by itself, which `total_recorded_meshes` answers and the file does not hold. Counting slows the card a little, and counting each mesh much more, so compare times only between recordings that both count the same. The slice of the project's own track says in `debug.graphics_clock_off_by_at_most_ns` how far those may be from the runs in time. A card that does not tell when a pass ran shows none. Under a node's track, too, what the engine did for its runs, each slice and instant with their tick facts where they are known: `waits on the graphics card` (one slice, `wait`, for each time a thread of the engine blocked until the card finished something; one a node's own process made is not known) and `shader compiles` (one slice for each shader compiled or pipeline made, by its name), each a track for each thread that did it; `submissions` (an instant for each time work was handed to the card, whose `debug.submission` is the same number under each node whose work it carried); and `frames in flight` (a row of `counter` as each frame is handed over). What a node's own code marked is under its track as well: each block it timed is a slice on `blocks`, by the block's name, inside the block around it, with the tick facts of its run and `debug.thread_processor_time_ns` where they are known, `debug.raised` on one that ended by raising, and `debug.its_process_died` on one its process died in, drawn up to when that was seen; threads and async tasks with a block under way at once each have a track of that name. Python's garbage collections in a node's process are blocks too, and so is each call of a function node that the node's run made, by the function node's path of names. Each value it reported is a row of `counter` on a track by the value's name, under `values`. Past 256 names a node's others share `other names`, whose value counts how many were reported. Each message a run sent is an arrow, Perfetto's flow, from that run to the run that read it, one for each node that did, on whichever thread or process: table `flow` holds them, `slice_out` and `slice_in` the two ends. A node's track `messages` holds an instant, with `debug.channel` (the node that sent it, by its path of names, and the output) and, but for one sent, `debug.input`, for each message no run can hold: `message sent` and `message read`, an arrow's end, for one a thread of the node's own sent or read in no run, or a run read that began before it was sent; and `messages passed over` (an input that reads the newest took a newer one) and `messages lost` (an input that reads each never got it), of `debug.messages` messages, which no arrow ends at. A message sent again to a node linked since has no arrow to it. Each line the project's nodes and what runs them logged while recording is an instant named by the line, with `debug.level` and `debug.target`; one a node's process sent as the recording ended may be missing, as is what loading the project logs. It is on the track `log lines` under its node's, or, for a line of no one node, on one under `of the project`, a track under the project's own that no run is on. There, too, `edits` holds an instant for each edit saved to the project, named by its words as the project's history has them, as it took effect, or for one of a file as it was written, and `markers` one for each `add_recording_marker` added, each with `debug.author` and `debug.author_kind`; a value set live and not saved makes none. Under the project's own track, a track `graphics card` that has no slices holds what the card said of itself about once a second, with every program's work on it: a row of `counter` each on `busy, all programs, %`, `clock, MHz`, `temperature, °C`, `power, W` and `memory, all programs, GB`, which only an NVIDIA card gives, and `memory, runtime only, GB`, the runtime's own process, with what it made there on `memory, runtime's pictures, GB`, `memory, runtime's meshes, GB`, `memory, runtime's ray tracing structures, GB` and `memory, runtime's other buffers, GB`; the rest of it is the driver's, what other programs share with it, and room kept for more. One the card does not give has no track. A run or a block is in the file when it both began and finished while recording. The runs of a node in a process of its own that dies while recording are in the file up to then. `stop_recording` answers how many events were lost before they reached the file, among them the runs, blocks, values and messages a node in a process of its own wrote faster than they were read, each message past the 256 sent or the 256 read of one run, and each submission to the graphics card not known to have finished a quarter of a second after the end; the track `events lost`, under `of the project`, holds a slice for each stretch of the recording in which some were, mostly a tenth of a second long, with how many in `debug.events_lost`. Refused while the project is being recorded, for a project not open, for `seconds` outside 1 to that longest, and while the disk has less free than the limits leave.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2894,6 +2894,637 @@
       ],
       "x-effect": "reads_only",
       "x-agent-tool-listing": "reached_through_call_operation"
+    },
+    {
+      "name": "list_external_controls",
+      "summary": "List the MIDI devices connected, whether OSC is listened for, and a project's bindings.",
+      "description": "`midi_devices` are the ones connected now, each by the name its system gives it: one that `sends` has controls to learn, and one that `takes` can show a value on a motor fader or a light. `midi_unavailable_because` says why this machine has no MIDI at all. `osc` is whether and where OSC messages are listened for; `not_listening_because` says why none is heard though it was turned on. With `project_directory`, `bindings` are that project's: `control_is_heard` says whether the control is connected or listened for now, and `input_does_not_follow_because` why the input does not move, such as that the project is not open, absent while it does.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ListExternalControlsRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "list_external_controls_result",
+        "schema": {
+          "$ref": "#/components/schemas/ListExternalControlsToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "list_external_controls_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {}
+            }
+          ],
+          "result": {
+            "name": "list_external_controls_result",
+            "value": {
+              "midi_devices": [
+                {
+                  "name": "X-TOUCH MINI",
+                  "sends": true,
+                  "takes": true
+                }
+              ],
+              "osc": {
+                "listening": false,
+                "port": 9000,
+                "from_other_machines": false
+              },
+              "bindings": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "learn_external_control",
+      "summary": "Wait for a person to move a control, and answer which one it was.",
+      "description": "Ask the person to turn a knob, move a fader or press a pad or a button, then call this: it answers the first `control` moved or pressed within `seconds`, `null` when none was. A knob or a fader is answered once it has moved a little, so one that only trembles is not. OSC messages are heard only once `set_osc_listening` turned them on, and a key or an event once a program reports it with `report_external_control_move`, as Studio does for its keys. Name the `project_directory` the control is for, so another project's keys and events are not taken for it. Nothing is changed. Nothing is heard from a MIDI device while `list_external_controls` says why MIDI is unavailable.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/LearnExternalControlRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "learn_external_control_result",
+        "schema": {
+          "$ref": "#/components/schemas/LearnExternalControlToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "learn_external_control_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "seconds": 20,
+                "project_directory": "/home/ada/Tatolab/night-show"
+              }
+            }
+          ],
+          "result": {
+            "name": "learn_external_control_result",
+            "value": {
+              "control": {
+                "kind": "midi",
+                "device": "X-TOUCH MINI",
+                "channel": 11,
+                "message": "control_change",
+                "number": 1
+              },
+              "acted_as_a_button": false,
+              "sent": 0.5
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "set_external_control_binding",
+      "summary": "Join a MIDI control, an OSC address, a key or an event to an input or a named action.",
+      "description": "Join a control to an input or a named action, saved in the project as one transaction that undo reverses, and working as soon as the project is open. Take `control` from `learn_external_control`, or name a key or an event yourself. An action, such as `jump`, reaches every Action node that carries its name, so the graph is built on what a control means and the control can change. A knob or a fader suits `follow`, a button or a pad `toggle`, `hold` or `fire`. Setting a binding again under its UUID replaces it whole. One control may have many bindings, and one input many. A binding whose node or input the project no longer has is kept and moves nothing, and `list_external_controls` says so in `input_does_not_follow_because`; an input a wire feeds and a setting its node reads only as it starts do not follow. Each move is a live value, never saved. Answers the `binding` as the project saves it, with the `transaction` and the `commit`. Refused for a control there is none of, such as a MIDI channel 17, and for an action or an event with no name.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/SetExternalControlBindingRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "set_external_control_binding_result",
+        "schema": {
+          "$ref": "#/components/schemas/ExternalControlBindingTransactionToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "project",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "changes",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "set_external_control_binding_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "high": 0.8,
+                "control": {
+                  "kind": "midi",
+                  "device": "X-TOUCH MINI",
+                  "channel": 11,
+                  "message": "control_change",
+                  "number": 1
+                },
+                "target": {
+                  "kind": "input",
+                  "node": "c4e81b20-7d5a-4c93-a6f2-8b1e0d9c7a54",
+                  "input": "maximum"
+                },
+                "behavior": "follow",
+                "low": 0.0,
+                "project_directory": "/home/ada/Tatolab/night-show"
+              }
+            }
+          ],
+          "result": {
+            "name": "set_external_control_binding_result",
+            "value": {
+              "binding": {
+                "binding": "d3c5a7e9-1b2f-4a6c-8e0d-5f7b9a1c3e24",
+                "control": {
+                  "kind": "midi",
+                  "device": "X-TOUCH MINI",
+                  "channel": 11,
+                  "message": "control_change",
+                  "number": 1
+                },
+                "target": {
+                  "kind": "input",
+                  "node": "c4e81b20-7d5a-4c93-a6f2-8b1e0d9c7a54",
+                  "input": "maximum"
+                },
+                "behavior": "follow",
+                "low": 0.0,
+                "high": 0.8
+              },
+              "transaction": "e2b7d4c1-5a8f-4e3b-9c6d-0f1a2b3c4d5e",
+              "commit": "4f9c2e7a1b3d5f8e0a6c9b2d4e7f1a3c5b8d0e2f"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "remove_external_control_binding",
+      "summary": "Take a control off the input it moves.",
+      "description": "Take the binding away, as one transaction that undo reverses. The input keeps the value it has. Answers `binding` `null`, with the `transaction` and the `commit`. Refused for a UUID none of the project's bindings has.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/RemoveExternalControlBindingRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "remove_external_control_binding_result",
+        "schema": {
+          "$ref": "#/components/schemas/ExternalControlBindingTransactionToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "project",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "changes",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "remove_external_control_binding_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "project_directory": "/home/ada/Tatolab/night-show",
+                "binding": "d3c5a7e9-1b2f-4a6c-8e0d-5f7b9a1c3e24"
+              }
+            }
+          ],
+          "result": {
+            "name": "remove_external_control_binding_result",
+            "value": {
+              "binding": null,
+              "transaction": "e2b7d4c1-5a8f-4e3b-9c6d-0f1a2b3c4d5e",
+              "commit": "4f9c2e7a1b3d5f8e0a6c9b2d4e7f1a3c5b8d0e2f"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "set_osc_listening",
+      "summary": "Turn listening for OSC messages on or off.",
+      "description": "OSC messages are not listened for until a person turns this on, so ask before you do. Messages come over UDP to `port`, from programs on this machine alone unless `from_other_machines`, which takes them from anyone on the network: OSC has no password. It holds from now on and across the runtime's restarts, for every project. Answers `osc` as it stands. Refused when the port cannot be listened on, such as one another program holds, leaving it as it was.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/SetOscListeningRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "set_osc_listening_result",
+        "schema": {
+          "$ref": "#/components/schemas/SetOscListeningToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "changes",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "set_osc_listening_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "listening": true,
+                "port": 9000
+              }
+            }
+          ],
+          "result": {
+            "name": "set_osc_listening_result",
+            "value": {
+              "osc": {
+                "listening": true,
+                "port": 9000,
+                "from_other_machines": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "report_external_control_move",
+      "summary": "Press or let go of a key, or send an event, in one open project.",
+      "description": "Tell an open project that a key was pressed or let go, or that an event happened, such as a goal in a game. It moves what the project's bindings join to that `control`, as a MIDI control does, and answers each `learn_external_control` waiting. Report a key once with `position` 1 as it is pressed, never as it repeats, and once with 0 as it is let go; one never let go stays held. An event is sent once each time it happens. On one connection reports are taken in the order sent. Each move is a live value, never saved. Answers once it is taken, whether or not anything is joined to the control. Refused for a project that is not open, for a `position` outside 0 to 1, and for a MIDI control or an OSC address, which the runtime hears itself.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ReportExternalControlMoveRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "report_external_control_move_result",
+        "schema": {
+          "$ref": "#/components/schemas/ReportExternalControlMoveToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "running",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "changes",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "report_external_control_move_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "project_id": "night-show-project-3fa2b1",
+                "control": {
+                  "kind": "event",
+                  "name": "goal"
+                }
+              }
+            }
+          ],
+          "result": {
+            "name": "report_external_control_move_result",
+            "value": {
+              "project_id": "night-show-project-3fa2b1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "set_remote_events",
+      "summary": "Turn taking a project's events from other programs on or off.",
+      "description": "No project takes events from other programs until a person turns this on, so ask before you do. Once on, a program sends an event with one HTTP request, `POST http://<this machine>:<port>/events/<name>` with the header `Authorization: Bearer <token>`, and is answered 204. Only an event a binding of the open project names, or any while `learn_external_control` waits for a control of that project, is taken, and nothing else can be read or changed: 401 is a wrong token, 404 an event no binding names, 409 a project that is not open, and 429 more than 60 events a second. The `token` is the project's password: show it to the person alone, and never write it in a project's files. Programs on other machines are heard only with `from_other_machines`, over plain HTTP, so use it on a network the person trusts. It holds from now on and across the runtime's restarts; turning it off refuses every request at once, and so does removing or deleting the project. Once no project takes events, `from_other_machines` is off until it is asked for again. Answers `remote_events` as it stands, with the `token` while it is on. Refused when the port cannot be listened on, such as one another program holds, leaving it as it was.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/SetRemoteEventsRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "set_remote_events_result",
+        "schema": {
+          "$ref": "#/components/schemas/SetRemoteEventsToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "project",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "changes",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "set_remote_events_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "project_directory": "/home/ada/Tatolab/night-show",
+                "taking": true
+              }
+            }
+          ],
+          "result": {
+            "name": "set_remote_events_result",
+            "value": {
+              "remote_events": {
+                "taking": true,
+                "port": 9010,
+                "from_other_machines": false
+              },
+              "token": "5b0f8a1c2d3e4f5061728394a5b6c7d85b0f8a1c2d3e4f5061728394a5b6c7d8"
+            }
+          }
+        }
+      ]
     },
     {
       "name": "list_open_projects",
@@ -13487,6 +14118,51 @@
             "minimum": 0,
             "description": "How many rays its compute shader traced, each ray query it started counted once. Absent for a\npass whose shader traces none, and for rays another kind of shader traces."
           },
+          "structure_triangles": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many triangles the structure it traced those through holds, each mesh's once however often\nit is placed. This and those of the structure after it are absent where `rays_traced` is, and\nfor a pass that may trace through several."
+          },
+          "structure_placings": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many meshes are placed in the structure where a ray may hit them, each copy counted."
+          },
+          "structure_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many bytes of the card's memory the structure takes."
+          },
+          "structure_boxes_around_1000_points": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many of the boxes around its placed meshes 1000 points lie in, spread evenly over the box\naround them all: 2000 where a point lies in two on average. A mesh that bends counts by its box\nas it was bent when the structure was built. Absent where the node that built the structure said\nno boxes, and where the box around them all is flat."
+          },
+          "structure_boxes_met_by_1000_rays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many of those boxes 1000 lines through the box around them all pass through, spread evenly\nover every place and direction, were nothing in their way. A flat mesh, whose box holds no\npoint, counts here. Absent where the node that built the structure said no boxes."
+          },
           "bytes_uploaded": {
             "type": [
               "integer",
@@ -15283,6 +15959,873 @@
       "SubscribeRecordingChangesResult": {
         "type": "object",
         "description": "What `subscribe_recording_changes` answers: nothing but that the connection is subscribed."
+      },
+      "ListExternalControlsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_directory": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The project whose bindings are listed, by its directory; absent, only the devices and the OSC port are.",
+            "default": null
+          }
+        },
+        "description": "`list_external_controls`' params."
+      },
+      "ListExternalControlsToolResult": {
+        "type": "object",
+        "properties": {
+          "midi_devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MidiDeviceOnTheWire"
+            },
+            "description": "The MIDI devices connected now, by name."
+          },
+          "midi_unavailable_because": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why this machine's MIDI devices cannot be read; absent when they can."
+          },
+          "osc": {
+            "$ref": "#/components/schemas/OscListeningOnTheWire",
+            "description": "Whether and where OSC messages are listened for."
+          },
+          "remote_events": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RemoteEventsOnTheWire"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether and where the project asked for takes events from other programs; absent when none\nwas."
+          },
+          "bindings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExternalControlBindingListed"
+            },
+            "description": "The bindings of the project asked for, in the order they were made; empty when none was."
+          }
+        },
+        "required": [
+          "midi_devices",
+          "osc",
+          "bindings"
+        ],
+        "description": "The result of `list_external_controls`."
+      },
+      "MidiDeviceOnTheWire": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name its system gives it, which its controls name it by."
+          },
+          "sends": {
+            "type": "boolean",
+            "description": "Whether it sends messages, so its controls are heard."
+          },
+          "takes": {
+            "type": "boolean",
+            "description": "Whether it takes messages, so a motor fader or a light of it can show a value."
+          }
+        },
+        "required": [
+          "name",
+          "sends",
+          "takes"
+        ],
+        "description": "A MIDI device connected to this machine."
+      },
+      "OscListeningOnTheWire": {
+        "type": "object",
+        "properties": {
+          "listening": {
+            "type": "boolean",
+            "description": "Whether it was turned on. It is off until someone turns it on, and stays as it was left\nwhen the runtime starts again."
+          },
+          "port": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The UDP port."
+          },
+          "from_other_machines": {
+            "type": "boolean",
+            "description": "Whether it takes messages from other machines on the network; otherwise only programs on\nthis one are heard."
+          },
+          "not_listening_because": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why nothing is heard though it was turned on, such as a port another program holds."
+          }
+        },
+        "required": [
+          "listening",
+          "port",
+          "from_other_machines"
+        ],
+        "description": "Whether this runtime listens for OSC messages, and where."
+      },
+      "RemoteEventsOnTheWire": {
+        "type": "object",
+        "properties": {
+          "taking": {
+            "type": "boolean",
+            "description": "Whether it was turned on for the project. It is off until someone turns it on, and stays as\nit was left when the runtime starts again."
+          },
+          "port": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The TCP port, the same for every project."
+          },
+          "from_other_machines": {
+            "type": "boolean",
+            "description": "Whether programs on other machines on the network reach it; otherwise only ones on this\nmachine do. The same for every project."
+          },
+          "not_taking_because": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why no event is taken though it was turned on, such as a port another program holds."
+          }
+        },
+        "required": [
+          "taking",
+          "port",
+          "from_other_machines"
+        ],
+        "description": "Whether a project takes events from other programs, and where."
+      },
+      "ExternalControlBindingListed": {
+        "type": "object",
+        "description": "One binding a project saves, and whether it works now.",
+        "properties": {
+          "binding": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The binding's UUID."
+          },
+          "control": {
+            "$ref": "#/components/schemas/ExternalControl",
+            "description": "The control."
+          },
+          "target": {
+            "$ref": "#/components/schemas/ExternalControlTarget",
+            "description": "What it moves."
+          },
+          "behavior": {
+            "$ref": "#/components/schemas/ExternalControlBehavior",
+            "description": "What a move or a press does."
+          },
+          "low": {
+            "description": "The input's value at the control's low end, or while it is off; absent, the low end of the\nrange the input declares, `false`, or a menu's first option."
+          },
+          "high": {
+            "description": "The input's value at the control's high end, or while it is on; absent, the high end of the\nrange the input declares, `true`, or a menu's last option. Less than `low`, the input falls\nas the control rises."
+          },
+          "control_low": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The number the control sends at its low end; absent, 0. A MIDI control sends from 0 to 1."
+          },
+          "control_high": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The number the control sends at its high end; absent, 1."
+          },
+          "control_is_heard": {
+            "type": "boolean",
+            "description": "Whether its control can be heard now: its MIDI device is connected, or OSC is listened for.\nA key and an event always can, from the program that reports them."
+          },
+          "input_does_not_follow_because": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the input does not follow the control, such as an input the project no longer has or one\na wire feeds, or a project that is not open; absent while it does."
+          }
+        },
+        "required": [
+          "binding",
+          "control",
+          "target",
+          "behavior",
+          "control_is_heard"
+        ]
+      },
+      "ExternalControl": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "device": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The device by the name its system gives it; absent, any device."
+              },
+              "channel": {
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 1,
+                "description": "The MIDI channel, 1 to 16."
+              },
+              "message": {
+                "$ref": "#/components/schemas/MidiControlMessageKind",
+                "description": "The kind of message it sends."
+              },
+              "number": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint32",
+                "minimum": 0,
+                "description": "The controller, note or program number, 0 to 127; absent for `pitch_bend`."
+              },
+              "kind": {
+                "type": "string",
+                "const": "midi"
+              }
+            },
+            "required": [
+              "kind",
+              "channel",
+              "message"
+            ],
+            "description": "A control of a MIDI device."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "address": {
+                "type": "string",
+                "description": "The address, such as `/mixer/fader/1`."
+              },
+              "argument": {
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0,
+                "description": "Which of the message's arguments is read, from 0.",
+                "default": 0
+              },
+              "kind": {
+                "type": "string",
+                "const": "osc"
+              }
+            },
+            "required": [
+              "kind",
+              "address"
+            ],
+            "description": "The messages sent to one OSC address."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "Where the key is on the keyboard, whatever it types there, as `KeyboardEvent.code`\nnames it, such as `Space`, `KeyW` or `ArrowUp`."
+              },
+              "ctrl": {
+                "type": "boolean",
+                "description": "Whether Ctrl is held."
+              },
+              "shift": {
+                "type": "boolean",
+                "description": "Whether Shift is held."
+              },
+              "alt": {
+                "type": "boolean",
+                "description": "Whether Alt, or Option on macOS, is held."
+              },
+              "meta": {
+                "type": "boolean",
+                "description": "Whether Command on macOS, or the Windows key, is held."
+              },
+              "kind": {
+                "type": "string",
+                "const": "key"
+              }
+            },
+            "required": [
+              "kind",
+              "code"
+            ],
+            "description": "A key of a keyboard, reported by the program that hears it. A binding's modifiers are the\nones held as it is pressed, whatever else is held; a modifier's own key is a key too."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Its name, such as `goal`."
+              },
+              "kind": {
+                "type": "string",
+                "const": "event"
+              }
+            },
+            "required": [
+              "kind",
+              "name"
+            ],
+            "description": "An event another program sends, each time a press that is let go at once."
+          }
+        ],
+        "description": "One control outside a project, as `learn_external_control` answers it."
+      },
+      "MidiControlMessageKind": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "control_change",
+            "description": "A knob, a fader or a button, by its controller number."
+          },
+          {
+            "type": "string",
+            "const": "note",
+            "description": "A key or a pad, by its note number."
+          },
+          {
+            "type": "string",
+            "const": "pitch_bend",
+            "description": "A pitch wheel or a motor fader, of which a channel has one."
+          },
+          {
+            "type": "string",
+            "const": "program_change",
+            "description": "A foot switch or a button that picks a program, by its program number; it sends nothing\nwhen let go."
+          }
+        ],
+        "description": "What a MIDI control sends, by the kind of its messages."
+      },
+      "ExternalControlTarget": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "node": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The node, by the `id` `graph` lists it under."
+              },
+              "input": {
+                "type": "string",
+                "description": "The input, by name."
+              },
+              "member": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The member of a bundle input, by name."
+              },
+              "component": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Which number of a value made of several is moved, by its key, such as `y` of a vector or\n`red` of a color; the others keep what they are."
+              },
+              "kind": {
+                "type": "string",
+                "const": "input"
+              }
+            },
+            "required": [
+              "kind",
+              "node",
+              "input"
+            ],
+            "description": "An input of a node, at any level of the project."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "type": "string",
+                "description": "The action's name, such as `jump`."
+              },
+              "kind": {
+                "type": "string",
+                "const": "action"
+              }
+            },
+            "required": [
+              "kind",
+              "action"
+            ],
+            "description": "A named action: every node, at any level, whose input `action` reads the name and that has\nthe Trigger inputs `press` and `release`, as an Action node has. Its input `move_to`, when\nit has one, is how far the action is pushed."
+          }
+        ],
+        "description": "What a binding moves."
+      },
+      "ExternalControlBehavior": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "follow",
+            "description": "The input is as far between `low` and `high` as the control is between its ends."
+          },
+          {
+            "type": "string",
+            "const": "toggle",
+            "description": "Each press changes the input from `low` to `high`, or back."
+          },
+          {
+            "type": "string",
+            "const": "hold",
+            "description": "The input is `high` while the control is pressed, and `low` once everyone pressing it lets\ngo."
+          },
+          {
+            "type": "string",
+            "const": "fire",
+            "description": "Each press fires the Trigger input, or presses the action and lets it go at once."
+          }
+        ],
+        "description": "What a binding does as its control moves. An action is pressed where an input would be set to\n`high`, and let go where it would be set to `low`."
+      },
+      "LearnExternalControlRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 1,
+            "description": "How many seconds it waits for a control to be moved or pressed, from 1 to 120; 30 when absent.",
+            "default": null
+          },
+          "project_directory": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The folder of the project the control is learned for. Of the keys and events told to a project only its own are then heard, an event no binding names yet among them. Every project's are heard when absent.",
+            "default": null
+          }
+        },
+        "description": "`learn_external_control`'s params."
+      },
+      "LearnExternalControlToolResult": {
+        "type": "object",
+        "properties": {
+          "control": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExternalControl"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The control that was moved or pressed; `null` when none was in the time given."
+          },
+          "acted_as_a_button": {
+            "type": "boolean",
+            "description": "Whether it acted as a button or a pad rather than a knob or a fader."
+          },
+          "sent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The number it sent last: from 0 to 1 for a MIDI control, as sent for an OSC address."
+          }
+        },
+        "required": [
+          "acted_as_a_button"
+        ],
+        "description": "The result of `learn_external_control`."
+      },
+      "SetExternalControlBindingRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_directory": {
+            "type": "string",
+            "description": "The project, by absolute path: a folder holding `tatolab-project.json` and its comp assets' graph documents."
+          },
+          "binding": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The binding to replace whole, by the UUID `list_external_controls` lists it under; absent, one more is made.",
+            "default": null
+          },
+          "control": {
+            "$ref": "#/components/schemas/ExternalControl",
+            "description": "The control, as `learn_external_control` answered it."
+          },
+          "target": {
+            "$ref": "#/components/schemas/ExternalControlTarget",
+            "description": "What it moves: `{\"kind\": \"input\", \"node\": …, \"input\": …}`, the node by the `id` `graph` lists it under, at any level. `member` names one member of a bundle, and `component` one number of a vector, a color or a rectangle, such as `y`. Or a named action, `{\"kind\": \"action\", \"action\": \"jump\"}`: every Action node that carries the name."
+          },
+          "behavior": {
+            "$ref": "#/components/schemas/ExternalControlBehavior",
+            "description": "What a move or a press does: `follow`, the input is as far between `low` and `high` as the control is between its ends; `toggle`, each press changes it from one to the other; `hold`, it is `high` while the control is pressed; `fire`, each press fires a Trigger input. An action is pressed and let go by `hold`, pressed by one press and let go by the next by `toggle`, tapped by `fire`, and only pushed, from `low` to `high`, by `follow`."
+          },
+          "low": {
+            "description": "The value at the control's low end, or while it is off, of the type the input takes; absent, the low end of the range the input declares, else 0, `false` or a menu's first option.",
+            "default": null
+          },
+          "high": {
+            "description": "The value at the control's high end, or while it is on; absent, the high end of the range the input declares, else 1, `true` or a menu's last option. Less than `low`, the input falls as the control rises.",
+            "default": null
+          },
+          "control_low": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The number the control sends at its low end, 0 when absent. A MIDI control sends from 0 to 1; an OSC address sends what its sender chose, such as 0 to 255.",
+            "default": null
+          },
+          "control_high": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The number the control sends at its high end, 1 when absent.",
+            "default": null
+          },
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectTransactionAuthorArgument"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
+          },
+          "idempotency_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A key the caller mints once per user gesture, such as a slider drag committed on release. Sent again under a key the project's history holds, the action applies nothing and answers the transaction the key first applied. Omit it to apply the action each time it is sent. A `live` edit is never recorded, so its key is not kept."
+          }
+        },
+        "required": [
+          "project_directory",
+          "control",
+          "target",
+          "behavior"
+        ],
+        "description": "`set_external_control_binding`'s params."
+      },
+      "ExternalControlBindingTransactionToolResult": {
+        "type": "object",
+        "properties": {
+          "binding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExternalControlBinding"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The binding as the project saves it now; `null` once removed."
+          },
+          "transaction": {
+            "type": "string",
+            "description": "The transaction's UUID."
+          },
+          "commit": {
+            "type": "string",
+            "description": "The commit on the project history's `main` that records it."
+          }
+        },
+        "required": [
+          "transaction",
+          "commit"
+        ],
+        "description": "The result of `set_external_control_binding` and `remove_external_control_binding`."
+      },
+      "ExternalControlBinding": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "binding": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The binding's UUID."
+          },
+          "control": {
+            "$ref": "#/components/schemas/ExternalControl",
+            "description": "The control."
+          },
+          "target": {
+            "$ref": "#/components/schemas/ExternalControlTarget",
+            "description": "What it moves."
+          },
+          "behavior": {
+            "$ref": "#/components/schemas/ExternalControlBehavior",
+            "description": "What a move or a press does."
+          },
+          "low": {
+            "description": "The input's value at the control's low end, or while it is off; absent, the low end of the\nrange the input declares, `false`, or a menu's first option."
+          },
+          "high": {
+            "description": "The input's value at the control's high end, or while it is on; absent, the high end of the\nrange the input declares, `true`, or a menu's last option. Less than `low`, the input falls\nas the control rises."
+          },
+          "control_low": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The number the control sends at its low end; absent, 0. A MIDI control sends from 0 to 1."
+          },
+          "control_high": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The number the control sends at its high end; absent, 1."
+          }
+        },
+        "required": [
+          "binding",
+          "control",
+          "target",
+          "behavior"
+        ],
+        "description": "One control bound to what it moves."
+      },
+      "RemoveExternalControlBindingRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_directory": {
+            "type": "string",
+            "description": "The project, by absolute path: a folder holding `tatolab-project.json` and its comp assets' graph documents."
+          },
+          "binding": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The binding, by the UUID `list_external_controls` lists it under."
+          },
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectTransactionAuthorArgument"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
+          },
+          "idempotency_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A key the caller mints once per user gesture, such as a slider drag committed on release. Sent again under a key the project's history holds, the action applies nothing and answers the transaction the key first applied. Omit it to apply the action each time it is sent. A `live` edit is never recorded, so its key is not kept."
+          }
+        },
+        "required": [
+          "project_directory",
+          "binding"
+        ],
+        "description": "`remove_external_control_binding`'s params."
+      },
+      "SetOscListeningRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "listening": {
+            "type": "boolean",
+            "description": "Whether OSC messages are listened for."
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 1,
+            "description": "The UDP port, from 1 to 65535; as before when absent, 9000 at first.",
+            "default": null
+          },
+          "from_other_machines": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether messages from other machines on the network are taken, which lets any of them move what a person joined to an OSC address; as before when absent, only this machine's at first.",
+            "default": null
+          }
+        },
+        "required": [
+          "listening"
+        ],
+        "description": "`set_osc_listening`'s params."
+      },
+      "SetOscListeningToolResult": {
+        "type": "object",
+        "properties": {
+          "osc": {
+            "$ref": "#/components/schemas/OscListeningOnTheWire",
+            "description": "Whether and where OSC messages are listened for now."
+          }
+        },
+        "required": [
+          "osc"
+        ],
+        "description": "The result of `set_osc_listening`."
+      },
+      "ReportExternalControlMoveRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "The open project this call is about, by the project id `list_open_projects` and `graph` report. A project not open is refused naming the open ones."
+          },
+          "control": {
+            "$ref": "#/components/schemas/ExternalControl",
+            "description": "The key or the event: `{\"kind\": \"key\", \"code\": \"KeyW\", \"shift\": true}` with the modifiers held now, or `{\"kind\": \"event\", \"name\": \"goal\"}`."
+          },
+          "position": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "From 0 to 1, 1 when absent: a key is 1 as it is pressed and 0 as it is let go. An event is a press each time, and its number is how far it pushes what `follow`s it.",
+            "minimum": 0,
+            "default": null
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who or what moved it, by a name that stays the same from a press to its release, so one person letting go ends no other's hold; absent, someone at this computer.",
+            "default": null
+          }
+        },
+        "required": [
+          "project_id",
+          "control"
+        ],
+        "description": "`report_external_control_move`'s params."
+      },
+      "ReportExternalControlMoveToolResult": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "The project the move was taken for."
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "description": "The result of `report_external_control_move`."
+      },
+      "SetRemoteEventsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_directory": {
+            "type": "string",
+            "description": "The project, by absolute path: a folder holding `tatolab-project.json` and its comp assets' graph documents."
+          },
+          "taking": {
+            "type": "boolean",
+            "description": "Whether the project takes events from other programs."
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 1,
+            "description": "The TCP port, from 1 to 65535, the same for every project, taken as events are turned on; as before when absent, 9010 at first.",
+            "default": null
+          },
+          "from_other_machines": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether programs on other machines on the network reach the port, the same for every project; as before when absent, only this machine's at first.",
+            "default": null
+          },
+          "replace_token": {
+            "type": "boolean",
+            "description": "Whether the project's token is replaced, so the one before is refused from now on; `false` when absent. Turning events off and on again replaces it too.",
+            "default": false
+          }
+        },
+        "required": [
+          "project_directory",
+          "taking"
+        ],
+        "description": "`set_remote_events`' params."
+      },
+      "SetRemoteEventsToolResult": {
+        "type": "object",
+        "properties": {
+          "remote_events": {
+            "$ref": "#/components/schemas/RemoteEventsOnTheWire",
+            "description": "Whether and where the project takes events from other programs now."
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The token a program sends with each event, as a password; `null` once turned off."
+          }
+        },
+        "required": [
+          "remote_events"
+        ],
+        "description": "The result of `set_remote_events`."
       },
       "ListOpenProjectsRequest": {
         "type": "object",

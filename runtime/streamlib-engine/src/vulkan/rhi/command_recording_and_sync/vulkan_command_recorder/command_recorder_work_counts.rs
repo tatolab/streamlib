@@ -12,7 +12,7 @@ use std::sync::Arc;
 use super::command_recorder_ray_counts::RayCountsOfARecorder;
 use super::*;
 use crate::core::rhi::MeshesOfADraw;
-use crate::vulkan::rhi::DrawCountedByItsMeshes;
+use crate::vulkan::rhi::{DrawCountedByItsMeshes, StructureTracedThrough};
 use streamlib_runtime_client_contract::local_api_wire_contract::WorkOfAGraphicsPass;
 
 /// What a query of the graphics queue counts, in the order its counts are read.
@@ -56,7 +56,11 @@ pub(crate) struct DrawsOfAPass {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WhatAPassWasGiven {
     Draws(DrawsOfAPass),
-    Workgroups(u64),
+    Computes {
+        workgroups: u64,
+        /// The one structure it may trace rays through; `None` for none, and for several.
+        traces_through: Option<StructureTracedThrough>,
+    },
     /// Nothing the GPU counts, as a copy.
     NothingCounted,
 }
@@ -356,13 +360,15 @@ impl RhiCommandRecorderInner {
         };
         (0..)
             .zip(&counts.passes_of_the_latest_submission)
-            .map(|(pass, recorded)| WorkOfAGraphicsPass {
-                rays_traced: counts
-                    .ray_counts
-                    .as_ref()
-                    .filter(|_| recorded.counts_its_rays)
-                    .map(|ray_counts| ray_counts.traced_by(pass)),
-                ..work_of_a_pass(recorded.given, &read.added_up(recorded.queries.clone()))
+            .map(|(pass, recorded)| {
+                let work = work_of_a_pass(recorded.given, &read.added_up(recorded.queries.clone()));
+                match &counts.ray_counts {
+                    Some(ray_counts) if recorded.counts_its_rays => WorkOfAGraphicsPass {
+                        rays_traced: Some(ray_counts.traced_by(pass)),
+                        ..with_the_structure_of(recorded.given, work)
+                    },
+                    _ => work,
+                }
             })
             .collect()
     }
@@ -489,6 +495,28 @@ fn add_to(added_up: &mut [u64], counted: &[u64]) {
     }
 }
 
+/// `work`, of a pass `given` that and tracing rays, with the structure it traces them through.
+fn with_the_structure_of(
+    given: WhatAPassWasGiven,
+    work: WorkOfAGraphicsPass,
+) -> WorkOfAGraphicsPass {
+    let WhatAPassWasGiven::Computes {
+        traces_through: Some(structure),
+        ..
+    } = given
+    else {
+        return work;
+    };
+    WorkOfAGraphicsPass {
+        structure_triangles: Some(structure.triangles),
+        structure_placings: Some(structure.placed),
+        structure_bytes: Some(structure.bytes),
+        structure_boxes_around_1000_points: structure.overlap.around_a_thousand_points,
+        structure_boxes_met_by_1000_rays: structure.overlap.met_by_a_thousand_rays,
+        ..work
+    }
+}
+
 /// The work of a pass `given` that, in which the GPU `counted` those, in its queue's order.
 fn work_of_a_pass(given: WhatAPassWasGiven, counted: &[u64]) -> WorkOfAGraphicsPass {
     let nothing_counted = WorkOfAGraphicsPass::default();
@@ -515,7 +543,7 @@ fn work_of_a_pass(given: WhatAPassWasGiven, counted: &[u64]) -> WorkOfAGraphicsP
             pixel_shader_runs: Some(pixel_shader_runs),
             ..nothing_counted
         },
-        (WhatAPassWasGiven::Workgroups(workgroups), &[.., compute_shader_runs]) => {
+        (WhatAPassWasGiven::Computes { workgroups, .. }, &[.., compute_shader_runs]) => {
             WorkOfAGraphicsPass {
                 dispatches: Some(1),
                 workgroups: Some(workgroups),

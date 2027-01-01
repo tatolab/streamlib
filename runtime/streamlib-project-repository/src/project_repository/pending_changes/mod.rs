@@ -10,6 +10,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     PendingChangeValueOnTheWire,
 };
 
+use super::history_replayed::{HistoryReplayed, TransactionNotAcceptedSince};
+use super::placed_comp_ports::PortsPlacedCompsDeclareNow;
 use super::*;
 use crate::comp_graph_document::{
     CompGraphDocumentLink, CompGraphDocumentNode, CompGraphOperation, the_input_value_held_on,
@@ -36,21 +38,61 @@ pub struct ValueOfAChange {
 }
 
 /// The transactions in force made for one request since it was last accepted, oldest first.
-struct TransactionsOfAChange {
-    request: ProjectTransactionRequest,
-    transactions: Vec<AppliedProjectTransaction>,
+struct TransactionsOfAChange<'replayed> {
+    author: &'replayed ProjectTransactionAuthor,
+    request: &'replayed ProjectTransactionRequest,
+    transactions: Vec<&'replayed TransactionNotAcceptedSince>,
 }
 
-impl TransactionsOfAChange {
-    fn what_it_comes_to(&self) -> WhatTheEditsComeTo {
+impl TransactionsOfAChange<'_> {
+    fn what_it_comes_to(
+        &self,
+        ports: &PortsPlacedCompsDeclareNow<'_>,
+    ) -> Result<WhatTheEditsComeTo, ProjectRepositoryRefusal> {
         let mut come_to = WhatTheEditsComeTo::default();
-        for applied in &self.transactions {
-            for operation in &applied.transaction.operations {
-                come_to.follow(operation);
-            }
+        for not_accepted in &self.transactions {
+            not_accepted.follow_each_operation(ports, |operation| come_to.follow(operation))?;
         }
-        come_to
+        Ok(come_to)
     }
+}
+
+/// Each change `replayed` has a transaction in force of since it was last accepted, by its
+/// first, oldest first.
+fn the_transactions_of_each_pending_change(
+    replayed: &HistoryReplayed,
+) -> Vec<TransactionsOfAChange<'_>> {
+    let mut changes: Vec<TransactionsOfAChange<'_>> = Vec::new();
+    let mut position_of_each_change: HashMap<&str, usize> = HashMap::new();
+    for not_accepted in replayed.each_in_force_and_not_accepted_since() {
+        let author = not_accepted.held.author.as_ref();
+        let Some(request) = &author.request else {
+            continue;
+        };
+        let position = *position_of_each_change
+            .entry(&request.id)
+            .or_insert_with(|| {
+                changes.push(TransactionsOfAChange {
+                    author,
+                    request,
+                    transactions: Vec::new(),
+                });
+                changes.len() - 1
+            });
+        changes[position].transactions.push(not_accepted);
+    }
+    changes
+}
+
+/// The pending change `change` of `replayed`, refused where there is none.
+fn the_transactions_of_the_pending_change<'replayed>(
+    replayed: &'replayed HistoryReplayed,
+    change: &str,
+) -> Result<TransactionsOfAChange<'replayed>, ProjectRepositoryRefusal> {
+    the_transactions_of_each_pending_change(replayed)
+        .into_iter()
+        .find(|held| held.request.id == change)
+        .ok_or_else(|| ProjectRepositoryRefusal::NoSuchPendingChange(change.to_owned()))
 }
 
 impl ProjectRepository {
@@ -58,9 +100,10 @@ impl ProjectRepository {
     pub fn the_pending_changes(
         &self,
     ) -> Result<Vec<PendingChangeOnTheWire>, ProjectRepositoryRefusal> {
-        self.the_transactions_of_each_pending_change()?
+        let ports = self.the_ports_placed_comps_declare_now()?;
+        the_transactions_of_each_pending_change(&*self.the_history_replayed()?)
             .iter()
-            .map(|change| self.a_pending_change_on_the_wire(change))
+            .map(|change| self.a_pending_change_on_the_wire(change, &ports))
             .collect()
     }
 
@@ -79,7 +122,7 @@ impl ProjectRepository {
                 applied_before,
             ));
         }
-        self.the_transactions_of_the_pending_change(change)?;
+        the_transactions_of_the_pending_change(&*self.the_history_replayed()?, change)?;
         self.apply_and_commit_project_operations(
             author,
             idempotency_key,
@@ -96,9 +139,13 @@ impl ProjectRepository {
         &self,
         change: &str,
     ) -> Result<ProjectTransactionReversal, ProjectRepositoryRefusal> {
-        let transactions = self
-            .the_transactions_of_the_pending_change(change)?
-            .transactions;
+        let ports = self.the_ports_placed_comps_declare_now()?;
+        let transactions =
+            the_transactions_of_the_pending_change(&*self.the_history_replayed()?, change)?
+                .transactions
+                .into_iter()
+                .map(|not_accepted| self.the_transaction_held(&not_accepted.held, &ports))
+                .collect::<Result<Vec<_>, _>>()?;
         Ok(ProjectTransactionReversal {
             operations: with_each_file_put_back_once(
                 transactions
@@ -123,9 +170,9 @@ impl ProjectRepository {
         change: &str,
         values: &[ValueOfAChange],
     ) -> Result<ProjectTransactionReversal, ProjectRepositoryRefusal> {
-        let come_to = self
-            .the_transactions_of_the_pending_change(change)?
-            .what_it_comes_to();
+        let come_to =
+            the_transactions_of_the_pending_change(&*self.the_history_replayed()?, change)?
+                .what_it_comes_to(&self.the_ports_placed_comps_declare_now()?)?;
         let mut operations = Vec::new();
         for value in values {
             let changed = come_to
@@ -224,94 +271,12 @@ impl ProjectRepository {
         Ok(copy)
     }
 
-    fn the_transactions_of_the_pending_change(
-        &self,
-        change: &str,
-    ) -> Result<TransactionsOfAChange, ProjectRepositoryRefusal> {
-        self.the_transactions_of_each_pending_change()?
-            .into_iter()
-            .find(|held| held.request.id == change)
-            .ok_or_else(|| ProjectRepositoryRefusal::NoSuchPendingChange(change.to_owned()))
-    }
-
-    /// The transactions of each change that has one in force since it was last accepted. A redo
-    /// belongs to the request of the edit it reapplies.
-    fn the_transactions_of_each_pending_change(
-        &self,
-    ) -> Result<Vec<TransactionsOfAChange>, ProjectRepositoryRefusal> {
-        let mut transactions = self.applied_transactions_newest_first(usize::MAX)?;
-        transactions.reverse();
-        let mut stacks_of_each_author = UndoAndRedoStacksOfEachAuthor::default();
-        let mut request_of_each_transaction: HashMap<Uuid, ProjectTransactionRequest> =
-            HashMap::new();
-        let mut position_in_history: HashMap<Uuid, usize> = HashMap::new();
-        let mut accepted_at: HashMap<String, usize> = HashMap::new();
-        for (position, applied) in transactions.into_iter().enumerate() {
-            let transaction = applied.transaction.transaction;
-            position_in_history.insert(transaction, position);
-            let request = match applied.transaction.lineage() {
-                ProjectTransactionLineage::NewEdit | ProjectTransactionLineage::TakingBack(_) => {
-                    applied.transaction.author.request.clone()
-                }
-                ProjectTransactionLineage::RedoOf(redone) => {
-                    request_of_each_transaction.get(&redone).cloned()
-                }
-                ProjectTransactionLineage::AcceptanceOf(change) => {
-                    accepted_at.insert(change, position);
-                    None
-                }
-                ProjectTransactionLineage::UndoOf(_) => None,
-            };
-            if let Some(request) = request {
-                request_of_each_transaction.insert(transaction, request);
-            }
-            stacks_of_each_author.replay(applied);
-        }
-        let taken_back = stacks_of_each_author.each_transaction_taken_back();
-        let mut in_force: Vec<(usize, AppliedProjectTransaction)> = stacks_of_each_author
-            .stacks
-            .into_iter()
-            .flat_map(|(_, stacks)| stacks.undoable)
-            .filter(|applied| !taken_back.contains(&applied.transaction.transaction))
-            .map(|applied| {
-                (
-                    position_in_history[&applied.transaction.transaction],
-                    applied,
-                )
-            })
-            .collect();
-        in_force.sort_by_key(|(position, _)| *position);
-        let mut changes: Vec<TransactionsOfAChange> = Vec::new();
-        for (position, applied) in in_force {
-            let Some(request) = request_of_each_transaction.get(&applied.transaction.transaction)
-            else {
-                continue;
-            };
-            if accepted_at
-                .get(&request.id)
-                .is_some_and(|accepted| position < *accepted)
-            {
-                continue;
-            }
-            match changes
-                .iter_mut()
-                .find(|change| change.request.id == request.id)
-            {
-                Some(change) => change.transactions.push(applied),
-                None => changes.push(TransactionsOfAChange {
-                    request: request.clone(),
-                    transactions: vec![applied],
-                }),
-            }
-        }
-        Ok(changes)
-    }
-
     fn a_pending_change_on_the_wire(
         &self,
-        change: &TransactionsOfAChange,
+        change: &TransactionsOfAChange<'_>,
+        ports: &PortsPlacedCompsDeclareNow<'_>,
     ) -> Result<PendingChangeOnTheWire, ProjectRepositoryRefusal> {
-        let come_to = change.what_it_comes_to();
+        let come_to = change.what_it_comes_to(ports)?;
         let nodes = |nodes: &[(Uuid, CompGraphDocumentNode)]| {
             nodes
                 .iter()
@@ -357,7 +322,7 @@ impl ProjectRepository {
                 }
             })
             .collect();
-        let author = &change.transactions[0].transaction.author;
+        let author = change.author;
         Ok(PendingChangeOnTheWire {
             change: change.request.id.clone(),
             request_text: change.request.text.clone(),
@@ -371,7 +336,7 @@ impl ProjectRepository {
             transactions: change
                 .transactions
                 .iter()
-                .map(|applied| applied.transaction.transaction.to_string())
+                .map(|not_accepted| not_accepted.held.transaction.to_string())
                 .collect(),
             nodes_added: nodes(&come_to.nodes_added),
             nodes_removed: nodes(&come_to.nodes_removed),

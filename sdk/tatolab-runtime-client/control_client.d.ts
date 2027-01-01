@@ -152,6 +152,34 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   subscribe_recording_changes(params?: ControlOperations["subscribe_recording_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_recording_changes"]["result"]>;
   /**
+   * List the MIDI devices connected, whether OSC is listened for, and a project's bindings.
+   */
+  list_external_controls(params?: ControlOperations["list_external_controls"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_external_controls"]["result"]>;
+  /**
+   * Wait for a person to move a control, and answer which one it was.
+   */
+  learn_external_control(params?: ControlOperations["learn_external_control"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["learn_external_control"]["result"]>;
+  /**
+   * Join a MIDI control, an OSC address, a key or an event to an input or a named action.
+   */
+  set_external_control_binding(params: ControlOperations["set_external_control_binding"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_external_control_binding"]["result"]>;
+  /**
+   * Take a control off the input it moves.
+   */
+  remove_external_control_binding(params: ControlOperations["remove_external_control_binding"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["remove_external_control_binding"]["result"]>;
+  /**
+   * Turn listening for OSC messages on or off.
+   */
+  set_osc_listening(params: ControlOperations["set_osc_listening"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_osc_listening"]["result"]>;
+  /**
+   * Press or let go of a key, or send an event, in one open project.
+   */
+  report_external_control_move(params: ControlOperations["report_external_control_move"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["report_external_control_move"]["result"]>;
+  /**
+   * Turn taking a project's events from other programs on or off.
+   */
+  set_remote_events(params: ControlOperations["set_remote_events"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_remote_events"]["result"]>;
+  /**
    * List every project the runtime holds, by project id, with its location and state.
    */
   list_open_projects(params?: ControlOperations["list_open_projects"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_open_projects"]["result"]>;

@@ -80,18 +80,20 @@ fn wire_one_link(
     link_id: &LinkUniqueId,
     iceoryx2_node: &Iceoryx2Node,
 ) -> Result<()> {
-    let how_the_link_is_wired = how_a_link_is_wired(&graph_arc.read(), link_id)?;
-    match how_the_link_is_wired {
+    let mut graph = write_the_graph_between_the_runs_of(graph_arc, |graph| {
+        the_nodes_these_links_are_wired_at(graph, std::slice::from_ref(link_id))
+    });
+    match how_a_link_is_wired(&graph, link_id)? {
         HowALinkIsWired::ThroughAChannel => {
             tracing::info!("[{}] Opening service {}", CompilePhase::Wire, link_id);
             crate::core::compiler::compiler_ops::open_iceoryx2_service(
-                &mut graph_arc.write(),
+                &mut graph,
                 link_id,
                 iceoryx2_node,
             )?;
         }
         HowALinkIsWired::AsACallInsideAFunctionNodeIsland => {
-            wire_a_call_inside_a_function_node_island(&mut graph_arc.write(), link_id)?;
+            wire_a_call_inside_a_function_node_island(&mut graph, link_id)?;
         }
         HowALinkIsWired::AsTheIslandItsReaderEvaluatesAtEachRead => {
             tracing::info!(
@@ -100,20 +102,19 @@ fn wire_one_link(
                 link_id
             );
             wire_a_link_from_a_function_node_island_into_its_reader(
-                &mut graph_arc.write(),
+                &mut graph,
                 link_id,
                 iceoryx2_node,
             )?;
         }
         HowALinkIsWired::ThroughAChannelReadByTheReaderOfItsFunctionNodeIsland => {
             wire_a_link_into_a_function_node_island_through_its_reader(
-                &mut graph_arc.write(),
+                &mut graph,
                 link_id,
                 iceoryx2_node,
             )?;
         }
         HowALinkIsWired::AsACallInsideAShaderNodeIsland => {
-            let mut graph = graph_arc.write();
             if let Some(link) = graph.traversal_mut().e(link_id).first_mut() {
                 link.insert(LinkStateComponent(LinkState::Wired));
             }
@@ -126,7 +127,7 @@ fn wire_one_link(
                 host_input_port
             );
             crate::core::compiler::compiler_ops::open_iceoryx2_service_into_the_host_of_a_shader_node_island(
-                &mut graph_arc.write(),
+                &mut graph,
                 link_id,
                 &host_input_port,
                 iceoryx2_node,

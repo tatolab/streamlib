@@ -137,6 +137,8 @@ impl RefusalCodeAndPlace {
             | ProjectRepositoryRefusal::BlankNodeTypeMovedIntoAGroup
             | ProjectRepositoryRefusal::NodeTypeGroupIsNotAPath { .. }
             | ProjectRepositoryRefusal::OcioIsNotAnOcioName { .. }
+            | ProjectRepositoryRefusal::ExternalControlBindingDoesNotRead { .. }
+            | ProjectRepositoryRefusal::NoSuchExternalControlBinding(_)
             | ProjectRepositoryRefusal::NoOcioFileInTheProject { .. }
             | ProjectRepositoryRefusal::CoverIsNotAMediaAsset { .. }
             | ProjectRepositoryRefusal::AssetIsTheProjectCover(_)

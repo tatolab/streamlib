@@ -211,8 +211,8 @@ def test_the_fragment_lights_the_material_with_the_scene_s_lights_in_their_shado
     fragment = scene_render_fragment(shader, {"parquet_color_file": 0, "parquet_normal_file": 1}, SCENE_RENDER_SHARED_SLANG, BINDINGS)
 
     assert not re.search(r"\bu_lightData\b", fragment), "MaterialX's light list is neither read nor bound"
-    assert "return max(int(view.light_count), 1);" in fragment, (
-        "the loop runs over the scene's lights, and once for the dome's suns where it has none"
+    assert "return countbits(yet_to_shine.x) + countbits(yet_to_shine.y) + past;" in fragment, (
+        "the loop runs over those of the scene's lights that shine from a point"
     )
     assert "light_reaching(activeLightIndex, vd.positionWorld, normalize(vd.normalWorld), u_viewPosition, lightShader);" in fragment
     assert "texel_of(records, view.first_light_texel + light * TEXELS_PER_LIGHT + texel)" in fragment, "each read from the records the color pass reads"

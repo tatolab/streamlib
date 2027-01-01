@@ -15,11 +15,14 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 };
 use crate::core::context::GpuContextLimitedAccess;
 use crate::core::error::{Error, Result};
-use crate::vulkan::rhi::{CornersOfAScene, MeshPlacedInAScene, TriangleMeshOfAScene};
+use crate::vulkan::rhi::{BoxOfAMesh, CornersOfAScene, MeshPlacedInAScene, TriangleMeshOfAScene};
 
 /// The four-byte words one placed mesh takes on the wire: its transform, its
 /// mesh and its mask.
 const WORDS_OF_A_PLACED_MESH: usize = 14;
+
+/// The four-byte words the box of a mesh takes on the wire.
+const WORDS_OF_A_BOX: usize = 6;
 
 pub(in super::super) fn handle_build_scene_of_triangle_meshes(
     sandbox: &GpuContextLimitedAccess,
@@ -48,6 +51,7 @@ fn build_scene_of_triangle_meshes(
             first_vertex,
             vertex_count,
             is_built_again: false,
+            lies_in: None,
         })
         .collect();
     let mesh_count = meshes.len();
@@ -58,6 +62,19 @@ fn build_scene_of_triangle_meshes(
             ))
         })?;
         named.is_built_again = true;
+    }
+    let boxes = words_of_hex("boxes_hex", &req.boxes_hex)?;
+    if !boxes.is_empty() && boxes.len() != WORDS_OF_A_BOX * mesh_count {
+        return Err(Error::Configuration(format!(
+            "boxes_hex holds {} words, and the box of each of the scene's {mesh_count} mesh(es) is \
+             {WORDS_OF_A_BOX}",
+            boxes.len()
+        )));
+    }
+    for (mesh, lies_in) in meshes.iter_mut().zip(boxes.as_chunks::<WORDS_OF_A_BOX>().0) {
+        let [lowest, highest] =
+            [0, 3].map(|from| std::array::from_fn(|axis| f32::from_bits(lies_in[from + axis])));
+        mesh.lies_in = BoxOfAMesh::between(lowest, highest);
     }
     let scene = context.build_scene_of_triangle_meshes(
         &req.label,

@@ -132,8 +132,8 @@ class OpenedStage:
         Each file's animation is played to where `state` has it.
         Raises `ValueError` for an override layer that does not open, keeping the one it had.
 
-        A new override layer lets go of every driven value first, so each is driven again over
-        what the new layer holds."""
+        A new override layer that does more than move prims no wire drives lets go of every driven
+        value first, so each is driven again over what the new layer holds."""
         if state.materials != self.state.materials:
             paths = self.stage.replace_added_materials(state.materials)
             self.prims_of_the_materials = {
@@ -181,7 +181,7 @@ class OpenedStage:
             for object_, prim in zip(state.added, self._prims_of_the_objects)
             for under, attribute, value in object_.drives
         }
-        if state.overrides != self.state.overrides:
+        if state.overrides != self.state.overrides and not self.stage.move_by_overrides(state.overrides):
             # Read again from its file, as an edit may hide what it animates or show it.
             self._stop_playing()
             self.stage.replace_overrides(state.overrides)
