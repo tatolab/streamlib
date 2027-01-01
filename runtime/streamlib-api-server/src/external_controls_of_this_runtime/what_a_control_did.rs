@@ -40,7 +40,8 @@ pub(super) struct WhatAControlDid {
     /// How far the control is from its low end, 0, to its high end, 1.
     pub(super) position: f64,
     pub(super) press: Option<PressOrRelease>,
-    /// What the move changes of the hold on what a `hold` binding moves.
+    /// What the move changes of the hold on what the binding moves, where that is held: by a
+    /// `hold` binding, and an action by every press.
     pub(super) hold: Option<HoldOfATarget>,
 }
 
@@ -57,7 +58,9 @@ impl WhoPresses {
             source: moved.source.clone(),
             midi_device: match &moved.control {
                 ExternalControl::Midi { device, .. } => device.clone(),
-                ExternalControl::Osc { .. } => None,
+                ExternalControl::Osc { .. }
+                | ExternalControl::Key { .. }
+                | ExternalControl::Event { .. } => None,
             },
         }
     }
@@ -84,9 +87,7 @@ impl WhoPressesAControl {
         WhatAControlDid {
             position,
             press,
-            hold: press
-                .filter(|_| binding.behavior == ExternalControlBehavior::Hold)
-                .and_then(|press| held.the_hold_after(binding, who, press)),
+            hold: press.and_then(|press| held.the_hold_after(binding, who, press)),
         }
     }
 
@@ -102,7 +103,8 @@ impl WhoPressesAControl {
             source: None,
             midi_device: Some(unplugged.to_owned()),
         };
-        (self.pressed_by.remove(&who) && binding.behavior == ExternalControlBehavior::Hold)
+        self.pressed_by
+            .remove(&who)
             .then(|| held.the_hold_after(binding, who, PressOrRelease::LetGo))
             .flatten()
     }
@@ -122,7 +124,10 @@ impl WhoPressesAControl {
                 message: MidiControlMessageKind::Note,
                 ..
             } => moved.position > 0.0,
-            ExternalControl::Midi { .. } | ExternalControl::Osc { .. } => position >= PRESSED_FROM,
+            ExternalControl::Midi { .. }
+            | ExternalControl::Osc { .. }
+            | ExternalControl::Key { .. }
+            | ExternalControl::Event { .. } => position >= PRESSED_FROM,
         };
         if is_pressed {
             self.pressed_by
@@ -134,8 +139,14 @@ impl WhoPressesAControl {
     }
 }
 
-/// One holding one binding's control.
-type Holder = (Uuid, WhoPresses);
+/// What holds a target.
+#[derive(Debug, PartialEq, Eq, Hash)]
+enum Holder {
+    /// A press of the control of the binding named, until it is let go.
+    APress(Uuid, WhoPresses),
+    /// A press of any control that toggles the target, until the next one.
+    AToggle,
+}
 
 /// Who holds each target of a project, over every binding and source, so one letting go ends no
 /// other's hold.
@@ -151,8 +162,26 @@ impl WhoHoldsEachTarget {
         who: WhoPresses,
         press: PressOrRelease,
     ) -> Option<HoldOfATarget> {
-        let holder = (binding.binding, who);
         let holders = self.holders.entry(binding.target.clone()).or_default();
+        let is_an_action = matches!(binding.target, ExternalControlTarget::Action { .. });
+        let (holder, press) = match (binding.behavior, press) {
+            (ExternalControlBehavior::Hold, _) => (Holder::APress(binding.binding, who), press),
+            (_, PressOrRelease::LetGo) => return None,
+            (ExternalControlBehavior::Fire, _) if is_an_action => (
+                Holder::APress(binding.binding, who),
+                PressOrRelease::PressedWithNoRelease,
+            ),
+            (ExternalControlBehavior::Toggle, _) if is_an_action => {
+                let is_on = holders.contains(&Holder::AToggle);
+                let press = if is_on {
+                    PressOrRelease::LetGo
+                } else {
+                    PressOrRelease::Pressed
+                };
+                (Holder::AToggle, press)
+            }
+            _ => return None,
+        };
         let was_held = !holders.is_empty();
         match press {
             PressOrRelease::Pressed => {
@@ -168,12 +197,30 @@ impl WhoHoldsEachTarget {
         }
     }
 
-    /// Forget every hold of a binding `is_kept` does not hold for.
-    pub(super) fn keep_the_holds_of(&mut self, is_kept: impl Fn(Uuid) -> bool) {
-        self.holders.retain(|_, holders| {
-            holders.retain(|(binding, _)| is_kept(*binding));
+    /// Forget every hold by a binding that is not one of `kept`, answering each target nothing
+    /// holds any more.
+    pub(super) fn keep_the_holds_of(
+        &mut self,
+        kept: &[&ExternalControlBinding],
+    ) -> Vec<ExternalControlTarget> {
+        let mut ended = Vec::new();
+        self.holders.retain(|target, holders| {
+            let was_held = !holders.is_empty();
+            holders.retain(|holder| {
+                kept.iter().any(|binding| match holder {
+                    Holder::APress(held_by, _) => binding.binding == *held_by,
+                    Holder::AToggle => {
+                        binding.behavior == ExternalControlBehavior::Toggle
+                            && binding.target == *target
+                    }
+                })
+            });
+            if was_held && holders.is_empty() {
+                ended.push(target.clone());
+            }
             !holders.is_empty()
         });
+        ended
     }
 }
 
@@ -192,10 +239,38 @@ pub(super) fn what_it_sends_at(binding: &ExternalControlBinding, position: f64) 
     low + (high - low) * position
 }
 
-/// Whether the control `bound` is the one `moved`, which a binding naming no MIDI device is on
-/// any.
-pub(super) fn is_the_control_moved(bound: &ExternalControl, moved: &ExternalControl) -> bool {
-    match (bound, moved) {
+/// Whether `moved` is a move of the control `bound`. A binding naming no MIDI device is on any. A
+/// key is pressed with at least the modifiers the binding names, so W still walks while Shift is
+/// held, and is let go whichever are held by then.
+pub(super) fn is_the_control_moved(bound: &ExternalControl, moved: &ExternalControlMove) -> bool {
+    match (bound, &moved.control) {
+        (
+            ExternalControl::Key {
+                code,
+                ctrl,
+                shift,
+                alt,
+                meta,
+            },
+            ExternalControl::Key {
+                code: moved_code,
+                ctrl: ctrl_held,
+                shift: shift_held,
+                alt: alt_held,
+                meta: meta_held,
+            },
+        ) => {
+            let is_let_go = moved.position == 0.0;
+            let held_as_named = [
+                (ctrl, ctrl_held),
+                (shift, shift_held),
+                (alt, alt_held),
+                (meta, meta_held),
+            ]
+            .into_iter()
+            .all(|(named, held)| !named || *held);
+            code == moved_code && (is_let_go || held_as_named)
+        }
         (
             ExternalControl::Midi {
                 device: None,
@@ -210,6 +285,6 @@ pub(super) fn is_the_control_moved(bound: &ExternalControl, moved: &ExternalCont
                 ..
             },
         ) => (channel, message, number) == (moved_channel, moved_message, moved_number),
-        _ => bound == moved,
+        (bound, moved) => bound == moved,
     }
 }

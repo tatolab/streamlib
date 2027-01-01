@@ -20,6 +20,7 @@ where it is, as the camera hears it. Nothing leaves the GPU.
 | `scene_render` | `SceneRender` (`tatolab-scene`) | Draws the street at 1920×1080 through `/Street/Shot`. |
 | `depth_of_field` | core nodes | Blurs what the camera's lens has out of focus. |
 | `motion_blur`, `bloom`, `output_transform`, `color_grade`, `rgb_split`, `film_finish` | core nodes | The finish, in this order. |
+| `glitch` | `Action` (core nodes) | How far `rgb_split` tears the colors apart, which a key and an event move. |
 | `street_sound` | `SceneSound` (`tatolab-scene`) | Plays the sounds placed in the scene as `/Street/Shot` hears them. |
 | `speaker` | `SpeakerSink` (`tatolab-speaker`) | Plays `street_sound` on the default speakers. |
 | `preview` | Preview | Shows `film_finish`'s result. |
@@ -29,6 +30,20 @@ still, seen from its near end.
 
 `looks/` holds three film looks for `color_grade`'s `look`: `neon_noir`, which the comp starts with,
 `tungsten_night` and `future_print`. `looks/film_looks.py` makes them.
+
+## Play it with the keyboard
+
+| Key | What it does |
+| --- | --- |
+| Space | Holds the street still, or plays it again |
+| G | Tears the picture's colors apart while it is held |
+| Enter | Takes the wheel, or gives it back to the film |
+| R | Puts the cars and everything they hit back, and starts the score over |
+| W, S, A, D, left Shift | Gas, back, left, right and brake of the first car |
+| Up, Down, Left, Right, right Shift | The same of the second car |
+
+G presses the action `glitch`, which the Action node `glitch` gives the comp. Another program presses it too with
+the event `glitch`, once to start and once to end, when events from other programs are turned on in Perform's Controls.
 
 ## Play it with a controller
 
@@ -45,8 +60,8 @@ on in Perform's Controls. Change or remove each there, or right-click an input t
 
 ## Drive through it
 
-Turn `driving` of `take_the_wheel` on, and the film gives way to a game: two cars to drive, each into crates and cones
-stacked in the other's way, seen from behind the first. Off again, the film goes on.
+Press Enter, which turns `driving` of `take_the_wheel` on, and the film gives way to a game: two cars to drive, each
+into crates and cones stacked in the other's way, seen from behind the first. Press it again, and the film goes on.
 
 | Node | Type | What it does here |
 | --- | --- | --- |
@@ -59,7 +74,8 @@ stacked in the other's way, seen from behind the first. Off again, the film goes
 | `chase` | `ChaseCamera` (`tatolab-world`) | The camera behind the first car. |
 | `crash` | `BodyMotion` (`tatolab-world`) | The speed of the first car and the force it feels, in g. |
 
-Learn a control for `driving`, and for an action's `press`, `release` or `move_to`, as above, to drive with it.
+The keys above press the actions by their names, `gas` for the first car and `second_gas` for the second. Map a
+controller to the same names in Perform's Controls to drive with it.
 
 ## The scene
 

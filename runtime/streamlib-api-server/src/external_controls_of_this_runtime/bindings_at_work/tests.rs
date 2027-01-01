@@ -5,9 +5,11 @@ use serde_json::json;
 
 use super::*;
 use crate::external_controls_of_this_runtime::bindings_tests::{
-    a_binding, a_press_of_the_pad, the_input,
+    a_binding, a_node_of_the_action, a_press_of_the_pad, the_input,
 };
-use streamlib_runtime_client_contract::local_api_wire_contract::MidiControlMessageKind;
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    ExternalControlTarget, MidiControlMessageKind,
+};
 
 /// A binding of `control` at work on a Float from 0 to 1 that reads 0.
 fn a_binding_at_work(control: ExternalControl, behavior: ExternalControlBehavior) -> BindingAtWork {
@@ -18,9 +20,32 @@ fn a_binding_at_work(control: ExternalControl, behavior: ExternalControlBehavior
         ..a_binding(behavior)
     };
     BindingAtWork {
-        input: the_input(json!({ "type": "float" }), json!(0.0), None, &saved),
+        moves: the_input_moved(json!({ "type": "float" }), json!(0.0), &saved),
         ..BindingAtWork::of(saved)
     }
+}
+
+/// The input `saved` moves, of the type `pin_type` and reading `value`.
+fn the_input_moved(
+    pin_type: Value,
+    value: Value,
+    saved: &ExternalControlBinding,
+) -> Result<WhatABindingMoves, String> {
+    let ExternalControlTarget::Input {
+        node,
+        input,
+        component,
+        ..
+    } = &saved.target
+    else {
+        panic!("{saved:?} moves no input");
+    };
+    Ok(WhatABindingMoves::Input {
+        node: *node,
+        input: input.clone(),
+        member: None,
+        moves: Box::new(the_input(pin_type, value, component.as_deref(), saved)?),
+    })
 }
 
 fn a_fader(device: &str) -> ExternalControl {
@@ -151,7 +176,7 @@ fn two_controls_of_one_color_each_move_their_own_number_of_it() {
         };
         let reads = json!({ "red": 0.0, "green": 0.0, "blue": 0.5, "alpha": 1.0 });
         BindingAtWork {
-            input: the_input(json!({ "type": "color" }), reads, Some(component), &saved),
+            moves: the_input_moved(json!({ "type": "color" }), reads, &saved),
             ..BindingAtWork::of(saved)
         }
     };
@@ -179,6 +204,112 @@ fn two_controls_of_one_color_each_move_their_own_number_of_it() {
         last,
         Some(json!({ "red": 0.25, "green": 0.75, "blue": 0.5, "alpha": 1.0 }))
     );
+}
+
+/// A binding of the event `name` at work on the action `jump` of one node, whose amount is fed by a
+/// wire.
+fn an_event_that_moves_jump(name: &str, behavior: ExternalControlBehavior) -> BindingAtWork {
+    let nodes =
+        [serde_json::from_value(a_node_of_the_action(1, "jump", true)).expect("the node reads")];
+    let saved = ExternalControlBinding {
+        control: ExternalControl::Event {
+            name: name.to_owned(),
+        },
+        target: ExternalControlTarget::Action {
+            action: "jump".to_owned(),
+        },
+        ..a_binding(behavior)
+    };
+    BindingAtWork {
+        moves: WhatABindingMoves::find(&nodes, &saved),
+        ..BindingAtWork::of(saved)
+    }
+}
+
+/// The inputs set as the event `name` is at `position`, held until it is at 0.
+fn set_by_the_event(at_work: &mut BindingsAtWork, name: &str, position: f64) -> Vec<String> {
+    at_work
+        .take_a_move(&ExternalControlMove {
+            control: ExternalControl::Event {
+                name: name.to_owned(),
+            },
+            position,
+            is_a_press_with_no_release: false,
+            source: None,
+        })
+        .into_iter()
+        .map(|sets| sets.set.input)
+        .collect()
+}
+
+#[test]
+fn an_action_one_binding_toggles_on_is_toggled_off_by_another() {
+    let toggle = ExternalControlBehavior::Toggle;
+    let mut at_work = BindingsAtWork {
+        bindings: vec![
+            an_event_that_moves_jump("one", toggle),
+            an_event_that_moves_jump("two", toggle),
+        ],
+        ..BindingsAtWork::default()
+    };
+    assert_eq!(set_by_the_event(&mut at_work, "one", 1.0), ["press"]);
+    assert_eq!(set_by_the_event(&mut at_work, "two", 1.0), ["release"]);
+    assert_eq!(set_by_the_event(&mut at_work, "two", 0.0), [""; 0]);
+    assert_eq!(set_by_the_event(&mut at_work, "two", 1.0), ["press"]);
+}
+
+#[test]
+fn an_action_held_is_let_go_by_no_other_control_and_by_its_binding_being_taken_away() {
+    let mut at_work = BindingsAtWork {
+        bindings: vec![
+            an_event_that_moves_jump("held", ExternalControlBehavior::Hold),
+            an_event_that_moves_jump("fired", ExternalControlBehavior::Fire),
+        ],
+        ..BindingsAtWork::default()
+    };
+    assert_eq!(
+        set_by_the_event(&mut at_work, "fired", 1.0),
+        ["press", "release"]
+    );
+    set_by_the_event(&mut at_work, "fired", 0.0);
+    assert_eq!(set_by_the_event(&mut at_work, "held", 1.0), ["press"]);
+    assert_eq!(set_by_the_event(&mut at_work, "fired", 1.0), [""; 0]);
+
+    let fired = at_work.bindings[1].saved.clone();
+    let sets = at_work.take_the_saved(vec![fired]);
+    let inputs: Vec<_> = sets.into_iter().map(|sets| sets.set.input).collect();
+    assert_eq!(inputs, ["release"]);
+    assert!(at_work.take_the_saved(Vec::new()).is_empty());
+}
+
+#[test]
+fn a_key_let_go_moves_no_binding_it_was_not_pressed_for() {
+    let key = |shift| ExternalControl::Key {
+        code: "KeyW".to_owned(),
+        ctrl: false,
+        shift,
+        alt: false,
+        meta: false,
+    };
+    let at = |shift, position| ExternalControlMove {
+        control: key(shift),
+        position,
+        is_a_press_with_no_release: false,
+        source: None,
+    };
+    let with_shift = a_binding_at_work(key(true), ExternalControlBehavior::Follow);
+    let mut at_work = BindingsAtWork {
+        bindings: vec![with_shift],
+        ..BindingsAtWork::default()
+    };
+    for (shift, position, sets) in [
+        (false, 1.0, 0),
+        (false, 0.0, 0),
+        (true, 1.0, 1),
+        (false, 0.0, 1),
+    ] {
+        assert_eq!(at_work.take_a_move(&at(shift, position)).len(), sets);
+    }
 }
 
 #[test]

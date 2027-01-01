@@ -224,7 +224,7 @@ fn the_value_held(
     Ok((member_type, None, value))
 }
 
-fn is_fed_by_a_wire(port: &GraphNodePortOnTheWire, member: Option<&str>) -> bool {
+pub(super) fn is_fed_by_a_wire(port: &GraphNodePortOnTheWire, member: Option<&str>) -> bool {
     let Some(read) = &port.value_read else {
         return false;
     };

@@ -28,7 +28,7 @@ use streamlib_control_contract::{
     ProjectChangeKindOnTheWire, ProjectChanged, ProjectChangedNotificationParams,
     ProjectLogRecordsWritten, ProjectLogRecordsWrittenNotificationParams,
     RecordingChangeKindOnTheWire, RecordingsChanged, RecordingsChangedNotificationParams,
-    ReportPresentation,
+    ReportExternalControlMove, ReportPresentation,
 };
 use streamlib_project_repository::{
     ProjectChangeFeedAnnouncement, ProjectChangeOnTheFeed, ProjectRepositoriesOpenInThisRuntime,
@@ -281,13 +281,17 @@ impl TurnInTheOrderRead {
 }
 
 /// Whether `message` is a call taken in the order read: a presentation reported out of its turn
-/// is dropped as older than the one after it, and its tick counted as skipped.
+/// is dropped as older than the one after it, and its tick counted as skipped, and a key let go
+/// before its press is taken stays held.
 fn is_taken_in_the_order_read(message: &Value) -> bool {
-    message.get("method").and_then(Value::as_str) == Some(ReportPresentation::METHOD_NAME)
+    matches!(
+        message.get("method").and_then(Value::as_str),
+        Some(ReportPresentation::METHOD_NAME | ReportExternalControlMove::METHOD_NAME)
+    )
 }
 
 /// Read requests, one per text frame, until the client closes, answering each on its own task,
-/// a presentation's report once the one before it is taken,
+/// a presentation's or a move's report once the one before it is taken,
 /// then cancel `requests_answered` once every answer is queued, which ends the change
 /// notifications and, once the queue drains, the writer.
 async fn read_and_answer_requests_until_the_client_closes(

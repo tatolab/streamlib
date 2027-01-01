@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What a person moves or presses outside a project, as the local API carries it: a control of a
-//! MIDI device or an OSC address, the bindings of one to an input that a project saves, the devices
-//! connected, and whether OSC is listened for.
+//! MIDI device, an OSC address, a key or a named event, the bindings of one to an input or a named
+//! action that a project saves, the devices connected, and whether OSC is listened for.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -11,6 +11,9 @@ use uuid::Uuid;
 
 /// The UDP port OSC messages are listened for on when none was named.
 pub const DEFAULT_OSC_PORT: u16 = 9000;
+
+/// The TCP port a project's events are taken on from other programs when none was named.
+pub const DEFAULT_REMOTE_EVENTS_PORT: u16 = 9010;
 
 /// What a MIDI control sends, by the kind of its messages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -56,6 +59,38 @@ pub enum ExternalControl {
         #[serde(default)]
         argument: usize,
     },
+    /// A key of a keyboard, reported by the program that hears it. A binding's modifiers are the
+    /// ones held as it is pressed, whatever else is held; a modifier's own key is a key too.
+    Key {
+        /// Where the key is on the keyboard, whatever it types there, as `KeyboardEvent.code`
+        /// names it, such as `Space`, `KeyW` or `ArrowUp`.
+        code: String,
+        /// Whether Ctrl is held.
+        #[serde(default, skip_serializing_if = "is_not_held")]
+        ctrl: bool,
+        /// Whether Shift is held.
+        #[serde(default, skip_serializing_if = "is_not_held")]
+        shift: bool,
+        /// Whether Alt, or Option on macOS, is held.
+        #[serde(default, skip_serializing_if = "is_not_held")]
+        alt: bool,
+        /// Whether Command on macOS, or the Windows key, is held.
+        #[serde(default, skip_serializing_if = "is_not_held")]
+        meta: bool,
+    },
+    /// An event another program sends, each time a press that is let go at once.
+    Event {
+        /// Its name, such as `goal`.
+        name: String,
+    },
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde hands a field by reference"
+)]
+fn is_not_held(held: &bool) -> bool {
+    !held
 }
 
 /// What a binding moves.
@@ -77,9 +112,17 @@ pub enum ExternalControlTarget {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         component: Option<String>,
     },
+    /// A named action: every node, at any level, whose input `action` reads the name and that has
+    /// the Trigger inputs `press` and `release`, as an Action node has. Its input `move_to`, when
+    /// it has one, is how far the action is pushed.
+    Action {
+        /// The action's name, such as `jump`.
+        action: String,
+    },
 }
 
-/// What a binding does as its control moves.
+/// What a binding does as its control moves. An action is pressed where an input would be set to
+/// `high`, and let go where it would be set to `low`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -91,7 +134,7 @@ pub enum ExternalControlBehavior {
     /// The input is `high` while the control is pressed, and `low` once everyone pressing it lets
     /// go.
     Hold,
-    /// Each press fires the Trigger input.
+    /// Each press fires the Trigger input, or presses the action and lets it go at once.
     Fire,
 }
 
@@ -155,6 +198,44 @@ pub struct OscListeningOnTheWire {
     pub not_listening_because: Option<String>,
 }
 
+/// Whether a project takes events from other programs, and where.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct RemoteEventsOnTheWire {
+    /// Whether it was turned on for the project. It is off until someone turns it on, and stays as
+    /// it was left when the runtime starts again.
+    pub taking: bool,
+    /// The TCP port, the same for every project.
+    #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
+    pub port: u16,
+    /// Whether programs on other machines on the network reach it; otherwise only ones on this
+    /// machine do. The same for every project.
+    pub from_other_machines: bool,
+    /// Why no event is taken though it was turned on, such as a port another program holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_taking_because: Option<String>,
+}
+
+/// The result of `set_remote_events`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct SetRemoteEventsToolResult {
+    /// Whether and where the project takes events from other programs now.
+    pub remote_events: RemoteEventsOnTheWire,
+    /// The token a program sends with each event, as a password; `null` once turned off.
+    pub token: Option<String>,
+}
+
+/// Without the token, so no log holds it.
+impl std::fmt::Debug for SetRemoteEventsToolResult {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SetRemoteEventsToolResult")
+            .field("remote_events", &self.remote_events)
+            .finish_non_exhaustive()
+    }
+}
+
 /// One binding a project saves, and whether it works now.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -163,6 +244,7 @@ pub struct ExternalControlBindingListed {
     #[serde(flatten)]
     pub saved: ExternalControlBinding,
     /// Whether its control can be heard now: its MIDI device is connected, or OSC is listened for.
+    /// A key and an event always can, from the program that reports them.
     pub control_is_heard: bool,
     /// Why the input does not follow the control, such as an input the project no longer has or one
     /// a wire feeds, or a project that is not open; absent while it does.
@@ -181,6 +263,10 @@ pub struct ListExternalControlsToolResult {
     pub midi_unavailable_because: Option<String>,
     /// Whether and where OSC messages are listened for.
     pub osc: OscListeningOnTheWire,
+    /// Whether and where the project asked for takes events from other programs; absent when none
+    /// was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_events: Option<RemoteEventsOnTheWire>,
     /// The bindings of the project asked for, in the order they were made; empty when none was.
     pub bindings: Vec<ExternalControlBindingListed>,
 }
@@ -207,6 +293,14 @@ pub struct ExternalControlBindingTransactionToolResult {
     pub transaction: String,
     /// The commit on the project history's `main` that records it.
     pub commit: String,
+}
+
+/// The result of `report_external_control_move`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ReportExternalControlMoveToolResult {
+    /// The project the move was taken for.
+    pub project_id: String,
 }
 
 /// The result of `set_osc_listening`.
