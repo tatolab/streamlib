@@ -347,6 +347,18 @@ pub(super) fn create_graphics_pipeline_with_cache(
     if matches!(state.depth_stencil, DepthStencilState::Enabled { .. }) {
         pipeline_info_builder = pipeline_info_builder.depth_stencil_state(&depth_stencil_info);
     }
+    let pixels_per_shade = trial_pixels_per_shade(&state.depth_stencil);
+    let mut shading_rate = vk::PipelineFragmentShadingRateStateCreateInfoKHR::builder()
+        .fragment_size(vk::Extent2D {
+            width: pixels_per_shade.unwrap_or(1),
+            height: pixels_per_shade.unwrap_or(1),
+        })
+        .combiner_ops([vk::FragmentShadingRateCombinerOpKHR::KEEP; 2])
+        .build();
+    if pixels_per_shade.is_some() {
+        pipeline_info_builder = pipeline_info_builder.push_next(&mut shading_rate);
+        tracing::info!(label, ?pixels_per_shade, "trial shading rate");
+    }
     let pipeline_info = pipeline_info_builder.build();
 
     let pipelines_result = recorded_as_a_shader_compile(
@@ -442,4 +454,20 @@ fn hash_stages(stages: &[GraphicsStage<'_>]) -> String {
         hasher.update(stage.spv);
     }
     format!("{:x}", hasher.finalize())
+}
+
+/// A trial's: how many pixels across and down each shade of a draw that only
+/// tests the depth it finds covers, from `TATOLAB_TRIAL_PIXELS_PER_SHADE`.
+fn trial_pixels_per_shade(depth_stencil: &DepthStencilState) -> Option<u32> {
+    let DepthStencilState::Enabled {
+        depth_test: crate::core::rhi::DepthCompareOp::LessOrEqual,
+        depth_write: false,
+    } = depth_stencil
+    else {
+        return None;
+    };
+    std::env::var("TATOLAB_TRIAL_PIXELS_PER_SHADE")
+        .ok()?
+        .parse()
+        .ok()
 }
