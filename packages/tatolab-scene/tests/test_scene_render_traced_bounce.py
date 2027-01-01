@@ -18,6 +18,8 @@ import pytest
 from scene_render_stand_ins import ValueInput, a_scene_render, kernel_labeled
 from tatolab.scene import SceneState, _native, scene_render_traced_light
 from tatolab.scene.scene_render_bounce import BOUNCE_VIEW_BINDING
+from tatolab.scene.scene_render_dome_suns import SUNS_IRRADIANCE_BINDING, SUNS_SPECULAR_BINDING
+from tatolab.scene.scene_render_environment import IRRADIANCE_BINDING, SPECULAR_BINDING
 from tatolab.scene.scene_render_traced_bounce_shaders import (
     BOUNCE_LIGHT_RAYS_SLANG,
     BOUNCE_MET_FRAGMENT_SLANG,
@@ -26,7 +28,8 @@ from tatolab.scene.scene_render_traced_bounce_shaders import (
 )
 from tatolab.scene.scene_render_traced_scene import Casters, placed_where_they_are
 from tatolab.scene.scene_render_traced_surfaces import triangles_told
-from tatolab.scene.scene_render_what_rays_meet import LEAST_DOUBLINGS, NORMAL_STEPS, PACKED_STEPS
+from tatolab.scene.scene_render_what_rays_meet import LEAST_DOUBLINGS, NORMAL_STEPS, PACKED_STEPS, WHAT_RAYS_MEET_SLANG
+from test_scene_render_dome_suns import evaluated_on_the_cpu
 from test_scene_render_traced_shadows import a_room
 
 GATHER = "scene-render-bounce"
@@ -100,6 +103,15 @@ def test_what_the_rays_meet_is_shadowed_only_while_the_lights_cast_shadows(tmp_p
         each_frame(ctx)
     block = kernel_labeled(ctx, MET).draws[-1]["bindings"]["rays_view"]
     assert numpy.frombuffer(block, dtype="<f4")[61] == float(shadows)
+
+
+def test_rays_meeting_nothing_read_the_dome_s_image_and_its_suns(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render(bounced_light=ValueInput(True), traces_rays=True)
+    states.waiting.append(SceneState(str(a_room(tmp_path))))
+    for _ in range(2):
+        each_frame(ctx)
+    read = kernel_labeled(ctx, MET).draws[-1]["bindings"]
+    assert {SPECULAR_BINDING, IRRADIANCE_BINDING, SUNS_SPECULAR_BINDING, SUNS_IRRADIANCE_BINDING} <= set(read)
 
 
 def test_a_scene_without_a_light_of_a_face_is_traced_for_its_bounce_alone(tmp_path: Path):
@@ -226,3 +238,42 @@ def test_the_passes_compile(tmp_path: Path, stage: str, source: str):
         cwd=tmp_path, capture_output=True, text=True,
     )
     assert compiled.returncode == 0, compiled.stderr
+
+
+#: What one ray that meets nothing brings back, over the frames so far, evaluated on the CPU: the light the
+#: dome's image sends along a way and over a hemisphere, without its sun's, an image of 2 with a sun of 6
+#: more in it, whose first place in the shadow views' entry says whether there is one.
+SKY_HARNESS = """
+struct Cube { float4 light; float4 SampleLevel(float3 way, float level) { return light; } };
+static Cube environment_specular, environment_irradiance, dome_suns_specular, dome_suns_irradiance;
+static float4 from_the_domes_images = float4(0.5, 0.5, 0.5, 0.0);
+struct View { uint light_count; };
+static View view;
+static float holds_a_sun;
+static int shadow_views;
+float4 texel_of(int texture, uint texel) {
+    return texel == 0u ? float4(0.0, 1.0, 0.0, holds_a_sun) : texel == 2u ? float4(3.0, 3.0, 3.0, 0.0) : float4(0.0, 0.0, 0.0, 0.0);
+}
+THE_SKY
+RWStructuredBuffer<float4> cases;
+RWStructuredBuffer<float4> results;
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {
+    environment_specular.light = environment_irradiance.light = float4(8.0, 8.0, 8.0, 1.0);
+    dome_suns_specular.light = dome_suns_irradiance.light = float4(6.0, 0.0, 0.0, 0.0);
+    for (int at = 0; at < THE_COUNT; at++) {
+        holds_a_sun = cases[at].x;
+        results[at] = float4(image_seen_along(float3(0.0, 1.0, 0.0)).r, image_over(float3(0.0, 1.0, 0.0)).g, 0.0, 0.0);
+    }
+}
+"""
+
+
+def test_the_sky_a_ray_sees_is_told_without_the_suns_their_shadows_tell(tmp_path: Path):
+    start = WHAT_RAYS_MEET_SLANG.index("// How blurred the dome's image is read")
+    sky = WHAT_RAYS_MEET_SLANG[start : WHAT_RAYS_MEET_SLANG.index("// One of the lights reaching the point", start)]
+    with_a_sun, without = evaluated_on_the_cpu(
+        tmp_path, SKY_HARNESS.replace("THE_SKY", sky), [(1.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 0.0)], 2
+    )
+
+    assert with_a_sun[:2] == pytest.approx([1.0, 1.0]) and without[:2] == pytest.approx([4.0, 4.0])

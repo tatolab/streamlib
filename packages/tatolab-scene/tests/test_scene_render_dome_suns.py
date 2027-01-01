@@ -361,6 +361,7 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
         first_lit = tiles_lit_occlusion.z;
         shadows_read = 0;
         dome_suns_lit = float4(-1.0, -1.0, -1.0, -1.0);
+        dome_suns_let_through = cases[2 * at + 1].w;
         Cube dome;
         dome.light = float4(4.0, 4.0, 4.0, 1.0);
         dome_suns_specular.light = cases[2 * at + 1];
@@ -418,19 +419,22 @@ def test_each_sun_s_share_of_the_dome_s_light_is_dimmed_by_its_shadow_and_the_re
         line for line in dome_suns_read_slang(1, "views").splitlines() if not line.startswith("[[vk::binding")
     ).replace("SamplerCube", "Cube")
     # (the first sun's tile, the second's, the first's light let through, the dome's occlusion),
-    # then the suns' brightness, of the dome's 4.
+    # then the suns' brightness, of the dome's 4, and how much of them what lies close by lets through.
     cases = [
-        ((0.0, -1.0, 0.0, 1.0), (1.0, 0.0, 0.0, 0.0)),
-        ((0.0, -1.0, 1.0, 0.5), (1.0, 0.0, 0.0, 0.0)),
-        ((-1.0, -1.0, 0.0, 0.5), (1.0, 1.0, 0.0, 0.0)),
-        ((0.0, -1.0, 0.0, 1.0), (0.05, 0.0, 0.0, 0.0)),
-        ((-1.0, 0.0, 0.0, 1.0), (0.0, 0.2126, 0.0, 0.0)),
-        ((0.0, -1.0, 0.0, 0.05), (1.0, 0.0, 0.0, 0.0)),
+        ((0.0, -1.0, 0.0, 1.0), (1.0, 0.0, 0.0, 1.0)),
+        ((0.0, -1.0, 1.0, 0.5), (1.0, 0.0, 0.0, 0.5)),
+        ((-1.0, -1.0, 0.0, 0.5), (1.0, 1.0, 0.0, 1.0)),
+        ((0.0, -1.0, 0.0, 1.0), (0.05, 0.0, 0.0, 1.0)),
+        ((-1.0, 0.0, 0.0, 1.0), (0.0, 0.2126, 0.0, 1.0)),
+        ((0.0, -1.0, 0.0, 0.05), (1.0, 0.0, 0.0, 0.05)),
+        ((0.0, -1.0, 1.0, 0.05), (1.0, 0.0, 0.0, 1.0)),
+        ((0.0, -1.0, 0.0, 0.05), (1.0, 0.0, 0.0, 1.0)),
+        ((0.0, -1.0, 1.0, 0.05), (1.0, 0.0, 0.0, 0.5)),
     ]
     slang = DOME_LIGHT_HARNESS.replace("THE_DOME_SUNS", reading)
     vectors = [vector for case in cases for vector in case]
     results = evaluated_on_the_cpu(tmp_path, slang, vectors, len(cases))
-    shadowed, open_to_it, without_a_tile, too_faint, red, occluded = results
+    shadowed, open_to_it, without_a_tile, too_faint, red, occluded, through_a_window, beside_it, in_a_corner = results
 
     assert shadowed == pytest.approx([3.0, 3.0, 3.0, 1.0]), "the sun's share is gone, its shadow read once for both"
     assert open_to_it == pytest.approx([2.0, 2.0, 2.0, 1.0]), "a sun nothing shadows keeps the occlusion, as the rest does"
@@ -438,6 +442,9 @@ def test_each_sun_s_share_of_the_dome_s_light_is_dimmed_by_its_shadow_and_the_re
     assert too_faint == pytest.approx([4.0, 4.0, 4.0, 0.0]), "a share too small to show spares its shadow's reading"
     assert red == pytest.approx([3.0, 4.0, 3.0, 1.0]), "a red sun's shadow takes its red light alone"
     assert occluded == pytest.approx([0.2, 0.2, 0.2, 0.0]), "nor is it read where the occlusion leaves too little"
+    assert through_a_window == pytest.approx([1.15, 1.15, 1.15, 1.0]), "a room's point sees little sky and the whole sun"
+    assert beside_it == pytest.approx([0.15, 0.15, 0.15, 1.0]), "the sun's shadow in the room takes all its light"
+    assert in_a_corner == pytest.approx([0.65, 0.65, 0.65, 1.0]), "what lies close around the point still dims the sun"
 
 
 #: A dome sun's shadow of a thin shaft, `SHAFT_WIDTH` texels of the atlas wide, evaluated on the CPU
@@ -476,15 +483,15 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
                 spiral_turn = turned == 1 ? spiral_turn_at(float2(float(pixel % 16u), float(pixel / 16u)))
                                           : float2(1.0, 0.0);
                 lit[turned] += soft_shadow_over(false, 0u, st, 400.0, WIDEST_DOME_SUN_REACH, 1.0, 1.0, 0.0,
-                                                1.0 / 1024.0, 0.2, false, true) / 256.0;
+                                                1.0 / 1024.0, 0.2, false, true, float2(0.0, 0.0)) / 256.0;
             }
         }
         // A light's, on a surface nearly edge-on to it, 20 under the strip.
         float close = soft_shadow_over(false, 0u, st, 220.0, WIDEST_SHADOW_REACH, 5.0, 1.0, 4.0,
-                                       1.0 / 1024.0, 0.2, false, false);
+                                       1.0 / 1024.0, 0.2, false, false, float2(0.0, 0.0));
         // A sun's behind a camera card whose shadow has no strength, at the edge of its atlas.
         float card = soft_shadow_over(true, 0u, float2(1.0, 0.5), 400.0, 2.0 / 1024.0, 1.0, 1.0, 0.0,
-                                      1.0 / 1024.0, 0.002, false, true);
+                                      1.0 / 1024.0, 0.002, false, true, float2(0.0, 0.0));
         results[at] = float4(lit[0], lit[1], close, card);
     }
 }
@@ -505,6 +512,52 @@ def test_a_thin_caster_shadows_every_point_under_it_from_a_dome_s_sun(tmp_path: 
     assert step < 0.07 < 0.14 < fixed_step, "the shadow has no edge under its middle"
     assert close[20] == 0.0, "a light's shadow is kept just under its caster, on a surface nearly edge-on to it"
     assert card.min() == 1.0, "a card's shadow keeps its strength where the card blocks every sample"
+
+
+#: A dome sun's shadow on a wall leaning away from it, 4 deeper a texel, evaluated on the CPU: of a roof
+#: 400 before all of the wall, and of the wall itself.
+LEANING_HARNESS = (
+    SHAFT_HARNESS[: SHAFT_HARNESS.index("struct Shaft")]
+    + """
+static float before_the_wall;
+struct Shaft {
+    float stored(int across) { return 1.0 / (1.0 + 2000.0 + 4.0 * float(across - 512) - before_the_wall); }
+    float4 Load(int3 at) { return float4(stored(at.x), 0.0, 0.0, 0.0); }
+    float4 Gather(float2 uv) {
+        int across = int(floor(uv.x * SHADOW_ATLAS_SIZE + 0.5));
+        return float4(stored(across - 1), stored(across), stored(across), stored(across - 1));
+    }
+    void GetDimensions(out uint width, out uint height) { width = 1u; height = 1u; }
+};
+static Shaft shadow_views;
+static Shaft shadow_atlas;
+static Shaft card_shadow_atlas;
+float4 texel_of(Shaft data, uint index) { return 0.0; }
+THE_SHADOW_READ
+RWStructuredBuffer<float4> cases;
+RWStructuredBuffer<float4> results;
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {
+    for (int at = 0; at < THE_COUNT; at++) {
+        before_the_wall = cases[at].x;
+        spiral_turn = spiral_turn_at(float2(float(at), 0.0));
+        float lit = soft_shadow_over(false, 0u, float2(0.5, 0.5), 2000.0, 0.1, 5.0, 1.0, 4.0, 1.0 / 1024.0, 0.2,
+                                     false, true, float2(4.0 * 1024.0, 0.0));
+        results[at] = float4(lit, 0.0, 0.0, 0.0);
+    }
+}
+"""
+)
+
+
+def test_a_dome_s_sun_neither_lights_a_leaning_wall_through_a_roof_nor_shadows_it_by_itself(tmp_path: Path):
+    reading = "\n".join(
+        line for line in SCENE_RENDER_SHADOW_READ_SLANG.splitlines() if not line.startswith("[[vk::binding")
+    )
+    slang = LEANING_HARNESS.replace("THE_SHADOW_READ", reading)
+    results = evaluated_on_the_cpu(tmp_path, slang, [(before, 0.0, 0.0, 0.0) for before in (400.0, 400.0, 0.0, 0.0)], 4)
+
+    assert [lit for lit, *_ in results] == [0.0, 0.0, 1.0, 1.0]
 
 
 def test_the_scene_s_flags_count_the_frames_of_the_jitter(tmp_path: Path):

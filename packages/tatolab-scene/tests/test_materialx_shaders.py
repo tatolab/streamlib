@@ -135,6 +135,7 @@ def test_the_shader_as_a_scene_render_fragment_reads_the_drawings_images_and_the
     assert "#define parquet_normal_file images[7]" in fragment
     assert not re.search(r"\bu_env(Radiance|Irradiance)\b", fragment), "the cubes take the place of both images"
     assert "domes_reflected(environment_specular, L," in fragment
+    assert "specular_occlusion(NdotV, scene_bounced_light.a, avgAlpha))" in fragment, "a room's walls hide the dome it reflects"
     assert "    discard_what_is_not_drawn(fragment);" in fragment, "it drops what the color pass drops"
     assert f"min(out1.rgb, {BINDINGS.brightest!r})" in fragment
     assert "domes_scattered(environment_irradiance, N, min(1.0, scene_bounced_light.a))" in fragment
