@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from materialx_stand_ins import StandInGpu, StandInTextures, a_scene_render_s_materials, drawn_by, ready_passes
 
-from tatolab.scene import scene_render_values_built_in
+from tatolab.scene import _native, scene_render_values_built_in
 from tatolab.scene.materialx_inputs import members_given
 from tatolab.scene.materialx_shaders import PIXEL_UNIFORM_BUFFER
 from tatolab.scene.scene_render_materialx import BINDINGS
@@ -152,6 +152,45 @@ def test_what_the_scene_is_without_is_left_out_until_it_gains_it(name: str, docu
     assert f"static const bool {name} = true;" in gpu.requests[0].arguments["fragment_source"]
     drawn_by(materials, gpu, gained)
     assert f"static const bool {name} = true;" in gpu.requests[2].arguments["fragment_source"]
+
+
+#: A triangle bound to no material, drawn as a Preview Surface, and a disk light where there is one.
+A_TRIANGLE_USDA = """#usda 1.0
+def Mesh "Bare"
+{
+    int[] faceVertexCounts = [3]
+    int[] faceVertexIndices = [0, 1, 2]
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+}
+"""
+A_DISK_LIGHT_USDA = """
+def DiskLight "Lamp"
+{
+}
+"""
+
+
+def test_a_preview_surface_draws_without_what_the_scene_has_none_of(tmp_path: Path, rests, logged):
+    drawings = []
+    for name, scene in (("without", A_TRIANGLE_USDA), ("lit", A_TRIANGLE_USDA + A_DISK_LIGHT_USDA)):
+        written, scratch = tmp_path / f"{name}.usda", tmp_path / name
+        written.write_text(scene)
+        scratch.mkdir()
+        drawings.append(_native.SceneStage(written, "", scratch).drawing_textures())
+    without, lit = drawings
+    gpu = StandInGpu()
+    materials = a_scene_render_s_materials(gpu)
+    (reading,) = ready_passes(materials, gpu, without)
+    drawn_by(materials, gpu, without)
+    drawn_by(materials, gpu, without)
+    gpu.build_all()
+
+    (smaller,) = drawn_by(materials, gpu, without)
+    (gained,) = drawn_by(materials, gpu, lit)
+
+    assert smaller.kernel.label.endswith("with what the scene holds") and gained.kernel is reading.kernel
+    read, left_out = (request.arguments["fragment_source"] for request in gpu.requests[:2])
+    assert reading_none_of(read, what_it_is_without(without)) == left_out != read
 
 
 def test_a_shader_with_its_values_built_in_compiles_to_far_less(document: Path, tmp_path: Path):

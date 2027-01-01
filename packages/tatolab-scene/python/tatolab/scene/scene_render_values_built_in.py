@@ -1,7 +1,8 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The kernels of a Scene Render drawing a MaterialX document's material with its values built in.
+"""The kernels of a Scene Render drawing a MaterialX document's material with its values built in,
+and every surface without what the scene has none of.
 
 A document's shader reads every input as a value, so an edit or a wire draws at once. It then holds
 all the document's surface could be, such as a coat or a sheen, whatever the values are: about three
@@ -15,7 +16,8 @@ they all hold alike, such as no coat on any cloth, is built in, and the rest is 
 
 What the scene is without is built in with them, as its compiler leaves out all that lights no
 surface of it: a shader is ready for disk lights, for more lights than lie at hand, for cards that
-cast shadows and for a dome's suns. The first of any the scene gains is such another value."""
+cast shadows and for a dome's suns. The first of any the scene gains is such another value. A Preview
+Surface's shader, whose values are always read, is made again for what the scene is without alone."""
 
 from __future__ import annotations
 
@@ -121,9 +123,10 @@ def _written(slang: str, value: Any) -> str:
 _Drawn = tuple[SurfaceKind, int, "tuple[tuple[str, Any], ...]"]
 
 
-def _named(materials: "tuple[tuple[str, Any], ...]") -> str:
-    """The materials of one draw in words."""
-    return ", ".join(path for path, _written_from in materials)
+def _named(surface: _Drawn) -> str:
+    """What is built into the kernel of the surfaces of one draw, in words."""
+    _kind, _number, materials = surface
+    return f"the values of {', '.join(path for path, _written_from in materials)}" if materials else "what the scene holds"
 
 
 @dataclass
@@ -173,18 +176,19 @@ class ValuesBuiltIn:
             if each.request is not None and not (each.drawn or each.refused)
         }
         if asked and all(each.request.state in ("ready", "refused") for each in asked.values()):
-            for (_kind, _number, materials), each in asked.items():
+            for surface, each in asked.items():
                 each.drawn, each.refused = each.request.state == "ready", each.request.state == "refused"
                 if each.refused:
-                    log.info(f"Scene Render goes on reading the values of {_named(materials)}: {each.request.refusal}")
+                    log.info(f"Scene Render goes on reading {_named(surface)} in {surface[0].named}: {each.request.refusal}")
         self._asks_no_more = not others_are_built
 
     def kernel(self, gpu: Any, kind: SurfaceKind, number: int, rows: "dict[int, dict[str, Any]]", reading: Any) -> Any:
         """The kernel to draw `rows` of `kind` with, `reading` the values or with them built in."""
-        if not isinstance(kind.shader, MaterialXDocument):
+        built_in = rows.values() if isinstance(kind.shader, MaterialXDocument) else ()
+        if not built_in and not self._missing:
             return reading
-        surface = (kind, number, tuple((row["path"], shader_of(row)) for row in rows.values()))
-        held, given = self._rested.get(surface), (self._missing, [row["given"] for row in rows.values()])
+        surface = (kind, number, tuple((row["path"], shader_of(row)) for row in built_in))
+        held, given = self._rested.get(surface), (self._missing, [row["given"] for row in built_in])
         if held is None or held.given != given:
             self._rested[surface] = _Rested(given, time.monotonic())
             return reading
@@ -199,15 +203,17 @@ class ValuesBuiltIn:
 
     def _asked_for(self, gpu: Any, surface: "_Drawn", rows: "dict[int, dict[str, Any]]") -> Any:
         kind, number, materials = surface
-        first, *others = (self._values_of(kind, row) for row in rows.values())
-        told_apart_by = {name for name, value in first.items() if any(other[name] != value for other in others)}
-        built_in = with_values_built_in(self._shader_of(kind), first, told_apart_by)
+        shader = self._shader_of(kind)
+        if materials:
+            first, *others = (self._values_of(kind, row) for row in rows.values())
+            told_apart_by = {name for name, value in first.items() if any(other[name] != value for other in others)}
+            shader = with_values_built_in(shader, first, told_apart_by)
         arguments = self._arguments_of(kind, number)
         if _SUNS_OF_THE_DOME in self._missing:
             # The engine refuses a sampler for a binding the shader does not read.
             arguments["samplers"] = {name: of for name, of in arguments["samplers"].items() if name != SUNS_SPECULAR_BINDING}
-        log.info(f"Scene Render builds the values of {_named(materials)}, which have rested, into their shader")
+        log.info(f"Scene Render builds {_named(surface)}, which rested, into the shader of {kind.named}")
         return gpu.request_graphics_kernel(
-            fragment_source=reading_none_of(surface_fragment(kind, built_in, self._bindings), self._missing),
-            **{**arguments, "label": f"{arguments['label']} with the values of {_named(materials)}"},
+            fragment_source=reading_none_of(surface_fragment(kind, shader, self._bindings), self._missing),
+            **{**arguments, "label": f"{arguments['label']} with {_named(surface)}"},
         )
