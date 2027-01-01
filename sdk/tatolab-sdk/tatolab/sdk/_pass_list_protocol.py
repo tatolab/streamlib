@@ -321,8 +321,8 @@ class PassList(Protocol):
         index_ranges: GeometryBuffer | None = None,
         range_count: int | None = None,
         first_range: int = 0,
-        name: str | None = None,
         shading_rates: GpuSurfaceHandle | PassListTexture | str | None = None,
+        name: str | None = None,
     ) -> None:
         """Add a draw of `kernel` to this list, taking what `kernel.draw()`
         takes. It is checked here, so a mistake raises at this line rather

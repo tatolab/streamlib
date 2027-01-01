@@ -609,8 +609,8 @@ impl PythonPassList {
         index_ranges = None,
         range_count = None,
         first_range = 0,
-        name = None,
         shading_rates = None,
+        name = None,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -641,8 +641,8 @@ impl PythonPassList {
         index_ranges: Option<Bound<'_, PythonGeometryBuffer>>,
         range_count: Option<u32>,
         first_range: u32,
-        name: Option<&str>,
         shading_rates: Option<&Bound<'_, PyAny>>,
+        name: Option<&str>,
     ) -> PyResult<()> {
         // Taken into a list once, so the targets validated are the targets
         // held, even when the caller passed an iterator.
