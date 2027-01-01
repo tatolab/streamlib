@@ -864,10 +864,10 @@ class SurfacesSeen:
         elif draw.place is not None:
             arguments["draw_counts"] = draw.place.counts
         cut_out = draw.place is None and draw.kind.see_through and any(map(may_be_cut_out, draw.rows.values()))
-        name = pass_drawing([self._surfaces.called[row["path"]] for row in draw.rows.values()])
+        materials = [self._surfaces.called[row["path"]] for row in draw.rows.values()]
         return _Drawn(
             made_with,
-            FramePass(name, kernel, arguments, None if draw.place is None else draw.place.flag),
+            FramePass(pass_drawing(materials), kernel, arguments, None if draw.place is None else draw.place.flag, tuple(materials)),
             {**arguments, "bindings": bound} if cut_out else None,
             held_by,
         )

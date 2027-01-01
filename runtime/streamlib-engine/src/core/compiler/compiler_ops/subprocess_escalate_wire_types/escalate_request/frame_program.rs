@@ -606,6 +606,11 @@ pub(crate) struct EscalateRequestDrawPass {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) name: Option<String>,
 
+    /// What the pass draws, each by the name its node calls it, such as its
+    /// materials: what a recording tells the pass by where its name changes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) draws: Vec<String>,
+
     /// Handle a prior `register_graphics_kernel` response returned.
     pub(crate) kernel_id: String,
 

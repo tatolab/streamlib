@@ -36,6 +36,7 @@ fn a_transient(name: &str) -> EscalateRequestFrameProgramResource {
 /// the one at `source`.
 fn a_draw(target: u32, source: Option<u32>) -> EscalateRequestDrawPass {
     EscalateRequestDrawPass {
+        draws: Vec::new(),
         name: Some(format!("draw into {target}")),
         kernel_id: "a kernel no test resolves".to_string(),
         bindings: source

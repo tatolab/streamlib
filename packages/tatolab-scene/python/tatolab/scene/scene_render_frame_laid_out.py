@@ -279,7 +279,7 @@ def with_wired_values_per_frame(passes: "list[FramePass]", wired: ValuesAWireCha
         values = each.arguments["bindings"].get(PIXEL_UNIFORM_BUFFER)
         if isinstance(values, PerFrameAt) and wired.changes((place, id(each.kernel)), values.data):
             bindings = {**each.arguments["bindings"], PIXEL_UNIFORM_BUFFER: written.setdefault(id(values), PerFrame(values.written()))}
-            each = FramePass(each.name, each.kernel, {**each.arguments, "bindings": bindings}, each.enabled_by)
+            each = FramePass(each.name, each.kernel, {**each.arguments, "bindings": bindings}, each.enabled_by, each.draws)
         laid_out.append(each)
     return laid_out
 

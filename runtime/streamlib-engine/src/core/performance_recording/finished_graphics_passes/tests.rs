@@ -40,6 +40,7 @@ fn passes_that_ran<'names>(
     WhenGraphicsPassesRan {
         queue,
         names: named.iter().map(|(name, _)| (*name).into()).collect(),
+        what_each_draws: Vec::new(),
         started_then_finished_at_ns,
         clocks_off_by_at_most_ns: 1_500,
         work_counted: Vec::new(),

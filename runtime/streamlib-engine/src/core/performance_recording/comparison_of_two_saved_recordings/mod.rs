@@ -4,7 +4,7 @@
 //! Two saved recordings side by side: the pictures each finished, how long each node, step and
 //! pass took in both, and the input values that differed as they began.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde_json::Value;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
@@ -271,6 +271,8 @@ struct BlocksOfOneSide {
     pixels: BTreeMap<usize, Option<u64>>,
     block_count: u32,
     lasted_ns_in_all: u64,
+    /// What they drew, for passes whose node says.
+    drew: BTreeSet<String>,
 }
 
 impl BlocksOfOneSide {
@@ -293,24 +295,59 @@ impl BlocksOfOneSide {
                 None => self.times.push(*lasted_ns),
             }
             if let Some((_, work)) = works.next_if(|(of_block, _)| *of_block == block) {
-                self.works
-                    .entry(place)
-                    .and_modify(|together| *together = work_of_both(together, work))
-                    .or_insert(*work);
+                self.take_the_work_of_a_place(place, work);
                 if work.pixel_shader_runs.is_some() {
-                    let pixels = pixels_drawn_into(work);
-                    self.pixels
-                        .entry(place)
-                        .and_modify(|together| {
-                            *together = together
-                                .zip(pixels)
-                                .map(|(one, other)| one.saturating_add(other));
-                        })
-                        .or_insert(pixels);
+                    self.take_the_pixels_of_a_place(place, pixels_drawn_into(work));
                 }
             }
         }
         self.block_count += times.len() as u32;
+    }
+
+    /// Take the blocks of `other` too, those of one tick with this one's of that tick.
+    fn take_those_of(&mut self, other: Self) {
+        let tick_of_each_place: HashMap<_, _> = other
+            .of_each_tick
+            .into_iter()
+            .map(|(tick, place)| (place, tick))
+            .collect();
+        for (its_place, lasted_ns) in other.times.into_iter().enumerate() {
+            let place = match tick_of_each_place.get(&its_place) {
+                Some(tick) => *self.of_each_tick.entry(*tick).or_insert(self.times.len()),
+                None => self.times.len(),
+            };
+            match self.times.get_mut(place) {
+                Some(together) => *together += lasted_ns,
+                None => self.times.push(lasted_ns),
+            }
+            if let Some(work) = other.works.get(&its_place) {
+                self.take_the_work_of_a_place(place, work);
+            }
+            if let Some(pixels) = other.pixels.get(&its_place) {
+                self.take_the_pixels_of_a_place(place, *pixels);
+            }
+        }
+        self.block_count += other.block_count;
+        self.lasted_ns_in_all += other.lasted_ns_in_all;
+        self.drew.extend(other.drew);
+    }
+
+    fn take_the_work_of_a_place(&mut self, place: usize, work: &WorkOfAGraphicsPass) {
+        self.works
+            .entry(place)
+            .and_modify(|together| *together = work_of_both(together, work))
+            .or_insert(*work);
+    }
+
+    fn take_the_pixels_of_a_place(&mut self, place: usize, pixels: Option<u64>) {
+        self.pixels
+            .entry(place)
+            .and_modify(|together| {
+                *together = together
+                    .zip(pixels)
+                    .map(|(one, other)| one.saturating_add(other));
+            })
+            .or_insert(pixels);
     }
 
     fn answered(mut self) -> Option<TimesOfRecordedBlocks> {
@@ -340,6 +377,33 @@ struct BlocksOfBothSides {
     inside_of: Option<u32>,
     a: BlocksOfOneSide,
     b: BlocksOfOneSide,
+    /// The names of those taken as one, where there are several.
+    taken_together: Vec<String>,
+}
+
+impl BlocksOfBothSides {
+    /// How long those of the side they took the longest on did in all.
+    fn lasted_ns(&self) -> u64 {
+        self.a.lasted_ns_in_all.max(self.b.lasted_ns_in_all)
+    }
+
+    /// Whether what they drew is known and not all the same in both.
+    fn drew_otherwise_in_one(&self) -> bool {
+        self.a.drew != self.b.drew
+    }
+
+    /// Take `other` as one with these, called by the name of whichever took longer.
+    fn take_those_of(&mut self, other: Self) {
+        if self.taken_together.is_empty() {
+            self.taken_together.push(self.name.clone());
+        }
+        self.taken_together.push(other.name.clone());
+        if other.lasted_ns() > self.lasted_ns() {
+            self.name = other.name;
+        }
+        self.a.take_those_of(other.a);
+        self.b.take_those_of(other.b);
+    }
 }
 
 /// The blocks of two recordings, the same of both together.
@@ -358,6 +422,14 @@ impl<'a> BlocksOfTwoRecordings<'a> {
         side_of: impl Fn(&mut BlocksOfBothSides) -> &mut BlocksOfOneSide,
     ) -> Result<()> {
         let part = PartOfARecording::of(recording, None, None)?;
+        let first_of_each_name = first_of_each_name(recording);
+        let mut drawn: HashMap<(u32, u32), BTreeSet<&str>> = HashMap::new();
+        for ((row, name), drew) in &recording.drawn_by_passes {
+            drawn
+                .entry((*row, first_of_each_name[*name as usize]))
+                .or_default()
+                .extend(drew.iter().map(String::as_str));
+        }
         let mut place_of_each = Vec::new();
         for BlocksTogether {
             row,
@@ -368,11 +440,12 @@ impl<'a> BlocksOfTwoRecordings<'a> {
             works,
             lasted_ns_in_the_part,
             ..
-        } in blocks_taken_together(recording, part, &first_of_each_name(recording))
+        } in blocks_taken_together(recording, part, &first_of_each_name)
         {
             let row_of_its_node = recording.row_of_the_node_of(row);
             let name_of_its_node = row_of_its_node.map(|node| &*recording.rows[node as usize].name);
             let kind = recording.rows[row as usize].kind;
+            let drew = drawn.get(&(row, name));
             let name = &*recording.names[name as usize];
             let inside_of = inside_of.map(|around| place_of_each[around as usize]);
             let is_a_run_of_its_node =
@@ -391,6 +464,7 @@ impl<'a> BlocksOfTwoRecordings<'a> {
                     inside_of,
                     a: BlocksOfOneSide::default(),
                     b: BlocksOfOneSide::default(),
+                    taken_together: Vec::new(),
                 });
                 self.together.len() as u32 - 1
             });
@@ -398,8 +472,57 @@ impl<'a> BlocksOfTwoRecordings<'a> {
             let side = side_of(&mut self.together[place as usize]);
             side.take(&times, &ticks, &works);
             side.lasted_ns_in_all += lasted_ns_in_the_part;
+            side.drew
+                .extend(drew.into_iter().flatten().map(|drew| (*drew).to_owned()));
         }
         Ok(())
+    }
+
+    /// The blocks of both, each pass that drew some of what another pass of its node did taken as
+    /// one with it, unless it drew all the same in both recordings.
+    fn with_passes_of_the_same_things_as_one(self) -> Vec<BlocksOfBothSides> {
+        let mut node_of_each = vec![None; self.together.len()];
+        for (shared, place) in &self.of_each {
+            node_of_each[*place as usize] = shared.node;
+        }
+        // Each place whose blocks go to an earlier one, and which.
+        let mut goes_to: Vec<usize> = (0..self.together.len()).collect();
+        let ends_at = |goes_to: &[usize], mut place: usize| {
+            while goes_to[place] != place {
+                place = goes_to[place];
+            }
+            place
+        };
+        let mut first_to_draw: HashMap<(Option<NodeOfEither>, &str), usize> = HashMap::new();
+        for (place, both) in self.together.iter().enumerate() {
+            if !both.drew_otherwise_in_one() {
+                continue;
+            }
+            for drew in both.a.drew.iter().chain(&both.b.drew) {
+                let first = *first_to_draw
+                    .entry((node_of_each[place], drew))
+                    .or_insert(place);
+                let (one, other) = (ends_at(&goes_to, first), ends_at(&goes_to, place));
+                goes_to[one.max(other)] = one.min(other);
+            }
+        }
+        let mut place_of_each_kept = Vec::with_capacity(self.together.len());
+        let mut kept: Vec<BlocksOfBothSides> = Vec::new();
+        for (place, mut both) in self.together.into_iter().enumerate() {
+            let goes_to = ends_at(&goes_to, place);
+            if goes_to == place {
+                place_of_each_kept.push(kept.len() as u32);
+                both.inside_of = both
+                    .inside_of
+                    .map(|around| place_of_each_kept[around as usize]);
+                kept.push(both);
+            } else {
+                let taken_into = place_of_each_kept[goes_to];
+                place_of_each_kept.push(taken_into);
+                kept[taken_into as usize].take_those_of(both);
+            }
+        }
+        kept
     }
 }
 
@@ -414,24 +537,37 @@ fn times_compared(
     let mut blocks = BlocksOfTwoRecordings::default();
     blocks.take(a, &nodes.of_each_row_of_a, |both| &mut both.a)?;
     blocks.take(b, &nodes.of_each_row_of_b, |both| &mut both.b)?;
+    let together = blocks.with_passes_of_the_same_things_as_one();
     let (longest, more) = the_longest_each_after_what_it_is_inside_of(
-        blocks.together.iter().map(|both| {
-            let lasted_ns = both.a.lasted_ns_in_all.max(both.b.lasted_ns_in_all);
-            (lasted_ns, both.inside_of)
-        }),
+        together
+            .iter()
+            .map(|both| (both.lasted_ns(), both.inside_of)),
         at_most,
     );
-    let mut together: Vec<_> = blocks.together.into_iter().map(Some).collect();
+    let mut together: Vec<_> = together.into_iter().map(Some).collect();
     let times = longest
         .into_iter()
         .filter_map(|place| {
             let both = together[place.its].take()?;
+            let (drew_in_a, drew_in_b) = (&both.a.drew, &both.b.drew);
+            let both_are_known = !drew_in_a.is_empty() && !drew_in_b.is_empty();
+            let drawn_only_in = |one: &BTreeSet<String>, other: &BTreeSet<String>| {
+                one.difference(other)
+                    .filter(|_| both_are_known)
+                    .cloned()
+                    .collect()
+            };
+            let drawn_only_in_a = drawn_only_in(drew_in_a, drew_in_b);
+            let drawn_only_in_b = drawn_only_in(drew_in_b, drew_in_a);
             let (a, b) = (both.a.answered(), both.b.answered());
             let sides = a.zip(b);
             Some(ComparedTimesOfRecordedBlocks {
                 name: both.name,
                 kind: both.kind,
                 node: both.node,
+                taken_together: both.taken_together,
+                drawn_only_in_a,
+                drawn_only_in_b,
                 inside_of: place.inside_of,
                 a,
                 b,

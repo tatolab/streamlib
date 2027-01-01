@@ -523,6 +523,9 @@ pub(crate) struct RasterPass {
     pub(crate) extent: (u32, u32),
     pub(crate) push_constants: Vec<u8>,
     pub(crate) uniform_buffers: Vec<UniformBufferFill>,
+    /// What it draws, each by the name its node calls it, as a JSON array of
+    /// strings; `None` where the node named nothing.
+    pub(crate) draws: Option<Arc<str>>,
 }
 
 /// A dispatch of a compute kernel.
@@ -568,6 +571,14 @@ pub(crate) enum PassKind {
 }
 
 impl PassKind {
+    /// What a raster pass draws, as [`RasterPass::draws`] states it.
+    pub(crate) fn what_it_draws(&self) -> Option<&Arc<str>> {
+        match self {
+            Self::Raster(raster) => raster.draws.as_ref(),
+            _ => None,
+        }
+    }
+
     /// Every stage this kind of pass runs.
     pub(crate) fn stages_it_runs(&self) -> PassStages {
         match self {

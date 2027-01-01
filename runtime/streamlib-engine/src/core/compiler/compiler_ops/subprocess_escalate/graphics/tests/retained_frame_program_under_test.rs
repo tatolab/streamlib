@@ -285,6 +285,7 @@ pub(super) fn a_draw(
     render_area: EscalateRequestExtentRule,
 ) -> EscalateRequestDrawPass {
     EscalateRequestDrawPass {
+        draws: Vec::new(),
         name: None,
         kernel_id: kernel_id.to_string(),
         bindings: source
