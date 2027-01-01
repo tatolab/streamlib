@@ -867,7 +867,7 @@ class SurfacesSeen:
         name = pass_drawing([self._surfaces.called[row["path"]] for row in draw.rows.values()])
         return _Drawn(
             made_with,
-            FramePass(name, kernel, arguments, None if draw.place is None else draw.place.flag),
+            FramePass(name, kernel, arguments, draw.place.flag if draw.place else None, tuple(row["path"] or "none" for row in draw.rows.values())),
             {**arguments, "bindings": bound} if cut_out else None,
             held_by,
         )

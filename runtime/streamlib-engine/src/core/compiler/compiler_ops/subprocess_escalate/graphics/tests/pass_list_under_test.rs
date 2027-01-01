@@ -184,6 +184,7 @@ fn draw_pass_of(
     resources: &mut ResourcesUnderTest,
 ) -> EscalateRequestDrawPass {
     EscalateRequestDrawPass {
+        draws: Vec::new(),
         name: None,
         kernel_id: draw.kernel_id.clone(),
         bindings: draw

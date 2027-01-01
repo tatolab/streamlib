@@ -38,6 +38,8 @@ pub(in crate::core::performance_recording) enum FactName {
     CoreItEndedOn,
     ThreadsOnCores,
     CountsGraphicsWork,
+    /// What a pass on the graphics card drew, as a JSON array of the names its node calls it by.
+    WhatItDraws,
     /// Of the work of a pass on the graphics card.
     Counted(CountOfAPass),
 }
@@ -77,6 +79,7 @@ impl FactName {
             Self::CoreItEndedOn => "core_it_ended_on",
             Self::ThreadsOnCores => "threads_on_cores",
             Self::CountsGraphicsWork => "counts_graphics_work",
+            Self::WhatItDraws => "what_it_draws",
             Self::Counted(count) => count.words(),
         }
     }

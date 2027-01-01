@@ -56,8 +56,7 @@ use crate::host_rhi::HostTextureExt as _;
 
 /// One draw of a list resolved once: its kernel, the plan of its bindings
 /// over the list's resources, its kind and counts, its geometry as last
-/// checked, the load and store op of each target, and its push constants and
-/// uniform buffers decoded.
+/// checked, the load and store op of each target, and its push constants and uniform buffers decoded.
 pub(in super::super) struct GraphicsDrawResolvedOnce {
     kernel_id: String,
     kernel: KernelTheHelperRuns<crate::vulkan::rhi::VulkanGraphicsKernel>,
@@ -81,6 +80,7 @@ pub(in super::super) struct GraphicsDrawResolvedOnce {
     pub(in super::super) extent: (u32, u32),
     push_constants: Vec<u8>,
     uniform_buffers: Vec<UniformBufferFill>,
+    draws: Option<Arc<str>>,
 }
 
 impl GraphicsDrawResolvedOnce {
@@ -422,6 +422,7 @@ pub(in super::super) fn resolve_one_graphics_draw<'list>(
 ) -> Result<GraphicsDrawResolvedOnce> {
     let EscalateRequestDrawPass {
         name: _,
+        draws,
         kernel_id,
         bindings,
         color_targets,
@@ -571,6 +572,7 @@ pub(in super::super) fn resolve_one_graphics_draw<'list>(
         extent: (render_area.width, render_area.height),
         push_constants,
         uniform_buffers,
+        draws: (!draws.is_empty()).then(|| serde_json::json!(draws).to_string().into()),
     })
 }
 
@@ -991,6 +993,7 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
             extent: resolved.extent,
             push_constants,
             uniform_buffers,
+            draws: resolved.draws.clone(),
         }),
         accesses,
     })
