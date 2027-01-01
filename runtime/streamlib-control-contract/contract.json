@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 51
+    "x-contract-revision": 52
   },
   "methods": [
     {
@@ -13569,6 +13569,27 @@
             ],
             "description": "The path of names of the node they are of, A's where the two differ; absent for none."
           },
+          "taken_together": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The name of every pass taken as one here, the longest first, where a node's passes drew some of the same things\nunder other names, as when a group of materials gains one; empty where one name holds all."
+          },
+          "drawn_only_in_a": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What they drew in A and not in B, such as a material, where the node says what its passes\ndraw and both sides have some."
+          },
+          "drawn_only_in_b": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What they drew in B and not in A, as `drawn_only_in_a` states it."
+          },
           "inside_of": {
             "type": [
               "integer",
@@ -13621,7 +13642,7 @@
           "name",
           "kind"
         ],
-        "description": "The blocks of one name, node and kind, inside of the same others, in two recordings."
+        "description": "The blocks of one name, node and kind, inside of the same others, in two recordings. Passes that\ndrew some of the same things count as one whatever their names, unless each drew all the same in\nboth."
       },
       "TimesOfRecordedBlocks": {
         "type": "object",

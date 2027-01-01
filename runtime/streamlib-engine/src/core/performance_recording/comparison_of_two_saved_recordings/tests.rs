@@ -456,3 +456,131 @@ fn what_was_built_or_uploaded_now_and_then_is_told_from_what_was_each_tick() {
         [[Some(3), Some(6)], [Some(3), Some(3)]]
     );
 }
+
+/// Three ticks of passes of the first node, each its name, what it drew and how long it took, and
+/// each running its shader as many times.
+fn ticks_of_passes_drawing(passes: &[(&str, &[&str], u64)]) -> RecordingInMemory {
+    let ticks: Vec<_> = (0..3)
+        .map(|tick| {
+            let began_and_took: Vec<_> = (0..)
+                .zip(passes)
+                .map(|(place, (_, _, took_ns))| (tick * 1_000 + place * 100, *took_ns))
+                .collect();
+            let mut of_a_tick = passes_of(0, beat(tick as i64), &began_and_took);
+            if let FinishedEventOfARecording::GraphicsPasses(of_a_tick) = &mut of_a_tick {
+                for (pass, (name, draws, took_ns)) in of_a_tick.passes.iter_mut().zip(passes) {
+                    pass.name = (*name).to_owned();
+                    pass.draws =
+                        (!draws.is_empty()).then(|| serde_json::to_string(draws).unwrap().into());
+                    pass.work_counted = Some(WorkOfAGraphicsPass {
+                        pixel_shader_runs: Some(*took_ns),
+                        ..WorkOfAGraphicsPass::default()
+                    });
+                }
+            }
+            of_a_tick
+        })
+        .collect();
+    a_recording_of(&ticks, 5_000)
+}
+
+/// Each row's name, those it takes together, what was drawn only in A and only in B, and the
+/// nanoseconds of a tick of it in each.
+fn rows_of(
+    times: &[ComparedTimesOfRecordedBlocks],
+) -> Vec<(&str, String, String, String, [Option<u64>; 2])> {
+    times
+        .iter()
+        .map(|row| {
+            (
+                &*row.name,
+                row.taken_together.join("; "),
+                row.drawn_only_in_a.join("; "),
+                row.drawn_only_in_b.join("; "),
+                [row.a, row.b].map(|side| side.map(|side| side.median_lasted_ns)),
+            )
+        })
+        .collect()
+}
+
+/// Fail-without-fix: matched by name, a pass that gained a material is a row that ended and another
+/// that began.
+#[test]
+fn passes_that_share_a_material_compare_as_one_whatever_their_names() {
+    let a = ticks_of_passes_drawing(&[
+        ("material: Chair and 1 more", &["Chair", "Table"], 50),
+        ("material: Suit", &["Suit"], 30),
+        ("material: Glass", &["Glass"], 20),
+        ("tone map", &[], 10),
+    ]);
+    let b = ticks_of_passes_drawing(&[
+        ("material: Chair and 2 more", &["Chair", "Lamp", "Suit"], 70),
+        ("material: Glass", &["Glass"], 15),
+        ("tone map", &[], 5),
+    ]);
+    let (_, times) = compared(&a, &b);
+    let none = String::new;
+    assert_eq!(
+        rows_of(&times),
+        [
+            (
+                "material: Chair and 2 more",
+                "material: Chair and 2 more; material: Chair and 1 more; material: Suit".to_owned(),
+                "Table".to_owned(),
+                "Lamp".to_owned(),
+                [Some(80), Some(70)],
+            ),
+            (
+                "material: Glass",
+                none(),
+                none(),
+                none(),
+                [Some(20), Some(15)]
+            ),
+            ("tone map", none(), none(), none(), [Some(10), Some(5)]),
+        ]
+    );
+    assert_eq!(times[0].median_lasted_ns_difference, Some(-10));
+    let [in_a, in_b] = [times[0].a, times[0].b].map(Option::unwrap);
+    assert_eq!((in_a.block_count, in_a.lasted_ns_in_all), (6, 240));
+    let runs_of =
+        |side: TimesOfRecordedBlocks| side.median_graphics_work.unwrap().pixel_shader_runs;
+    assert_eq!((runs_of(in_a), runs_of(in_b)), (Some(80), Some(70)));
+}
+
+#[test]
+fn passes_that_draw_all_the_same_in_both_stay_apart_though_they_share_a_material() {
+    let passes: [(&str, &[&str], u64); 2] = [
+        ("material: Chair", &["Chair"], 50),
+        ("material: Chair, Suit", &["Chair", "Suit"], 30),
+    ];
+    let recording = ticks_of_passes_drawing(&passes);
+    let (_, times) = compared(&recording, &recording);
+    assert_eq!(times.len(), 2);
+    assert!(times.iter().all(|row| row.taken_together.is_empty()));
+}
+
+#[test]
+fn a_recording_that_says_nothing_of_what_its_passes_drew_compares_by_name() {
+    let before: [(&str, &[&str], u64); 2] =
+        [("material: Chair", &[], 50), ("material: Suit", &[], 30)];
+    let after: [(&str, &[&str], u64); 1] = [("material: Chair", &["Chair", "Suit"], 70)];
+    let (_, times) = compared(
+        &ticks_of_passes_drawing(&before),
+        &ticks_of_passes_drawing(&after),
+    );
+    let none = String::new;
+    assert_eq!(
+        rows_of(&times),
+        [
+            (
+                "material: Chair",
+                none(),
+                none(),
+                none(),
+                [Some(50), Some(70)]
+            ),
+            ("material: Suit", none(), none(), none(), [Some(30), None]),
+        ]
+    );
+}

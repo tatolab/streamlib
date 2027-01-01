@@ -130,7 +130,7 @@ def test_values_past_the_arena_are_declared_as_they_are_and_the_rest_taken_per_f
     structure, marked = structure_of(plan)
 
     assert marked.values == [small], "the largest value is left out of the arena"
-    ((_, _, _, _, arguments),) = structure
+    ((*_, arguments),) = structure
     assert dict(arguments)["push_constants"] == ("per frame", 0, 64)
     assert dict(dict(arguments)["bindings"])["pixelCB"] == large.data, "declared as it is"
 
@@ -144,7 +144,7 @@ def test_a_value_within_a_tuple_past_the_arena_is_declared_as_it_is():
     structure, marked = structure_of(plan)
 
     assert marked.values == [small], "the largest value is left out of the arena"
-    ((_, _, _, _, arguments),) = structure
+    ((*_, arguments),) = structure
     assert dict(dict(arguments)["bindings"])["pixelCB"] == (large.data,), "declared as it is"
 
 
@@ -559,6 +559,14 @@ class CountedReads(dict):
     def items(self) -> Any:
         self.walked += 1
         return super().items()
+
+
+def test_a_program_is_declared_with_what_each_pass_draws_and_again_where_that_changes():
+    program, gpu, kernel = SceneFrameProgram("what it draws"), GpuStandIn(), RecordingKernel({"fragment_source": ""})
+    for draws in (("Chrome", "Brass"), ("Chrome", "Brass"), ("Chrome", "Paint"), ()):
+        program.run(gpu, FramePlan([FramePass("material: Chrome and 1 more", kernel, {"bindings": {}}, draws=draws)]))
+    declared = [declaration.entries[0][2].get("draws") for declaration in gpu.frame_programs["what it draws"].declarations]
+    assert declared == [("Chrome", "Brass"), ("Chrome", "Paint"), None]
 
 
 def test_a_pass_handed_on_from_frame_to_frame_is_walked_once_and_its_values_still_set():

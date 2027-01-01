@@ -1793,7 +1793,9 @@ export interface PicturesOfANodeTogether {
 }
 
 /**
- * The blocks of one name, node and kind, inside of the same others, in two recordings.
+ * The blocks of one name, node and kind, inside of the same others, in two recordings. Passes that
+ * drew some of the same things count as one whatever their names, unless each drew all the same in
+ * both.
  */
 export interface ComparedTimesOfRecordedBlocks {
   /**
@@ -1808,6 +1810,20 @@ export interface ComparedTimesOfRecordedBlocks {
    * The path of names of the node they are of, A's where the two differ; absent for none.
    */
   node?: string | null;
+  /**
+   * The name of every pass taken as one here, the longest first, where a node's passes drew some of the same things
+   * under other names, as when a group of materials gains one; empty where one name holds all.
+   */
+  taken_together?: Array<string>;
+  /**
+   * What they drew in A and not in B, such as a material, where the node says what its passes
+   * draw and both sides have some.
+   */
+  drawn_only_in_a?: Array<string>;
+  /**
+   * What they drew in B and not in A, as `drawn_only_in_a` states it.
+   */
+  drawn_only_in_b?: Array<string>;
   /**
    * The index in `times` of those they are inside of, which is before them; absent for none.
    */
@@ -11676,7 +11692,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 51;
+export declare const CONTROL_CONTRACT_REVISION: 52;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

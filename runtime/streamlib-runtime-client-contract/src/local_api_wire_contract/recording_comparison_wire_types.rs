@@ -83,7 +83,7 @@ pub struct ComparedTimesOfRecordedBlocks {
     /// The path of names of the node they are of, A's where the two differ; absent for none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node: Option<String>,
-    /// The name of every pass taken as one here, where a node's passes drew some of the same things
+    /// The name of every pass taken as one here, the longest first, where a node's passes drew some of the same things
     /// under other names, as when a group of materials gains one; empty where one name holds all.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub taken_together: Vec<String>,

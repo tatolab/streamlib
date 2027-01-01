@@ -4,6 +4,7 @@
 //! Two saved recordings side by side: the pictures each finished, how long each node, step and
 //! pass took in both, and the input values that differed as they began.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde_json::Value;
@@ -392,17 +393,23 @@ impl BlocksOfBothSides {
         self.a.drew != self.b.drew
     }
 
-    /// Take `other` as one with these, called by the name of whichever took longer.
-    fn take_those_of(&mut self, other: Self) {
-        if self.taken_together.is_empty() {
-            self.taken_together.push(self.name.clone());
+    /// These and the `others` as one, called by the name of whichever took longest, those names
+    /// the longest first.
+    fn taken_as_one_with(mut self, others: Vec<Self>) -> Self {
+        if others.is_empty() {
+            return self;
         }
-        self.taken_together.push(other.name.clone());
-        if other.lasted_ns() > self.lasted_ns() {
-            self.name = other.name;
+        let mut lasted_ns_of_each = vec![(self.lasted_ns(), self.name)];
+        for other in others {
+            lasted_ns_of_each.push((other.lasted_ns(), other.name));
+            self.a.take_those_of(other.a);
+            self.b.take_those_of(other.b);
         }
-        self.a.take_those_of(other.a);
-        self.b.take_those_of(other.b);
+        lasted_ns_of_each.sort_by_key(|(lasted_ns, _)| Reverse(*lasted_ns));
+        let names = lasted_ns_of_each.into_iter().map(|(_, name)| name);
+        self.taken_together = names.collect();
+        self.name = self.taken_together[0].clone();
+        self
     }
 }
 
@@ -493,21 +500,21 @@ impl<'a> BlocksOfTwoRecordings<'a> {
             }
             place
         };
-        let mut first_to_draw: HashMap<(Option<NodeOfEither>, &str), usize> = HashMap::new();
+        let mut first_to_draw = HashMap::new();
         for (place, both) in self.together.iter().enumerate() {
             if !both.drew_otherwise_in_one() {
                 continue;
             }
             for drew in both.a.drew.iter().chain(&both.b.drew) {
                 let first = *first_to_draw
-                    .entry((node_of_each[place], drew))
+                    .entry((node_of_each[place], both.inside_of, drew))
                     .or_insert(place);
                 let (one, other) = (ends_at(&goes_to, first), ends_at(&goes_to, place));
                 goes_to[one.max(other)] = one.min(other);
             }
         }
         let mut place_of_each_kept = Vec::with_capacity(self.together.len());
-        let mut kept: Vec<BlocksOfBothSides> = Vec::new();
+        let mut kept: Vec<(BlocksOfBothSides, Vec<BlocksOfBothSides>)> = Vec::new();
         for (place, mut both) in self.together.into_iter().enumerate() {
             let goes_to = ends_at(&goes_to, place);
             if goes_to == place {
@@ -515,14 +522,16 @@ impl<'a> BlocksOfTwoRecordings<'a> {
                 both.inside_of = both
                     .inside_of
                     .map(|around| place_of_each_kept[around as usize]);
-                kept.push(both);
+                kept.push((both, Vec::new()));
             } else {
                 let taken_into = place_of_each_kept[goes_to];
                 place_of_each_kept.push(taken_into);
-                kept[taken_into as usize].take_those_of(both);
+                kept[taken_into as usize].1.push(both);
             }
         }
-        kept
+        kept.into_iter()
+            .map(|(one, others)| one.taken_as_one_with(others))
+            .collect()
     }
 }
 
