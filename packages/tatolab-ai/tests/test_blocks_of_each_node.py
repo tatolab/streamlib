@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from itertools import cycle
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
@@ -16,6 +17,11 @@ import torch
 from blocks_kept import BlocksKept
 from mediapipe.tasks.python import vision
 from tatolab.ai import face_landmarks, optical_flow
+from tatolab.ai.optical_flow_values import (
+    OPTICAL_FLOW_MODEL_INPUT_HEIGHT,
+    OPTICAL_FLOW_MODEL_INPUT_WIDTH,
+)
+from torchvision.models.optical_flow import raft_small
 
 
 def built_at_once(make: Callable[[], Any]) -> SimpleNamespace:
@@ -32,8 +38,7 @@ def frames_to_read(*frames: Any) -> SimpleNamespace:
 def test_optical_flow_times_raft_loading_and_each_run_of_it(
     monkeypatch: pytest.MonkeyPatch, blocks: BlocksKept
 ) -> None:
-    raft = MagicMock()
-    raft.return_value = [torch.zeros(1, 2, 4, 4)]
+    raft = raft_small(weights=None)
     monkeypatch.setattr("torchvision.models.optical_flow.raft_small", lambda **_: raft)
     monkeypatch.setattr(optical_flow, "gpu_a_model_runs_on", lambda node: torch.device("cpu"))
     monkeypatch.setattr(optical_flow, "computed", built_at_once)
@@ -41,7 +46,12 @@ def test_optical_flow_times_raft_loading_and_each_run_of_it(
     monkeypatch.setattr(optical_flow, "NodeOutputTextureRing", MagicMock())
     monkeypatch.setattr(optical_flow, "TextureToWrite", MagicMock())
     monkeypatch.setattr(optical_flow.log, "info", lambda message, **attributes: None)
-    monkeypatch.setattr(torch, "from_dlpack", lambda surface: torch.zeros(4, 4, 2))
+    model_input = torch.zeros(
+        1, 3, OPTICAL_FLOW_MODEL_INPUT_HEIGHT, OPTICAL_FLOW_MODEL_INPUT_WIDTH
+    )
+    # Each frame imports the model's input, then the motion texture.
+    surfaces = cycle([model_input, torch.zeros(4, 4, 2)])
+    monkeypatch.setattr(torch, "from_dlpack", lambda surface: next(surfaces))
     frame = SimpleNamespace(surface_id="frame", width=4, height=4, timestamp_ns=0)
 
     each_frame = optical_flow.OpticalFlow.__wrapped__(
