@@ -17,10 +17,12 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import numpy
 import pytest
 
 from tatolab.scene.materialx_shaders import AREA_LIGHTS_REACHING_SLANG
 from tatolab.scene.scene_render_area_lights import AREA_LIGHT_FACES_SLANG
+from tatolab.scene.scene_render_lights_at_hand import as_points
 
 NO_CONE = -2.0
 
@@ -54,10 +56,19 @@ UNDER_THE_FLAT_HORIZON = a_light(2.0, (2.0, -0.1, 0.0), (-1.0, 0.0, 0.0), (0.0, 
 # surface's own, on one no picture is wired to, and sending from the first what the picture does.
 LIVE_MATERIAL = 1501.0
 _OVER_A_SCREEN = ((0.2, 2.0, 0.1), DOWN, (0.5, 0.0, 0.0), (0.0, 0.0, -0.25))
+_A_FAR_FACE = ((1.0, 9.0, 0.4), DOWN, (0.5, 0.0, 0.0), (0.0, 0.0, -0.5))
 ON_A_LIVE_SCREEN = a_light(2.0, *_OVER_A_SCREEN, stands_on=(3.0, LIVE_MATERIAL))
 ON_A_STILL_SCREEN = a_light(2.0, *_OVER_A_SCREEN, stands_on=(3.0, LIVE_MATERIAL + 1.0))
 SENDING_THE_PICTURE = a_light(2.0, *_OVER_A_SCREEN, sent=(3.0, 0.2, 0.9, 0.4))
 A_SPHERE = [(1.0, 10.0, NO_CONE, 0.1), (1.0, 1.0, 1.0, 0.0), (0.0, 1.0, 0.0, 0.0), (*DOWN, 1.0), *[(0.0,) * 4] * 3]
+FAR_OVERHEAD = a_light(2.0, *_A_FAR_FACE)
+FAR_DISK = a_light(3.0, (-3.0, 7.0, 1.0), DOWN, (0.4, 0.0, 0.0), (0.0, 0.0, -0.4))
+FAR_AND_UPRIGHT = a_light(2.0, (0.0, 3.0, -9.0), (0.0, 0.0, 1.0), (-0.5, 0.0, 0.0), (0.0, 0.5, 0.0))
+# Far off on a live screen, in a cone, across the horizon, and facing away.
+FAR_ON_A_LIVE_SCREEN = a_light(2.0, *_A_FAR_FACE, stands_on=(3.0, LIVE_MATERIAL))
+FAR_IN_A_CONE = a_light(2.0, *_A_FAR_FACE, cone=math.cos(math.radians(40.0)))
+FAR_ACROSS_THE_HORIZON = a_light(2.0, (0.0, 0.1, -9.0), (0.0, 0.0, 1.0), (-0.5, 0.0, 0.0), (0.0, 0.5, 0.0))
+FAR_FACING_AWAY = a_light(2.0, (1.0, 9.0, 0.4), (0.0, 1.0, 0.0), (0.5, 0.0, 0.0), (0.0, 0.0, 0.5))
 
 SCENES = {
     "overhead": [OVERHEAD],
@@ -68,6 +79,10 @@ SCENES = {
     "under the flat surface's horizon alone": [UNDER_THE_FLAT_HORIZON],
     "in a cone's soft edge": [IN_A_CONE],
     "under the floor or facing away, beside a sphere": [UNDER_THE_FLOOR, A_SPHERE, FACING_AWAY],
+    "far off": [FAR_OVERHEAD, FAR_DISK, FAR_AND_UPRIGHT, OVERHEAD],
+    "far off, but not as good as one point alone": [
+        FAR_ON_A_LIVE_SCREEN, FAR_IN_A_CONE, FAR_ACROSS_THE_HORIZON, FAR_FACING_AWAY, OVERHEAD,
+    ],
     "more than are kept between closures": [A_SPHERE, *[OVERHEAD, DISK, RISING] * 12],
 }
 DARK = ("under the floor or facing away, beside a sphere",)
@@ -79,6 +94,8 @@ struct View { uint light_count; uint first_light_texel; };
 static View view;
 static int records;
 static const float4 RECORDS[] = { THE_RECORDS };
+static const float4 AS_POINTS[] = { THE_FAR_TEXELS };
+float4 as_a_point(uint light, uint texel) { return AS_POINTS[light * 3u + texel]; }
 float4 texel_of(int data, uint index) { return RECORDS[index]; }
 float4 light_texel(uint light, uint texel) { return RECORDS[light * TEXELS_PER_LIGHT + texel]; }
 static const uint MOST_LIGHTS_AT_HAND = THE_MOST_AT_HANDu;
@@ -118,6 +135,8 @@ float3 reflected(uint light, bool disk, float3 p, float3 n, float3 v, float3 rad
     return radiance * (diffuse * light_off(face, SCATTERED) + mirrored * light_off(face, mirrored_by(0.4, saturate(dot(n, v)))));
 }
 RWStructuredBuffer<float4> results;
+// Which of the first 24 lights scatter off the surface as points.
+static uint added_as_points;
 [numthreads(1, 1, 1)]
 void evaluate(uint3 id : SV_DispatchThreadID) {
     view.light_count = THE_LIGHT_COUNTu;
@@ -146,6 +165,11 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
     results[0] = float4(diffuse * area_lights_reaching(n, n, -1.0)
                         + area_lights_reaching(n, v, 0.4) * 0.25 * mirrored
                         + area_lights_reaching(n, v, 0.4) * 0.75 * mirrored + 0.0 * others, 0.0);
+    float3 as_points_x, as_points_y;
+    float3 as_points = float3(0.0, 0.0, 0.0);
+    fitted_frame(n, n, as_points_x, as_points_y);
+    it_mirrors = false;
+    added_as_points = points_added(0u, taken_by(float3x3(as_points_x, as_points_y, n), SCATTERED), as_points) & 0xffffffu;
     float3 color = float3(0.0, 0.0, 0.0);
     for (uint light = 0u; light < view.light_count; light++) {
         float4 kind = light_texel(light, 0u);
@@ -164,18 +188,19 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
         color += reflected(light, kind.x > 2.5, p, n, v, radiance, diffuse * scattered_left, mirrored * mirrored_left);
     }
     results[1] = float4(color, 0.0);
+    results[2] = float4(float(added_as_points), 0.0, 0.0, 0.0);
 }
 """
 
 CPP_MAIN = """
 #include <cstdio>
 int main() {
-    Vector<float, 4> written[2];
+    Vector<float, 4> written[3];
     GlobalParams_0 globals;
     globals.results_0.data = written;
-    globals.results_0.count = 2;
+    globals.results_0.count = 3;
     _evaluate(nullptr, nullptr, &globals);
-    for (int at = 0; at < 2; at++) std::printf("%.9g %.9g %.9g\\n", written[at].x, written[at].y, written[at].z);
+    for (int at = 0; at < 3; at++) std::printf("%.9g %.9g %.9g\\n", written[at].x, written[at].y, written[at].z);
     return 0;
 }
 """
@@ -191,13 +216,23 @@ def without_its_textures(area_lights: str) -> str:
 
 def lit_by(lights: "list[Any]", tmp_path: Path, most_at_hand: int = 64, traced: str = "NO_FACE_TRACED", reflections_found: float = 0.0) -> "tuple[list[float], list[float]]":
     """What `lights` light the material with, through `area_lights_reaching` and added up one by one."""
+    through_materialx, added_up, _ = lit_and_found_far(lights, tmp_path, most_at_hand, traced, reflections_found)
+    return through_materialx, added_up
+
+
+def lit_and_found_far(
+    lights: "list[Any]", tmp_path: Path, most_at_hand: int, traced: str, reflections_found: float
+) -> "tuple[list[float], list[float], list[int]]":
+    """What `lit_by` gives, and which of `lights` it scattered as points."""
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
         pytest.skip("slangc and a C++ compiler evaluate the lights on the CPU")
     records = ", ".join(f"float4({', '.join(repr(float(number)) for number in texel)})" for light in lights for texel in light)
+    far = as_points(numpy.array(lights, dtype="<f4")).reshape(-1, 4).astype(float)
     (tmp_path / "faces.slang").write_text(
         HARNESS.replace("THE_RECORDS", records)
+        .replace("THE_FAR_TEXELS", ", ".join(f"float4({', '.join(map(repr, texel))})" for texel in far.tolist()))
         .replace("THE_MOST_AT_HAND", str(most_at_hand))
         .replace("THE_FACES_TRACED", traced)
         .replace("THE_REFLECTIONS_FOUND", repr(reflections_found))
@@ -217,8 +252,8 @@ def lit_by(lights: "list[Any]", tmp_path: Path, most_at_hand: int = 64, traced: 
     built = subprocess.run([compiler, "-std=c++17", "-w", "-o", "faces", "faces.cpp"], cwd=tmp_path, capture_output=True, text=True)
     assert built.returncode == 0, built.stderr[-4000:]
     run = subprocess.run([str(tmp_path / "faces")], capture_output=True, text=True, check=True)
-    through_materialx, added_up = [[float(number) for number in line.split()] for line in run.stdout.splitlines()]
-    return through_materialx, added_up
+    through_materialx, added_up, far_bits = [[float(number) for number in line.split()] for line in run.stdout.splitlines()]
+    return through_materialx, added_up, [light for light in range(len(lights)) if int(far_bits[0]) >> light & 1]
 
 
 @pytest.mark.parametrize("most_at_hand", [2, 64])
@@ -234,6 +269,31 @@ def test_the_faces_light_a_materialx_material_with_all_they_send(scene: str, mos
 def test_the_faces_whose_shadows_rays_found_light_with_the_shares_found(scene: str, traced: str, tmp_path: Path) -> None:
     through_materialx, added_up = lit_by(SCENES[scene], tmp_path, traced=traced)
     assert through_materialx == pytest.approx(added_up, rel=1e-5, abs=1e-7)
+
+
+@pytest.mark.parametrize(
+    ("scene", "traced", "far_off"),
+    [
+        ("far off", "EVERY_FACE_TRACED", [0, 1, 2]),
+        ("far off", "THE_REST_TRACED", [0]),
+        ("far off", "NO_FACE_TRACED", []),
+        ("far off, but not as good as one point alone", "EVERY_FACE_TRACED", []),
+    ],
+)
+def test_the_faces_far_off_whose_shadows_rays_found_are_lit_as_points(scene: str, traced: str, far_off: "list[int]", tmp_path: Path) -> None:
+    assert lit_and_found_far(SCENES[scene], tmp_path, 64, traced, 0.0)[2] == far_off
+
+
+@pytest.mark.parametrize("mirrored", [1.0, 0.5])
+@pytest.mark.parametrize("is_an_image", [0.0, 1.0])
+def test_a_light_far_off_sends_what_its_record_says(mirrored: float, is_an_image: float, tmp_path: Path) -> None:
+    light = [*FAR_OVERHEAD[:5], (*FAR_OVERHEAD[5][:3], mirrored), (is_an_image, 3.0, 0.0, LIVE_MATERIAL + 1.0)]
+    # The second light alone is past those at hand, and read from its record.
+    through_points, _, far_off = lit_and_found_far([FACING_AWAY, light], tmp_path, 64, "EVERY_FACE_TRACED", 1.0)
+    from_its_record, _, none = lit_and_found_far([FACING_AWAY, light], tmp_path, 1, "EVERY_FACE_TRACED", 1.0)
+
+    assert (far_off, none) == ([1], [])
+    assert through_points == pytest.approx(from_its_record, rel=1e-5)
 
 
 def test_a_light_on_a_live_screen_sends_the_picture_and_one_on_a_still_screen_its_own_color(tmp_path: Path) -> None:
