@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from tatolab.scene.materialx_shaders import AREA_LIGHTS_REACHING_SLANG
+from tatolab.scene.scene_render_area_lights_reaching import AREA_LIGHTS_REACHING_SLANG
 from tatolab.scene.scene_render_area_lights import AREA_LIGHT_FACES_SLANG
 
 NO_CONE = -2.0
@@ -82,6 +82,8 @@ static const float4 RECORDS[] = { THE_RECORDS };
 float4 texel_of(int data, uint index) { return RECORDS[index]; }
 float4 light_texel(uint light, uint texel) { return RECORDS[light * TEXELS_PER_LIGHT + texel]; }
 static const uint MOST_LIGHTS_AT_HAND = THE_MOST_AT_HANDu;
+static const bool LIGHTS_PAST_THOSE_AT_HAND = true;
+static const bool DISK_LIGHTS = true;
 interface LightRecords { static float4 texel(uint light, uint texel); }
 struct LightsAtHand : LightRecords {
     static float4 texel(uint light, uint texel) { return light < MOST_LIGHTS_AT_HAND ? light_texel(light, texel) : float4(0.0, 0.0, 0.0, 0.0); }
