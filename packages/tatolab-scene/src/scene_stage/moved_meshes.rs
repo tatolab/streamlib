@@ -16,10 +16,10 @@ use super::moved_lenses::{MovedLenses, can_be_of_a_lens, only_changes_a_lens};
 use super::moved_poses::{MovedPoses, WhatMoves, can_pose, only_poses};
 use super::places_waiting::PlacesWaiting;
 use super::played_animation::{MatrixPlayed, PlayedAnimations};
-use crate::drawing_textures::PrimsMoved;
+use crate::drawing_textures::{LightsShining, PrimsMoved};
 use crate::scene_drawing::lights_and_camera::{drawn_light, says_how_a_light_shines};
 use crate::scene_drawing::{
-    BoundGeometry, DrawnLight, DrawnLightKind, HEAD_TRANSFORM, OrderEntry, PrimDrawn, VISIBILITY,
+    BoundGeometry, DrawnLightKind, HEAD_TRANSFORM, OrderEntry, PrimDrawn, VISIBILITY,
     ancestors_and_self, as_it_applies, is_at_or_under, is_drawn_as_a_mesh, is_invisible,
     local_transform_in_order, operation_matrix, places_a_prim, world_transform,
 };
@@ -433,7 +433,7 @@ impl SceneStage {
     fn lights_that_shine_otherwise(
         &self,
         driven: &[(String, String)],
-    ) -> Result<Option<HashMap<String, (DrawnLight, bool)>>, SceneRefusal> {
+    ) -> Result<Option<LightsShining>, SceneRefusal> {
         let mut shining = HashMap::new();
         for (path, attribute) in driven {
             if !is_of_a_light_alone(path, attribute) || shining.contains_key(path) {

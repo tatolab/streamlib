@@ -436,6 +436,53 @@ fn a_moved_light_is_placed_as_it_comes_to_stand_on_a_glow_and_leaves_one() {
     );
 }
 
+/// Mental-revert: with the glows found again only for a light that moves, a screen's light made wider,
+/// brighter or dark leaves the screen as bright as before, or dark with no light of its own.
+#[test]
+fn a_light_that_shines_otherwise_stands_on_a_glow_as_a_layout_has_it() {
+    let glowing = DrawnMaterial {
+        emissive: MaterialInput::Value([2.0; 3]),
+        ..a_material(MaterialInput::Value(1.0), 0.0)
+    };
+    let lit_by = |width: f32, intensity: f32| SceneDrawing {
+        meshes: vec![a_triangle("/World/Screen", Some(0))],
+        materials: vec![glowing.clone()],
+        lights: vec![DrawnLight {
+            path: "/World/Light".to_owned(),
+            kind: DrawnLightKind::Rect { width, height: 1.0 },
+            world: Mat4d::rotation_y(std::f64::consts::PI) * Mat4d::translation([0.9, 0.3, 0.01]),
+            color: [1.0, 0.5, 0.5],
+            intensity,
+            cone_angle_degrees: None,
+            cone_softness: 0.0,
+            casts_shadow: true,
+            shadow_softness: 1.0,
+            mirrored: 1.0,
+            texture: None,
+        }],
+        ..SceneDrawing::default()
+    };
+    let laid_out = |drawing: &SceneDrawing| DrawingTextures::of(drawing, EarlierLayout::default());
+    let mut drawn = laid_out(&lit_by(0.1, 3.0));
+    let mut stood_on = Vec::new();
+    for (width, intensity) in [(2.0, 3.0), (2.0, 6.0), (2.0, 0.0), (2.0, 1.0), (0.1, 1.0)] {
+        let wanted = lit_by(width, intensity);
+        let light = wanted.lights[0].clone();
+        drawn = drawn
+            .with_prims_moved(&PrimsMoved {
+                shining: HashMap::from([(light.path.clone(), (light, false))]),
+                ..PrimsMoved::default()
+            })
+            .unwrap();
+        let mut again = laid_out(&wanted);
+        again.vertices = Arc::clone(&drawn.vertices);
+        again.deformations = Arc::clone(&drawn.deformations);
+        assert_eq!(drawn, again, "{width} wide, {intensity} bright");
+        stood_on.push(drawn.lights_on_glows.has_one_on(0));
+    }
+    assert_eq!(stood_on, [true, true, false, true, false]);
+}
+
 /// Mental-revert: told by the first glowing surface the light lies over instead of the nearest, a
 /// sign in front of lit windows is mirrored as a black hole, as its light and its picture each
 /// leave its reflection to the other.

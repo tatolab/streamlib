@@ -22,6 +22,9 @@ use super::{DrawingTextures, TEXELS_PER_MESH, TRANSFORM_TEXELS, transform_texels
 use crate::scene_drawing::lights_and_camera::LENS_ATTRIBUTES;
 use crate::scene_drawing::{DrawnLight, is_at_or_under};
 
+/// Lights that shine otherwise, each by its path, without its image, and whether it is hidden.
+pub type LightsShining = HashMap<String, (DrawnLight, bool)>;
+
 /// What of a drawing moved, each by its prim's path.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PrimsMoved {
@@ -35,8 +38,7 @@ pub struct PrimsMoved {
     pub lenses: HashMap<String, [f32; LENS_ATTRIBUTES.len()]>,
     /// Whether each mesh and light is hidden.
     pub hidden: HashMap<String, bool>,
-    /// Each light that shines otherwise, by its path, without its image, and whether it is hidden.
-    pub shining: HashMap<String, (DrawnLight, bool)>,
+    pub shining: LightsShining,
 }
 
 /// Where a draw of the scene shows a mesh record's grid.
@@ -165,7 +167,7 @@ impl DrawingTextures {
     }
 
     /// Whether `shining` has a light shown that this holds no record of.
-    fn lacks_any_that_shines(&self, shining: &HashMap<String, (DrawnLight, bool)>) -> bool {
+    fn lacks_any_that_shines(&self, shining: &LightsShining) -> bool {
         (shining.iter()).any(|(path, (_, is_hidden))| {
             !is_hidden && !self.lights.iter().any(|(held, _)| held == path)
         })
