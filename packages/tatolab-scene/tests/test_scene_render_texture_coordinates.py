@@ -87,11 +87,11 @@ def an_input_read(read_at: float, across: "tuple[float, float]", up: "tuple[floa
     ("read_at", "expected_at", "expected_over"),
     [
         # As they are, whatever the placement's texels hold.
-        (FIRST, (0.25, 0.5), (0.01, 0.0, 0.0, 0.02)),
-        # (2s + 3t + 0.125, -s + 4t + 0.25) of (0.25, 0.5), and of each slope without the move.
-        (FIRST_PLACED, (2.125, 2.0), (0.02, -0.01, 0.06, 0.08)),
+        (FIRST, (0.25, 0.5), (0.01, 0.0, 0.0, -0.02)),
+        # (2s + 3t + 0.125, -s + 4t + 0.25) of (0.25, 0.5), and of each slope without the move, down the image.
+        (FIRST_PLACED, (2.125, 2.0), (0.02, 0.01, 0.06, -0.08)),
         # The same of (0.5, 0.125), whose own slopes are others.
-        (SECOND, (1.5, 0.25), (0.09, 0.12, 0.1, -0.05)),
+        (SECOND, (1.5, 0.25), (0.09, -0.12, 0.1, 0.05)),
     ],
     ids=["first", "first placed", "second placed"],
 )

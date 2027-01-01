@@ -40,7 +40,10 @@ mod preview_surface_corners;
 mod surface_corners;
 
 pub use deformations::Deformations;
-pub(crate) use deformations::{deformation_texel_count, deformation_texels_of};
+pub(crate) use deformations::{
+    MOST_TEXELS_OF_DIVIDED_SECOND_COORDINATES, deformation_texel_count, deformation_texels_of,
+    divides_second_coordinates,
+};
 use glow_a_light_stands_on::{LightsOnGlows, glow_to_stand_on};
 pub use glowing_objects::GlowingPart;
 use glowing_objects::glowing_parts_of;

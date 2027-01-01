@@ -176,6 +176,7 @@ def preview_surface_fragment(
         OCCLUSION_ENTRY_LINES,
         DOME_REFLECTION_OCCLUSION,
         DOME_SCATTER_OCCLUSION,
+        second_coordinates="fragment.second_texture_coordinates",
     )
     return showing_what_is_behind_it(fragment) if glass else fragment
 

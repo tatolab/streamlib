@@ -816,18 +816,26 @@ pub fn texture_index(
     Some(index)
 }
 
+/// The attribute holding the value of `input`: the one its connections lead to, such as an
+/// interface input of its material, or `input` itself where it has none.
+pub(super) fn holding_the_value_of(
+    stage: &usd::Stage,
+    mut input: usd::Attribute,
+) -> Option<usd::Attribute> {
+    for _ in 0..MOST_CONNECTION_HOPS {
+        let Some((source, property)) = connection_source(&input) else {
+            break;
+        };
+        input = stage.prim(source).ok()?.attribute(property.as_str());
+    }
+    Some(input)
+}
+
 /// The name of the primvar the primvar reader at `reader` reads, whose `inputs:varname` may itself
 /// be connected to an input of its material, such as `inputs:frame:stPrimvarName`.
 pub(super) fn primvar_named_by(stage: &usd::Stage, reader: sdf::Path) -> Option<String> {
-    let mut varname = stage.prim(reader).ok()?.attribute("inputs:varname");
-    // An interface input a reader's name is connected to holds the name.
-    for _ in 0..MOST_CONNECTION_HOPS {
-        if let Some((source, property)) = connection_source(&varname) {
-            varname = stage.prim(source).ok()?.attribute(property.as_str());
-            continue;
-        }
-        break;
-    }
+    let varname =
+        holding_the_value_of(stage, stage.prim(reader).ok()?.attribute("inputs:varname"))?;
     let name = varname.get::<String>().ok().flatten().or_else(|| {
         varname
             .get::<tf::Token>()

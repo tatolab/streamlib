@@ -259,6 +259,8 @@ float4 material_input(uint at, float2 st) {
         slopes = float4(dot(across_and_up.xy, slopes.xy), dot(across_and_up.zw, slopes.xy),
                         dot(across_and_up.xy, slopes.zw), dot(across_and_up.zw, slopes.zw));
     }
+    // USD's coordinates start at an image's bottom, its rows at its top.
+    slopes *= float4(1.0, -1.0, 1.0, -1.0);
     float4 scale = texel_of(records, at + 2);
     float4 bias = texel_of(records, at + 3);
     float4 read_mode = texel_of(records, at + 4);
@@ -268,8 +270,7 @@ float4 material_input(uint at, float2 st) {
     float4 texel = float4(0.0, 0.0, 0.0, 0.0);
     if (!black_across && !black_down) {
         if (image < MOST_IMAGES) {
-            // Read through the mip level the coordinates' slopes call for. USD's coordinates
-            // start at an image's bottom, its rows at its top.
+            // Read through the mip level the coordinates' slopes call for.
             if (read_mode.z < 0.5 && read_mode.w < 0.5) {
                 // Repeating both ways, as the sampler does, filtering across the seam.
                 texel = images[NonUniformResourceIndex(image)].SampleGrad(

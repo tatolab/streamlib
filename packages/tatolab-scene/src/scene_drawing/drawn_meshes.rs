@@ -317,12 +317,9 @@ fn mesh_triangles(
     {
         Some(authored) => authored.into(),
         None => {
-            let turned = read_for.turned_for_the_normal_map(&corner_coordinates);
-            generated_tangents(
-                &positions,
-                &corner_normals,
-                turned.as_deref().unwrap_or(&corner_coordinates),
-            )
+            let second = corner_second_coordinates.as_deref();
+            let read_at = read_for.read_by_the_normal_map(&corner_coordinates, second);
+            generated_tangents(&positions, &corner_normals, &read_at)
         }
     };
     let whole = MeshTriangles {
