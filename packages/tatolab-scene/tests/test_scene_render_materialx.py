@@ -28,8 +28,7 @@ from materialx_stand_ins import (
     ready_passes,
 )
 from tatolab.scene import _native
-from tatolab.scene.scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
-from tatolab.scene.scene_render_frame_passes import HDR_COLOR_FORMAT
+from tatolab.scene.scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS, OPAQUE_SURFACE_OUTPUT_FORMATS
 from tatolab.scene.scene_render_frame_program import PerFrame, PerFrameAt
 from tatolab.scene.scene_render_instances import CopiesOfAnObject
 from tatolab.scene.scene_render_targets import COLOR_BLEND
@@ -207,7 +206,7 @@ def test_a_see_through_surface_waiting_for_its_kernel_hides_a_card_s_video_as_it
     a_scene_render_s_materials(gpu)
 
     opaque, see_through, _ = gpu.matte
-    assert opaque["color_attachment_formats"] == [HDR_COLOR_FORMAT]
+    assert opaque["color_attachment_formats"] == OPAQUE_SURFACE_OUTPUT_FORMATS
     assert see_through["color_attachment_formats"] == COLOR_PASS_OUTPUT_FORMATS
     _spirv_of(see_through["fragment_source"], tmp_path)
 

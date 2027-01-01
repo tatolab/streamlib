@@ -41,8 +41,9 @@ from .preview_surface_materialx import (
     with_a_slot_for_each_surface,
 )
 from .preview_surfaces_read_alike import read_as, shapes_read_alike
-from .scene_render_color_pass_outputs import laid_over_the_video
+from .scene_render_color_pass_outputs import beside_its_mirrored_share, laid_over_the_video
 from .scene_render_environment import SPECULAR_LEVELS
+from .scene_render_frame_passes import HDR_COLOR, SHOWN_AS_IT_ARRIVES, VIDEO_LIGHT
 from .scene_render_glass import GLASS_SLANG, showing_what_is_behind_it
 from .scene_render_shaders import SCENE_RENDER_OCCLUSION_READ_SLANG, SCENE_RENDER_SHARED_SLANG
 from .scene_render_traced_shadows_read import reading_no_traced_shadows
@@ -82,6 +83,15 @@ class SurfaceKind(NamedTuple):
         shape = self.shader
         read = ", ".join(texture.name for texture in shape.textures)
         return f"the {shape.model} surfaces reading {f'{read} from textures' if read else 'no texture'}"
+
+
+#: What a see-through surface is drawn into: it hides a card's video behind it as it does the light.
+LAID_OVER_TARGETS = (HDR_COLOR, SHOWN_AS_IT_ARRIVES, VIDEO_LIGHT)
+
+
+def targets_of(kind: SurfaceKind) -> "tuple[str, ...]":
+    """The targets the surfaces of `kind` are drawn into: a matte one has no mirrored share to write."""
+    return LAID_OVER_TARGETS if kind.see_through else LAID_OVER_TARGETS[: 1 if isinstance(kind.shader, Matte) else 2]
 
 
 def shader_of(row: "dict[str, Any]") -> "SurfaceShape | MaterialXDocument":
@@ -158,7 +168,7 @@ def surface_fragment(kind: SurfaceKind, shader: GeneratedMaterialShader, binding
         )
     else:
         fragment = preview_surface_fragment(shader, bindings, kind.draws_glass)
-    return laid_over_the_video(reading_no_traced_shadows(fragment)) if kind.see_through else fragment
+    return laid_over_the_video(reading_no_traced_shadows(fragment)) if kind.see_through else beside_its_mirrored_share(fragment)
 
 
 def preview_surface_fragment(

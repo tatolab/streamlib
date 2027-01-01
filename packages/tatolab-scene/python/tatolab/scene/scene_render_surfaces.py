@@ -36,16 +36,13 @@ from .preview_surface_materialx import (
     values_of_a_draw,
     where_the_eye_lies,
 )
-from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
+from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS, OPAQUE_SURFACE_OUTPUT_FORMATS
 from .scene_render_cut_outs import CutOuts, may_be_cut_out
 from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
 from .scene_render_far_sides import FarSidesOfTheGlass, shows_its_far_side
 from .scene_render_frame_passes import (
     DEPTH_ATTACHMENT,
     HDR_COLOR,
-    HDR_COLOR_FORMAT,
-    SHOWN_AS_IT_ARRIVES,
-    VIDEO_LIGHT,
     FramePass,
 )
 from .scene_render_frame_program import Choice, Counts, ExtentOf, HistoryView, PerFrame, PerFrameAt
@@ -69,6 +66,7 @@ from .scene_render_see_through import (
 )
 from .scene_render_shadows import SHADOW_ATLAS_BINDING
 from .scene_render_surface_shaders import (
+    LAID_OVER_TARGETS,
     DocumentsAlike,
     MaterialXDocument,
     Matte,
@@ -79,6 +77,7 @@ from .scene_render_surface_shaders import (
     own_values_of_a_document,
     shader_of,
     surface_fragment,
+    targets_of,
     values_of_a_surface,
     within_the_images,
 )
@@ -415,7 +414,7 @@ class Surfaces:
         }
         samplers = {name: sampler for name, sampler in self._kernel_arguments["samplers"].items() if name not in unread}
         return {
-            "color_attachment_formats": COLOR_PASS_OUTPUT_FORMATS if kind.see_through else [HDR_COLOR_FORMAT],
+            "color_attachment_formats": COLOR_PASS_OUTPUT_FORMATS if kind.see_through else OPAQUE_SURFACE_OUTPUT_FORMATS,
             "label": f"materialx {kind.named}{' see-through' if kind.see_through else ''}{f' {number + 1}' if number else ''}",
             **self._kernel_arguments,
             "samplers": samplers,
@@ -750,7 +749,7 @@ class SurfacesSeen:
             groups = self._see_through.groups if self._see_through is not None else []
             read = {at for group in groups if shows_its_far_side(group) for at in group.images or ()}
             bindings = with_images(taken.bindings, sorted(read))
-            arguments = self._arguments(taken, bindings, (first_index, index_count), None, True)
+            arguments = self._arguments(taken, bindings, (first_index, index_count), None, LAID_OVER_TARGETS)
             self._far_sides_drawn = (made_with, self._surfaces.far_sides.drawn(arguments))
         return [self._far_sides_drawn[1]]
 
@@ -788,7 +787,7 @@ class SurfacesSeen:
             images = [group.images for group in groups]
             read = None if any(each is None for each in images) else sorted({at for each in images for at in each or ()})
             bindings = with_images(taken.bindings, read)
-            arguments = self._arguments(taken, bindings, (first_index, index_count), None, True)
+            arguments = self._arguments(taken, bindings, (first_index, index_count), None, LAID_OVER_TARGETS)
             self._solid_scene = (made_with, arguments)
         return self._solid_scene[1]
 
@@ -805,9 +804,7 @@ class SurfacesSeen:
         """What every draw takes this frame: what it took the frame before where nothing of it changed,
         but for what a choice chooses, so that passes made with it hold."""
         kinds = {draw.kind for draw in (*self._draws, *self._laid_over.values())}
-        names = {HDR_COLOR, DEPTH_ATTACHMENT}
-        if any(kind.see_through for kind in kinds):
-            names |= {SHOWN_AS_IT_ARRIVES, VIDEO_LIGHT}
+        names = {HDR_COLOR, DEPTH_ATTACHMENT, *(name for kind in kinds for name in targets_of(kind))}
         glass = any(kind.draws_glass for kind in kinds)
         parts = {
             "bindings": {**draw_arguments["bindings"], **bound_beside},
@@ -858,7 +855,7 @@ class SurfacesSeen:
             if held_by not in self._values_of_draws:
                 self._values_of_draws[held_by] = self._values(draw)
             bindings[PIXEL_UNIFORM_BUFFER] = self._values_of_draws[held_by]
-        arguments = self._arguments(taken, bindings, indices, in_view, draw.kind.see_through)
+        arguments = self._arguments(taken, bindings, indices, in_view, targets_of(draw.kind))
         if draw.copies_of is not None:
             arguments["draw_counts"] = Counts({})
         elif draw.place is not None:
@@ -878,16 +875,14 @@ class SurfacesSeen:
         bindings: "dict[str, Any]",
         indices: "tuple[int, int]",
         in_view: "dict[str, Any] | None",
-        see_through: bool,
+        drawn_into: "tuple[str, ...]",
     ) -> "dict[str, Any]":
-        """What a pass drawing `indices` of the index buffer, from the first so many, is drawn with,
-        binding `bindings`: the ranges of them `in_view` alone, or all of them for `None`."""
+        """What a pass drawing `indices` of the index buffer, from the first so many, into `drawn_into` is drawn
+        with, binding `bindings`: the ranges of them `in_view` alone, or all of them for `None`."""
         first_index, index_count = indices
-        # A see-through surface hides as much of a card's video behind it as of the light.
-        drawn_into = [HDR_COLOR, *((SHOWN_AS_IT_ARRIVES, VIDEO_LIGHT) if see_through else ())]
         color_targets = [taken.targets[name] for name in drawn_into]
         return {
-            **{name: value for name, value in taken.arguments.items() if name != "shading_rates" or not see_through},
+            **{name: value for name, value in taken.arguments.items() if name != "shading_rates" or drawn_into != LAID_OVER_TARGETS},
             "bindings": bindings,
             "index_buffer": self._index_buffer,
             "index_type": "uint32",

@@ -64,6 +64,7 @@ from .scene_render_images import IMAGE_SAMPLERS, IMAGES_BINDING, ImageKernels, d
 from .scene_render_dome_suns import DomeSuns
 from .scene_render_environment import EnvironmentKernels, EnvironmentLight
 from .scene_render_face_points import FacePoints
+from .scene_render_depth_shown import DEPTH_SHOWN_DESCRIPTION, DepthShown
 from .scene_render_finish import DRAWN_SIZE_DESCRIPTION, PictureFinish
 from .scene_render_card_shadows import CardShadows
 from .scene_render_copies_shadows import CopiesShadows
@@ -89,6 +90,7 @@ from .scene_render_frame_passes import (
     SURFACE_MOTION,
     VIDEO_LIGHT,
     VIDEO_LIGHT_FORMAT,
+    VIDEO_MASK_DESCRIPTION,
     VIDEO_MASK_FORMAT,
     FinishedLight,
     FramePass,
@@ -118,6 +120,7 @@ from .scene_render_opened_stage import OpenedStage
 from .scene_render_description import SCENE_RENDER_DESCRIPTION, SCENE_RENDER_REMOVED_INPUTS
 from .scene_render_uploaded_drawing import UploadedDrawing
 from .scene_render_motion import (
+    MOTION_DESCRIPTION,
     MOTION_FORMAT,
     SCENE_RENDER_DEPTH_AND_MOTION_FRAGMENT_SLANG,
     SCENE_RENDER_DEPTH_AND_MOTION_VERTEX_SLANG,
@@ -165,6 +168,7 @@ from .scene_render_targets import (
     PICK_TEXTURE_FORMAT,
     RENDER_TEXTURE_FORMAT,
     SCENE_LINEAR_COLOR,
+    SCENE_LINEAR_DESCRIPTION,
     SCENE_LINEAR_FORMAT,
     SCENE_RENDER_COLOR,
     VERTEX_INPUT,
@@ -371,11 +375,7 @@ def SceneRender(
         Annotated[
             Texture,
             TexturePixelFormats(SCENE_LINEAR_FORMAT),
-            Description(
-                "The same picture before it is tone mapped: the light reaching the camera, scaled "
-                "by `exposure`, in 16-bit float, named as Linear Rec.709. Link it to an Output "
-                "transform to take it to a display through an OCIO view"
-            ),
+            Description(SCENE_LINEAR_DESCRIPTION),
             Label("Scene linear"),
         ]
     ],
@@ -383,12 +383,7 @@ def SceneRender(
         Annotated[
             Texture,
             TexturePixelFormats(VIDEO_MASK_FORMAT),
-            Description(
-                "How much of each pixel of `scene_linear` is a camera card's or background's "
-                "video: 1 where only video shows, 0 on the set, in between on soft edges. Link it "
-                "to a node that treats the set's light alone, as a glow that leaves the presenter "
-                "as they are"
-            ),
+            Description(VIDEO_MASK_DESCRIPTION),
             Label("Video mask"),
         ]
     ],
@@ -402,15 +397,14 @@ def SceneRender(
             Label("Depth"),
         ]
     ],
+    depth_shown: OutputPin[
+        Annotated[Texture, TexturePixelFormats(DEPTH_TEXTURE_FORMAT), Description(DEPTH_SHOWN_DESCRIPTION), Label("Depth shown")]
+    ],
     motion: OutputPin[
         Annotated[
             Texture,
             TexturePixelFormats(MOTION_FORMAT),
-            Description(
-                "How far each pixel moved since the last frame, in pixels, red to the right and green "
-                "down, as an Optical flow node hands it on: what moved in the scene and the camera's "
-                "own motion, 0 right after a cut. Link it to a node that blurs or follows what moves"
-            ),
+            Description(MOTION_DESCRIPTION),
             Label("Motion"),
         ]
     ],
@@ -565,6 +559,7 @@ def SceneRender(
         scene_shadows, copies_shadows, card_shadows, area_light_table, scene_motion, occlusion, scene_reflections, bounced, traced_light, finish, wrap, ShadingRates(ctx.gpu_limited_access, traced_light.shadows.served), Haze(ctx.gpu_full_access), materialx, instanced_copies, labels, cards_through_the_view,
         environment_light, frame_targets, ProgramExport(render_ring), ProgramExport(scene_linear_ring),
         ProgramExport(video_mask_ring), ProgramExport(depth_ring),
+        DepthShown(NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)),
     )
     # What every draw of this frame takes, and which image slot each card draws from.
     drawn_this_frame: "dict[str, Any]" = {}
@@ -912,6 +907,8 @@ def SceneRender(
                 FrameMeasured(view, extent, (opened.state.source, through), played_camera.time_code),
                 length_across(opened.framed),
             )
+            in_focus, blur = scene_cameras.focus(drawing_textures, picture_extent, through, view, focus_distance.get())
+            wanted |= {DepthShown.PART} if blur > 0 else set()
             frame_before = scene_motion.bindings(*uploaded.records_before(gpu), materialx.numbers_of(drawing_textures, pictures.materials_shown_anew()))
         frame_inputs = FrameInputs(
             extent, picture_extent, view, drawing_textures, draw_arguments, frame_before, constants, card_slots, held_face_points.count, lit_by,
@@ -986,7 +983,8 @@ def SceneRender(
         )
         depth.write(TextureToWrite.of_texture(frame_program.exported(depth_ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx))
         motion.write(TextureToWrite.of_texture(frame_program.exported(scene_motion.ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx))
-        in_focus, blur = scene_cameras.focus(drawing_textures, picture_extent, through, view, focus_distance.get())
+        shown_by = frame_parts.depth_shown.ring if frame_parts.depth_shown.handed_on else depth_ring
+        depth_shown.write(TextureToWrite.of_texture(frame_program.exported(shown_by), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx))
         depth_in_focus.write(in_focus)
         lens_blur.write(blur)
         if seen_from is None:

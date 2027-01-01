@@ -45,8 +45,7 @@ from tatolab.scene.preview_surface_materialx import (
     shape_of,
     values_of,
 )
-from tatolab.scene.scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
-from tatolab.scene.scene_render_frame_passes import HDR_COLOR_FORMAT
+from tatolab.scene.scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS, OPAQUE_SURFACE_OUTPUT_FORMATS
 from tatolab.scene.scene_render_glass import FAR_SIDES_BINDING, FAR_SIDES_NEARNESS_BINDING
 from tatolab.scene.scene_render_instances import DRAWS_OF_ONE_KERNEL_IN_A_BATCH
 from tatolab.scene.scene_render_materialx import BINDINGS, MaterialXMaterials
@@ -210,7 +209,7 @@ def test_each_surface_draws_through_materialx_s_preview_surface_with_its_own_val
     assert len(gpu.requests) == 2, "the opaque surfaces' shader and the see-through one's, each asked for once"
     opaque_request, see_through_request = sorted(gpu.requests, key=lambda request: "color_blend" in request.arguments)
     assert see_through_request.arguments["color_blend"] == COLOR_BLEND, "laid over what is behind it"
-    assert opaque_request.arguments["color_attachment_formats"] == [HDR_COLOR_FORMAT]
+    assert opaque_request.arguments["color_attachment_formats"] == OPAQUE_SURFACE_OUTPUT_FORMATS
     assert see_through_request.arguments["color_attachment_formats"] == COLOR_PASS_OUTPUT_FORMATS
     for request in gpu.requests:
         assert request.arguments["depth_test"] == "greater_or_equal" and request.arguments["depth_write"] is False

@@ -28,6 +28,7 @@ where the march does not (`scene_render_traced_reflections`), between the two pa
 from __future__ import annotations
 
 import struct
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 import numpy
@@ -282,8 +283,8 @@ float fade_at_the_edge(float2 uv) {{
     return saturate(min(inside.x, inside.y) / 0.08);
 }}
 
-float4 main(float4 position : SV_Position) : SV_Target0 {{
-    float2 pixel = position.xy;
+float4 main(float4 position : SV_PositionTHE_TARGET_OF_HOW_FAR) : SV_Target0 {{
+THE_START_OF_HOW_FAR    float2 pixel = position.xy;
     float nearness_here = {REFLECTIONS_NEARNESS_BINDING}.Load(int3(int2(pixel), 0)).r;
     float4 normal_and_roughness = {REFLECTIONS_NORMALS_BINDING}.Load(int3(int2(pixel), 0));
     float roughness = roughness_held(normal_and_roughness.w);
@@ -370,7 +371,7 @@ THE_LOOK_THROUGH_THE_SPARSE_PICTURE        float scene_depth = scene_depth_at(th
         return float4(0.0, 0.0, 0.0, 0.0);
     }}
     float4 hit_normal_and_roughness = {REFLECTIONS_NORMALS_BINDING}.Load(int3(int2(hit), 0));
-    // The light standing on a glowing surface is reflected by itself, but where the glow is an image,
+THE_WAY_TO_WHAT_IS_MET    // The light standing on a glowing surface is reflected by itself, but where the glow is an image,
     // which the light gives way to.
     if (is_lit_for(hit_normal_and_roughness.w) && !shows_its_own_picture(hit_normal_and_roughness.w)) return float4(0.0, 0.0, 0.0, 0.0);
     // The back of a surface is not what the ray meets.
@@ -409,12 +410,28 @@ THE_LOOK_THROUGH_THE_SPARSE_PICTURE        float scene_depth = scene_depth_at(th
 }}
 """
 
-REFLECTIONS_TRACE_FRAGMENT_SLANG = _TRACE_SLANG.replace(
-    "THE_LOOK_THROUGH_THE_SPARSE_PICTURE", ""
-).replace("THE_SPARSE_PICTURE", "")
+_KEEPING_HOW_FAR = {
+    "THE_TARGET_OF_HOW_FAR": ", out float how_far : SV_Target1",
+    "THE_START_OF_HOW_FAR": "    how_far = 0.0;\n",
+    # Also where the light met is left to another pass to find, or faded: it is as far away.
+    "THE_WAY_TO_WHAT_IS_MET": "    if (dot(normalize(hit_normal_and_roughness.xyz), r) <= 0.2) how_far = length(point_at(hit, hit_scene_depth) - p);\n",
+}
+
+
+def _trace(slang: str, keeping_how_far: bool) -> str:
+    """The trace `slang`, writing how far from its surface what each pixel's march met is, 0 where it met
+    nothing, into a second target where it is `keeping_how_far`."""
+    for name, kept in _KEEPING_HOW_FAR.items():
+        slang = slang.replace(name, kept if keeping_how_far else "")
+    return slang
+
+
+_WHOLE_TRACE_SLANG = _TRACE_SLANG.replace("THE_LOOK_THROUGH_THE_SPARSE_PICTURE", "").replace("THE_SPARSE_PICTURE", "")
+REFLECTIONS_TRACE_FRAGMENT_SLANG = _trace(_WHOLE_TRACE_SLANG, False)
+REFLECTIONS_TRACE_KEEPING_HOW_FAR_FRAGMENT_SLANG = _trace(_WHOLE_TRACE_SLANG, True)
 
 #: The same trace, long marches looking through the sparse picture first.
-REFLECTIONS_SPARSE_TRACE_FRAGMENT_SLANG = _TRACE_SLANG.replace(
+_SPARSE_TRACE_SLANG = _TRACE_SLANG.replace(
     "THE_LOOK_THROUGH_THE_SPARSE_PICTURE",
     f"""        // In front of all that is drawn there: no surface to go behind.
         [branch]
@@ -443,6 +460,8 @@ float ahead_of_the_sparse_scene(float2 pixel, float ray_depth) {{
 
 """,
 )
+REFLECTIONS_SPARSE_TRACE_FRAGMENT_SLANG = _trace(_SPARSE_TRACE_SLANG, False)
+REFLECTIONS_SPARSE_TRACE_KEEPING_HOW_FAR_FRAGMENT_SLANG = _trace(_SPARSE_TRACE_SLANG, True)
 
 #: The smoothing: each pixel's reflections averaged with those of the pixels around it on its
 #: surface, by a Gaussian as wide as its roughness asks, weighed by how near each lies to its
@@ -530,6 +549,16 @@ class ReflectionsTheRaysFind(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class HowFarTheMarchMet:
+    """The texture a frame's march writes how far away what it met is into, and the kernels that do,
+    marching through the whole picture's depth and through the sparse one's first."""
+
+    texture: Any
+    whole: Any
+    sparse: Any
+
+
 class SceneReflections:
     """The trace's and the smoothing's kernels and the targets the frame program holds for them
     while the reflections are drawn, and the one-texel stand-ins a picture without them binds in
@@ -585,6 +614,7 @@ class SceneReflections:
         before: "tuple[Any, Any]",
         anti_aliased: bool,
         by_rays: "ReflectionsTheRaysFind | None" = None,
+        how_far: "HowFarTheMarchMet | None" = None,
     ) -> "tuple[list[FramePass], bool]":
         """The trace and its smoothing for a picture `extent` pixels drawn through `view`, from
         the depth and normals pass's targets in `drawn` and the frame before's light and view
@@ -592,7 +622,8 @@ class SceneReflections:
         while the flag `FLAG` is on, which is off on a first frame, with no frame before; none
         where no light of a frame before is held to read. The march's starting offsets move from
         frame to frame while the picture is `anti_aliased`, which averages them, and hold still
-        otherwise. What rays find `by_rays` goes in where the march found nothing."""
+        otherwise. What rays find `by_rays` goes in where the march found nothing. How far away
+        what the march met is goes into `how_far`, where it is given."""
         light_before, viewed_before = before
         self._tracing = light_before is not None and viewed_before is not None
         if light_before is None:
@@ -603,10 +634,10 @@ class SceneReflections:
         filling, filled = by_rays.fill(marched, phase % DITHER_PHASES) if by_rays is not None else ([], marched)
         # Timed together, under one name.
         passes: "list[FramePass]" = []
-        trace_kernel, marched_through = self.trace_kernel, {}
+        trace_kernel, marched_through = self.trace_kernel if how_far is None else how_far.whole, {}
         if extent[0] * extent[1] > MOST_PIXELS_MARCHED_WHOLE:
             sparse_nearness = self.sparse_targets[SPARSE_NEARNESS]
-            trace_kernel = self.sparse_trace_kernel
+            trace_kernel = self.sparse_trace_kernel if how_far is None else how_far.sparse
             marched_through = {REFLECTIONS_SPARSE_NEARNESS_BINDING: sparse_nearness}
             passes.append(
                 FramePass(
@@ -635,7 +666,7 @@ class SceneReflections:
                             reflections_view(view, viewed_before if viewed_before is not None else view, extent, phase)
                         ),
                     },
-                    "color_targets": [marched],
+                    "color_targets": [marched, *([] if how_far is None else [how_far.texture])],
                     "extent": ExtentOf(),
                     "vertex_count": 3,
                 },

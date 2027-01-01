@@ -439,6 +439,18 @@ _RADIANCE_RETURNED = "    return Li * FG * u_envLightIntensity;\n}"
 _IRRADIANCE_RETURNED = re.compile(r"(    return Li \* u_envLightIntensity(?: \* sky_visible)?);\n\}")
 
 
+#: Where each of MaterialX's lobes takes the light around it that it reflects, whole as it weighs it.
+_LOBE_REFLECTING = re.compile(
+    r"(        float3 Li = mx_environment_radiance\(N, V, X, safeAlpha, distribution, fd\);\n"
+    r"        bsdf\.response = Li \* [\w *]+;\n)"
+)
+_MIRRORED_LIGHT_SLANG = "        mirrored_light += bsdf.response * share_shown_by(sqrt(mx_average_alpha(safeAlpha)));\n"
+#: How much of the light an entry point returns is mirrored, before its surface's tint.
+_MIRRORED_SHARE_SLANG = """    float all_its_light = dot(out1.rgb, float3(0.2126, 0.7152, 0.0722));
+    mirrored_share = saturate(dot(mirrored_light, float3(0.2126, 0.7152, 0.0722)) / max(all_its_light, 1e-6));
+"""
+
+
 #: The light the scene's dome lights send, read from `LIGHT_RECORDS_SLANG` and from the prefiltered cube each
 #: read is handed: from the image of one that has one, and as much from every way from one that
 #: has none, or in a scene without lights, which is lit softly all around. What blocks the sky dims
@@ -472,6 +484,11 @@ _MATERIAL_OF_SLANG = """
 int material_of(VertexToFragment fragment) {
     return fragment.material;
 }
+// The light around the fragment it mirrors to the eye, as far as its surface is smooth enough to show
+// the scene in it, and about how much of all the light leaving it that is: a little more where one of
+// its layers hides another.
+static float3 mirrored_light = float3(0.0, 0.0, 0.0);
+static float mirrored_share = 0.0;
 """
 
 #: The scene's light the reflections found at the fragment, which its entry point
@@ -724,6 +741,7 @@ def _lit_by_the_scene(
         "    if (!fd.refraction) from_the_faces = area_lights_reaching(N, V, sqrt(avgAlpha)) * FG;\n"
         "    return Li * FG * u_envLightIntensity + from_the_faces;\n}",
     )
+    source = _LOBE_REFLECTING.sub(rf"\1{_MIRRORED_LIGHT_SLANG}", source)
     left = [name for name in ENVIRONMENT_TEXTURES if _names(source, name)]
     if left:
         raise MaterialXShaderNotGenerated(f"the generated shader still reads {left} somewhere Scene Render does not bind")
@@ -828,5 +846,5 @@ def scene_render_fragment(
     if not source.rstrip().endswith(returned):
         raise MaterialXShaderNotGenerated("the generated shader's entry point does not end returning `out1`")
     light = "out1.rgb" if tint is None else f"out1.rgb * {tint}"
-    source = source.rstrip()[: -len(returned)] + f"    return float4(min({light}, {bindings.brightest!r}), out1.a);\n}}\n"
+    source = source.rstrip()[: -len(returned)] + _MIRRORED_SHARE_SLANG + f"    return float4(min({light}, {bindings.brightest!r}), out1.a);\n}}\n"
     return declared + source
