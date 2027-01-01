@@ -579,11 +579,14 @@ jobs:
   report-failed-nightly-run:
     name: Report a failed nightly run on the GPU rig
     needs: [what-was-asked-for, every-example-plays, stress-benchmark]
-    # A job past its timeout ends canceled, not failed.
+    # Anything but success counts, as a job past its timeout ends canceled, not failed. A run
+    # skipped for the day asked for nothing and is not reported.
     if: >-
       always() && github.event_name == 'schedule'
-      && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-      || needs.stress-benchmark.outputs.outcome == 'failure')
+      && (needs.what-was-asked-for.result != 'success'
+      || (needs.what-was-asked-for.outputs.examples != ''
+      && (needs.every-example-plays.result != 'success'
+      || needs.stress-benchmark.outputs.outcome != 'success')))
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
