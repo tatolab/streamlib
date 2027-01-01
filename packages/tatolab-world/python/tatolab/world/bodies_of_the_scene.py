@@ -6,7 +6,9 @@ a world moved them."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+import itertools
+from dataclasses import dataclass, field, replace
+from fnmatch import fnmatchcase
 from typing import Any, Sequence
 
 import numpy
@@ -15,13 +17,41 @@ from tatolab.scene.scene_state import AddedObject, SceneState
 
 from .body_state import BodyState
 
-#: The ending of a path naming each object right under another.
-EACH_UNDER_IT = "/*"
+#: Each way a body faces, along its own axes.
+FACING: "dict[str, tuple[float, float, float]]" = {
+    "-z": (0.0, 0.0, -1.0), "+z": (0.0, 0.0, 1.0), "-x": (-1.0, 0.0, 0.0), "+x": (1.0, 0.0, 0.0),
+}
+
+#: The prims that hold a shape of their own rather than what is under them alone.
+DRAWN_THEMSELVES = frozenset(("Mesh", "Cube", "Sphere", "Cylinder", "Cone", "Capsule", "Plane"))
+
+#: How much of a wheel's radius the body on it stays clear of the ground by.
+CLEARANCE_PER_RADIUS = 0.4
+
+#: What a world takes up of a body as it runs, left out.
+NO_FEEL: "dict[str, Any]" = {"mass": 1.0, "friction": 0.0, "bounce": 0.0}
 
 #: The thinnest a body is, in the scene's units, as a flat ground has no height of its own.
 THINNEST = 0.01
 
+#: The lowest and the highest corner of a box.
+type _Box = tuple[tuple[float, float, float], tuple[float, float, float]]
+
 type Placed = tuple[str, tuple[float, float, float], tuple[float, float, float, float]]
+
+
+@dataclass(frozen=True)
+class FoundWheel:
+    """An object under a body that it rolls on: its path, where its middle is from the body's along
+    the body's own axes, and its radius."""
+
+    path: str
+    middle: "tuple[float, float, float]"
+    radius: float
+    #: As a body's, for its place on the body.
+    before: "tuple[float, ...]"
+    after: "tuple[float, ...]"
+    placed_by: "tuple[str, str | None] | None"
 
 
 @dataclass(frozen=True)
@@ -40,6 +70,15 @@ class FoundBody:
     after: "tuple[float, ...]"
     #: The object of the scene wire that places it, by its name and part, or `None` where none does.
     placed_by: "tuple[str, str | None] | None"
+    #: The way it faces, along the axes it is turned to.
+    facing: "tuple[float, float, float]" = (0.0, 0.0, -1.0)
+    wheels: "tuple[FoundWheel, ...]" = ()
+    #: The corners of the triangles of a mesh, from its middle along its own axes.
+    triangles: bytes = field(default=b"", repr=False)
+
+
+def _numbers_of(transform: "numpy.ndarray[Any, Any]") -> "tuple[float, ...]":
+    return tuple(float(number) for number in transform.flat)
 
 
 def _as_turned(placed: "numpy.ndarray[Any, Any]") -> "tuple[numpy.ndarray[Any, Any], numpy.ndarray[Any, Any]]":
@@ -94,12 +133,28 @@ def _transforms_of(placed: "Sequence[Placed]") -> "numpy.ndarray[Any, Any]":
     return transforms
 
 
+def but_where_objects_are(scene: SceneState) -> "tuple[AddedObject, ...]":
+    """The objects nodes add to `scene`, less where they are now and how they look, which change as
+    a world runs and make no other bodies of them."""
+    return tuple(replace(each, placement=None, drives=(), animated_at=None, material=None) for each in scene.added)
+
+
 class BodiesOfTheScene:
     """The bodies found in the newest scene, its stage kept open so an edit opens nothing again."""
 
     def __init__(self) -> None:
         self._opened: "OpenedStage | None" = None
         self._opened_from: "tuple[str, float | None] | None" = None
+        # The prims of the stage and the box of each one measured, which no object that only moves
+        # changes, and what they were read for.
+        self._prims: "list[str]" = []
+        self._drawn_themselves: "set[str]" = set()
+        self._boxes: "dict[str, _Box | None]" = {}
+        self._read_for: Any = None
+        # Each body measured where the scene's added objects stood, by its path and what it is but
+        # for its feel, so a mass that changes as the world runs measures nothing again.
+        self._found: "dict[tuple[str, BodyState], FoundBody]" = {}
+        self._found_where: Any = None
 
     def find(
         self, scene: SceneState, changed_at: "float | None", bodies: "Sequence[BodyState]"
@@ -113,7 +168,20 @@ class BodiesOfTheScene:
             self._opened_from = file
         self._opened.follow(SceneState(scene.source, scene.overrides, scene.added))
         stage = self._opened.stage
-        prims = [path for path, _ in stage.prims()]
+        read_for = (file, scene.overrides, but_where_objects_are(scene))
+        if self._read_for != read_for:
+            self._read_for, self._boxes = read_for, {}
+            each_prim = stage.prims()
+            self._prims = [path for path, _ in each_prim]
+            self._drawn_themselves = {path for path, kind in each_prim if kind in DRAWN_THEMSELVES}
+        prims = self._prims
+        if self._found_where != (read_for, scene.added):
+            self._found_where, self._found = (read_for, scene.added), {}
+            # An object, or what is placed under it, may have moved in its box.
+            moved = [prim["path"] for prim in self._opened.prims_of_the_nodes]
+            self._boxes = {
+                path: box for path, box in self._boxes.items() if not any(f"{each}/".startswith(f"{path}/") for each in moved)
+            }
         placed_by = {
             prim["path"]: (added.name, added.part)
             for prim, added in zip(self._opened.prims_of_the_nodes, scene.added)
@@ -124,11 +192,11 @@ class BodiesOfTheScene:
         for body in bodies:
             if not body.object:
                 continue
-            if body.object.endswith(EACH_UNDER_IT):
-                above = body.object.removesuffix("*")
+            if "*" in body.object.rsplit("/", 1)[-1]:
+                deep = body.object.count("/")
                 paths = [
                     path for path in prims
-                    if path.startswith(above) and "/" not in path[len(above) :] and stage.own_box_of(path) is not None
+                    if path.count("/") == deep and fnmatchcase(path, body.object) and self._own_box_of(path) is not None
                 ]
             else:
                 paths = [body.object] if body.object in prims else []
@@ -136,7 +204,10 @@ class BodiesOfTheScene:
                 why_not.append(f"the scene draws no {body.object}. To fix: set the Body's `object` to one it has")
             for path in paths:
                 try:
-                    found[path] = self._measured(path, body, placed_by.get(path))
+                    but_its_feel = replace(body, **NO_FEEL)
+                    if (path, but_its_feel) not in self._found:
+                        self._found[path, but_its_feel] = self._measured(path, but_its_feel, prims, placed_by)
+                    found[path] = replace(self._found[path, but_its_feel], body=body)
                 except ValueError as why:
                     why_not.append(f"{path} is no body: {why}")
         for path in sorted(found):
@@ -146,31 +217,139 @@ class BodiesOfTheScene:
                 why_not.append(f"{path} is no body: it is part of {above}, which moves it")
         return tuple(found[path] for path in sorted(found)), why_not
 
-    def _measured(self, path: str, body: BodyState, placed_by: "tuple[str, str | None] | None") -> FoundBody:
+    def _own_box_of(self, path: str) -> "_Box | None":
         assert self._opened is not None
-        stage = self._opened.stage
-        placed = numpy.array(stage.world_transform_at(path, 0.0)).reshape(4, 4)
-        above = path.rsplit("/", 1)[0]
-        above_it = numpy.array(stage.world_transform_at(above, 0.0)).reshape(4, 4) if above else numpy.eye(4)
+        if path not in self._boxes:
+            self._boxes[path] = self._opened.stage.own_box_of(path)
+        return self._boxes[path]
+
+    def _world_transform_of(self, path: str) -> "numpy.ndarray[Any, Any]":
+        assert self._opened is not None
+        if not path:
+            return numpy.eye(4)
+        return numpy.array(self._opened.stage.world_transform_at(path, 0.0)).reshape(4, 4)
+
+    def _measured(
+        self, path: str, body: BodyState, prims: "list[str]", placed_by: "dict[str, tuple[str, str | None]]"
+    ) -> FoundBody:
+        if body.shape == "mesh" and body.size is not None:
+            raise ValueError("a mesh is as large as its object. To fix: empty the Body's `size`")
+        placed = self._world_transform_of(path)
         turned, lengths = _as_turned(placed)
-        box = stage.own_box_of(path)
+        facing = FACING[body.faces]
+        if turned[:, 0] @ placed[:3, 0] < 0.0:
+            facing = (-facing[0], facing[1], facing[2])
+        rolls_on = self._wheels_named(path, body, prims)
+        box = self._box_without(path, rolls_on, prims) if rolls_on else self._own_box_of(path)
         if box is None and body.size is None:
             raise ValueError("it draws nothing to be as large as. To fix: give the Body a `size`")
         lowest, highest = (numpy.array(corner) for corner in box or ((0.0,) * 3, (0.0,) * 3))
+        wheels = [(wheel, *self._wheel_measured(wheel, turned @ numpy.cross(facing, (0.0, 1.0, 0.0)))) for wheel in rolls_on]
+        if wheels and body.size is None:
+            # The body stays off the ground the wheels stand on.
+            into_it = numpy.linalg.inv(placed)
+            clear = min(
+                (into_it @ numpy.array([*middle, 1.0]))[1] - radius * (1.0 - CLEARANCE_PER_RADIUS) / lengths[1]
+                for _, middle, radius in wheels
+            )
+            lowest[1] = min(max(lowest[1], clear), highest[1])
         size = numpy.array(body.size) if body.size is not None else (highest - lowest) * lengths
         middle = placed @ numpy.array([*(lowest + highest) / 2.0, 1.0])
         starts = numpy.eye(4)
         starts[:3, :3], starts[:3, 3] = turned, middle[:3]
-        try:
-            before, after = numpy.linalg.inv(above_it), numpy.linalg.inv(starts) @ placed
-        except numpy.linalg.LinAlgError:
-            raise ValueError("what it is under is scaled to nothing") from None
+        from_its_start = numpy.linalg.inv(starts)
+
+        def moved_from(above: str, placement: "numpy.ndarray[Any, Any]") -> "numpy.ndarray[Any, Any]":
+            """What goes before a transform in `placement` to give one in the space of `above`."""
+            try:
+                return numpy.linalg.inv(self._world_transform_of(above)) @ placement
+            except numpy.linalg.LinAlgError:
+                raise ValueError("what it is under is scaled to nothing") from None
+
+        found_wheels: "list[FoundWheel]" = []
+        for wheel, its_middle, radius in wheels:
+            on_the_body = (from_its_start @ numpy.array([*its_middle, 1.0]))[:3]
+            from_its_middle = numpy.eye(4)
+            from_its_middle[:3, 3] = -on_the_body
+            # What moves the body moves what the wheel is under alike, so the two cancel out.
+            found_wheels.append(FoundWheel(
+                wheel, (float(on_the_body[0]), float(on_the_body[1]), float(on_the_body[2])), radius,
+                _numbers_of(moved_from(wheel.rsplit("/", 1)[0], starts)),
+                _numbers_of(from_its_middle @ from_its_start @ self._world_transform_of(wheel)),
+                placed_by.get(wheel),
+            ))
         x, y, z = (float(number) for number in middle[:3])
         wide, tall, deep = (max(float(side), THINNEST) for side in size)
         return FoundBody(
             path, body, (x, y, z), _quaternion_of(turned), (wide, tall, deep),
-            tuple(float(number) for number in before.flat), tuple(float(number) for number in after.flat), placed_by,
+            _numbers_of(moved_from(path.rsplit("/", 1)[0], numpy.eye(4))), _numbers_of(from_its_start @ placed),
+            placed_by.get(path), facing, tuple(found_wheels),
+            self._triangles_of(path, from_its_start @ placed) if body.shape == "mesh" else b"",
         )
+
+    def _triangles_of(self, path: str, placed: "numpy.ndarray[Any, Any]") -> bytes:
+        """The object's own triangles where `placed` puts them, as `RigidBodies.add` takes them."""
+        assert self._opened is not None
+        corners = numpy.frombuffer(self._opened.stage.own_triangles_of(path), "<f4").reshape(-1, 3)
+        return (corners @ placed[:3, :3].T + placed[:3, 3]).astype("<f4").tobytes()
+
+    def _wheels_named(self, path: str, body: BodyState, prims: "list[str]") -> "list[str]":
+        """The objects under `path` the body's `wheels` name, less those under another of them."""
+        named: "list[str]" = []
+        for name in (each.strip() for each in body.wheels.split(",")):
+            if not name:
+                continue
+            wanted = f"{path}/{name}"
+            fit = [
+                prim for prim in prims
+                if fnmatchcase(prim, wanted) and prim.count("/") == wanted.count("/")
+                and self._own_box_of(prim) is not None
+            ]
+            if not fit:
+                raise ValueError(f"it draws no wheel {name}. To fix: set the Body's `wheels` to objects under it")
+            named += fit
+        if named and body.moved_by != "physics":
+            raise ValueError("only a body moved by physics rolls on wheels")
+        wheels = sorted(set(named))
+        return [each for each in wheels if not any(each.startswith(f"{other}/") for other in wheels)]
+
+    def _wheel_measured(
+        self, path: str, axle: "numpy.ndarray[Any, Any]"
+    ) -> "tuple[numpy.ndarray[Any, Any], float]":
+        """Where the middle of a wheel turning about `axle` is in the world, and its radius."""
+        box = self._own_box_of(path)
+        assert box is not None
+        placed = self._world_transform_of(path)
+        turned, lengths = _as_turned(placed)
+        lowest, highest = (numpy.array(corner) for corner in box)
+        across = numpy.delete((highest - lowest) * lengths, int(numpy.argmax(numpy.abs(turned.T @ axle))))
+        middle = placed @ numpy.array([*(lowest + highest) / 2.0, 1.0])
+        return middle[:3], float(across.max()) / 2.0
+
+    def _box_without(
+        self, path: str, wheels: "list[str]", prims: "list[str]"
+    ) -> "tuple[tuple[float, ...], tuple[float, ...]] | None":
+        """The box what is drawn under `path` fills in its own space, less `wheels`."""
+        into_it = numpy.linalg.inv(self._world_transform_of(path))
+        corners: "list[numpy.ndarray[Any, Any]]" = []
+        looking_under = [path]
+        while looking_under:
+            above = looking_under.pop()
+            if above in self._drawn_themselves:
+                # A mesh over its own wheels is measured with them.
+                parts = [above]
+            else:
+                parts = [part for part in prims if part.rsplit("/", 1)[0] == above and part not in wheels]
+            for part in parts:
+                if part != above and any(wheel.startswith(f"{part}/") for wheel in wheels):
+                    looking_under.append(part)
+                elif (box := self._own_box_of(part)) is not None:
+                    each = numpy.array([(x, y, z, 1.0) for x, y, z in itertools.product(*zip(*box))])
+                    corners.append((each @ (into_it @ self._world_transform_of(part)).T)[:, :3])
+        if not corners:
+            return None
+        every = numpy.concatenate(corners)
+        return tuple(every.min(axis=0)), tuple(every.max(axis=0))
 
 
 def differ_in_more_than_their_feel(found: "Sequence[FoundBody]", other: "Sequence[FoundBody]") -> bool:
@@ -178,22 +357,26 @@ def differ_in_more_than_their_feel(found: "Sequence[FoundBody]", other: "Sequenc
     than the mass, friction and bounce a world takes up as it runs."""
 
     def but_their_feel(bodies: "Sequence[FoundBody]") -> "list[FoundBody]":
-        return [replace(each, body=replace(each.body, mass=1.0, friction=0.0, bounce=0.0)) for each in bodies]
+        return [replace(each, body=replace(each.body, **NO_FEEL)) for each in bodies]
 
     return but_their_feel(found) != but_their_feel(other)
 
 
 class ObjectsMoved:
-    """The bodies a world moves, as the scene it passes on places them."""
+    """The bodies a world moves and their wheels, as the scene it passes on places them."""
 
     def __init__(self, found: "Sequence[FoundBody]", node_name: str, node_uuid: str) -> None:
-        self._moving = [each for each in found if each.body.moved_by != "nothing"]
+        bodies = [each for each in found if each.body.moved_by != "nothing"]
+        self._moving: "list[FoundBody | FoundWheel]" = [
+            *bodies, *(wheel for each in bodies for wheel in each.wheels)
+        ]
         self._node_name, self._node_uuid = node_name, node_uuid
         self._before = numpy.array([each.before for each in self._moving]).reshape(-1, 4, 4)
         self._after = numpy.array([each.after for each in self._moving]).reshape(-1, 4, 4)
 
     def in_the_scene(self, scene: SceneState, placed: "Sequence[Placed]") -> SceneState:
-        """`scene` with each moving body's object where `placed` has the body, by its path."""
+        """`scene` with each moving object where `placed` has it, by its path: a body in the world,
+        a wheel on its body."""
         if not self._moving:
             return scene
         by_path = {each[0]: each for each in placed}

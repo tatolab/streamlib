@@ -11,8 +11,21 @@ second whatever the frame rate, so the same presses at the same times end the sa
 from __future__ import annotations
 
 from .body import Body
+from .body_motion import BodiesInMotion, BodyMotion
 from .body_state import BodyState
+from .chase_camera import ChaseCamera, ChaseCameraState
 from .game_rules import GameWorld, Hit, WorldBody
 from .world import World
 
-__all__ = ["Body", "BodyState", "GameWorld", "Hit", "World", "WorldBody"]
+__all__ = [
+    "BodiesInMotion",
+    "Body",
+    "BodyMotion",
+    "BodyState",
+    "ChaseCamera",
+    "ChaseCameraState",
+    "GameWorld",
+    "Hit",
+    "World",
+    "WorldBody",
+]

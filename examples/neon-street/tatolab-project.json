@@ -185,6 +185,172 @@
         "action": "glitch",
         "kind": "action"
       }
+    },
+    {
+      "behavior": "toggle",
+      "binding": "0aed0aa7-fda2-5bcb-885d-bd2630f4a850",
+      "control": {
+        "code": "Enter",
+        "kind": "key"
+      },
+      "target": {
+        "input": "driving",
+        "kind": "input",
+        "node": "9e3dc257-2c1f-55a9-8fe2-44c76685043a"
+      }
+    },
+    {
+      "behavior": "hold",
+      "binding": "3c4ea53d-37e4-5fb2-b274-ff0c34568e30",
+      "control": {
+        "code": "KeyW",
+        "kind": "key"
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "action": "gas",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "hold",
+      "binding": "088c5645-78b8-5e9f-9969-abc0a8c7c504",
+      "control": {
+        "code": "KeyS",
+        "kind": "key"
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "action": "back",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "hold",
+      "binding": "b07176ac-6dc9-5494-b659-26bfd1892771",
+      "control": {
+        "code": "KeyA",
+        "kind": "key"
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "action": "left",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "hold",
+      "binding": "e63a3ad5-4153-5c7d-b013-be1f1676b6c9",
+      "control": {
+        "code": "KeyD",
+        "kind": "key"
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "action": "right",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "hold",
+      "binding": "14f5cbeb-8c29-5ade-822d-86029f3d52e4",
+      "control": {
+        "code": "ShiftLeft",
+        "kind": "key"
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "action": "brake",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "hold",
+      "binding": "b6919d88-673e-5902-9437-9b459e060ecd",
+      "control": {
+        "code": "ArrowUp",
+        "kind": "key"
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "action": "second_gas",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "hold",
+      "binding": "f476cf7c-b7a0-5686-b998-0a431f30a87f",
+      "control": {
+        "code": "ArrowDown",
+        "kind": "key"
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "action": "second_back",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "hold",
+      "binding": "f418a516-541b-50a8-9b5e-7d2624114939",
+      "control": {
+        "code": "ArrowLeft",
+        "kind": "key"
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "action": "second_left",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "hold",
+      "binding": "5fae00a5-6f1d-5a04-8b1d-d3f1f53787e3",
+      "control": {
+        "code": "ArrowRight",
+        "kind": "key"
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "action": "second_right",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "hold",
+      "binding": "d44d4972-b143-54ad-b297-c1af0a36dfc6",
+      "control": {
+        "code": "ShiftRight",
+        "kind": "key"
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "action": "second_brake",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "fire",
+      "binding": "e0272b31-d3a5-5814-abff-cd84c9e6ede7",
+      "control": {
+        "code": "KeyR",
+        "kind": "key"
+      },
+      "target": {
+        "input": "reset",
+        "kind": "input",
+        "node": "7e19f87c-f89d-55d6-a7fc-e19cf07dc98c"
+      }
     }
   ],
   "name": "Neon street",

@@ -346,3 +346,68 @@ def test_a_scene_that_stops_opening_leaves_the_world_running_as_it_was(tmp_path:
     Path(scene.source).write_text(whole)
     world.look(3 * SECOND)
     assert (world.ctx.not_ready, world.step) == (None, 360)
+
+
+def test_a_world_turned_off_hands_the_scene_on_as_it_came_and_starts_over_as_it_is_turned_on(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_box("Crate", (0.0, 3.0, 0.0)))
+    world = RunningWorld(tmp_path, scene, FLOOR, CRATE, running=False)
+    world.look(0)
+    world.look(SECOND)
+    assert world.outputs["stage"].writes == [scene]
+    assert world.ctx.not_ready is None
+    assert list(world.outputs["motion"].writes[-1].bodies) == ["/World/Crate"]
+
+    world.pins["running"].value = True
+    assert placed(world.look(2 * SECOND), "/World/Crate") == pytest.approx((0.0, 3.0, 0.0))
+    assert placed(world.look(3 * SECOND), "/World/Crate")[1] < 1.0
+
+    world.pins["running"].value = False
+    assert world.look(4 * SECOND) == scene
+    assert world.step == 0
+
+
+def test_a_scene_that_draws_nothing_yet_goes_on_and_starts_no_rules(tmp_path: Path):
+    nothing_yet = SceneState("")
+    world = RunningWorld(tmp_path, nothing_yet, FLOOR, CRATE, rules=RULES_THAT_COUNT_HITS_AND_PUSH)
+    assert world.look(0) == nothing_yet
+    assert world.ctx.not_ready == "World waits for a scene that draws something"
+
+    world.scene.arrived.append(a_scene_file(tmp_path, a_box("Crate", (0.0, 3.0, 0.0))))
+    world.look(SECOND)
+    assert world.ctx.not_ready is None
+    assert world.step == 0
+
+
+def test_a_reset_made_while_the_scene_is_empty_starts_the_world_over_once_it_is_back(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_box("Crate", (0.0, 3.0, 0.0)))
+    world = RunningWorld(tmp_path, scene, FLOOR, CRATE)
+    world.run(2, 30)
+    world.scene.arrived.append(SceneState(""))
+    world.reset.fires_at(3 * SECOND)
+    world.look(3 * SECOND)
+    world.scene.arrived.append(scene)
+    assert placed(world.look(4 * SECOND), "/World/Crate") == pytest.approx((0.0, 3.0, 0.0))
+    assert world.step == 0
+
+
+def test_a_reset_measures_a_body_again_whose_part_was_moved(tmp_path: Path):
+    lid = a_box("Lid", (0.0, 0.5, 0.0))
+    stack = f"""
+    def Xform "Stack"
+    {{
+        double3 xformOp:translate = (0, 5, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+{a_box("Base", (0.0, -0.5, 0.0))}{lid}    }}
+"""
+    bare = a_scene_file(tmp_path, stack)
+
+    def with_the_lid_at(height: float) -> SceneState:
+        at = (0.5, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, height, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 1.0)
+        return replace(bare, added=(AddedObject("Lid", "", at, part="/World/Stack/Lid"),))
+
+    world = RunningWorld(tmp_path, with_the_lid_at(0.5), FLOOR, BodyState("/World/Stack"))
+    assert placed(world.run(3, 30), "/World/Stack")[1] == pytest.approx(1.0, abs=0.02)
+
+    world.scene.arrived.append(with_the_lid_at(-2.5))
+    world.reset.fires_at(4 * SECOND)
+    assert placed(world.run(3, 30, 4 * SECOND), "/World/Stack")[1] == pytest.approx(3.0, abs=0.02)
