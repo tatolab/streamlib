@@ -41,22 +41,29 @@ def Action(
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Passes presses and releases on in the order they were made, on the first tick after each."""
     is_held: "bool | None" = None
+    newest_change_ns = 0
     amount_sent: "float | None" = None
 
     def each_tick(ctx: RuntimeContextLimitedAccess) -> None:
-        nonlocal is_held, amount_sent
+        nonlocal is_held, newest_change_ns, amount_sent
         now_ns = ctx.time if ctx.tick is None else ctx.tick.time_ns
         if is_held is None:
             is_held = False
             held.write(False, now_ns)
         changes: "list[tuple[int, bool]]" = []
-        while (each_press := press.read_message()) is not None:
-            changes.append((each_press.timestamp_ns, True))
+        # Releases are read first, so each one read has its press already waiting to be read.
         while (each_release := release.read_message()) is not None:
             changes.append((each_release.timestamp_ns, False))
+        while (each_press := press.read_message()) is not None:
+            changes.append((each_press.timestamp_ns, True))
         # A press and a release at one time are a tap, so the press goes first.
         for made_at_ns, is_a_press in sorted(changes, key=lambda change: (change[0], not change[1])):
             (pressed if is_a_press else released).write(True, made_at_ns)
+            # One that arrived a tick late changes nothing a newer one already said. Stamps stand
+            # still while the project's time is held, so an equal one is not late.
+            if made_at_ns < newest_change_ns:
+                continue
+            newest_change_ns = made_at_ns
             if is_a_press != is_held:
                 is_held = is_a_press
                 held.write(is_held, made_at_ns)

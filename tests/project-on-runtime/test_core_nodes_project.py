@@ -769,11 +769,15 @@ def ActionListener(
 ):
     heard = {{"pressed": [], "released": [], "held": [], "amount": []}}
     ports = {{"pressed": pressed, "released": released, "held": held, "amount": amount}}
+    reported_held = []
 
     def each_wake(ctx):
         for name, port in ports.items():
             while (message := port.read_message()) is not None:
                 heard[name].append([message.payload, message.timestamp_ns])
+        if not reported_held and any(is_held for is_held, _ in heard["held"]):
+            reported_held.append(True)
+            log.info("MARKER:ACTION_HELD " + json.dumps(heard))
         last = {{name: messages[-1][0] for name, messages in heard.items() if messages}}
         if "released" in last and last.get("held") is False and last.get("amount") == {THROTTLE_SET_LIVE}:
             log.info("MARKER:ACTION_HEARD " + json.dumps(heard))
@@ -827,11 +831,8 @@ def test_an_action_set_live_gives_the_graph_its_press_release_hold_and_amount(
     project_id = tatolabd.await_the_latest_project_loaded(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
     local_api = tatolabd.local_api_client()
     local_api.await_every_node_running(project=project_id, timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
-    for live_set in (
-        {"input": "press"},
-        {"input": "move_to", "value": THROTTLE_SET_LIVE},
-        {"input": "release"},
-    ):
+
+    def set_live(live_set: "dict[str, object]") -> None:
         local_api.call_tool(
             "set_node_input_value",
             {
@@ -841,6 +842,12 @@ def test_an_action_set_live_gives_the_graph_its_press_release_hold_and_amount(
                 **live_set,
             },
         )
+
+    set_live({"input": "press"})
+    # A Boolean link keeps only its newest value, so the release waits until the press was heard.
+    tatolabd.await_marker("ACTION_HELD")
+    set_live({"input": "move_to", "value": THROTTLE_SET_LIVE})
+    set_live({"input": "release"})
     heard = tatolabd.await_marker("ACTION_HEARD")
     tatolabd.interrupt()
     tatolabd.await_clean_exit()

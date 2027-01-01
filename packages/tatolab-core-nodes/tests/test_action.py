@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
@@ -20,6 +21,7 @@ class ActionOnTicks:
     def __init__(self) -> None:
         self.writes: "list[tuple[str, Any, int]]" = []
         self.waiting: "dict[str, deque[int]]" = {"press": deque(), "release": deque()}
+        self.before_each_read: "Callable[[str], None]" = lambda name: None
         self.amount = 0.0
         self.tick_index = 0
         self.each_tick = Action.__wrapped__(
@@ -35,6 +37,7 @@ class ActionOnTicks:
         )
 
     def _next_fire_of(self, name: str) -> "SimpleNamespace | None":
+        self.before_each_read(name)
         waiting = self.waiting[name]
         return SimpleNamespace(payload=True, timestamp_ns=waiting.popleft()) if waiting else None
 
@@ -74,6 +77,47 @@ def test_a_second_press_while_held_fires_again_and_leaves_held_on():
         ("held", True, 100),
         ("pressed", True, 200),
     ]
+
+
+def test_a_tap_arriving_as_the_tick_reads_is_never_left_held():
+    action = ActionOnTicks()
+    action.written_on_the_next_tick()
+    reads: "list[str]" = []
+
+    def a_tap_arrives_between_the_two_inputs(name: str) -> None:
+        if reads and name != reads[-1]:
+            action.before_each_read = lambda name: None
+            action.waiting["press"].append(100)
+            action.waiting["release"].append(100)
+        reads.append(name)
+
+    action.before_each_read = a_tap_arrives_between_the_two_inputs
+    heard = action.written_on_the_next_tick() + action.written_on_the_next_tick()
+    assert heard == [
+        ("pressed", True, 100),
+        ("held", True, 100),
+        ("released", True, 100),
+        ("held", False, 100),
+    ]
+
+
+def test_a_release_read_after_the_press_that_followed_it_leaves_the_action_held():
+    action = ActionOnTicks()
+    action.written_on_the_next_tick()
+    action.waiting["press"].extend([100, 300])
+    action.written_on_the_next_tick()
+    action.waiting["release"].append(200)
+    assert action.written_on_the_next_tick() == [("released", True, 200)]
+    action.waiting["release"].append(400)
+    assert action.written_on_the_next_tick() == [("released", True, 400), ("held", False, 400)]
+
+
+def test_it_is_pressed_again_while_the_projects_time_stands_still():
+    action = ActionOnTicks()
+    action.written_on_the_next_tick()
+    for name, is_held in (("press", True), ("release", False), ("press", True)):
+        action.waiting[name].append(100)
+        assert action.written_on_the_next_tick()[-1] == ("held", is_held, 100)
 
 
 def test_each_new_amount_is_written_once():
