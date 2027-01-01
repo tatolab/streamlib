@@ -138,7 +138,7 @@ Seen main(Row row, uint corner : SV_VulkanVertexID) {{
     float pulled_along = max(along - row.pen_pulled_and_curves.y, view.near * 1.0001);
     seen.nearness = (1.0 / pulled_along - 1.0 / view.far) / (1.0 / view.near - 1.0 / view.far);
     float4 pulled = float4(at.xyz - view.forward * (along - pulled_along), 1.0);
-    clip.z = dot(pulled, view.clip_columns[2]) / dot(pulled, view.clip_columns[3]) * clip.w;
+    clip.z = (1.0 - dot(pulled, view.clip_columns[2]) / dot(pulled, view.clip_columns[3])) * clip.w;
     seen.position = clip;
     return seen;
 }}
@@ -405,7 +405,7 @@ class SceneLabels:
                 vertex_input=[LABEL_INPUT],
                 push_constant_size=struct.calcsize(LABEL_PUSH_CONSTANT_FORMAT),
                 label=label,
-                **({"depth_test": "less", "depth_write": False} if in_the_editor else {}),
+                **({"depth_test": "greater", "depth_write": False} if in_the_editor else {}),
             )
 
         self._picture = kernel("scene-render-labels", [RENDER_TEXTURE_FORMAT])

@@ -51,6 +51,7 @@ impl SceneStage {
         if *self.added_prims.borrow() != drawn || *self.instanced_prims.borrow() != added.instanced
         {
             self.geometry_generation.set(a_new_geometry_generation());
+            self.forget_the_shared_prims();
             self.added_prims.replace(drawn);
             self.instanced_prims.replace(added.instanced);
         }

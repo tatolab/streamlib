@@ -25,18 +25,18 @@ use crate::scene_drawing::{
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{
     ADDED_CAMERAS_LAYER_FILE_NAME, ADDED_LAYER_FILE_NAME, ADDED_LIGHTS_LAYER_FILE_NAME,
-    ADDED_MATERIALS_LAYER_FILE_NAME, AN_EMPTY_ADDED_LAYER, AN_EMPTY_OVERRIDE_LAYER, AN_EMPTY_SCENE,
-    AddedPrim, DRIVEN_LAYER_FILE_NAME, EMPTY_SCENE_FILE_NAME, GLTF_SCENE_LAYER_FILE_NAME,
-    LayersInMemory, OVERRIDE_LAYER_FILE_NAME, REPLACING_OVERRIDE_LAYER_FILE_NAME,
-    ReadsLayersInMemory, ReferencedFile, WIRED_LAYER_FILE_NAME,
+    ADDED_MATERIALS_LAYER_FILE_NAME, AN_EMPTY_ADDED_LAYER, AN_EMPTY_SCENE, AddedPrim,
+    DRIVEN_LAYER_FILE_NAME, EMPTY_SCENE_FILE_NAME, GLTF_SCENE_LAYER_FILE_NAME, LayersInMemory,
+    OVERRIDE_LAYER_FILE_NAME, ReadsLayersInMemory, ReferencedFile, WIRED_LAYER_FILE_NAME,
     a_wired_layer_over_the_override_layer, defined_prim, layer_path,
     refuse_an_unreadable_override_layer, transposed, written_into,
 };
 
+use moved_by_overrides::{SharedPrims, override_layer_text};
 use moved_meshes::MovedPrims;
 use played_animation::PlayedAnimations;
 
-use kept_geometry::{LayerOpinions, leaves_the_geometry_as_it_is};
+use kept_geometry::leaves_the_geometry_as_it_is;
 
 pub use crate::scene_drawing::prim_pose::PrimPose;
 pub use driven_value::DrivenValue;
@@ -111,6 +111,8 @@ pub struct SceneStage {
     played_animations: RefCell<PlayedAnimations>,
     /// The prims that moved last, kept until an edit may have changed what they hold.
     moved_prims: RefCell<Option<MovedPrims>>,
+    /// The prims other prims compose, kept until an edit may have changed which they are.
+    shared_prims: RefCell<Option<SharedPrims>>,
 }
 
 /// How many geometry generations every stage has taken, which numbers the next.
@@ -159,6 +161,16 @@ impl From<f64> for WiredValue {
     }
 }
 
+/// The path of every prim `stage` composes, defined or only overridden, parents before their
+/// children.
+fn every_composed_path(stage: &usd::Stage) -> Result<Vec<sdf::Path>, SceneRefusal> {
+    let mut paths = Vec::new();
+    stage
+        .traverse(usd::PrimPredicate::ALL, |path| paths.push(path.clone()))
+        .map_err(SceneRefusal::stage)?;
+    Ok(paths)
+}
+
 impl SceneStage {
     /// Open the scene file at `source` under the override layer `overrides_usda`, writing what
     /// the stage reads from into `scratch_folder`. An empty override layer is one with no edits.
@@ -194,11 +206,7 @@ impl SceneStage {
         let override_layer = written_into(
             scratch_folder,
             OVERRIDE_LAYER_FILE_NAME,
-            if overrides_usda.trim().is_empty() {
-                AN_EMPTY_OVERRIDE_LAYER
-            } else {
-                overrides_usda
-            },
+            override_layer_text(overrides_usda),
         )?;
         let override_layer_path = layer_path(&override_layer)?;
         refuse_an_unreadable_override_layer(override_layer_path)?;
@@ -243,34 +251,8 @@ impl SceneStage {
             bound_geometry: RefCell::default(),
             played_animations: RefCell::default(),
             moved_prims: RefCell::default(),
+            shared_prims: RefCell::default(),
         })
-    }
-
-    /// Replace the override layer with `overrides_usda`, as when the node's `overrides` input
-    /// changes, without reading the scene file again. A broken layer is refused and the stage
-    /// keeps the one it had.
-    pub fn replace_overrides(&self, overrides_usda: &str) -> Result<(), SceneRefusal> {
-        let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
-        let candidate = written_into(
-            folder,
-            REPLACING_OVERRIDE_LAYER_FILE_NAME,
-            if overrides_usda.trim().is_empty() {
-                AN_EMPTY_OVERRIDE_LAYER
-            } else {
-                overrides_usda
-            },
-        )?;
-        refuse_an_unreadable_override_layer(layer_path(&candidate)?)?;
-        std::fs::rename(&candidate, &self.override_layer_file)
-            .map_err(|failure| SceneRefusal::scratch_folder(folder, failure))?;
-        self.forget_the_moved_prims();
-        let layer = self.override_layer_handle()?;
-        let before = LayerOpinions::of(&layer.borrow())?;
-        layer.reload(true).map_err(SceneRefusal::stage)?;
-        if !LayerOpinions::of(&layer.borrow())?.differs_in_no_geometry_from(&before) {
-            self.geometry_generation.set(a_new_geometry_generation());
-        }
-        Ok(())
     }
 
     /// What a renderer draws of the stage: its meshes, materials, textures, lights and first
@@ -286,6 +268,8 @@ impl SceneStage {
         drawing.instanced = self.instanced_prims.borrow().clone();
         // Those that move are found among the meshes drawn.
         self.forget_the_moved_prims();
+        // Found while the whole stage is read anyway, so the next move waits for none of it.
+        self.find_the_shared_prims()?;
         Ok(drawing)
     }
 
@@ -368,11 +352,7 @@ impl SceneStage {
     /// Every prim the stage composes, defined or only overridden, parents before their
     /// children.
     fn composed_prims(&self) -> Result<Vec<usd::Prim>, SceneRefusal> {
-        let mut paths = Vec::new();
-        self.stage()?
-            .traverse(usd::PrimPredicate::ALL, |path| paths.push(path.clone()))
-            .map_err(SceneRefusal::stage)?;
-        paths
+        every_composed_path(self.stage()?)?
             .into_iter()
             .map(|path| self.stage()?.prim(path).map_err(SceneRefusal::stage))
             .collect()
@@ -983,6 +963,7 @@ mod added_by_nodes;
 mod driven_value;
 mod kept_geometry;
 mod materialx_inputs;
+mod moved_by_overrides;
 mod moved_lenses;
 mod moved_meshes;
 mod moved_poses;
