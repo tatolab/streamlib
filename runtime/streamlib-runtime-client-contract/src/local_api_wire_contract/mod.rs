@@ -137,8 +137,8 @@ pub use performance_recording_wire_types::{
     EventsOfASavedRecording, ExportRecordingToolResult, GraphicsCardDuringARecording,
     GraphicsDeviceOfARecording, HowThreadsWereSeenOnTheirCores, ListRecordedRunsToolResult,
     ListRecordingsToolResult, LowestAndHighestReading, MOST_ROWS_A_RECORDING_ANSWERS,
-    QueryRecordingToolResult, RecordedRun, RecordedRunsOfANode, RecordingLimits,
-    RecordingUnderWaySoFar, SavedRecordingOnTheWire, StartRecordingToolResult,
+    PackageOfARecording, QueryRecordingToolResult, RecordedRun, RecordedRunsOfANode,
+    RecordingLimits, RecordingUnderWaySoFar, SavedRecordingOnTheWire, StartRecordingToolResult,
     StopRecordingToolResult, TotalRecordedRunsByNodeToolResult, WhatARecordedTickCountsOnTheWire,
     WhyARecordingEndedOnTheWire,
 };
@@ -184,8 +184,8 @@ pub use recorded_graphics_work_wire_type::WorkOfAGraphicsPass;
 pub use recorded_meshes_wire_types::{TotalOfARecordedMesh, TotalRecordedMeshesToolResult};
 pub use recording_comparison_wire_types::{
     CompareRecordingsToolResult, ComparedInputValues, ComparedPictures,
-    ComparedTimesOfRecordedBlocks, InputValueThatDiffers, PicturesOfANodeTogether,
-    TimesOfRecordedBlocks,
+    ComparedTimesOfRecordedBlocks, InputValueThatDiffers, PackageThatDiffers,
+    PicturesOfANodeTogether, TimesOfRecordedBlocks,
 };
 pub use recording_stretch_wire_types::{
     BlockAtTheOtherEndOfMessages, BlockFoundInARecording, FindRecordedBlockToolResult,

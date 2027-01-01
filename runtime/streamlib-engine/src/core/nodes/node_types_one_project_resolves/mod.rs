@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use parking_lot::RwLock;
@@ -96,6 +97,12 @@ pub struct InstalledModuleOfANodeType {
     pub distribution: String,
     /// The distribution's installed version.
     pub distribution_version: String,
+    /// The Git commit it was installed from, or its folder was on; `None` where neither is known.
+    pub distribution_commit: Option<String>,
+    /// Whether that folder held changes the commit does not.
+    pub distribution_changed_since_its_commit: bool,
+    /// The folder it was installed from, when it was from one.
+    pub distribution_folder: Option<PathBuf>,
     /// The entry point's name in `tatolab.nodes`.
     pub entry_point: String,
 }

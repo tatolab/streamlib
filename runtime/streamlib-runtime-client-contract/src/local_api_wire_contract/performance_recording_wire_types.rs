@@ -140,6 +140,10 @@ pub struct SavedRecordingOnTheWire {
     pub beat: Option<ProjectBeat>,
     /// The version of the runtime that made it.
     pub runtime_version: String,
+    /// The installed packages its project's nodes come from, by name, as the project loaded them;
+    /// absent for a recording an earlier version made, which kept none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub packages: Option<Vec<PackageOfARecording>>,
     /// The graphics device the project ran on; absent when none was in use as it began.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graphics_device: Option<GraphicsDeviceOfARecording>,
@@ -161,6 +165,26 @@ pub struct SavedRecordingOnTheWire {
     /// How it ended; absent while it is under way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<EndOfASavedRecording>,
+}
+
+/// An installed package that a recorded project's nodes come from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct PackageOfARecording {
+    /// Its name, such as `tatolab-scene`.
+    pub name: String,
+    /// Its installed version.
+    pub version: String,
+    /// The Git commit it was installed from, or the one `folder` was on as the project loaded it;
+    /// absent when neither is known, as for a package from an index.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// Whether `folder` held changes that `commit` does not.
+    #[serde(default)]
+    pub changed_since_its_commit: bool,
+    /// The folder on the runtime's machine it was installed from; absent for any other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<PathBuf>,
 }
 
 /// What a recording under way holds so far.

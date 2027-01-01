@@ -16,8 +16,9 @@ use serde_json::{Map, Value};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ChangeRecordingLimitsToolResult, ChangeRecordingToolResult, DeleteRecordingToolResult,
     EndOfASavedRecording, ExportRecordingToolResult, GraphicsDeviceOfARecording,
-    ListRecordingsToolResult, ProjectBeat, RecordingLimits, RecordingUnderWaySoFar,
-    SavedRecordingOnTheWire, TotalOfARecordedMesh, WhyARecordingEndedOnTheWire,
+    ListRecordingsToolResult, PackageOfARecording, ProjectBeat, RecordingLimits,
+    RecordingUnderWaySoFar, SavedRecordingOnTheWire, TotalOfARecordedMesh,
+    WhyARecordingEndedOnTheWire,
 };
 use streamlib_runtime_client_contract::once_no_program_holds_it::remove_a_file_once_no_program_holds_it;
 use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
@@ -62,6 +63,10 @@ pub(crate) struct WhatARecordingIsOf {
     pub(crate) beat: Option<ProjectBeat>,
     /// The device the engine runs on, once a project has started on one.
     pub(crate) graphics_device: Option<GraphicsDeviceOfARecording>,
+    /// Each installed package its nodes come from, by name; `None` in a recording made before they
+    /// were kept.
+    #[serde(default)]
+    pub(crate) packages: Option<Vec<PackageOfARecording>>,
     /// Whether what the graphics card does in each pass is counted.
     #[serde(default)]
     pub(crate) counts_graphics_work: bool,
@@ -628,6 +633,7 @@ impl SavedPerformanceRecordings {
             comp_name,
             beat,
             graphics_device,
+            packages,
             counts_graphics_work,
             counts_each_mesh,
             nodes: _,
@@ -641,6 +647,7 @@ impl SavedPerformanceRecordings {
             comp_name,
             beat,
             runtime_version: facts.runtime_version,
+            packages,
             graphics_device,
             counts_graphics_work,
             counts_each_mesh,

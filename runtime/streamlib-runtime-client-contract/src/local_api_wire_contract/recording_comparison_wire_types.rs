@@ -3,7 +3,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{KindOfARecordedRow, SavedRecordingOnTheWire, WorkOfAGraphicsPass};
+use super::{
+    KindOfARecordedRow, PackageOfARecording, SavedRecordingOnTheWire, WorkOfAGraphicsPass,
+};
 
 /// The `compare_recordings` operation's result: two recordings side by side. Each difference is
 /// B's less A's.
@@ -26,6 +28,24 @@ pub struct CompareRecordingsToolResult {
     /// an earlier version made did not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_values: Option<ComparedInputValues>,
+    /// Each package that is not the same in both, by name; absent when either recording kept none,
+    /// as those an earlier version made did not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub packages_that_differ: Option<Vec<PackageThatDiffers>>,
+}
+
+/// A package of two recorded projects that is not the same in both.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct PackageThatDiffers {
+    /// Its name.
+    pub name: String,
+    /// What it was in A; absent when none of A's nodes come from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a: Option<PackageOfARecording>,
+    /// What it was in B, as `a` states it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub b: Option<PackageOfARecording>,
 }
 
 /// The pictures of a node of one recording beside those of a node of another.

@@ -18,6 +18,7 @@ pub(super) fn a_recording(recording_id: &str) -> SavedRecordingOnTheWire {
         comp_name: "main".to_owned(),
         beat: None,
         runtime_version: "1.2.3".to_owned(),
+        packages: None,
         graphics_device: None,
         began_at_unix_ms: 1_798_600_000_000,
         path: PathBuf::from("/state/recordings/show-1.pftrace"),

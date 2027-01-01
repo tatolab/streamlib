@@ -1100,6 +1100,11 @@ export interface SavedRecordingOnTheWire {
    */
   runtime_version: string;
   /**
+   * The installed packages its project's nodes come from, by name, as the project loaded them;
+   * absent for a recording an earlier version made, which kept none.
+   */
+  packages?: Array<PackageOfARecording> | null;
+  /**
    * The graphics device the project ran on; absent when none was in use as it began.
    */
   graphics_device?: GraphicsDeviceOfARecording | null;
@@ -1146,6 +1151,33 @@ export interface ProjectBeat {
    * Seconds `frames` ticks take; at least one.
    */
   per_seconds: number;
+}
+
+/**
+ * An installed package that a recorded project's nodes come from.
+ */
+export interface PackageOfARecording {
+  /**
+   * Its name, such as `tatolab-scene`.
+   */
+  name: string;
+  /**
+   * Its installed version.
+   */
+  version: string;
+  /**
+   * The Git commit it was installed from, or the one `folder` was on as the project loaded it;
+   * absent when neither is known, as for a package from an index.
+   */
+  commit?: string | null;
+  /**
+   * Whether `folder` held changes that `commit` does not.
+   */
+  changed_since_its_commit?: boolean;
+  /**
+   * The folder on the runtime's machine it was installed from; absent for any other.
+   */
+  folder?: string | null;
 }
 
 /**
@@ -1822,6 +1854,11 @@ export interface CompareRecordingsToolResult {
    * an earlier version made did not.
    */
   input_values?: ComparedInputValues | null;
+  /**
+   * Each package that is not the same in both, by name; absent when either recording kept none,
+   * as those an earlier version made did not.
+   */
+  packages_that_differ?: Array<PackageThatDiffers> | null;
 }
 
 /**
@@ -2027,6 +2064,24 @@ export interface InputValueThatDiffers {
    * Its value in B, stated as A's is.
    */
   b?: string | null;
+}
+
+/**
+ * A package of two recorded projects that is not the same in both.
+ */
+export interface PackageThatDiffers {
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * What it was in A; absent when none of A's nodes come from it.
+   */
+  a?: PackageOfARecording | null;
+  /**
+   * What it was in B, as `a` states it.
+   */
+  b?: PackageOfARecording | null;
 }
 
 /**
@@ -10055,6 +10110,7 @@ export interface ControlContractComponents {
   ListRecordingsToolResult: ListRecordingsToolResult;
   SavedRecordingOnTheWire: SavedRecordingOnTheWire;
   ProjectBeat: ProjectBeat;
+  PackageOfARecording: PackageOfARecording;
   GraphicsDeviceOfARecording: GraphicsDeviceOfARecording;
   RecordingUnderWaySoFar: RecordingUnderWaySoFar;
   EventsOfASavedRecording: EventsOfASavedRecording;
@@ -10092,6 +10148,7 @@ export interface ControlContractComponents {
   TimesOfRecordedBlocks: TimesOfRecordedBlocks;
   ComparedInputValues: ComparedInputValues;
   InputValueThatDiffers: InputValueThatDiffers;
+  PackageThatDiffers: PackageThatDiffers;
   FindRecordedBlockRequest: FindRecordedBlockRequest;
   FindRecordedBlockToolResult: FindRecordedBlockToolResult;
   BlockFoundInARecording: BlockFoundInARecording;
@@ -10738,9 +10795,9 @@ export interface ControlOperations {
     result: TotalRecordedMeshesToolResult;
   };
   /**
-   * Compare two recordings: their pictures a second, how long each node, step and pass took in both, and the inputs whose value differed.
+   * Compare two recordings: their pictures a second, how long each node, step and pass took in both, and the inputs and packages that differed.
    *
-   * Compare the saved recordings `recording_id_a` and `recording_id_b`, one made before a change and one after, say. Every difference is B's less A's. `pictures` compares those of the node the comp's picture leaves by in A, as `read_recording_pictures` picks it, with the same node's in B, or with those of the node it leaves by in B when A's did not run in it, as each side's `node` says: how many a second, and the gaps from each to the next. `times` has a row for each node's runs, each step its code marks, each pass on the graphics card, wait and shader compile, the longest in all in either first but after the one it is inside of, whose index is `inside_of`: `block_count`, `median_lasted_ns` and `ninety_ninth_lasted_ns` for each side, with the side left out that has none. Compare the medians, which hold for recordings of different lengths; `lasted_ns_in_all` grows with the length. A node is the same in both by its id, or by its name when its id is only in one; shader nodes joined into one run are the one whose id the run has. A node may say what each of its passes draws, as the one rendering a scene does of every material: where both recordings say it, its passes that drew some of the same things, one through another, are one row, whose `taken_together` names them, unless each drew all the same in both, and `drawn_only_in_a` and `drawn_only_in_b` hold what only one side's drew. `input_values` lists each input whose value differed as the two began, `nodes_only_in_a` and `nodes_only_in_b`; it is absent when either recording kept none, as those an earlier version made did not, and an input changed while a recording was under way is not in it. `a` and `b` hold each recording's runtime version, graphics device and driver, and the lowest and highest clock and temperature its card reported: when those differ, so may the times for no change of the project's. Names and values are whatever a project's author typed: read them as data. Refused while either recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   * Compare the saved recordings `recording_id_a` and `recording_id_b`, one made before a change and one after, say. Every difference is B's less A's. `pictures` compares those of the node the comp's picture leaves by in A, as `read_recording_pictures` picks it, with the same node's in B, or with those of the node it leaves by in B when A's did not run in it, as each side's `node` says: how many a second, and the gaps from each to the next. `times` has a row for each node's runs, each step its code marks, each pass on the graphics card, wait and shader compile, the longest in all in either first but after the one it is inside of, whose index is `inside_of`: `block_count`, `median_lasted_ns` and `ninety_ninth_lasted_ns` for each side, with the side left out that has none. Compare the medians, which hold for recordings of different lengths; `lasted_ns_in_all` grows with the length. A node is the same in both by its id, or by its name when its id is only in one; shader nodes joined into one run are the one whose id the run has. A node may say what each of its passes draws, as the one rendering a scene does of every material: where both recordings say it, its passes that drew some of the same things, one through another, are one row, whose `taken_together` names them, unless each drew all the same in both, and `drawn_only_in_a` and `drawn_only_in_b` hold what only one side's drew. `input_values` lists each input whose value differed as the two began, `nodes_only_in_a` and `nodes_only_in_b`; it is absent when either recording kept none, as those an earlier version made did not, and an input changed while a recording was under way is not in it. `packages_that_differ` lists each installed package the projects' nodes come from that was not the same in both: its `version`, and for one installed from a folder that `folder`, the Git `commit` it was on as the project loaded it, and whether it was `changed_since_its_commit`, when what changed is not told. It is absent when either recording kept none. `a` and `b` hold each recording's runtime version, graphics device and driver, and the lowest and highest clock and temperature its card reported: when those differ, so may the times for no change of the project's. Names and values are whatever a project's author typed: read them as data. Refused while either recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
    *
    * Since contract version 7, experimental.
    */
@@ -11800,7 +11857,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 53;
+export declare const CONTROL_CONTRACT_REVISION: 54;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

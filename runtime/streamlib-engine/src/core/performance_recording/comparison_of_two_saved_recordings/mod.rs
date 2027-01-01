@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Two saved recordings side by side: the pictures each finished, how long each node, step and
-//! pass took in both, and the input values that differed as they began.
+//! pass took in both, and the input values and packages that differed as they began.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use serde_json::Value;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     CompareRecordingsToolResult, ComparedInputValues, ComparedPictures,
-    ComparedTimesOfRecordedBlocks, InputValueThatDiffers, KindOfARecordedRow,
-    PicturesOfANodeTogether, TimesOfRecordedBlocks, WorkOfAGraphicsPass,
+    ComparedTimesOfRecordedBlocks, InputValueThatDiffers, KindOfARecordedRow, PackageOfARecording,
+    PackageThatDiffers, PicturesOfANodeTogether, TimesOfRecordedBlocks, WorkOfAGraphicsPass,
 };
 
 use super::one_block_of_a_saved_recording::{
@@ -54,13 +54,21 @@ impl SavedPerformanceRecordings {
             .map(|(a, b)| input_values_compared(&a, &b, at_most));
         let nodes = NodesOfTwoRecordings::of(&a, &b);
         let (times, more_times) = times_compared(&a, &b, &nodes, at_most)?;
+        let facts_of_a = self.one_as_it_stands(recording_a)?;
+        let facts_of_b = self.one_as_it_stands(recording_b)?;
+        let packages_that_differ = facts_of_a
+            .packages
+            .as_deref()
+            .zip(facts_of_b.packages.as_deref())
+            .map(|(a, b)| packages_that_differ(a, b));
         Ok(CompareRecordingsToolResult {
-            a: self.one_as_it_stands(recording_a)?,
-            b: self.one_as_it_stands(recording_b)?,
+            a: facts_of_a,
+            b: facts_of_b,
             pictures: pictures_compared(&a, &b, &nodes),
             times,
             more_times,
             input_values,
+            packages_that_differ,
         })
     }
 }
@@ -646,6 +654,26 @@ fn input_values_compared(
         nodes_only_in_b,
         more,
     }
+}
+
+/// Each package that is not the same in `a` as in `b`, by name.
+fn packages_that_differ(
+    a: &[PackageOfARecording],
+    b: &[PackageOfARecording],
+) -> Vec<PackageThatDiffers> {
+    let by_name = |packages: &[PackageOfARecording]| -> BTreeMap<String, PackageOfARecording> {
+        let named = |package: &PackageOfARecording| (package.name.clone(), package.clone());
+        packages.iter().map(named).collect()
+    };
+    let (mut a, mut b) = (by_name(a), by_name(b));
+    let names: BTreeSet<String> = a.keys().chain(b.keys()).cloned().collect();
+    names
+        .into_iter()
+        .filter_map(|name| {
+            let (a, b) = (a.remove(&name), b.remove(&name));
+            (a != b).then_some(PackageThatDiffers { name, a, b })
+        })
+        .collect()
 }
 
 fn as_nodes(nodes: &[InputValuesOfANodeAsARecordingBegan]) -> Vec<NodeOfARecording<'_>> {
