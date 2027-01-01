@@ -7,7 +7,7 @@ use parking_lot::{Mutex, MutexGuard};
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
-use crate::core::rhi::{ComputeBindingKind, DESCRIPTOR_SET_OF_THE_RAY_COUNT};
+use crate::core::rhi::{ComputeBindingKind, DESCRIPTOR_SET_OF_THE_COUNTS};
 use crate::core::{Error, Result};
 
 use super::pipeline_counting_rays::PipelineRecordedThrough;
@@ -256,7 +256,7 @@ impl VulkanComputeKernelInner {
                     command_buffer,
                     vk::PipelineBindPoint::COMPUTE,
                     pipeline_layout,
-                    DESCRIPTOR_SET_OF_THE_RAY_COUNT,
+                    DESCRIPTOR_SET_OF_THE_COUNTS,
                     &[counting.descriptor_set],
                     &[counting.byte_offset_of_the_count],
                 );

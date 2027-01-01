@@ -5,7 +5,7 @@
 //! copies of them the processor reads.
 
 use super::*;
-use crate::core::rhi::{BINDING_OF_THE_RAY_COUNT, BufferUsages};
+use crate::core::rhi::{BINDING_OF_THE_COUNTS, BufferUsages};
 use crate::vulkan::rhi::{HostVulkanBuffer, create_the_set_layout_of_a_ray_count};
 
 /// How many bytes one number is.
@@ -189,7 +189,7 @@ impl DescriptorSetOverTheCounts {
         }];
         let write = vk::WriteDescriptorSet::builder()
             .dst_set(set)
-            .dst_binding(BINDING_OF_THE_RAY_COUNT)
+            .dst_binding(BINDING_OF_THE_COUNTS)
             .descriptor_type(vk::DescriptorType::STORAGE_BUFFER_DYNAMIC)
             .buffer_info(&one_count);
         unsafe { device.update_descriptor_sets(&[write], &[] as &[vk::CopyDescriptorSet]) };

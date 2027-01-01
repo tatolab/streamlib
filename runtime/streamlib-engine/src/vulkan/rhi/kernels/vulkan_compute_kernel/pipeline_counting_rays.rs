@@ -12,7 +12,7 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
 use crate::core::rhi::{
-    BINDING_OF_THE_RAY_COUNT, ComputeBindingKind, ComputeKernelDescriptor,
+    BINDING_OF_THE_COUNTS, ComputeBindingKind, ComputeKernelDescriptor,
     ShaderSpecializationConstant, spirv_counting_the_rays_it_traces,
 };
 use crate::core::{Error, Result};
@@ -29,7 +29,7 @@ pub(crate) fn create_the_set_layout_of_a_ray_count(
     device: &vulkanalia::Device,
 ) -> Result<vk::DescriptorSetLayout> {
     let binding = vk::DescriptorSetLayoutBinding::builder()
-        .binding(BINDING_OF_THE_RAY_COUNT)
+        .binding(BINDING_OF_THE_COUNTS)
         .descriptor_type(vk::DescriptorType::STORAGE_BUFFER_DYNAMIC)
         .descriptor_count(1)
         .stage_flags(vk::ShaderStageFlags::COMPUTE);
