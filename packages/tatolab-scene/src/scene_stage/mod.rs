@@ -100,9 +100,9 @@ pub struct SceneStage {
     added_prims: RefCell<Vec<AddedPrim>>,
     /// The prim of each added object drawn as many copies, as the added layer last held them.
     instanced_prims: RefCell<Vec<String>>,
-    /// The objects and parts, then the cameras, nodes added or drove last.
-    added_last: RefCell<(Vec<AddedObject>, Vec<DrivenPart>)>,
-    cameras_added_last: RefCell<Vec<AddedCamera>>,
+    /// The objects and parts, then the cameras with each one's path, nodes added or drove last.
+    added_last: RefCell<Option<(Vec<AddedObject>, Vec<DrivenPart>)>>,
+    cameras_added_last: RefCell<Option<(Vec<AddedCamera>, Vec<String>)>>,
     /// Each material a node handed on: its prim's path, the file it is of and its name there.
     added_materials: RefCell<Vec<(String, PathBuf, String)>>,
     /// The textures the stage's drawings have decoded, kept while it is open.
