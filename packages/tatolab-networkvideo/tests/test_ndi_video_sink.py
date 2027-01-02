@@ -87,7 +87,7 @@ class StandInSurface:
 
 
 class StandInGpu:
-    """Hands out surfaces and refuses a copy into one NDI may still read."""
+    """Hands out surfaces and refuses a dispatch writing one NDI may still read."""
 
     def __init__(self, calls) -> None:
         self._calls = calls
@@ -96,16 +96,12 @@ class StandInGpu:
     def acquire_texture(self, width, height, format, usage, stays_in_the_node):
         return StandInSurface(self._calls, next(self._addresses), width)
 
-    def acquire_pixel_buffer(self, width, height, format):
-        assert format == "rgba"
-        return StandInSurface(self._calls, next(self._addresses), width)
-
     @contextlib.contextmanager
     def pass_list(self):
-        def copy(source, destination, name):
-            assert not destination.is_locked, "the GPU writes a picture NDI still reads"
+        def dispatch(kernel, bindings, workgroups, name):
+            assert not bindings["uyvy_pairs"].is_locked, "the GPU writes a picture NDI still reads"
 
-        yield SimpleNamespace(dispatch=lambda *_, **__: None, copy=copy)
+        yield SimpleNamespace(dispatch=dispatch)
 
 
 @pytest.fixture
@@ -193,7 +189,7 @@ def test_an_unnamed_source_is_named_for_tato_studio_the_project_and_the_node():
     assert source_name_for("Program", "/projects/neon-street", "ndi") == "Program"
 
 
-def test_pictures_alternate_between_two_buffers_and_outlive_what_ndi_reads(library):
+def test_pictures_alternate_between_two_surfaces_and_outlive_what_ndi_reads(library):
     sending = NdiVideoSending("Program")
     gpu = StandInGpu(library.calls)
     for _ in range(4):
@@ -204,8 +200,8 @@ def test_pictures_alternate_between_two_buffers_and_outlive_what_ndi_reads(libra
     assert first.rows == third.rows != second.rows == fourth.rows
 
     sending.close()
-    assert library.calls[-5:-3] == ["sync", "destroy"]
-    assert all(call[0] == "surface closed" for call in library.calls[-3:])
+    assert library.calls[-4:-2] == ["sync", "destroy"]
+    assert all(call[0] == "surface closed" for call in library.calls[-2:])
 
 
 def test_a_new_extent_waits_for_ndi_before_releasing_the_old_pictures(library):

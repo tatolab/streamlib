@@ -84,10 +84,12 @@ def _workgroups_covering(pixels: int) -> int:
 
 
 class UyvyPictures:
-    """Two host-visible UYVY pictures of one extent, written in turn.
+    """Two UYVY pictures of one extent, written in turn.
 
-    NDI reads one while the GPU writes the other. Each texel of the texture the kernel writes is
-    one pair of pixels, its bytes U, Y, V, Y.
+    NDI reads one while the GPU writes the other. Each texel is one pair of pixels, its bytes
+    U, Y, V, Y. They are textures, not pixel buffers, because the CPU reads a locked texture
+    through cached memory and a pixel buffer through uncached memory, which holds NDI to about
+    half of 60 pictures a second at 1920x1080.
     """
 
     def __init__(
@@ -95,15 +97,15 @@ class UyvyPictures:
     ) -> None:
         self.width = width
         self.height = height
-        self._pairs: GpuSurfaceHandle = gpu_limited_access.acquire_texture(
-            width // 2,
-            height,
-            "rgba8_unorm",
-            ["storage_binding", "copy_src"],
-            stays_in_the_node=True,
-        )
-        self._buffers = [
-            gpu_limited_access.acquire_pixel_buffer(width // 2, height, "rgba") for _ in range(2)
+        self._pictures: "list[GpuSurfaceHandle]" = [
+            gpu_limited_access.acquire_texture(
+                width // 2,
+                height,
+                "rgba8_unorm",
+                ["storage_binding", "copy_src"],
+                stays_in_the_node=True,
+            )
+            for _ in range(2)
         ]
         self._next = 0
         self._being_read: "GpuSurfaceHandle | None" = None
@@ -114,24 +116,23 @@ class UyvyPictures:
         kernel: ComputeKernel,
         frame: Texture,
     ) -> GpuSurfaceHandle:
-        """`frame` as UYVY in the buffer nothing reads, locked for reading until
+        """`frame` as UYVY in the picture nothing reads, locked for reading until
         `now_read` names the one after it."""
-        buffer = self._buffers[self._next]
+        picture = self._pictures[self._next]
         with gpu_limited_access.pass_list() as passes:
             passes.dispatch(
                 kernel,
-                {"picture": frame.surface_id, "uyvy_pairs": self._pairs},
+                {"picture": frame.surface_id, "uyvy_pairs": picture},
                 (_workgroups_covering(self.width // 2), _workgroups_covering(self.height), 1),
                 name="to_uyvy",
             )
-            passes.copy(self._pairs, buffer, name="to_the_cpu")
-        buffer.lock(read_only=True)
-        return buffer
+        picture.lock(read_only=True)
+        return picture
 
-    def now_read(self, buffer: GpuSurfaceHandle) -> None:
-        """NDI reads `buffer` and no longer the one before it."""
+    def now_read(self, picture: GpuSurfaceHandle) -> None:
+        """NDI reads `picture` and no longer the one before it."""
         no_longer_read = self._being_read
-        self._being_read = buffer
+        self._being_read = picture
         self._next = 1 - self._next
         if no_longer_read is not None:
             no_longer_read.unlock()
@@ -141,5 +142,5 @@ class UyvyPictures:
         if self._being_read is not None:
             self._being_read.unlock()
             self._being_read = None
-        for surface in (*self._buffers, self._pairs):
+        for surface in self._pictures:
             surface.close()
