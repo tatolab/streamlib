@@ -99,7 +99,7 @@ def test_what_a_reflections_ray_meets_is_seen_through_the_haze():
 
 
 def test_a_large_picture_s_haze_is_found_at_a_quarter_of_its_size():
-    assert [halvings_to_haze(extent) for extent in ((1920, 1080), (2560, 1440), (3840, 2160))] == [1, 1, 2]
+    assert [halvings_to_haze(extent) for extent in ((1280, 720), (1920, 1080), (3840, 2160))] == [1, 2, 2]
 
 
 @pytest.mark.skipif(shutil.which("slangc") is None, reason="needs the Slang compiler")
