@@ -56,9 +56,10 @@ LEAST_DOUBLINGS = 8
 
 #: `float4 origin, origin_x, origin_y, direction, direction_x, direction_y; float2 picture_size;
 #: float pixels_each_way; float frame; float near_reciprocal; float far_reciprocal; float
-#: march_offset_phase;` and a float unused: each pixel's ray from the eye as the traced shadows' passes
+#: march_offset_phase; float rays_apart;`: each pixel's ray from the eye as the traced shadows' passes
 #: read it, how many pixels of the picture each way one of those traced stands for, the frame's
-#: number and the reflections' phase.
+#: number, the reflections' phase, and how many of those traced apart, each way, the rays of the
+#: reflections of all but the smoothest surfaces are.
 RAYS_VIEW_FORMAT = "<32f"
 #: The same, then the frame before's clip matrix, row by row; this frame's rows for x, y and w; and
 #: the most light a surface sends in its brightest color, and 1 where the lights cast shadows or 0,
@@ -78,7 +79,7 @@ RAYS_VIEW_FIELDS = """
     float near_reciprocal;
     float far_reciprocal;
     float march_offset_phase;
-    float unused_1;
+    float rays_apart;
 """
 
 #: The surface each traced pixel stands for, the same in every pass.
@@ -109,7 +110,7 @@ float packed_place(float2 place) {
 
 def of_the_push_constants(slang: str) -> str:
     """`slang` reading its numbers from the block `seen` the dispatches are pushed."""
-    for name in ("picture_size", "pixels_each_way", "near_reciprocal", "far_reciprocal", "ray_origin", "ray_direction", "march_offset_phase"):
+    for name in ("picture_size", "pixels_each_way", "near_reciprocal", "far_reciprocal", "ray_origin", "ray_direction", "march_offset_phase", "rays_apart"):
         slang = slang.replace(name, f"seen.{name}")
     return slang.replace("frame * float2(", "seen.frame * float2(")
 

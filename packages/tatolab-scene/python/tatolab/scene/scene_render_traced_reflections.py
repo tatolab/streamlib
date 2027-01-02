@@ -7,7 +7,8 @@ it (`scene_render_traced_reflections_shaders`). They go in between the march and
 
 A scene holding a mesh rays cannot be traced through as it is drawn (`scene_render_traced_scene`)
 keeps the march alone, as does a GPU that traces no rays. The rays go through camera cards, which only
-the march finds. A picture of more than `MOST_PIXELS_TRACED_WHOLE` is traced at half its size each way.
+the march finds. A picture of more than `MOST_PIXELS_TRACED` is traced at half its size
+each way, and in one of more than `MOST_PIXELS_WITH_A_RAY_EACH` four pixels share a ray but on the smoothest surfaces.
 """
 
 from __future__ import annotations
@@ -44,18 +45,26 @@ from .scene_render_what_rays_meet import (
     RAYS_WAY_BINDING,
 )
 
-#: The most pixels a picture is traced at as it is, 1280x720's, and the most traced of a larger one, 2560x1440's.
-MOST_PIXELS_TRACED_WHOLE = 1280 * 720
+#: The most pixels a picture is traced at as it is: 2560x1440's.
 MOST_PIXELS_TRACED = 2560 * 1440
+#: The most pixels of a picture of which each has a ray of its own: 1280x720's. In a larger one only the
+#: smoothest surfaces' have, and four of the others share one.
+MOST_PIXELS_WITH_A_RAY_EACH = 1280 * 720
 _FLOATS_FORMAT = "rgba32_float"
 
 
 def halvings_to_reflect(extent: "tuple[int, int]") -> int:
     """How many times a picture of `extent` is halved each way for its reflections' rays."""
-    halvings = int(extent[0] * extent[1] > MOST_PIXELS_TRACED_WHOLE)
+    halvings = 0
     while (extent[0] >> halvings) * (extent[1] >> halvings) > MOST_PIXELS_TRACED:
         halvings += 1
     return halvings
+
+
+def rays_apart(extent: "tuple[int, int]") -> int:
+    """How many pixels apart each way the rays are where a picture of `extent`'s reflections share them: 1
+    where each pixel traced has its own, as in one halved for its rays."""
+    return 2 if MOST_PIXELS_WITH_A_RAY_EACH < extent[0] * extent[1] <= MOST_PIXELS_TRACED else 1
 
 
 class _Held:
@@ -174,7 +183,7 @@ class ReflectionsOfAFrame:
         halvings = halvings_to_reflect(self.extent)
         held = kernels._held.setdefault(halvings, _Held(halvings))
         light_before, viewed_before = self.before
-        seen = rays_view(self.view, self.extent, 1 << halvings, self.frame, phase)
+        seen = rays_view(self.view, self.extent, 1 << halvings, self.frame, phase, rays_apart(self.extent))
         numbers = PerFrame(seen)
         surfaces = {RAYS_NEARNESS_BINDING: self.drawn[NEARNESS], RAYS_NORMALS_BINDING: self.drawn[NORMALS]}
         across, down = (max(side >> halvings, 1) for side in self.extent)

@@ -33,14 +33,25 @@ REFLECTIONS_MARCHED_BINDING = "reflections_marched"
 #: The numbers the filling reads, as the rays do.
 REFLECTIONS_RAYS_VIEW_BINDING = "reflections_rays_view"
 
-_LEAVES = """
+#: The roughness below which each pixel keeps a ray of its own where the others share theirs: a nearly
+#: flat mirror shows thin things sharply, which the rays of a rougher surface blur anyway.
+EACH_PIXEL_ITS_RAY_BELOW = 0.1
+
+_HAS_ITS_RAY = f"""
+// Whether the pixel traced at `traced` has a ray of its own, rather than a share of those around it.
+bool has_its_ray(int2 traced, float roughness) {{
+    return roughness < {EACH_PIXEL_ITS_RAY_BELOW} || all(traced % int(rays_apart) == 0);
+}}
+"""
+
+_LEAVES = _HAS_ITS_RAY + """
 bool leaves(int2 traced, int2 pixel, float depth, float4 normal_and_roughness, out float3 from, out float3 way) {
     float3 n = normalize(normal_and_roughness.xyz);
     float3 p = point_at(pixel, depth);
     from = p + n * depth * 7e-4;
     way = n;
     float roughness = roughness_held(normal_and_roughness.w);
-    if (roughness >= THE_ROUGHNESS_FADED_BY) return false;
+    if (roughness >= THE_ROUGHNESS_FADED_BY || !has_its_ray(traced, roughness)) return false;
     float3 v = ray_origin.w > 0.5 ? normalize(ray_origin.xyz - p) : -normalize(ray_direction.xyz);
     way = way_reflected(float2(pixel) + 0.5, n, v, roughness);
     return dot(way, n) > 0.0;
@@ -120,21 +131,24 @@ REFLECTIONS_FILLED_FRAGMENT_SLANG = f"""
 [[vk::binding(2, 0)]] Sampler2D {RAYS_BROUGHT_BACK_BINDING};
 [[vk::binding(3, 0)]] Sampler2D {RAYS_NEARNESS_BINDING};
 [[vk::binding(4, 0)]] Sampler2D {RAYS_NORMALS_BINDING};
+{SURFACE_ALPHA_SLANG}
 {SURFACE_OF_A_PIXEL_SLANG}
+{_HAS_ITS_RAY}
 float4 main(float4 position : SV_Position) : SV_Target0 {{
     int2 pixel = int2(position.xy);
     float4 marched = {REFLECTIONS_MARCHED_BINDING}.Load(int3(pixel, 0));
     float left = 1.0 - marched.a;
     if (left <= 0.01) return marched;
-    int each_way = int(pixels_each_way);
+    float4 normal_and_roughness = {RAYS_NORMALS_BINDING}.Load(int3(pixel, 0));
+    int each_way = int(pixels_each_way * rays_apart);
     float4 found = float4(0.0, 0.0, 0.0, 0.0);
-    if (each_way == 1) {{
+    if (pixels_each_way < 1.5 && has_its_ray(pixel, roughness_held(normal_and_roughness.w))) {{
         found = {RAYS_BROUGHT_BACK_BINDING}.Load(int3(pixel, 0));
         found.rgb *= found.a;
     }} else {{
         float nearness = {RAYS_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
         if (nearness <= 0.0) return marched;
-        float3 n = normalize({RAYS_NORMALS_BINDING}.Load(int3(pixel, 0)).xyz);
+        float3 n = normalize(normal_and_roughness.xyz);
         uint width, height;
         {RAYS_BROUGHT_BACK_BINDING}.GetDimensions(width, height);
         float2 from = float2(pixel) / float(each_way);
@@ -143,7 +157,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
         float weights = 0.0;
         for (int corner = 0; corner < 4; corner++) {{
             int2 across = int2(corner & 1, corner >> 1);
-            int2 at = min(first + across, int2(int(width), int(height)) - 1);
+            int2 at = min(first + across, (int2(int(width), int(height)) - 1) / int(rays_apart)) * int(rays_apart);
             int2 there = stands_for(at);
             // One the march had whole has no ray.
             if ({REFLECTIONS_MARCHED_BINDING}.Load(int3(there, 0)).a > 0.99) continue;

@@ -104,6 +104,8 @@ float mirrored_nearness(int2 pixel, int2 size, float nearness) {{
         int2 rays = size_of({RAYS_MET_FOR_THE_DEPTH_BINDING});
         if (rays.x <= 1) return 0.0;
         way = {RAYS_MET_FOR_THE_DEPTH_BINDING}.Load(int3(min(pixel * rays / size, rays - 1), 0)).r;
+        // A pixel without a ray of its own shares that of the first of its four.
+        if (way < 0.0) way = {RAYS_MET_FOR_THE_DEPTH_BINDING}.Load(int3(min(pixel * rays / size, rays - 1) / 2 * 2, 0)).r;
     }}
     if (way <= 0.0) return way;
     float2 at = (float2(pixel) + 0.5) / float2(size) * 2.0 - 1.0;

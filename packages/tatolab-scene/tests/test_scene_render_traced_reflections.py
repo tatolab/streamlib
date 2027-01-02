@@ -15,7 +15,7 @@ import pytest
 from scene_render_stand_ins import ValueInput, a_scene_render, kernel_labeled
 from tatolab.scene import SceneState, scene_render_traced_light
 from tatolab.scene.scene_render_images import IMAGE_SAMPLERS
-from tatolab.scene.scene_render_traced_reflections import halvings_to_reflect
+from tatolab.scene.scene_render_traced_reflections import halvings_to_reflect, rays_apart
 from tatolab.scene.scene_render_traced_reflections_shaders import (
     REFLECTIONS_FILLED_FRAGMENT_SLANG,
     REFLECTIONS_LIGHT_RAYS_SLANG,
@@ -69,9 +69,14 @@ def test_what_rays_cannot_find_is_left_to_the_march(tmp_path: Path, why: str, mo
     assert drew(ctx, SMOOTHING) == (why != "no reflections") and not drew(ctx, FILLED)
 
 
-@pytest.mark.parametrize(("extent", "halvings"), [((1280, 720), 0), ((1920, 1080), 1), ((2560, 1440), 1), ((3840, 2160), 1), ((7680, 4320), 2)])
+@pytest.mark.parametrize(("extent", "halvings"), [((1280, 720), 0), ((1920, 1080), 0), ((2560, 1440), 0), ((3840, 2160), 1), ((7680, 4320), 2)])
 def test_a_larger_picture_is_traced_at_half_its_size(extent: "tuple[int, int]", halvings: int):
     assert halvings_to_reflect(extent) == halvings
+
+
+@pytest.mark.parametrize(("extent", "apart"), [((1280, 720), 1), ((1920, 1080), 2), ((2560, 1440), 2), ((3840, 2160), 1)])
+def test_pixels_share_rays_in_a_picture_past_720p_that_is_not_traced_at_half_its_size(extent: "tuple[int, int]", apart: int):
+    assert rays_apart(extent) == apart
 
 
 @pytest.mark.parametrize(
