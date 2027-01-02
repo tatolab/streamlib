@@ -54,11 +54,11 @@ fn a_room_in(folder: &Path) -> SceneStage {
     SceneStage::open(&room, "", &folder.join("scratch")).unwrap()
 }
 
-fn the_lamp(placement: Option<[[f64; 4]; 4]>, visible: bool) -> DrivenPart {
+fn the_lamp(placement: Option<[[f64; 4]; 4]>, visible: impl Into<Option<bool>>) -> DrivenPart {
     DrivenPart {
         path: "/World/Lamp".to_owned(),
         placement,
-        visible,
+        visible: visible.into(),
         material: None,
     }
 }
@@ -119,6 +119,28 @@ fn a_driven_part_is_placed_hidden_and_let_go_of_without_a_new_object() {
 }
 
 #[test]
+fn a_part_only_placed_stays_hidden_or_shown_and_keeps_the_layout_as_it_comes_and_goes() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = a_room_in(folder.path());
+    let hide = "#usda 1.0\nover \"World\" { over \"Lamp\" { token visibility = \"invisible\" } }\n";
+    let placed = [the_lamp(Some(moved_by(0.0, 4.0, 0.0)), None)];
+
+    let before = stage.drawing().unwrap();
+    stage.replace_added(&[], &placed).unwrap();
+    let moved = stage.drawing().unwrap();
+    assert_eq!(origin_under(moved.meshes[0].world), [0.0, 4.0, 0.0]);
+    assert_eq!(moved.geometry_generation, before.geometry_generation);
+    stage.replace_added(&[], &[]).unwrap();
+    let back = stage.drawing().unwrap();
+    assert_eq!(origin_under(back.meshes[0].world), [1.0, 0.0, 0.0]);
+    assert_eq!(back.geometry_generation, before.geometry_generation);
+
+    stage.replace_overrides(hide).unwrap();
+    stage.replace_added(&[], &placed).unwrap();
+    assert!(stage.drawing().unwrap().meshes.is_empty());
+}
+
+#[test]
 fn a_part_that_is_no_prims_path_is_refused() {
     let folder = tempfile::tempdir().unwrap();
     let stage = a_room_in(folder.path());
@@ -134,7 +156,7 @@ fn a_part_that_is_no_prims_path_is_refused() {
             &[DrivenPart {
                 path: path.to_owned(),
                 placement: None,
-                visible: true,
+                visible: Some(true),
                 material: None,
             }],
         );
@@ -152,7 +174,7 @@ fn a_part_that_is_no_prims_path_is_refused() {
         &[DrivenPart {
             path: "/Added/logo".to_owned(),
             placement: None,
-            visible: false,
+            visible: Some(false),
             material: None,
         }],
     );
@@ -233,7 +255,7 @@ fn a_face_anchor_part_placed_by_a_head_transform_draws_the_glasses_where_the_typ
         &[DrivenPart {
             path: "/World/Face".to_owned(),
             placement: Some(rows),
-            visible: true,
+            visible: Some(true),
             material: None,
         }],
     )

@@ -7,6 +7,9 @@
 
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
+use streamlib_project_repository::{
+    CORE_PROJECT_IMPORT_FOLDER, DISTRIBUTIONS_EVERY_RUNTIME_CARRIES, PROJECT_IMPORTS_DIRECTORY,
+};
 
 use crate::build_runtime::{
     core_nodes_project_directory_beside_the_lend, runtime_unit_lend_directory_in_the_workspace,
@@ -28,6 +31,14 @@ const FILES_THE_CORE_PROJECT_COPY_NEVER_CARRIES: [&str; 1] = ["uv.lock"];
 /// Where a project holds what a runtime wrote for it, which a `pyproject.toml` the runtime
 /// rewrote names its sources and find-links under.
 const PROJECT_RUNTIME_DIRECTORY_PREFIX: &str = ".tatolab/";
+
+/// Whether `path`, as a project's `pyproject.toml` writes it, is the link a runtime makes in each
+/// project it opens to the Core Nodes project it carries.
+pub(crate) fn is_the_core_nodes_link_of_a_project(path: &str) -> bool {
+    path.strip_prefix(PROJECT_IMPORTS_DIRECTORY)
+        .and_then(|below_the_imports| below_the_imports.strip_prefix('/'))
+        == Some(CORE_PROJECT_IMPORT_FOLDER)
+}
 
 /// The Core Nodes project directory of the runtime unit in `workspace_root`.
 pub fn runtime_unit_core_nodes_project_directory_in_the_workspace(
@@ -124,13 +135,13 @@ fn every_file_the_core_project_copy_carries_from(core_project: &Path) -> Result<
 }
 
 /// `pyproject_text` without what a runtime that opened the project wrote into it: each uv path
-/// source into the project's `.tatolab/` with the requirement naming it, and each find-links
-/// entry there. A runtime writes those for the project opened on its own, and they name links
-/// the unit's copy does not hold.
+/// source into the project's `.tatolab/` or to its Core Nodes link, each find-links entry there,
+/// and the requirements naming what those serve. A runtime writes those for the project opened on
+/// its own, and they name links the unit's copy does not hold.
 pub fn pyproject_without_what_a_runtime_wrote_into_it(pyproject_text: &str) -> Result<String> {
     let mut pyproject: toml_edit::DocumentMut =
         pyproject_text.parse().context("parsing pyproject.toml")?;
-    let mut distributions_sourced_from_the_runtime_directory = Vec::new();
+    let mut distributions_the_runtime_serves: Vec<String> = Vec::new();
     let Some(uv) = pyproject
         .get_mut("tool")
         .and_then(|tool| tool.get_mut("uv"))
@@ -142,17 +153,20 @@ pub fn pyproject_without_what_a_runtime_wrote_into_it(pyproject_text: &str) -> R
         .get_mut("sources")
         .and_then(toml_edit::Item::as_table_like_mut)
     {
-        distributions_sourced_from_the_runtime_directory = sources
+        distributions_the_runtime_serves = sources
             .iter()
             .filter(|(_, source)| {
                 source
                     .get("path")
                     .and_then(toml_edit::Item::as_str)
-                    .is_some_and(|path| path.starts_with(PROJECT_RUNTIME_DIRECTORY_PREFIX))
+                    .is_some_and(|path| {
+                        path.starts_with(PROJECT_RUNTIME_DIRECTORY_PREFIX)
+                            || is_the_core_nodes_link_of_a_project(path)
+                    })
             })
             .map(|(distribution_name, _)| distribution_name.to_owned())
             .collect();
-        for distribution_name in &distributions_sourced_from_the_runtime_directory {
+        for distribution_name in &distributions_the_runtime_serves {
             sources.remove(distribution_name);
         }
         if sources.is_empty() {
@@ -163,11 +177,16 @@ pub fn pyproject_without_what_a_runtime_wrote_into_it(pyproject_text: &str) -> R
         .get_mut("find-links")
         .and_then(toml_edit::Item::as_array_mut)
     {
+        let entries_before = find_links.len();
         find_links.retain(|entry| {
             !entry
                 .as_str()
                 .is_some_and(|entry| entry.starts_with(PROJECT_RUNTIME_DIRECTORY_PREFIX))
         });
+        if find_links.len() < entries_before {
+            distributions_the_runtime_serves
+                .extend(DISTRIBUTIONS_EVERY_RUNTIME_CARRIES.map(str::to_owned));
+        }
         if find_links.is_empty() {
             uv.remove("find-links");
         }
@@ -189,7 +208,7 @@ pub fn pyproject_without_what_a_runtime_wrote_into_it(pyproject_text: &str) -> R
     {
         dependencies.retain(|requirement| {
             !requirement.as_str().is_some_and(|requirement| {
-                distributions_sourced_from_the_runtime_directory
+                distributions_the_runtime_serves
                     .iter()
                     .any(|distribution_name| distribution_name == requirement.trim())
             })
@@ -256,6 +275,26 @@ mod tests {
         );
         assert!(staged["tool"].get("uv").is_none(), "{staged}");
         assert!(staged["tool"].get("pytest").is_some());
+    }
+
+    #[test]
+    fn the_lines_a_runtime_writes_for_every_version_are_left_out_of_the_units_copy() {
+        let staged = pyproject_without_what_a_runtime_wrote_into_it(
+            "[project]\nname = \"lens\"\ndependencies = [\"tatolab-sdk>=0.54.3\", \
+             \"tatolab-compositor\", \"tatolab-testpattern\", \"tatolab-core-nodes\"]\n\n\
+             [tool.uv]\nfind-links = [\".tatolab/first-party-imports\", \
+             \".tatolab/carried-wheels\"]\n\n\
+             [tool.uv.sources]\ntatolab-core-nodes = { path = \"imports/core-nodes\", \
+             package = false }\n",
+        )
+        .unwrap();
+
+        assert_eq!(
+            staged.parse::<toml::Table>().unwrap(),
+            "[project]\nname = \"lens\"\ndependencies = [\"tatolab-sdk>=0.54.3\"]\n"
+                .parse::<toml::Table>()
+                .unwrap()
+        );
     }
 
     #[test]

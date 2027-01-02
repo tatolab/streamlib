@@ -378,14 +378,22 @@ pub(crate) fn contents_editor_on_runtime_context(
         .map(|editor| editor.clone_ref(python))
 }
 
-/// What the node last reported holding inside it: `(reports made, the rows as JSON)`, the rows
-/// `None` before its first report and after one that took them away.
+/// What the node last reported holding inside it, where it has reported since its
+/// `reports_taken`th: `(reports made, the rows as JSON)`, the rows `None` after a report that took
+/// them away. Asked at every frame, it hands the rows over only where they are new, as those of a
+/// big scene are megabytes.
 #[pyfunction]
-pub(crate) fn contents_report_on_runtime_context(
-    full_access_context: &Bound<'_, PythonRuntimeContextFullAccess>,
-) -> (u64, Option<String>) {
+pub(crate) fn contents_report_on_runtime_context<'py>(
+    full_access_context: &Bound<'py, PythonRuntimeContextFullAccess>,
+    reports_taken: u64,
+) -> Option<(u64, Option<Bound<'py, pyo3::types::PyString>>)> {
     let report = full_access_context.get().contents_report.lock();
-    (report.reports_made, report.contents_json.clone())
+    (report.reports_made != reports_taken).then(|| {
+        let rows = report.contents_json.as_deref();
+        let python = full_access_context.py();
+        let rows = rows.map(|rows| pyo3::types::PyString::new(python, rows));
+        (report.reports_made, rows)
+    })
 }
 
 /// What the node last reported on its context: `(reason, placeholder image

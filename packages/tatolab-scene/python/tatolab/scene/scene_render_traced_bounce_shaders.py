@@ -12,7 +12,9 @@ averages after it run over as many, so little noise is left to average over the 
 Where a ray meets a surface the picture shows, that surface sends the light the frame before shows
 of it, which holds what bounced onto it by then. Where it meets one the picture does not show, one
 of the scene's lights is picked by what each sends that point, the dome among them, and a second ray
-finds whether it arrives there. What meets nothing leaves its share of the hemisphere to the dome.
+finds whether it arrives there. What meets nothing leaves its share of the hemisphere to the dome, and
+brings back how much more or less the dome's image sends from there than over the whole hemisphere, so
+a window lights a room with the sky it shows.
 """
 
 from __future__ import annotations
@@ -27,6 +29,9 @@ from .scene_render_bounce import (
     bounce_shared_slang,
 )
 from .scene_render_frame_passes import HDR_BRIGHTEST
+from .scene_render_lights_at_hand import LIGHTS_AT_HAND_BINDING
+from .scene_render_occlusion import SPECULAR_OCCLUSION_SLANG
+from .scene_render_reflections import ROUGHNESS_FADED_BY, ROUGHNESS_FADING_FROM
 from .scene_render_what_rays_meet import (
     RAYS_BROUGHT_BACK_BINDING,
     RAYS_MET_BINDING,
@@ -117,12 +122,18 @@ Met main(float4 position : SV_Position) {{
     result.sent = float4(0.0, 0.0, 0.0, 1.0);
     int2 traced = int2(position.xy);
     float4 met = {RAYS_MET_BINDING}.Load(int3(traced, 0));
-    if (met.x <= 0.0) return result;
-    result.sent.a = 0.0;
+    if (met.x < 0.0) return result;
     int2 pixel = stands_for(traced);
     float depth = depth_of({RAYS_NEARNESS_BINDING}.Load(int3(pixel, 0)).r);
     float3 leaves = normalize({RAYS_NORMALS_BINDING}.Load(int3(pixel, 0)).xyz);
     float3 along = way_out(uint2(traced), leaves);
+    if (met.x == 0.0) {{
+        // The surface takes its share of the sky as if it saw all of it alike: what the sky sends from
+        // where it is seen, more or less than that, before the dome's color and intensity.
+        if (any(from_the_domes_images.rgb > 0.0)) result.sent.rgb = image_seen_along(along) - image_over(leaves);
+        return result;
+    }}
+    result.sent.a = 0.0;
     float3 p = point_at(pixel, depth) + leaves * depth * 7e-4 + along * met.x;
     // A thirty-second of an image across: its color around the point met, without its grain.
     SurfaceMet surface = surface_met(met, along, 1.0 / 32.0);
@@ -146,12 +157,34 @@ Met main(float4 position : SV_Position) {{
 """
 )
 
-#: The light the rays brought back over the frames so far, and in the second how many they are and the
-#: depth of the surface it was found for.
-BOUNCE_SO_FAR_BINDINGS = ("bounce_so_far", "bounce_frames_so_far")
+#: The light the surfaces met sent back over the frames so far, and what the rays meeting nothing
+#: brought, with their share, in two textures, since a kernel draws into four at the most: in the first
+#: the light and the red of the sky's, in the second the sky's green and blue, the depth of the surface
+#: they were found for, and twice how many frames they are of with that share added.
+BOUNCE_SO_FAR_BINDINGS = ("bounce_so_far", "bounce_sky_and_frames_so_far")
 BOUNCE_MOTION_BINDING = "bounce_motion"
 #: The most frames the light is averaged over: few, as a lamp may move and a video light a room.
 MOST_FRAMES_AVERAGED = 8
+#: The same of where the sky is seen, which no lamp changes, nor the dome's own brightness: more, as few of
+#: the rays find a small window, but not so many that the shade under what moves trails behind it.
+MOST_FRAMES_OF_THE_SKY = 16
+
+#: The share of its hemisphere a surface leaves to the dome from which on it is less and less lit by
+#: where it sees the sky, and takes it as if it saw all of it.
+SEES_MOST_OF_THE_SKY = 0.9
+
+#: The bounced light a rough surface reflects to the eye.
+BOUNCE_REFLECTED_SLANG = f"""
+{SPECULAR_OCCLUSION_SLANG}
+// What hides the dome from a rough surface's reflection, all but the share `sky` of it, sends the
+// reflection the `light` it bounces onto the surface, as much from every way. A smooth surface shows
+// what its own rays meet instead.
+float3 bounce_reflected(float3 light, float sky, float n_dot_v, float roughness) {{
+    float hidden = 1.0 - specular_occlusion(n_dot_v, sky, roughness * roughness);
+    return max(light, 0.0) * min(hidden / max(1.0 - sky, 1e-3), 1.0)
+         * smoothstep({ROUGHNESS_FADING_FROM}, {ROUGHNESS_FADED_BY}, roughness);
+}}
+"""
 
 #: Averages what the rays bring back this frame into what those of the frames before did for the same
 #: surface, and adds the light of the glowing objects, as the scan of the picture does.
@@ -162,20 +195,25 @@ BOUNCE_OVER_THE_FRAMES_FRAGMENT_SLANG = (
 [[vk::binding(5, 0)]] Sampler2D {BOUNCE_MOTION_BINDING};
 [[vk::binding(6, 0)]] Sampler2D {BOUNCE_SO_FAR_BINDINGS[0]};
 [[vk::binding(7, 0)]] Sampler2D {BOUNCE_SO_FAR_BINDINGS[1]};
+[[vk::binding(8, 0)]] cbuffer {LIGHTS_AT_HAND_BINDING} {{
+    float4 from_the_domes_images;
+}};
 {GLOWING_OBJECTS_READ_SLANG}
 {ORDER_IN_ITS_BLOCK_SLANG}
+{BOUNCE_REFLECTED_SLANG}
 struct OverTheFrames {{
     float4 bounced : SV_Target0;
     float4 shine : SV_Target1;
     float4 so_far : SV_Target2;
-    float4 frames_so_far : SV_Target3;
+    float4 sky_and_frames_so_far : SV_Target3;
 }};
 
 OverTheFrames main(float4 position : SV_Position) {{
     OverTheFrames found;
-    found.bounced = found.so_far = float4(0.0, 0.0, 0.0, 1.0);
+    found.bounced = float4(0.0, 0.0, 0.0, 1.0);
+    found.so_far = float4(0.0, 0.0, 0.0, 0.0);
     found.shine = float4(0.0, 0.0, 0.0, 1.0);
-    found.frames_so_far = float4(0.0, 0.0, 0.0, 0.0);
+    found.sky_and_frames_so_far = float4(0.0, 0.0, 0.0, 0.0);
     int2 at_half = int2(position.xy);
     int2 pixel = stands_for(at_half);
     float nearness_here = {BOUNCE_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
@@ -199,36 +237,49 @@ OverTheFrames main(float4 position : SV_Position) {{
                          depth_of({BOUNCE_NEARNESS_BINDING}.Load(int3(stands_for(max(at_half - int2(0, 1), 0)), 0)).r));
     float2 steps = min(abs(next - depth), abs(last - depth));
     float allowed = 0.015 * depth + 2.0 * max(steps.x, steps.y);
-    float4 so_far = float4(0.0, 0.0, 0.0, 0.0);
+    float3 so_far = float3(0.0, 0.0, 0.0);
+    float4 sky_so_far = float4(0.0, 0.0, 0.0, 0.0);
     float frames = 0.0;
     float weights = 0.0;
     for (int corner = 0; corner < (direction_y.w > 0.5 ? 4 : 0); corner++) {{
         int2 across = int2(corner & 1, corner >> 1);
         int2 at = first + across;
         if (any(at < 0) || any(at >= size)) continue;
-        float2 told = {BOUNCE_SO_FAR_BINDINGS[1]}.Load(int3(at, 0)).xy;
-        if (told.x <= 0.0 || abs(told.y - depth) > allowed) continue;
+        float4 told = {BOUNCE_SO_FAR_BINDINGS[1]}.Load(int3(at, 0));
+        if (told.w <= 0.0 || abs(told.z - depth) > allowed) continue;
+        float frames_there = floor(0.5 * told.w);
         float2 share = lerp(1.0 - past, past, float2(across));
         float weight = share.x * share.y;
-        so_far += {BOUNCE_SO_FAR_BINDINGS[0]}.Load(int3(at, 0)) * weight;
-        frames += told.x * weight;
+        float4 light_there = {BOUNCE_SO_FAR_BINDINGS[0]}.Load(int3(at, 0));
+        so_far += light_there.rgb * weight;
+        sky_so_far += float4(light_there.a, told.xy, told.w - 2.0 * frames_there) * weight;
+        frames += frames_there * weight;
         weights += weight;
     }}
     if (weights > 0.05) {{
         so_far /= weights;
-        frames = min(frames / weights, {MOST_FRAMES_AVERAGED - 1}.0);
+        sky_so_far /= weights;
+        frames = min(round(frames / weights), {MOST_FRAMES_OF_THE_SKY - 1}.0);
     }} else {{
         frames = 0.0;
     }}
     float4 brought_back = {RAYS_BROUGHT_BACK_BINDING}.Load(int3(at_half, 0));
-    found.so_far = lerp(so_far, brought_back, 1.0 / (frames + 1.0));
-    found.frames_so_far = float4(frames + 1.0, depth, 0.0, 0.0);
+    bool met_nothing = brought_back.a > 0.99;
+    float3 light = lerp(so_far, met_nothing ? float3(0.0, 0.0, 0.0) : brought_back.rgb,
+                        1.0 / (min(frames, {MOST_FRAMES_AVERAGED - 1}.0) + 1.0));
+    float4 sky = lerp(sky_so_far, met_nothing ? brought_back : float4(0.0, 0.0, 0.0, 0.0), 1.0 / (frames + 1.0));
+    found.so_far = float4(light, sky.r);
+    found.sky_and_frames_so_far = float4(sky.gb, depth, 2.0 * (frames + 1.0) + min(sky.a, 1.0));
+    // A surface seeing the whole sky takes it smoothly as it is.
+    float3 from_the_sky = from_the_domes_images.rgb * sky.rgb * (1.0 - smoothstep({SEES_MOST_OF_THE_SKY}, 1.0, sky.a));
 
     float3 v = direction.w > 0.5 ? normalize(origin.xyz - p) : -normalize(direction.xyz);
+    float roughness = roughness_held(normal_and_roughness.w);
     float3 shine;
-    float3 glow = light_of_the_glowing_objects(p, n, v, roughness_held(normal_and_roughness.w), depth,
+    float3 glow = light_of_the_glowing_objects(p, n, v, roughness, depth,
                                                order_in_its_block(uint2(at_half)), shine);
-    found.bounced = float4(min(found.so_far.rgb + glow, {HDR_BRIGHTEST!r}), found.so_far.a);
+    found.bounced = float4(min(light + from_the_sky + glow, {HDR_BRIGHTEST!r}), sky.a);
+    shine += bounce_reflected(light + from_the_sky, sky.a, dot(n, v), roughness);
     found.shine.rgb = min(shine, {HDR_BRIGHTEST!r});
     return found;
 }}

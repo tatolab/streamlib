@@ -78,6 +78,14 @@ SCENE_INTERVAL_BETWEEN_LOOKS_MS = 200
 #: and the node's contents hold every one.
 MOST_PRIMS_LOGGED = 100
 
+#: The most prims a `Scene` hands on again with every change of them. The list of more takes long to
+#: hand on, 0.7 s for the 47,000 of ALab, which would hold back each step of a drag, so it waits
+#: until the scene has rested for `SCENE_RESTS_BEFORE_ITS_PRIMS_ARE_HANDED_ON_S`, or for one that
+#: never rests until `SCENE_HOLDS_ITS_PRIMS_BACK_AT_MOST_S` have passed.
+MOST_PRIMS_HANDED_ON_WITH_EVERY_CHANGE = 2_000
+SCENE_RESTS_BEFORE_ITS_PRIMS_ARE_HANDED_ON_S = 0.5
+SCENE_HOLDS_ITS_PRIMS_BACK_AT_MOST_S = 10.0
+
 #: How long after answering its last edit a `Scene` keeps the stage that edit changed while its
 #: `overrides` input has not yet caught up, waiting for the runtime to set what it answered. The
 #: runtime sets an answer as soon as it lands, so this only bounds a set that never comes, as
@@ -411,7 +419,8 @@ def Scene(
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Opens the scene its `scene` names under the override layer its `overrides` holds, again
     whenever either changes, and hands on the stage's prims, and at every drive the stage itself
-    as `stage`, for a Scene Render node to draw.
+    as `stage`, for a Scene Render node to draw. The stage goes first, as a big scene takes long to
+    list its prims again, and those follow once its changes rest.
 
     Each opening reports the stage's prims as the node's contents, so a client lists them on
     the node, and a client's edit of a prim's pose or material is made on the open stage and answered
@@ -426,6 +435,11 @@ def Scene(
     # `None` in place of either has every prim read again.
     handed_on: "_PrimsRead | None" = None
     moved_since: "set[str] | None" = set()
+    # When the prims last changed, and since when they wait to be handed on; and whether the stage
+    # as the inputs last had it open is told of in the log, which is once its prims are handed on.
+    changed_at = -math.inf
+    waiting_since: "float | None" = None
+    opening_is_told = True
     # While the value sets of edits made on the open stage are on their way, the `overrides`
     # texts the input passes through to catch up with the stage, oldest first: the text from
     # before the first edit, then each answered. The input showing any of them at or after the
@@ -450,8 +464,11 @@ def Scene(
     def stage_following(ctx: RuntimeContextLimitedAccess, wanted: _OpenedFrom) -> _OpenedScene:
         """The stage as `wanted` says: the open one under its override layer where the scene and
         its file are the same, so changing one prim reads no scene file again, or else one newly
-        opened. Notes which prims that moved. Raises `ValueError` or `LookupError` saying why it
-        cannot open, the open stage keeping the override layer it had."""
+        opened. A change that only places, hides or lights prims waits in the open stage until
+        something else of it is read, so a big scene is not composed again for it. Notes which
+        prims that moved. Raises `ValueError` or `LookupError` saying why it cannot open, the
+        open stage keeping the override layer it had."""
+        nonlocal changed_at
         if (
             opened is None
             or opened_from is None
@@ -461,16 +478,21 @@ def Scene(
             source = ctx.asset_content_path(wanted.scene.asset, wanted.scene.from_project)
             opening = _OpenedScene(source, wanted.overrides)
             note_moved(None)
+            # The prims of a stage newly opened wait for nothing.
+            changed_at = -math.inf
             return opening
         moved = opened.stage.prims_alone_moved_by_overrides(wanted.overrides)
-        opened.stage.replace_overrides(wanted.overrides)
+        if moved is None or not opened.stage.move_by_overrides(wanted.overrides):
+            opened.stage.replace_overrides(wanted.overrides)
         note_moved(None if moved is None else {prim for prim, _ in moved})
         return opened
 
     def note_moved(prims_moved: "set[str] | None") -> None:
         """Have the prims at `prims_moved` read again before they are next handed on, or every
         prim and the span of the file's animation for `None`."""
-        nonlocal moved_since, span_is_read
+        nonlocal moved_since, span_is_read, changed_at, waiting_since
+        changed_at = monotonic()
+        waiting_since = changed_at if waiting_since is None else waiting_since
         span_is_read = span_is_read and prims_moved is not None
         moved_since = None if moved_since is None or prims_moved is None else moved_since | prims_moved
 
@@ -553,32 +575,92 @@ def Scene(
             animation.of(stage.animation_span())
             span_is_read = True
 
-    def hand_on_the_prims(ctx: RuntimeContextLimitedAccess, read: _PrimsRead) -> None:
-        nonlocal handed_on, moved_since
-        handed_on, moved_since = read, set()
+    def the_prims_wait_for_the_scene_to_rest() -> bool:
+        """Whether what changed of the prims is handed on later, so that a drag is not held up."""
+        if handed_on is None or len(handed_on.rows) <= MOST_PRIMS_HANDED_ON_WITH_EVERY_CHANGE:
+            return False
+        now = monotonic()
+        return (
+            now - changed_at < SCENE_RESTS_BEFORE_ITS_PRIMS_ARE_HANDED_ON_S
+            and waiting_since is not None
+            and now - waiting_since < SCENE_HOLDS_ITS_PRIMS_BACK_AT_MOST_S
+        )
+
+    def hand_on_what_changed(ctx: RuntimeContextLimitedAccess, scene_open: _OpenedScene) -> None:
+        """Hand on the prims of `scene_open`, and tell of its opening where that is still to do."""
+        nonlocal handed_on, moved_since, waiting_since, opening_is_told
+        lacked: "list[str]" = []
+        try:
+            # Moves alone leave the prims the edits lack as they were.
+            if not opening_is_told and moved_since is None:
+                lacked = scene_open.stage.overridden_prims_the_scene_lacks()
+            read = prims_read(scene_open.stage)
+        except (ValueError, LookupError) as failure:
+            tell_it_cannot_open(ctx, failure)
+            return
+        handed_on, moved_since, waiting_since = read, set(), None
         prims.write(read.lines)
         ctx.report_contents(read.rows)
+        if opening_is_told:
+            return
+        opening_is_told = True
+        name, lines = Path(scene_open.source).name, read.lines
+        logged = lines[:MOST_PRIMS_LOGGED]
+        if len(lines) > len(logged):
+            logged.append(f"and {len(lines) - len(logged)} more")
+        log.info(f"Scene opened {name} with {len(lines)} prims:\n" + "\n".join(logged))
+        if lacked:
+            log.warning(
+                f"Scene keeps its edits of {', '.join(lacked)}, which {name} lacks: they "
+                "stay in its overrides and apply again to a scene that has those prims. Clear "
+                "overrides to drop them."
+            )
+        ctx.report_ready()
+
+    def take_the_contents_away(ctx: RuntimeContextLimitedAccess) -> None:
+        nonlocal handed_on
+        if handed_on is not None:
+            ctx.report_contents(None)
+        handed_on = None
+
+    def tell_it_cannot_open(ctx: RuntimeContextLimitedAccess, failure: Exception) -> None:
+        nonlocal opened_from, opened, moved_since, opening_is_told
+        take_the_contents_away(ctx)
+        opening_is_told = False
+        # Forgotten, so going back to the inputs it last opened with opens them again.
+        opened_from, opened, moved_since = None, None, None
+        overrides_on_their_way.clear()
+        ctx.report_not_ready(f"Scene cannot open: {failure}")
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal last_looked_at, last_looked_for
         now = monotonic()
         chosen = scene.get()
         wanted = None if chosen is None else _OpenedFrom(chosen, overrides.get())
+        the_prims_may_follow = False
         if (
             wanted != last_looked_for
             or now - last_looked_at >= SCENE_INTERVAL_BETWEEN_LOOKS_MS / 1000
         ):
             last_looked_at, last_looked_for = now, wanted
-            look(ctx)
+            the_prims_may_follow = look(ctx)
         # Sent at every drive, so a node linked after the stage opened draws it at once.
         if opened is not None and opened_from is not None:
             now_ns = ctx.time if ctx.tick is None else ctx.tick.time_ns
             at = animation.look(now_ns, play.get(), speed.get(), loop.get(), time.get())
             stage.write(SceneState(opened.source, opened_from.overrides, animated_at=at))
         animation.send(animation_time, animation_length)
+        if (
+            the_prims_may_follow
+            and opened is not None
+            and moved_since != set()
+            and not the_prims_wait_for_the_scene_to_rest()
+        ):
+            hand_on_what_changed(ctx, opened)
 
-    def look(ctx: RuntimeContextLimitedAccess) -> None:
-        nonlocal opened_from, opened, editor_named, context_of_the_last_look, handed_on, moved_since
+    def look(ctx: RuntimeContextLimitedAccess) -> bool:
+        """Have the open stage follow the inputs, and answer whether its prims may be handed on."""
+        nonlocal opened_from, opened, editor_named, context_of_the_last_look, moved_since, opening_is_told
         context_of_the_last_look = ctx
         if not editor_named:
             ctx.edit_contents_with(edit_the_contents)
@@ -586,15 +668,14 @@ def Scene(
         chosen = scene.get()
 
         if chosen is None:
-            if opened is not None:
-                ctx.report_contents(None)
+            take_the_contents_away(ctx)
             opened_from, opened = None, None
             overrides_on_their_way.clear()
             ctx.report_not_ready(
                 "Scene names no scene file. To fix: set its `scene` input to a .usd, .usda, "
                 ".usdc, .usdz, .gltf or .glb file imported into the project"
             )
-            return
+            return False
         wanted = _OpenedFrom(chosen, overrides.get())
         if (
             overrides_on_their_way
@@ -603,47 +684,23 @@ def Scene(
         ):
             # The stage holds edits whose value sets are on their way; its prims are handed on
             # once they land, so an edit whose transaction is refused is never shown.
-            return
+            return False
         if documents.some_became_ready():
             moved_since = None
         if wanted == opened_from:
-            if opened is not None and moved_since != set():
+            if opened is not None:
                 read_the_span(opened.stage)
-                hand_on_the_prims(ctx, prims_read(opened.stage))
-            return
+            return True
         try:
             opening = stage_following(ctx, wanted)
-            if moved_since == set():
-                # The prims stand as they were last handed on.
-                opened_from = wanted
-                overrides_on_their_way.clear()
-                return
-            read = prims_read(opening.stage)
-            # Moves alone leave the prims the edits lack as they were.
-            lacked = [] if moved_since is not None else opening.stage.overridden_prims_the_scene_lacks()
+            # Ahead of the stage, which says how far into the animation it is.
             read_the_span(opening.stage)
         except (ValueError, LookupError) as failure:
-            if opened is not None:
-                ctx.report_contents(None)
-            # Forgotten, so going back to the inputs it last opened with opens them again.
-            opened_from, opened, moved_since = None, None, None
-            overrides_on_their_way.clear()
-            ctx.report_not_ready(f"Scene cannot open: {failure}")
-            return
+            tell_it_cannot_open(ctx, failure)
+            return False
         opened, opened_from = opening, wanted
+        opening_is_told = moved_since == set()
         overrides_on_their_way.clear()
-        hand_on_the_prims(ctx, read)
-        lines = read.lines
-        logged = lines[:MOST_PRIMS_LOGGED]
-        if len(lines) > len(logged):
-            logged.append(f"and {len(lines) - len(logged)} more")
-        log.info(f"Scene opened {Path(opening.source).name} with {len(lines)} prims:\n" + "\n".join(logged))
-        if lacked:
-            log.warning(
-                f"Scene keeps its edits of {', '.join(lacked)}, which {Path(opening.source).name} lacks: they "
-                "stay in its overrides and apply again to a scene that has those prims. Clear "
-                "overrides to drop them."
-            )
-        ctx.report_ready()
+        return True
 
     return each_frame

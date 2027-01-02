@@ -26,6 +26,7 @@ from scene_render_stand_ins import (
     the_room,
 )
 from tatolab.scene import SceneState, _native, scene_render_occlusion
+from tatolab.scene.materialx_shaders import DOME_READ_SLANG
 from tatolab.scene.scene_render_occlusion import (
     AMBIENT_OCCLUSION_BINDING,
     OCCLUSION_FORMAT,
@@ -86,6 +87,18 @@ def test_a_pixels_ray_at_its_depth_finds_the_point_drawn_there(view_of):
         origin = origins[0] + x * origins[1] + y * origins[2]
         direction = directions[0] + x * directions[1] + y * directions[2]
         assert numpy.allclose(origin + depth * direction, point, atol=1e-9)
+
+
+def test_the_rays_of_a_view_drawing_from_a_centimeter_on_hold_hundreds_of_kilometers_from_the_origin():
+    clip_columns, eye, forward, _, far, _ = a_perspective_view(numpy.array([1.5e5, 1.6, 1e5]))
+    clip = numpy.array(clip_columns).reshape(4, 4)
+    # What is left of the near depth in a clip z held as a 32-bit float: nothing.
+    clip[2] = clip[3]
+
+    origins, directions = rays_of((list(clip.reshape(-1)), eye, forward, 0.01, far, False))
+
+    assert numpy.allclose(origins, [eye, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)])
+    assert numpy.allclose(directions[0], forward)
 
 
 def test_the_rays_of_a_view_the_drawing_hands_back_start_at_its_eye_and_run_along_its_forward(tmp_path: Path):
@@ -254,7 +267,7 @@ def specular_occlusions(cases: "list[tuple[float, float, float]]", tmp_path: Pat
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
         pytest.skip("slangc and a C++ compiler evaluate the specular occlusion on the CPU")
-    read = scene_render_occlusion.AMBIENT_OCCLUSION_READ_SLANG
+    read = DOME_READ_SLANG
     start = read.index("float specular_occlusion(")
     function = read[start : read.index("\n}\n", start) + 3]
     count = str(len(cases))

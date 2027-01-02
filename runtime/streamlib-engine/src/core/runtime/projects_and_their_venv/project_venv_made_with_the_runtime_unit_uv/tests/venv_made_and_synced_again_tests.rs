@@ -222,6 +222,7 @@ fn the_sync_is_started_without_the_variables_that_point_uv_elsewhere() {
         Path::new("/opt/tatolab/bin/uv"),
         Path::new("/home/someone/app"),
         "sync",
+        &[],
         &PackagesTheRuntimeUnitCarries::default(),
     )
     .try_into()

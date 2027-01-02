@@ -7,6 +7,7 @@ only what the ranges hold is written."""
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -81,6 +82,46 @@ def test_a_mesh_is_seen_where_its_box_reaches_into_the_picture(at: "tuple[float,
     meshes = meshes_of((0, IN_ITS_BOX, (*at, 1.0, 1.0, 1.0)))
 
     assert meshes.seen_through(ALONG_MINUS_Z)[0].tolist() == [seen, True]
+
+
+def test_what_stands_kilometers_off_at_the_back_of_a_scene_is_seen_from_a_camera_that_draws_from_a_centimeter_on(
+    tmp_path: Path,
+):
+    wall = "point3f[] points = [(-7000, -7000, 0), (7000, -7000, 0), (7000, 7000, 0), (-7000, 7000, 0)]"
+    walls = "".join(
+        f"""
+def Mesh "Wall{turn}" {{
+    int[] faceVertexCounts = [4]
+    int[] faceVertexIndices = [0, 1, 2, 3]
+    {wall}
+    matrix4d xformOp:transform = ({x_axis}, (0, 1, 0, 0), {z_axis}, ({x}, 0, {z}, 1))
+    uniform token[] xformOpOrder = ["xformOp:transform"]
+}}"""
+        for turn, (x_axis, z_axis, x, z) in enumerate(
+            [
+                ("(1, 0, 0, 0)", "(0, 0, 1, 0)", 0, -7000),
+                ("(0, 0, 1, 0)", "(-1, 0, 0, 0)", 7000, 0),
+                ("(-1, 0, 0, 0)", "(0, 0, -1, 0)", 0, 7000),
+                ("(0, 0, -1, 0)", "(1, 0, 0, 0)", -7000, 0),
+            ]
+        )
+    )
+    scene, scratch = tmp_path / "walls.usda", tmp_path / "scratch"
+    scene.write_text("#usda 1.0\n( metersPerUnit = 1 )\n" + walls)
+    scratch.mkdir()
+    drawing = _native.SceneStage(scene, "", scratch).drawing_textures()
+    meshes = MeshesShown()
+    meshes.take_up(drawing)
+
+    for step in range(72):
+        turned = math.radians(5.0 * step)
+        cosine, sine = math.cos(turned), math.sin(turned)
+        world = (cosine, 0.0, sine, 0.5, 0.0, 1.0, 0.0, 1.6, -sine, 0.0, cosine, 0.3, 0.0, 0.0, 0.0, 1.0)
+        view, _, _ = drawing.editor_view(1920, 1080, world, 50.0)
+        assert view[3] == pytest.approx(0.01)
+        # The camera looks along its -Z.
+        before_it = numpy.argmax([cosine, -sine, -cosine, sine])
+        assert meshes.seen_through(view)[0][before_it], f"the wall before a camera turned {5 * step} degrees"
 
 
 def test_a_mesh_shown_anywhere_is_always_seen_and_an_instanced_object_s_never():
@@ -227,6 +268,29 @@ def test_the_nearest_meshes_are_drawn_first_and_what_the_view_orders_itself_stay
     drawn = corners_drawn(gpu.index_buffers[0], runs, ranges.which_ranges(0, 21))
     assert drawn[::3] == [9, 3, 6, 0, 12, 15, 18]
     assert ranges.draws_and_indices(0, 7) == (4, 21), "the two beside each other are one draw, and so is all from the veils on"
+
+
+def test_what_the_ranges_draw_is_counted_again_once_they_change():
+    gpu, ranges = StandInGpu(), RangesInView()
+    runs, ahead = [(0, 3), (3, 3), (6, 6)], (0.0, 0.0, -5.0, 1.0, 1.0, 1.0)
+    ranges.take_up(gpu, meshes_of((0, IN_ITS_BOX, ahead), (3, IN_ITS_BOX, ahead), (6, IN_ITS_BOX, ahead)), runs, ALONG_MINUS_Z)
+    assert [ranges.draws_and_indices(0, count) for count in (3, 2, 3)] == [(1, 12), (1, 6), (1, 12)]
+
+    hidden = meshes_of((0, IN_ITS_BOX, ahead), (3, NOWHERE, ahead), (6, IN_ITS_BOX, ahead))
+    ranges.take_up(gpu, hidden, runs, ALONG_MINUS_Z)
+    told = {(first, count): ranges.draws_and_indices(first, count) for first, count in ((0, 3), (0, 2), (1, 1), (1, 2))}
+    assert told == {(0, 3): (2, 9), (0, 2): (1, 3), (1, 1): (0, 0), (1, 2): (1, 6)}
+
+    ranges.take_up(gpu, hidden, runs[:1], ALONG_MINUS_Z)
+    assert ranges.draws_and_indices(0, 1) == (1, 3)
+
+
+def test_what_the_ranges_draw_is_counted_again_once_those_laid_over_each_other_change_places():
+    gpu, ranges, ahead = StandInGpu(), RangesInView(), (0.0, 0.0, -5.0, 1.0, 1.0, 1.0)
+    meshes = meshes_of((0, IN_ITS_BOX, ahead), (3, IN_ITS_BOX, ahead), (9, IN_ITS_BOX, ahead))
+    for laid_over, first in ([(0, 3), (3, 6), (9, 3)], 3), ([(3, 6), (0, 3), (9, 3)], 6):
+        ranges.take_up(gpu, meshes, [(0, 12)], ALONG_MINUS_Z, laid_over)
+        assert ranges.draws_and_indices(0, 1)[1] == first
 
 
 def test_a_drawing_of_no_mesh_draws_every_corner():

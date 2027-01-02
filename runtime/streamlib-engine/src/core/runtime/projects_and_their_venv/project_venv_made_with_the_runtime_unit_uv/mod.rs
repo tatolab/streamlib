@@ -7,8 +7,9 @@
 //! the machine or fetches it; one whose interpreter runs is synced again only
 //! when what it was synced from changed. Each first-party module the runtime
 //! unit carries is linked into the project's `.tatolab/first-party-imports/`
-//! and declared in its `pyproject.toml` as a uv path source through that link,
+//! and required in its `pyproject.toml`, which names that folder as a uv find-links source,
 //! so any `uv sync`, the runtime's or a person's, keeps it and its requirements.
+//! No line names a version: each uv run of the runtime holds the modules at the ones it carries.
 //! When the unit carries third-party wheels and a Python, the project links the
 //! wheels into `.tatolab/carried-wheels` and names that link as a uv find-links
 //! source, and each sync installs the carried Python unless the machine has one
@@ -24,11 +25,14 @@ mod pytorch_build_for_the_machines_gpu;
 pub(crate) use project_venv_sync_stamp::every_first_party_module_wheel_in;
 #[cfg(test)]
 pub(crate) use project_venv_sync_stamp::record_the_venv_synced_with_what_the_project_holds_now;
+pub(crate) use project_venv_sync_with_the_runtime_unit_uv::the_arguments_holding_each_carried_module_at_its_version;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
-use streamlib_project_repository::{remove_a_directory_link, stands_for_a_directory};
+use streamlib_project_repository::{
+    distribution_names_are_one, remove_a_directory_link, stands_for_a_directory,
+};
 use streamlib_runtime_client_contract::once_no_program_holds_it::{
     remove_a_file_once_no_program_holds_it, remove_a_folder_once_no_program_holds_it,
 };
@@ -46,11 +50,11 @@ use crate::core::runtime::projects_loaded_in_this_runtime::each_projects_action_
 use crate::core::runtime::what_interrupted_a_load;
 use packages_declared_in_the_projects_pyproject::{
     declare_each_first_party_module_in_the_project, declare_the_carried_wheels_in_the_project,
-    declare_the_core_nodes_project_in_the_project,
+    declare_the_core_nodes_project_in_the_project, make_each_find_links_folder_the_project_names,
 };
 use project_venv_sync_stamp::{
     PROJECT_VENV_SYNC_STAMP_FILE_NAME, every_first_party_module_is_installed_in,
-    the_venv_sync_stamp_of,
+    the_distribution_name_of_the_module_wheel, the_venv_sync_stamp_of,
 };
 use project_venv_sync_with_the_runtime_unit_uv::{
     WhatAFailedSyncLeaves, sync_the_venv_with_the_runtime_unit_uv, the_uv_runs_tried_in_turn,
@@ -82,6 +86,14 @@ pub(crate) struct PackagesTheRuntimeUnitCarries {
 }
 
 impl PackagesTheRuntimeUnitCarries {
+    /// Whether one of the first-party module wheels installs `distribution_name`.
+    pub(crate) fn carries_the_distribution(&self, distribution_name: &str) -> bool {
+        self.first_party_module_wheels
+            .iter()
+            .filter_map(|module_wheel| the_distribution_name_of_the_module_wheel(module_wheel))
+            .any(|carried| distribution_names_are_one(&carried, distribution_name))
+    }
+
     /// What the unit whose lend is at `lend_directory` carries beside it.
     pub(crate) fn beside_the_lend(lend_directory: &Path) -> Self {
         let a_directory_that_is_there =
@@ -350,7 +362,9 @@ fn the_venv_holds_the_pytorch_build_the_machines_gpu_runs(
 
 /// Declare each package of `packages_the_runtime_unit_carries` in the project at
 /// `project_directory`: its first-party modules, the Core Nodes project and its carried wheels,
-/// each linked into the project and named in its `pyproject.toml`.
+/// each linked into the project and named in its `pyproject.toml`, in lines that are the same
+/// for every version of the runtime. A project that holds them already is not written, so one
+/// under version control stays as it was committed.
 pub(crate) fn declare_what_the_runtime_unit_carries_in_the_project(
     project_directory: &Path,
     packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
@@ -370,7 +384,8 @@ pub(crate) fn declare_what_the_runtime_unit_carries_in_the_project(
         packages_the_runtime_unit_carries
             .carried_wheels_directory
             .as_deref(),
-    )
+    )?;
+    make_each_find_links_folder_the_project_names(project_directory)
 }
 
 /// Fail a from-scratch making of the `.venv` of the project in `project_directory` by a
@@ -429,6 +444,10 @@ pub(crate) fn lock_the_projects_python_requirements_with_the_runtime_unit_uv(
         runtime_unit_uv,
         project_directory,
         "lock",
+        &the_arguments_holding_each_carried_module_at_its_version(
+            project_directory,
+            packages_the_runtime_unit_carries,
+        ),
         packages_the_runtime_unit_carries,
     );
     let last_run = runs.len() - 1;
@@ -543,6 +562,11 @@ fn a_command_detached_from_the_terminal_in(program: &Path, project_directory: &P
     command
 }
 
+/// The variable that has uv take a wheel whose file name gives another version than the wheel
+/// holds: an import names the wheel of the runtime it was made with, and its link stands for the
+/// one this runtime carries.
+const UV_SKIP_WHEEL_FILENAME_CHECK_VARIABLE: &str = "UV_SKIP_WHEEL_FILENAME_CHECK";
+
 /// `runtime_unit_uv` started in `project_directory` without the variables
 /// that would point it at another Python or another venv, and listing no Python it installs in the
 /// Windows registry.
@@ -557,6 +581,7 @@ pub(crate) fn project_venv_uv_command(runtime_unit_uv: &Path, project_directory:
         command.env_remove(variable_name);
     }
     command.env(UV_PYTHON_INSTALL_REGISTRY_VARIABLE, "0");
+    command.env(UV_SKIP_WHEEL_FILENAME_CHECK_VARIABLE, "1");
     command
 }
 

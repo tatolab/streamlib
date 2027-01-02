@@ -134,6 +134,8 @@ class TilesInTurns:
         self._simpler_after = self._as_they_are = numpy.zeros(0, numpy.int32)
         # Which runs the buffer draws, of what stands still and of what moves in each tile.
         self._written = numpy.zeros((2, 0, 0), numpy.int32)
+        # What `draws_and_indices` answered of each tile's.
+        self._told: "dict[int, tuple[int, int]]" = {}
         # For how many frames each mesh and each tile's view has stayed as it is.
         self._mesh_rests = self._view_rests = numpy.zeros(0, numpy.int64)
         self._views_before = self._laid_out
@@ -263,7 +265,13 @@ class TilesInTurns:
     def draws_and_indices(self, first_range: int, range_count: int) -> "tuple[int, int]":
         """How many draws the engine makes of a tile's ranges, and of how many indices, as
         `RangesInView` tells them."""
-        drawn = self._written.reshape(-1, len(self._meshes))[first_range // range_count]
+        which = first_range // range_count
+        told = self._told.get(which)
+        if told is None:
+            told = self._told[which] = self._draws_and_indices_of(self._written.reshape(-1, len(self._meshes))[which])
+        return told
+
+    def _draws_and_indices_of(self, drawn: "numpy.ndarray") -> "tuple[int, int]":
         drawn = drawn[drawn != _NOTHING]
         firsts, counts = self._firsts[drawn], self._counts[drawn]
         return 1 + int(numpy.count_nonzero(firsts[1:] != (firsts + counts)[:-1])), int(counts.sum())
@@ -345,7 +353,7 @@ class TilesInTurns:
             numpy.copyto(still, held, where=~over)
             numpy.copyto(moving, held, where=over)
         if self.buffer is None:
-            self._written = split.swapaxes(0, 1).copy()
+            self._written, self._told = split.swapaxes(0, 1).copy(), {}
             self.buffer = gpu.create_geometry_buffer(b"".join(map(self._ranges, self._written.reshape(-1, len(moves)))), ["index"])
         for parts, tile in zip(split, chosen):
             for part, drawn in enumerate(parts):
@@ -353,6 +361,7 @@ class TilesInTurns:
                     continue
                 # Not known until the write lands, so one that fails is written again.
                 self._written[part, tile] = _NOTHING
+                self._told.pop(part * self.tiles + tile, None)
                 self.buffer.write(self._ranges(drawn), offset=(part * self.tiles + tile) * len(moves) * _RANGE_BYTES)
                 self._written[part, tile] = drawn
         self.stilled = [tile for (still, _), tile in zip(split, chosen) if tile in self.chosen and self._must_be_stilled(tile, still)]
@@ -402,7 +411,7 @@ class TilesInTurns:
         self._firsts = numpy.concatenate([numpy.insert(firsts[opaque], order, whole[0]), simpler[:, 0], [0]])
         self._counts = numpy.concatenate([numpy.insert((ends - firsts)[opaque], order, whole[1]), simpler[:, 1], [0]])
         shape = self.tiles, len(self._meshes)
-        self._ranges_of, self._pieces, self.buffer = laid_out_from, pieces, None
+        self._ranges_of, self._pieces, self.buffer, self._told = laid_out_from, pieces, None, {}
         self._held, self._written = (numpy.full(each, _NOTHING, numpy.int32) for each in (shape, (2, *shape)))
         self._kept, self._kept_moved = numpy.full(shape, _NOTHING, numpy.int32), numpy.ones(self.tiles, bool)
         self._kept_through = self._laid_out.copy()

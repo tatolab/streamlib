@@ -86,7 +86,7 @@ float3 matte_light(VertexToFragment fragment, float metal, bool lamps_reach, out
                                            dot(base, float3(0.2126, 0.7152, 0.0722)));
     dome_light_reaches(position, surface_normal, fragment.clip_position.xy);
     float3 lit_from = metal > 0.0 ? normalize(lerp(n, reflect(-toward, n), metal)) : n;
-    float3 light = domes_scattered({bindings.irradiance}, lit_from, min(sky, bounced.a)) + bounced.rgb;
+    float3 light = max(domes_scattered({bindings.irradiance}, lit_from, min(sky, bounced.a)) + bounced.rgb, 0.0);
     if (!lamps_reach) return light;
     area_lights_reach(position, surface_normal);
     traced_shadows_reach(fragment.clip_position, fragment.camera_depth);

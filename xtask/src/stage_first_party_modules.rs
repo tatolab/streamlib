@@ -117,6 +117,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn each_carried_package_is_one_the_runtime_requires_in_every_project() {
+        let distribution_names =
+            FIRST_PARTY_PACKAGES_THE_RUNTIME_UNIT_CARRIES_RELATIVE_TO_WORKSPACE
+                .map(|package| package.rsplit('/').next().unwrap().to_owned());
+        assert_eq!(
+            distribution_names,
+            streamlib_project_repository::DISTRIBUTIONS_EVERY_RUNTIME_CARRIES
+        );
+    }
+
+    #[test]
     fn every_first_party_package_the_unit_carries_is_pure_python_in_the_workspace() {
         let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         for package in FIRST_PARTY_PACKAGES_THE_RUNTIME_UNIT_CARRIES_RELATIVE_TO_WORKSPACE {

@@ -18,6 +18,8 @@ from .scene_state import SceneState
 
 #: The transform operation that places a node's object.
 PLACE_OF_AN_OBJECT = "xformOp:transform:placement"
+#: The one that places a part of the scene a node drives.
+PLACE_OF_A_PART = "xformOp:transform"
 #: The attribute that places a light or a camera a node added.
 PLACE_OF_A_LIGHT_OR_CAMERA = "xformOp:transform"
 
@@ -70,10 +72,14 @@ class OpenedStage:
         self._prims_of_the_objects: "list[PrimOfANode]" = []
         # What the stage's added layer was last written from: each object as it takes it.
         self._objects_added: "list[tuple[Any, ...]]" = []
+        # The same less the parts that are only placed and where each of the others is.
+        self._objects_but_where_they_are: "list[tuple[Any, ...]]" = []
         # What plays: the second each file's animation is at, by the prim it plays under, and the
         # attributes wires drove over it.
         self._playing: "dict[str, float]" = {}
         self._driven_over_what_plays: "set[tuple[str, str]]" = set()
+        # The parts nodes placed over their own animation as it began to play.
+        self._placed_as_it_began_to_play: "set[str | None]" = set()
         # Each attribute driven on the stage, by its prim's path, with its value.
         self._driven: "dict[tuple[str, str], float | tuple[float, ...]]" = {}
         self._prims_of_the_lights: "list[PrimOfANode]" = []
@@ -90,25 +96,42 @@ class OpenedStage:
         return [*self._prims_of_the_objects, *self._prims_of_the_lights, *self._prims_of_the_cameras]
 
     def values_alone_changed_by(self, state: SceneState) -> "list[tuple[str, str]] | None":
-        """Each `(prim, attribute)` `state` sets to another value, the place of an object or a camera,
-        what a Light node sets of its light, what a file's animation moves and what the override layer places, hides or shows among them, where that is all
-        it changes of the state the stage follows; `None` where it changes anything else, which only a
-        drawing of the whole stage takes up."""
+        """Each `(prim, attribute)` `state` sets to another value, where that is all it changes of the
+        state the stage follows; `None` where it changes anything else, which only a drawing of the
+        whole stage takes up.
+
+        Among them are the place of an object, a camera or a part nodes start or stop placing, what
+        a Light node sets of its light, what a file's animation moves, and what the override layer
+        places, hides or shows."""
         held = self.state
+        were = [(each, prim) for each, prim in zip(held.added, self._prims_of_the_objects) if not each.is_a_part_only_placed]
+        are = [each for each in state.added if not each.is_a_part_only_placed]
         if (state.source, state.materials) != (held.source, held.materials) or (
-            len(state.added), len(state.cameras), len(state.lights)
-        ) != (len(held.added), len(held.cameras), len(held.lights)):
+            len(are), len(state.cameras), len(state.lights)
+        ) != (len(were), len(held.cameras), len(held.lights)):
             return None
         changed: "set[tuple[str, str]]" = set()
+        placed_before = {each.part: each.placement for each in held.added if each.is_a_part_only_placed}
+        placed_now = {each.part: each.placement for each in state.added if each.is_a_part_only_placed}
+        if (placed_before.keys() ^ placed_now.keys()) & {each.part for each in are}:
+            return None
+        came_or_went: "list[str]" = []
+        for part in placed_before.keys() | placed_now.keys():
+            before_it_moved, moved_to = placed_before.get(part), placed_now.get(part)
+            if part is not None and moved_to != before_it_moved:
+                changed.add((part, PLACE_OF_A_PART))
+                if moved_to is None or before_it_moved is None:
+                    came_or_went.append(part)
+                    changed.add((part, "xformOpOrder"))
         times = [(THE_WHOLE_SCENE, held.animated_at, state.animated_at)]
-        for was, now, prim in zip(held.added, state.added, self._prims_of_the_objects):
+        for (was, prim), now in zip(were, are):
             if replace(now, placement=was.placement, drives=was.drives, animated_at=was.animated_at) != was:
                 return None
             times.append((prim["path"], was.animated_at, now.animated_at))
             if now.placement != was.placement:
                 if (now.placement is None) != (was.placement is None):
                     return None
-                changed.add((prim["path"], PLACE_OF_AN_OBJECT))
+                changed.add((prim["path"], PLACE_OF_AN_OBJECT if now.part is None else PLACE_OF_A_PART))
             before = {(under, attribute): value for under, attribute, value in was.drives}
             after = {(under, attribute): value for under, attribute, value in now.drives}
             if before.keys() != after.keys():
@@ -145,7 +168,15 @@ class OpenedStage:
             if moved is None:
                 return None
             changed.update(moved)
+        if any(self._moves_others_too(part) for part in came_or_went):
+            return None
         return sorted(changed)
+
+    def _moves_others_too(self, part: str) -> bool:
+        try:
+            return self.stage.is_composed_by_others(part)
+        except ValueError:
+            return True  # No object of the scene, which following the state says.
 
     def moves_cameras_alone(self, changed: "list[tuple[str, str]] | None") -> bool:
         """Whether the attributes `changed`, as `values_alone_changed_by` lists them, only place
@@ -175,10 +206,15 @@ class OpenedStage:
             for object_ in state.added
         ]
         if objects != self._objects_added:
-            if [_but_where_it_is(each) for each in objects] != [_but_where_it_is(each) for each in self._objects_added]:
+            but_where_they_are = [
+                (*each[:2], *each[3:]) for each, object_ in zip(objects, state.added) if not object_.is_a_part_only_placed
+            ]
+            # What an animation moves is found again where one placed by a node as it was is let go of.
+            let_go_of = self._placed_as_it_began_to_play - {each.part for each in state.added}
+            if let_go_of or but_where_they_are != self._objects_but_where_they_are:
                 self._stop_playing()
             paths = iter(self.stage.replace_added(objects))
-            self._objects_added = objects
+            self._objects_added, self._objects_but_where_they_are = objects, but_where_they_are
             self._prims_of_the_objects = [
                 {"path": object_.part, "node": object_.name, "node_id": object_.node, "is_its": "part"}
                 if object_.part is not None
@@ -246,6 +282,8 @@ class OpenedStage:
         playing = {under: seconds for under, seconds in times if seconds is not None}
         if not self._playing.keys() <= playing.keys():
             self._stop_playing()
+        if playing.keys() - self._playing.keys():
+            self._placed_as_it_began_to_play |= {each.part for each in state.added if each.is_a_part_only_placed}
         for under, seconds in playing.items():
             if self._playing.get(under) == seconds and not let_go and driven == self._driven_over_what_plays:
                 continue
@@ -257,8 +295,4 @@ class OpenedStage:
         if self._playing:
             self.stage.stop_playing()
             self._playing = {}
-
-
-def _but_where_it_is(added: "tuple[Any, ...]") -> "tuple[Any, ...]":
-    """An object as the stage takes it, less its placement, which moves nothing of its file."""
-    return (*added[:2], *added[3:])
+            self._placed_as_it_began_to_play = set()

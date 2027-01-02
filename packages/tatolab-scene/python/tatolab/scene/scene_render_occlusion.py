@@ -99,11 +99,18 @@ def _rays_through(
     """What `rays_of` answers, worked out once for the many passes that read it in a frame."""
     # Each column is the row of the matrix that takes a point, as a column, to one clip number.
     clip = numpy.array(clip_columns, numpy.float64).reshape(4, 4)
+    if not orthographic:
+        # The clip z is left out: it is the clip w less the near depth, which a 32-bit float loses in a
+        # stage far larger.
+        unclip = numpy.linalg.inv(clip[[0, 1, 3], :3])
+        origins = numpy.array([-unclip @ clip[[0, 1, 3], 3], numpy.zeros(3), numpy.zeros(3)])
+        directions = unclip.T[[2, 0, 1]]
+        origins.flags.writeable = directions.flags.writeable = False
+        return origins, directions
     unclip = numpy.linalg.inv(clip)
 
     def depth_of(point: "numpy.ndarray") -> float:
-        clipped = clip @ numpy.append(point, 1.0)
-        return float(near + clipped[2] * (far - near)) if orthographic else float(clipped[3])
+        return float(near + (clip @ numpy.append(point, 1.0))[2] * (far - near))
 
     def ray(x: float, y: float) -> "tuple[numpy.ndarray, numpy.ndarray]":
         points = []
@@ -362,6 +369,17 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 }}
 """
 
+#: What occludes a surface's sky, as its glossy reflection takes it.
+SPECULAR_OCCLUSION_SLANG = """// How much of the dome's light a surface `visible` of the sky reflects towards the eye, seen at
+// `n_dot_v` with GGX's `alpha`, the roughness squared: a glossy reflection's lobe mostly passes
+// above what occludes the sky around it, so it is dimmed less than the light the surface
+// scatters, the less the smoother the surface and the more squarely it is seen (Lagarde and de
+// Rousiers, "Moving Frostbite to Physically Based Rendering", 2014), and never more.
+float specular_occlusion(float n_dot_v, float visible, float alpha) {
+    return max(visible, saturate(pow(saturate(n_dot_v) + visible, exp2(-16.0 * alpha - 1.0)) - 1.0 + visible));
+}
+"""
+
 #: The surfaces' reading of the occlusion at its pixel, inserted with its binding's number in
 #: place of `THE_AMBIENT_OCCLUSION_BINDING_NUMBER`.
 AMBIENT_OCCLUSION_READ_SLANG = f"""
@@ -380,21 +398,13 @@ float ambient_occlusion_reaching(float4 position, float depth, float albedo) {{
     float2 found = {AMBIENT_OCCLUSION_BINDING}.Load(int3(int2(position.xy), 0)).xy;
     if (abs(found.y - depth) > 0.02 * depth + 1e-3) return left_by_the_bounce;
     float visible = found.x;
+    dome_suns_let_through = visible;
     if (left_by_the_bounce < 1.0) return min(visible, left_by_the_bounce);
     // The light the occluded surfaces around it scatter back, by Jimenez's fit to its color.
     float a = 2.0404 * albedo - 0.3324;
     float b = -4.7951 * albedo + 0.6417;
     float c = 2.7552 * albedo + 0.6903;
     return max(visible, ((visible * a + b) * visible + c) * visible);
-}}
-
-// How much of the dome's light a surface `visible` of the sky reflects towards the eye, seen at
-// `n_dot_v` with GGX's `alpha`, the roughness squared: a glossy reflection's lobe mostly passes
-// above what occludes the sky around it, so it is dimmed less than the light the surface
-// scatters, the less the smoother the surface and the more squarely it is seen (Lagarde and de
-// Rousiers, "Moving Frostbite to Physically Based Rendering", 2014), and never more.
-float specular_occlusion(float n_dot_v, float visible, float alpha) {{
-    return max(visible, saturate(pow(saturate(n_dot_v) + visible, exp2(-16.0 * alpha - 1.0)) - 1.0 + visible));
 }}
 """
 
