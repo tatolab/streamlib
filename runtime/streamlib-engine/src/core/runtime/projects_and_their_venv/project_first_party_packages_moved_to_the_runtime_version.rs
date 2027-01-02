@@ -2,15 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Moving a project's first-party packages up to this runtime's version before it loads. A
-//! package the project's `uv.lock` takes from an index — `tatolab-sdk` or a `tatolab-*`
-//! module — at a release below the runtime's is locked again at the newest release the index
-//! serves up to the runtime's version, since a module is not republished at every runtime
-//! release, and nothing else is let move, so a person's other dependencies change only where the
-//! new packages require it. One the `uv.lock` still takes from a path, a directory or an
-//! editable checkout that the project's `pyproject.toml` no longer names as its source comes
-//! from an index at the next lock, so it moves too: without the move uv would keep its old
-//! version. The new `uv.lock` is one transaction by the runtime on the project's history, under
-//! a key naming the runtime's version, so an undo of it holds until a later runtime.
+//! `tatolab-*` module the project's `uv.lock` takes from an index at a release below the
+//! runtime's is locked again at the newest release the index serves up to the runtime's version,
+//! since a module is not republished at every runtime release, and nothing else is let move, so a
+//! person's other dependencies change only where the new packages require it. One the `uv.lock`
+//! still takes from a path, a directory or an editable checkout that the project's
+//! `pyproject.toml` no longer names as its source comes from an index at the next lock, so it
+//! moves too: without the move uv would keep its old version. A package the runtime unit carries,
+//! `tatolab-sdk` among them, is never moved: every sync and lock holds it at the version of the
+//! unit's own wheel. The new `uv.lock` is one transaction by the runtime on the project's
+//! history, under a key naming the runtime's version, so an undo of it holds until a later
+//! runtime.
 
 use std::path::Path;
 use std::time::Duration;

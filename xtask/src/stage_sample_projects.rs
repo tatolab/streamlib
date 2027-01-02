@@ -436,8 +436,12 @@ mod tests {
     fn a_sample_of_a_unit_proven_under_a_test_root_keeps_its_workspace_path_sources_absolute() {
         let staged = pyproject_of_a_sample_standing_on_its_own(
             "[project]\nname = \"lens\"\ndependencies = [\"tatolab-sdk>=0.54.3\", \
-             \"tatolab-camera\"]\n\n\
-             [tool.uv.sources]\ntorch = { index = \"pytorch\" }\n\n\
+             \"tatolab-camera\", \"tatolab-compositor\", \"tatolab-testpattern\", \
+             \"tatolab-core-nodes\"]\n\n\
+             [tool.uv]\nfind-links = [\".tatolab/first-party-imports\", \
+             \".tatolab/carried-wheels\"]\n\n\
+             [tool.uv.sources]\ntorch = { index = \"pytorch\" }\n\
+             tatolab-core-nodes = { path = \"imports/core-nodes\", package = false }\n\n\
              [tool.tatolab.workspace-sources]\ntatolab-camera = { path = \
              \"../../packages/tatolab-camera\", editable = true }\n",
             "0.70.1",
@@ -459,6 +463,11 @@ mod tests {
         );
         assert_eq!(sources["tatolab-camera"]["editable"].as_bool(), Some(true));
         assert_eq!(sources["torch"]["index"].as_str(), Some("pytorch"));
+        assert!(sources.get("tatolab-core-nodes").is_none(), "{staged}");
+        assert!(
+            staged_pyproject["tool"]["uv"].get("find-links").is_none(),
+            "{staged}"
+        );
         assert_eq!(
             staged_pyproject["tool"]["uv"]["reinstall-package"],
             toml::Value::try_from(["tatolab-camera"]).unwrap(),

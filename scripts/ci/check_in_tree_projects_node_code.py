@@ -60,7 +60,15 @@ DIRECTORY_NAMES_NEVER_READ = frozenset({".venv", "__pycache__", "node_modules", 
 DIRECTORY_NAME_OF_TESTS = "tests"
 """The folder whose modules' findings are left out: a project's tests ship in no module or sample."""
 
-DIRECTORY_NAMES_A_SCRATCH_COPY_LEAVES_OUT = (".venv", ".tatolab", "__pycache__", "node_modules", "target", "tests")
+DIRECTORY_NAMES_A_SCRATCH_COPY_LEAVES_OUT = (
+    ".venv",
+    ".tatolab",
+    "__pycache__",
+    "core-nodes",
+    "node_modules",
+    "target",
+    "tests",
+)
 """What a module's scratch project does not copy from its package."""
 
 PASSED_EXIT_CODE = 0
@@ -78,12 +86,14 @@ WORKSPACE_SOURCES_TABLE_PATH = ("tool", "tatolab", "workspace-sources")
 
 UV_SOURCES_TABLE_HEADER = "[tool.uv.sources]"
 
-LINKS_TO_WHAT_THE_RUNTIME_UNIT_CARRIES = {
+WHEEL_FOLDERS_THE_RUNTIME_UNIT_CARRIES = {
     ".tatolab/first-party-imports": "imports",
     ".tatolab/carried-wheels": "carried-wheels",
-    "imports/core-nodes": "core-projects/tatolab-core-nodes",
 }
-"""Each link the runtime makes in a project it opens, to what in the unit's `lib/tatolab/`."""
+"""Each find-links folder a project names, to the folder of wheels in the unit's `lib/tatolab/`."""
+
+CORE_NODES_LINK_NAME = "core-nodes"
+"""The name of the link the runtime makes in a project's `imports/` to its Core Nodes project."""
 
 TATOLAB_COMP_PYPROJECT = Path("sdk") / "tatolab-sdk" / "pyproject.toml"
 """Where, under the repository's root, this checkout's `tatolab-sdk` states its version."""
@@ -302,15 +312,32 @@ def the_pyproject_taking(workspace_sources: dict[str, dict[str, Any]], directory
 
 
 def link_what_the_runtime_unit_carries(runtime_unit_directory: Path, directory: Path) -> None:
-    """Make the links the project's `pyproject.toml` names, as the runtime makes them when it opens it."""
+    """Link into the project in `directory` what its `pyproject.toml` names and the runtime makes when
+    it opens the project. Each folder of wheels is the project's own, with one link per wheel, since
+    the runtime deletes in them: never a link to the unit's folder."""
     pyproject = directory / "pyproject.toml"
-    if not pyproject.is_file() or "carried-wheels" not in pyproject.read_text(encoding="utf-8"):
+    if not pyproject.is_file():
         return
-    for link, carried in LINKS_TO_WHAT_THE_RUNTIME_UNIT_CARRIES.items():
-        link_in_the_project = directory / link
-        link_in_the_project.parent.mkdir(parents=True, exist_ok=True)
-        if not link_in_the_project.is_symlink():
-            link_in_the_project.symlink_to(runtime_unit_directory / "lib" / "tatolab" / carried)
+    uv_table = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("tool", {}).get("uv", {})
+    carried = runtime_unit_directory.resolve() / "lib" / "tatolab"
+    for folder, carried_folder in WHEEL_FOLDERS_THE_RUNTIME_UNIT_CARRIES.items():
+        if folder not in uv_table.get("find-links", []):
+            continue
+        links = directory / folder
+        if links.is_symlink():
+            links.unlink()
+        elif links.exists():
+            shutil.rmtree(links)
+        links.mkdir(parents=True)
+        for wheel in sorted((carried / carried_folder).glob("*.whl")):
+            (links / wheel.name).symlink_to(wheel)
+    core_nodes_link = directory / "imports" / CORE_NODES_LINK_NAME
+    if "tatolab-core-nodes" in uv_table.get("sources", {}) and (
+        core_nodes_link.is_symlink() or not core_nodes_link.exists()
+    ):
+        core_nodes_link.unlink(missing_ok=True)
+        core_nodes_link.parent.mkdir(exist_ok=True)
+        core_nodes_link.symlink_to(carried / "core-projects" / "tatolab-core-nodes")
 
 
 def the_directory_to_check(project: InTreeProject, scratch_directory: Path) -> Path:
@@ -327,9 +354,7 @@ def the_directory_to_check(project: InTreeProject, scratch_directory: Path) -> P
         )
         pyproject = scratch_copy / "pyproject.toml"
         pyproject.write_text(
-            the_pyproject_taking(
-                workspace_sources, project.directory, pyproject.read_text(encoding="utf-8")
-            ),
+            the_pyproject_taking(workspace_sources, project.directory, pyproject.read_text(encoding="utf-8")),
             encoding="utf-8",
         )
         return scratch_copy
@@ -434,7 +459,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         for project in to_check:
             print(f"checking {project.name}", file=sys.stderr, flush=True)
             directory = the_directory_to_check(project, Path(scratch))
-            link_what_the_runtime_unit_carries(arguments.runtime_unit.resolve(), directory)
+            link_what_the_runtime_unit_carries(arguments.runtime_unit, directory)
             outcomes.append(check_a_project(runtime_unit, project, directory, tatolab_sdk_version))
     sys.stdout.write(the_report(outcomes, unchecked))
     return the_exit_code_of(outcomes)

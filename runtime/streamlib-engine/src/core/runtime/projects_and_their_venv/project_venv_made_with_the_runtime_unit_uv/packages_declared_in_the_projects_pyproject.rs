@@ -11,6 +11,7 @@ use streamlib_project_repository::{
     every_import_a_project_resolves, link_a_directory, link_the_core_project_into,
     link_the_core_project_into_each_import_of, pyproject_naming_a_uv_find_links_folder,
     pyproject_requiring_each_first_party_module, pyproject_with_each_import_as_a_uv_path_source,
+    stands_for_a_directory,
 };
 
 use super::link_to_a_carried_wheel::{
@@ -24,9 +25,8 @@ use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener
 /// [`PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY`], take out each link to a module
 /// the runtime no longer carries, and declare in the project's `pyproject.toml` each module as a
 /// requirement and the links folder as a uv find-links source, in lines naming no version, so the
-/// next runtime finds them written. Nothing is written
-/// when the runtime carries no first-party module or the project holds no
-/// `pyproject.toml`.
+/// next runtime finds them written. Nothing is written when the runtime carries no first-party
+/// module or the project holds no `pyproject.toml`.
 pub(super) fn declare_each_first_party_module_in_the_project(
     project_directory: &Path,
     first_party_module_wheels: &[PathBuf],
@@ -42,6 +42,13 @@ pub(super) fn declare_each_first_party_module_in_the_project(
         ),
     };
     let links_directory = project_directory.join(PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY);
+    // Through a link here, taking out a stale wheel link would delete another folder's wheels.
+    if links_directory
+        .symlink_metadata()
+        .is_ok_and(|metadata| stands_for_a_directory(&metadata))
+    {
+        remove_what_stands_at(&links_directory)?;
+    }
     create_directory_and_its_missing_parents_at_the_process_umask(&links_directory).map_err(
         |not_made| {
             not_declared_because(format!(

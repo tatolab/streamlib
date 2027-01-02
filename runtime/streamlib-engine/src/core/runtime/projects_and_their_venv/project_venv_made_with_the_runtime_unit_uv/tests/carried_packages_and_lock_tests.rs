@@ -108,6 +108,33 @@ fn a_link_to_another_runtimes_module_is_relinked_and_a_module_the_runtime_droppe
 }
 
 #[test]
+fn a_links_folder_that_is_itself_a_link_is_replaced_and_what_it_stood_for_is_kept() {
+    let project = ProjectAndAStubUv::whose_uv_runs(MAKES_A_VENV_WHOSE_INTERPRETER_RUNS);
+    let compositor = a_first_party_module_beside(&project, "tatolab-compositor");
+    let only_in_the_other_unit = a_first_party_module_beside(&project, "tatolab-dropped");
+    let links_directory = project
+        .project_directory
+        .join(".tatolab/first-party-imports");
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        links_directory.parent().unwrap(),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(compositor.parent().unwrap(), &links_directory).unwrap();
+
+    project
+        .make_the_venv_with_the_first_party_modules(std::slice::from_ref(&compositor))
+        .expect("the venv is made");
+
+    assert_eq!(std::fs::read_to_string(&compositor).unwrap(), "a wheel");
+    assert!(only_in_the_other_unit.is_file());
+    assert!(!links_directory.is_symlink());
+    assert_eq!(
+        std::fs::read_link(links_directory.join(compositor.file_name().unwrap())).unwrap(),
+        compositor
+    );
+}
+
+#[test]
 fn a_project_opened_by_a_newer_runtime_keeps_its_pyproject_to_the_byte() {
     let project = ProjectAndAStubUv::whose_uv_runs("exit 0");
     let of_this_runtime = PackagesTheRuntimeUnitCarries {
