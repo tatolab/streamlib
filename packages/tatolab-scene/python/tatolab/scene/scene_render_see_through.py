@@ -149,3 +149,35 @@ def what_changed(
             changed.append((start + first, end - first))
         at += count
     return alike_ahead, changed
+
+
+class IndicesHeld:
+    """The index buffer a view's draws read their corners from, `None` until it holds any."""
+
+    def __init__(self) -> None:
+        self.buffer: Any = None
+        # The vertices it draws, and the runs of corners it holds, none where they are not known.
+        self._vertices: Any = None
+        self._runs: "list[tuple[int, int]]" = []
+
+    def hold(self, gpu: Any, corners: "list[tuple[int, int]]", vertices: Any) -> Any:
+        """The index buffer drawing each `(first corner, corner count)` of `corners`, each as the vertex
+        `vertices` holds for it, in order from its start: the one held, only what differs written, since a
+        scene has millions of corners, or, where they do not fit, one twice as large as they need, made once."""
+        held, runs = self.buffer, joined_runs(corners)
+        if self._vertices is not vertices:
+            self._vertices, self._runs = vertices, []
+        byte_size = sum(count for _, count in runs) * INDEX_BYTES
+        if not runs:
+            return held
+        if held is None or held.byte_size < byte_size:
+            held = gpu.create_geometry_buffer(indices_of(runs, vertices).ljust(2 * byte_size, b"\0"), ["index"])
+            self.buffer = held
+        else:
+            at, changed = what_changed(self._runs, runs)
+            if changed:
+                # Not known until the write lands, so one that fails is written again.
+                self._runs = []
+                held.write(indices_of(changed, vertices), offset=at * INDEX_BYTES)
+        self._runs = runs
+        return held

@@ -178,7 +178,7 @@ def test_another_order_writes_the_ranges_of_the_see_through_meshes_and_no_index(
     for view in views:
         ready_passes(materials, gpu, drawing, view=view)
     seen = materials.in_the_picture
-    indices, ranges = seen._index_buffer, seen.ranges_laid_over.buffer
+    indices, ranges = seen._indices.buffer, seen.ranges_laid_over.buffer
     written: "list[tuple[Any, int]]" = []
     for buffer in (indices, ranges):
         write = buffer.write

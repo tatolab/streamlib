@@ -106,6 +106,7 @@ from .scene_render_frame_laid_out import (
 )
 from .scene_render_frame_program import ProgramExport
 from .scene_render_opened_stage import OpenedStage
+from .scene_render_soaked_light import SOAKED_LIGHT_TARGETS
 from .scene_render_description import SCENE_RENDER_DESCRIPTION, SCENE_RENDER_REMOVED_INPUTS
 from .scene_render_uploaded_drawing import THE_EDITOR_VIEW, UploadedDrawing
 from .scene_render_motion import (
@@ -503,7 +504,7 @@ def SceneRender(
             SHOWN_AS_IT_ARRIVES: light_targets[SHOWN_AS_IT_ARRIVES],
             VIDEO_LIGHT: light_targets[VIDEO_LIGHT],
             CARD_LIGHT: (CARD_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
-            **behind_the_glass,
+            **behind_the_glass, **SOAKED_LIGHT_TARGETS,
             NEARNESS_BEHIND_THE_GLASS: (DEPTH_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE),
         },
         of_the_picture=(CARD_LIGHT,),
@@ -556,7 +557,7 @@ def SceneRender(
         ProgramExport(video_mask_ring), ProgramExport(depth_ring),
         DepthShown(NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)), materialx.in_the_picture,
     )
-    editor_view_drawn = EditorViewDrawn(frame_parts, color_kernel, tone_map_kernel, {**light_targets, **behind_the_glass}, editor_ring)
+    editor_view_drawn = EditorViewDrawn(frame_parts, color_kernel, tone_map_kernel, {**light_targets, **behind_the_glass, **SOAKED_LIGHT_TARGETS}, editor_ring)
     # Each camera's frame is declared once as a frame program of its own and run each frame from what
     # that frame changes, which exports its pictures through the rings.
     cameras_drawn = CamerasDrawn(frame_parts, frame_kernels, gpu_kernels, compute_kernels, ctx.project_directory)
@@ -853,7 +854,7 @@ def SceneRender(
             copies_shadows.take_up(gpu, drawing_textures, instanced_copies, scene_shadows)
             # A project's own shadows are read from the atlas, for every light.
             shadows_traced = materialx.matte.own_shader.kernel is None
-            wanted |= traced_light.follow(gpu, drawing_textures, drawn_from["vertex_buffers"][0], instanced_copies, shadows.get(), shadows_traced, bounced_light.get(), reflections.get(), any_fall_in_the_open(newest.particles, drawing_textures.z_up))
+            wanted |= traced_light.follow(gpu, drawing_textures, drawn_from["vertex_buffers"][0], instanced_copies, shadows.get(), shadows_traced, bounced_light.get(), reflections.get(), any_fall_in_the_open(newest.particles, drawing_textures.z_up), materialx.light_soaks_in)
             # Every draw of the scene reads its instance's row after its corners.
             drawn_this_frame["vertex_buffers"] = [*drawn_from["vertex_buffers"], instanced_copies.instances_buffer]
             materialx.meshes.take_up(drawing_textures)

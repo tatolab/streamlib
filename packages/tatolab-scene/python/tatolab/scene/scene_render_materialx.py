@@ -127,6 +127,11 @@ class MaterialXMaterials:
         self.meshes.take_up(textures)
         seen.plan(gpu, self.surfaces.see_through, view, copies, turns, self.meshes)
 
+    @property
+    def light_soaks_in(self) -> bool:
+        """Whether light soaks into any surface of the drawing as the last frame planned drew it."""
+        return any(map(self.surfaces.soaks, set(self.surfaces.kinds.values())))
+
     def seen_by_another_camera(self) -> SurfacesSeen:
         """The same surfaces as one more of the scene's cameras sees them."""
         return SurfacesSeen(self.surfaces)

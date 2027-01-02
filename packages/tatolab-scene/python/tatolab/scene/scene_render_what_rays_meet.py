@@ -165,9 +165,9 @@ void main(uint3 invocation : SV_DispatchThreadID) {{
 """
 
 
-def light_rays_slang(leaves: str) -> str:
+def light_rays_slang(leaves: str, from_the_far_side: bool = False) -> str:
     """The dispatch tracing the ray from what each pixel's met, which left as `leaves` says, to the light
-    picked there."""
+    picked there, from the side the first ray met it on or `from_the_far_side` of it."""
     return _DISPATCH_SLANG + leaves + f"""
 [[vk::binding(3, 0)]] Sampler2D {RAYS_MET_BINDING};
 [[vk::binding(4, 0)]] Sampler2D {RAYS_WAY_BINDING};
@@ -192,10 +192,10 @@ void main(uint3 invocation : SV_DispatchThreadID) {{
         float along = {RAYS_MET_BINDING}.Load(int3(traced, 0)).x;
         float3 from, left;
         leaves(traced, pixel, depth, {RAYS_NORMALS_BINDING}.Load(int3(pixel, 0)), from, left);
-        // Back along the first ray, which leaves the surface met on the side it was met from.
-        float back = min(0.05 * along, 1e-3 * (depth + along));
+        // Along the first ray to just off the surface met.
+        float off_it = min(0.05 * along, 1e-3 * (depth + along));
         RayDesc ray;
-        ray.Origin = from + left * (along - back);
+        ray.Origin = from + left * (along {"+" if from_the_far_side else "-"} off_it);
         ray.Direction = way;
         ray.TMin = 0.0;
         ray.TMax = SHORT_OF_THE_LIGHT;

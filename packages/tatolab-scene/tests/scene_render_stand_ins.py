@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from typing import Any, Callable, Sequence
 
 import numpy
+from materialx_stand_ins import MOST_COLOR_TARGETS
 from scene_render_frame_program_stand_in import FrameDroppedStandIn, FrameProgramStandIn
 from tatolab.scene import SceneRender
 from tatolab.scene.scene_state import AddedObject
@@ -557,6 +558,7 @@ class RequestedKernelStandIn:
     """A kernel asked for off the frame, `pending` until `build` makes it `ready`."""
 
     def __init__(self, arguments: "dict[str, Any]") -> None:
+        assert len(arguments.get("color_attachment_formats", ())) <= MOST_COLOR_TARGETS, "the engine refuses more"
         self.arguments = arguments
         self.state = "pending"
         self.refusal: "str | None" = None

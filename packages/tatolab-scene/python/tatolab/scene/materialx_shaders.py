@@ -117,6 +117,9 @@ class GeneratedMaterialShader:
     #: How many surfaces' values the `cbuffer` holds, each in a slot of its own; 0 for one set of
     #: values, as a document's own material's shader holds.
     slots: int = 0
+    #: Whether it leaves the light soaking into the surface apart from the light it returns:
+    #: `materialx_soaked_light`.
+    soaks: bool = False
 
     @cached_property
     def _called(self) -> "frozenset[str]":
