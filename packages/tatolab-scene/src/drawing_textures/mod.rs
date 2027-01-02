@@ -52,7 +52,7 @@ use glowing_objects::glowing_parts_of;
 pub use light_records::PlacedLight;
 pub use materialx_corners::MaterialXCorners;
 use materialx_corners::note_the_materialx_corners;
-pub use moved_meshes::{PlacedRecord, PrimsMoved, ShownWhere};
+pub use moved_meshes::{LightShining, LightsShining, PlacedRecord, PrimsMoved, ShownWhere};
 use posed_meshes::{PoseHeld, joint_texels, weight_texels};
 pub use preview_surface_corners::PreviewSurfaceCorners;
 use preview_surface_corners::note_the_preview_surface_corners;

@@ -10,6 +10,7 @@ use std::path::Path;
 use openusd::{sdf, vt};
 
 use crate::gltf_scene_layer::BLEND_SHAPE_WEIGHT_NAMESPACE;
+use crate::scene_drawing::lights_and_camera::says_how_a_light_shines;
 use crate::scene_drawing::{
     HEAD_TRANSFORM, JOINT_POSE_NAMESPACE, TRANSFORM_OPERATION_NAMESPACE, VISIBILITY,
     XFORM_OP_ORDER, places_a_prim,
@@ -168,7 +169,7 @@ impl LayerOpinions {
     }
 
     /// Each attribute that is not in both `self` and `other`, or differs between them, as
-    /// `(prim, attribute)`, where each is one that [`places_a_prim`] or its visibility and holds one
+    /// `(prim, attribute)`, where each is one that [`places_a_prim`], its visibility or how a light shines and holds one
     /// value, and nothing else differs but an `over` that says nothing itself; `None` where anything else does.
     pub(super) fn places_differing_from(&self, other: &Self) -> Option<Vec<(String, String)>> {
         if !self.lists_prims_in_the_order_of(other) {
@@ -177,7 +178,11 @@ impl LayerOpinions {
         let mut places = Vec::new();
         for (path, mut specs) in self.specs_differing_from(other) {
             match path.rsplit_once('.') {
-                Some((prim, attribute)) if places_a_prim(attribute) || attribute == VISIBILITY => {
+                Some((prim, attribute))
+                    if places_a_prim(attribute)
+                        || attribute == VISIBILITY
+                        || says_how_a_light_shines(attribute) =>
+                {
                     if !specs.all(SpecOpinions::holds_one_value) {
                         return None;
                     }
