@@ -62,6 +62,7 @@ from .scene_render_ground_grid import GROUND_GRID_DESCRIPTION, GroundGrid
 from .scene_render_haze import HAZE_COLOR_DESCRIPTION, HAZE_DESCRIPTION, Haze
 from .scene_render_images import IMAGE_SAMPLERS, IMAGES_BINDING, ImageKernels, drawn_without
 from .scene_render_dome_suns import DomeSuns
+from .scene_render_editor_view import EditorFrame, EditorViewDrawn
 from .scene_render_environment import EnvironmentKernels, EnvironmentLight
 from .scene_render_face_points import FacePoints
 from .scene_render_depth_shown import DEPTH_SHOWN_DESCRIPTION, DepthShown
@@ -82,7 +83,8 @@ from .scene_render_frame_passes import (
     HDR_COLOR_FORMAT,
     NEARNESS,
     NEARNESS_BEHIND_THE_GLASS,
-    NORMALS, NORMALS_FORMAT,
+    NORMALS,
+    NORMALS_FORMAT,
     SHOWN_AS_IT_ARRIVES,
     SHOWN_AS_IT_ARRIVES_FORMAT,
     SHOWN_BEHIND_THE_GLASS,
@@ -91,22 +93,16 @@ from .scene_render_frame_passes import (
     VIDEO_LIGHT_FORMAT,
     VIDEO_MASK_DESCRIPTION,
     VIDEO_MASK_FORMAT,
-    FinishedLight,
     FramePass,
-    PassTargetRefused,
-    PassTargets,
     ProgramTargets,
     create_tone_map_kernel,
-    draw_the_passes,
     report_the_wait_on_the_gpu,
-    tone_map_pass,
 )
 from .scene_render_frame_laid_out import (
     THE_FRAME,
     FrameKernels,
     FrameParts,
     SceneOfAFrame,
-    editor_view_light_passes,
 )
 from .scene_render_frame_program import ProgramExport
 from .scene_render_opened_stage import OpenedStage
@@ -496,7 +492,6 @@ def SceneRender(
         BEHIND_THE_GLASS: light_targets[HDR_COLOR],
         SHOWN_BEHIND_THE_GLASS: light_targets[SHOWN_AS_IT_ARRIVES],
     }
-    editor_targets = PassTargets({**light_targets, **behind_the_glass}, once_asked_for=SOAKED_LIGHT_TARGETS)
     # The stage camera's picture adds the depth and normals pass's targets, its nearness copied out
     # as `depth`: held by its frame program at the picture's size, ahead of every part's.
     frame_targets = ProgramTargets(
@@ -542,8 +537,6 @@ def SceneRender(
     video_mask_ring = NodeOutputTextureRing(VIDEO_MASK_FORMAT, DRAWN_AND_SAMPLED_USAGE)
     depth_ring = NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)
     editor_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
-    # The editor view's size the GPU last refused a depth target at, which the node warned about.
-    editor_size_refused: "tuple[int, int] | None" = None
     picked, lights_seen, scene_cameras = PickedInTheView(), LightsSeen(), CamerasOfTheScene()
     # The contents last reported: the `EditorView` row, or `None` for none.
     reported: "list[dict[str, Any]] | None" = None
@@ -564,6 +557,7 @@ def SceneRender(
         ProgramExport(video_mask_ring), ProgramExport(depth_ring),
         DepthShown(NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)), materialx.in_the_picture,
     )
+    editor_view_drawn = EditorViewDrawn(frame_parts, color_kernel, tone_map_kernel, {**light_targets, **behind_the_glass, **SOAKED_LIGHT_TARGETS}, editor_ring)
     # Each camera's frame is declared once as a frame program of its own and run each frame from what
     # that frame changes, which exports its pictures through the rings.
     cameras_drawn = CamerasDrawn(frame_parts, frame_kernels, gpu_kernels, compute_kernels, ctx.project_directory)
@@ -669,23 +663,14 @@ def SceneRender(
             "axes": [list(axis) for axis in placed[1]] if placed is not None else None,
         }
 
-    def draw_the_editor_view(ctx: RuntimeContextLimitedAccess, seen_from: Transform) -> "list[dict[str, Any]]":
+    def draw_the_editor_view(ctx: RuntimeContextLimitedAccess, seen_from: Transform) -> "list[dict[str, Any]] | None":
         """Draw `editor_view` from `seen_from` and take up a new pick, handing back the
-        contents to report. Raises `PassTargetRefused` where the GPU refuses a target of the view's."""
+        contents to report; `None` where the GPU refuses the view."""
         gpu = ctx.gpu_limited_access
         view_size = (view_width.get(), view_height.get())
-        editor_targets.fit(gpu, *view_size)
         view, view_matrix, projection_matrix = drawing_textures.editor_view(
             *view_size, list(seen_from.numbers), view_field_of_view.get(), instanced_copies.box
         )
-        constants, laid_over_constants = (
-            push_constants(drawing_textures, view, card_slots, held_face_points.count, part) for part in (False, True)
-        )
-        draw_arguments = {
-            **drawn_this_frame,
-            # A pass list binds the points themselves, which the frame program imports.
-            "bindings": {**drawn_this_frame["bindings"], "face_points": held_face_points.binding_in_a_pass_list(gpu)},
-        }
         in_view = uploaded.in_view(gpu, THE_EDITOR_VIEW, drawing_textures, materialx.meshes, view)
         lights = lights_seen.reported(drawing_textures, placement_of)
         cameras = scene_cameras.reported(
@@ -696,31 +681,23 @@ def SceneRender(
         else:
             outlines.clear()
         pixels_per_point = view_pixels_per_point.get()
-        target = editor_ring.next_texture_for_this_frame(gpu, *view_size)
-        draw_the_passes(
-            gpu,
-            [
-                *editor_view_light_passes(
-                    gpu, frame_kernels.color, frame_parts, editor_targets, view_size, view, drawing_textures,
-                    (constants, laid_over_constants), draw_arguments, lit_by,
-                    in_view, uploaded.ranges_in_view(THE_EDITOR_VIEW),
-                ),
-                tone_map_pass(
-                    tone_map_kernel,
-                    target,
-                    view_size,
-                    exposure.get(),
-                    (FinishedLight.drawn_into(editor_targets), editor_targets[HDR_COLOR], 0.0),
-                    environment_light.backdrop(gpu, view),
-                ),
-                *(
-                    ground_grid.passes(view, view_size, drawing_textures.z_up, pixels_per_point, target, editor_targets[DEPTH_ATTACHMENT])
-                    if view_ground_grid.get() else []
-                ),
-                *outlines.passes(view, view_size, pixels_per_point, target, editor_targets[DEPTH_ATTACHMENT]),
-                *labels.editor_view_passes(gpu, view, view_size, target, editor_targets[DEPTH_ATTACHMENT]),
-            ],
+        frame = EditorFrame(
+            size=view_size, view=view, textures=drawing_textures, draw_arguments=drawn_this_frame, lit_by=lit_by,
+            card_slots=card_slots, face_point_count=held_face_points.count, imported=held_face_points.frames_imported(),
+            in_view=in_view, ranges_in_view=uploaded.ranges_in_view(THE_EDITOR_VIEW), exposure=exposure.get(),
         )
+
+        def laid_over(render_area: Any, picture: Any, targets: Any) -> "list[FramePass]":
+            over = (picture, targets[DEPTH_ATTACHMENT], render_area)
+            return [
+                *(ground_grid.passes(view, view_size, drawing_textures.z_up, pixels_per_point, *over) if view_ground_grid.get() else []),
+                *outlines.passes(view, view_size, pixels_per_point, *over),
+                *labels.editor_view_passes(gpu, view, view_size, *over),
+            ]
+
+        target = editor_view_drawn.draw(gpu, frame, laid_over)
+        if target is None:
+            return None
         editor_view.write(TextureToWrite.of_texture(target, SCENE_RENDER_COLOR), timestamp_ns=time_the_frame_is_for(ctx))
         nodes = opened.prims_of_the_nodes if opened is not None else []
 
@@ -728,10 +705,12 @@ def SceneRender(
             """The path of the mesh drawn at the pixel `point` of the view, or of the light or
             camera whose outline is, and which copy of an instanced object it is, from 0; `None`
             for each where none is."""
-            depth = editor_targets[DEPTH_ATTACHMENT]
+            # A pass list binds the points themselves, which the frame program imports.
+            bindings = {**drawn_this_frame["bindings"], "face_points": held_face_points.binding_in_a_pass_list(gpu)}
+            constants = push_constants(drawing_textures, view, card_slots, held_face_points.count)
             index, copy = pick_pass.drawn_at(
-                gpu, point, {**draw_arguments, **in_view, "extent": view_size, "push_constants": constants, "depth_target": depth},
-                instanced_copies, lambda picks: outlines.pick_passes(view, view_size, pixels_per_point, picks, depth),
+                gpu, point, {**drawn_this_frame, **in_view, "bindings": bindings, "extent": view_size, "push_constants": constants},
+                instanced_copies, lambda picks, depth: outlines.pick_passes(view, view_size, pixels_per_point, picks, depth),
             )
             if index < 0:
                 return (None if index == -1 else outlines.path_numbered(-1 - index)), None
@@ -810,7 +789,7 @@ def SceneRender(
 
     def draw_one_frame(ctx: RuntimeContextLimitedAccess) -> bool:
         """Draw this frame, reporting the time each part of it takes; whether it was published."""
-        nonlocal newest, opened, refused, drawn, frame_refused, editor_size_refused
+        nonlocal newest, opened, refused, drawn, frame_refused
         seen_from = view_camera.get()
         if seen_from is None:
             # Let go of the editor view first, whatever keeps this frame from drawing.
@@ -950,15 +929,10 @@ def SceneRender(
             time_code=time_code,
         )
         if seen_from is not None:
-            try:
-                with performance.timed_block("editor view"):
-                    contents = draw_the_editor_view(ctx, seen_from)
-                editor_size_refused = None
+            with performance.timed_block("editor view"):
+                contents = draw_the_editor_view(ctx, seen_from)
+            if contents is not None:
                 report(ctx, contents)
-            except PassTargetRefused as refusal:
-                if editor_size_refused != (refused_at := (view_width.get(), view_height.get())):
-                    editor_size_refused = refused_at
-                    log.warning(f"Scene Render cannot draw its editor view at {refused_at[0]}x{refused_at[1]}: {refusal}")
         if dropped is not None:
             raise dropped  # So that the frames dropped are counted.
         return True

@@ -7,6 +7,7 @@ fails a project, and so does a declaration in a retired form."""
 
 import json
 import re
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,6 +22,7 @@ from check_in_tree_projects_node_code import (
     holds_python_of_its_own,
     in_tree_projects,
     judge_a_check_answer,
+    link_what_the_runtime_unit_carries,
     the_directory_to_check,
     the_exit_code_of,
     the_report,
@@ -28,6 +30,15 @@ from check_in_tree_projects_node_code import (
     the_workspace_sources_of,
     this_checkouts_tatolab_sdk_version,
 )
+
+THE_LINES_THE_RUNTIME_WRITES = (
+    '[project]\nname = "lens"\ndependencies = ["tatolab-sdk", "tatolab-core-nodes"]\n\n'
+    '[tool.uv]\nfind-links = [".tatolab/first-party-imports", ".tatolab/carried-wheels"]\n\n'
+    '[tool.uv.sources]\ntatolab-core-nodes = { path = "imports/core-nodes", package = false }\n'
+)
+
+MODULES_THE_RUNTIME_UNIT_LINKS_INTO_A_PROJECT = {"tatolab-compositor", "tatolab-testpattern"}
+"""The packages of the checkout whose wheels the unit carries, which uv finds in the links folder."""
 
 A_PROJECT = InTreeProject("examples/a", Path("examples/a"), True)
 
@@ -168,6 +179,59 @@ class InTreeProjectsTest(unittest.TestCase):
             )
             self.assertEqual((example / "pyproject.toml").read_text(encoding="utf-8"), pyproject_text)
 
+    def test_workspace_sources_join_the_sources_an_example_holds_and_its_core_nodes_link_is_not_copied(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            repository = Path(scratch) / "repository"
+            example = repository / "examples/camera-display"
+            write(
+                example / "pyproject.toml",
+                THE_LINES_THE_RUNTIME_WRITES + "\n[tool.tatolab.workspace-sources]\n"
+                'tatolab-camera = { path = "../../packages/tatolab-camera", editable = false }\n',
+            )
+            write(example / "tatolab-project.json", "{}")
+            write(repository / "core/pyproject.toml")
+            (example / "imports").mkdir()
+            (example / "imports/core-nodes").symlink_to(repository / "core")
+            scratch_projects = Path(scratch) / "scratch"
+            scratch_projects.mkdir()
+
+            checked = the_directory_to_check(InTreeProject("examples/camera-display", example, True), scratch_projects)
+
+            sources = tomllib.loads((checked / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["uv"]["sources"]
+            self.assertEqual(sorted(sources), ["tatolab-camera", "tatolab-core-nodes"])
+            self.assertFalse((checked / "imports/core-nodes").exists())
+
+    def test_what_the_unit_carries_is_linked_into_a_fresh_an_opened_and_another_units_project(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            unit, other_unit = Path(scratch) / "unit", Path(scratch) / "other-unit"
+            for each, version in ((unit, "2"), (other_unit, "1")):
+                write(each / f"lib/tatolab/imports/tatolab_sdk-{version}-py3-none-any.whl", version)
+                write(each / "lib/tatolab/core-projects/tatolab-core-nodes/pyproject.toml")
+            project = Path(scratch) / "project"
+            write(project / "pyproject.toml", THE_LINES_THE_RUNTIME_WRITES)
+            links = project / ".tatolab/first-party-imports"
+
+            def assert_it_holds_the_units_links() -> None:
+                self.assertFalse(links.is_symlink())
+                self.assertEqual([link.name for link in links.iterdir()], ["tatolab_sdk-2-py3-none-any.whl"])
+                self.assertEqual((links / "tatolab_sdk-2-py3-none-any.whl").read_text(), "2")
+                self.assertEqual(list((project / ".tatolab/carried-wheels").iterdir()), [])
+                self.assertEqual(
+                    (project / "imports/core-nodes").resolve(),
+                    (unit / "lib/tatolab/core-projects/tatolab-core-nodes").resolve(),
+                )
+
+            link_what_the_runtime_unit_carries(unit, project)
+            assert_it_holds_the_units_links()
+            link_what_the_runtime_unit_carries(other_unit, project)
+            link_what_the_runtime_unit_carries(unit, project)
+            assert_it_holds_the_units_links()
+            shutil.rmtree(links)
+            links.symlink_to(other_unit / "lib/tatolab/imports")
+            link_what_the_runtime_unit_carries(unit, project)
+            assert_it_holds_the_units_links()
+            self.assertTrue((other_unit / "lib/tatolab/imports/tatolab_sdk-1-py3-none-any.whl").is_file())
+
     def test_a_project_naming_no_workspace_source_is_checked_where_it_is(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:
             example = Path(scratch) / "examples/plain"
@@ -191,9 +255,10 @@ class SourcesOfThisCheckoutsPackagesTest(unittest.TestCase):
             if not pyproject_file.is_file():
                 continue
             pyproject = tomllib.loads(pyproject_file.read_text(encoding="utf-8"))
-            sourced = the_workspace_sources_of(project.directory).keys() | (
-                pyproject.get("tool", {}).get("uv", {}).get("sources", {}).keys()
-            )
+            uv_table = pyproject.get("tool", {}).get("uv", {})
+            sourced = the_workspace_sources_of(project.directory).keys() | uv_table.get("sources", {}).keys()
+            if ".tatolab/first-party-imports" in uv_table.get("find-links", []):
+                sourced |= MODULES_THE_RUNTIME_UNIT_LINKS_INTO_A_PROJECT
             for requirement in pyproject.get("project", {}).get("dependencies", []):
                 distribution = re.split(r"[^\w.-]", requirement, maxsplit=1)[0]
                 if distribution in packages_of_the_checkout and distribution not in sourced:

@@ -102,7 +102,7 @@ Met main(float4 position : SV_Position) {{
     if (met.x <= 0.0) return result;
     float depth = depth_of({RAYS_NEARNESS_BINDING}.Load(int3(pixel, 0)).r);
     float thick = met.x + depth * UNDER_THE_SURFACE;
-    float3 d = {_LIGHT_BINDING}.Load(int3(pixel, 0)).a * float3(1.0, {_PLACE_BINDING}.Load(int3(pixel, 0)).zw);
+    float3 d = {_LIGHT_BINDING}.Load(int3(pixel, 0)).a * float3(1.0, {_PLACE_BINDING}.Load(int3(pixel, 0)).yz);
     if (thick >= {REACH!r} * max(d.r, max(d.g, d.b))) return result;
     float3 into = -normalize({RAYS_NORMALS_BINDING}.Load(int3(pixel, 0)).xyz);
     float3 n = -surface_met(met, into, 1.0 / 32.0).n;

@@ -399,8 +399,9 @@ void discard_what_its_material_cuts_away(VertexToFragment fragment) {
 ).replace("THE_CLAMPED_IMAGES_BINDING", str(CLAMPED_IMAGES_BINDING_NUMBER))
 
 SCENE_RENDER_VERTEX_SLANG = _SHARED_SLANG + """
-// The depth a camera background is drawn at: behind everything the far plane keeps.
-static const float BACKGROUND_DEPTH = 0.000001;
+// The depth a camera background is drawn at: behind everything the far plane keeps, whose depth is next
+// to nothing where a scene of kilometers is drawn from a centimeter on.
+static const float BACKGROUND_DEPTH = 1e-20;
 
 // How far below a card's bottom edge its shadow's caster reaches, in the card's units.
 static const float CARD_CASTER_REACH = 1.0;

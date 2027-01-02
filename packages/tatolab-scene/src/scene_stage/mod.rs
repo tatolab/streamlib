@@ -26,11 +26,11 @@ use crate::scene_drawing::{
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{
     ADDED_CAMERAS_LAYER_FILE_NAME, ADDED_LAYER_FILE_NAME, ADDED_LIGHTS_LAYER_FILE_NAME,
-    ADDED_MATERIALS_LAYER_FILE_NAME, AN_EMPTY_ADDED_LAYER, AN_EMPTY_SCENE, AddedPrim,
-    DRIVEN_LAYER_FILE_NAME, EMPTY_SCENE_FILE_NAME, GLTF_SCENE_LAYER_FILE_NAME, LayersInMemory,
-    OVERRIDE_LAYER_FILE_NAME, ReadsLayersInMemory, ReferencedFile, WIRED_LAYER_FILE_NAME,
-    a_wired_layer_over_the_override_layer, defined_prim, layer_path,
-    refuse_an_unreadable_override_layer, transposed, written_into,
+    ADDED_MATERIALS_LAYER_FILE_NAME, AN_EMPTY_ADDED_LAYER, AN_EMPTY_SCENE, AddedCamera,
+    AddedObject, AddedPrim, DRIVEN_LAYER_FILE_NAME, DrivenPart, EMPTY_SCENE_FILE_NAME,
+    GLTF_SCENE_LAYER_FILE_NAME, LayersInMemory, OVERRIDE_LAYER_FILE_NAME, ReadsLayersInMemory,
+    ReferencedFile, WIRED_LAYER_FILE_NAME, a_wired_layer_over_the_override_layer, defined_prim,
+    layer_path, refuse_an_unreadable_override_layer, transposed, written_into,
 };
 
 use drawn_prims::DrawnPrims;
@@ -100,6 +100,9 @@ pub struct SceneStage {
     added_prims: RefCell<Vec<AddedPrim>>,
     /// The prim of each added object drawn as many copies, as the added layer last held them.
     instanced_prims: RefCell<Vec<String>>,
+    /// The objects and parts, then the cameras, nodes added or drove last.
+    added_last: RefCell<(Vec<AddedObject>, Vec<DrivenPart>)>,
+    cameras_added_last: RefCell<Vec<AddedCamera>>,
     /// Each material a node handed on: its prim's path, the file it is of and its name there.
     added_materials: RefCell<Vec<(String, PathBuf, String)>>,
     /// The textures the stage's drawings have decoded, kept while it is open.
@@ -258,6 +261,8 @@ impl SceneStage {
             bound_geometry: RefCell::default(),
             played_animations: RefCell::default(),
             places_waiting: RefCell::default(),
+            added_last: RefCell::default(),
+            cameras_added_last: RefCell::default(),
             drawn_prims: RefCell::default(),
             moved_prims: RefCell::default(),
             shared_prims: RefCell::default(),

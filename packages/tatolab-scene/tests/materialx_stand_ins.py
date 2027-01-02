@@ -51,8 +51,13 @@ class StandInKernel:
         ]
 
 
+#: The most pictures the engine lets one kernel draw into.
+MOST_COLOR_TARGETS = 4
+
+
 class StandInRequest:
     def __init__(self, arguments: "dict[str, Any]") -> None:
+        assert 1 <= len(arguments["color_attachment_formats"]) <= MOST_COLOR_TARGETS, "the engine refuses more"
         self.arguments = arguments
         self.state = "building"
         self.refusal: "str | None" = None

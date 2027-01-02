@@ -268,7 +268,7 @@ Hazed main(float4 position : SV_Position) {{
     // Any four by four hold every step once.
     for (int beside = 0; beside < 16; beside++) {{
         float4 there = {HAZE_SCATTERED_BINDING}.Load(int3(clamp(first + int2(beside & 3, beside >> 2), 0, last), 0));
-        float apart = abs(there.a - nearness) / max(max(there.a, nearness), 1e-6);
+        float apart = abs(there.a - nearness) / max(max(there.a, nearness), 1e-30);
         float weight = max(1.0 - 8.0 * apart, 1e-3);
         sent += there.rgb * weight;
         weights += weight;

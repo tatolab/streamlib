@@ -464,34 +464,16 @@ SHOWN_BEHIND_THE_GLASS = "shown behind the glass"
 NEARNESS_BEHIND_THE_GLASS = "nearness behind the glass"
 
 
-class PassTargetRefused(RuntimeError):
-    """The GPU refused one of a picture's `PassTargets`."""
-
-
 class PassTargets:
     """The textures a picture's passes draw into, all at one size and acquired together, each
-    under its name in `kinds` with its format and usage; those of `once_asked_for` from when one is
-    first asked for, for as long as the others. Each raises `PassTargetRefused` when the GPU refuses it."""
+    under its name in `kinds` with its format and usage."""
 
-    def __init__(
-        self, kinds: "dict[str, tuple[str, list[str]]]", once_asked_for: "dict[str, tuple[str, list[str]]]" = {}
-    ) -> None:
+    def __init__(self, kinds: "dict[str, tuple[str, list[str]]]") -> None:
         self.kinds = kinds
-        self.once_asked_for = once_asked_for
         self.held: "dict[str, Any]" = {}
-        self._gpu: Any = None
 
     def __getitem__(self, name: str) -> Any:
-        if name not in self.held and name in self.once_asked_for and self.size is not None:
-            self.held[name] = self._acquired(self._gpu, *self.size, *self.once_asked_for[name])
         return self.held[name]
-
-    @staticmethod
-    def _acquired(gpu: Any, width: int, height: int, texture_format: str, usage: "list[str]") -> Any:
-        try:
-            return gpu.acquire_texture(width, height, texture_format, usage, stays_in_the_node=True)
-        except RuntimeError as refusal:
-            raise PassTargetRefused(str(refusal)) from refusal
 
     @property
     def size(self) -> "tuple[int, int] | None":
@@ -502,14 +484,13 @@ class PassTargets:
 
     def fit(self, gpu: Any, width: int, height: int) -> None:
         """Hold every texture at `width` x `height`, acquired anew only where the size changed.
-        Raises `PassTargetRefused` when the GPU refuses one, still holding what it held."""
-        self._gpu = gpu
+        Raises `RuntimeError` when the GPU refuses one, still holding what it held."""
         if self.size == (width, height):
             return
         acquired: "dict[str, Any]" = {}
         try:
             for name, (texture_format, usage) in self.kinds.items():
-                acquired[name] = self._acquired(gpu, width, height, texture_format, usage)
+                acquired[name] = gpu.acquire_texture(width, height, texture_format, usage, stays_in_the_node=True)
         except BaseException:
             for texture in acquired.values():
                 texture.close()

@@ -99,11 +99,18 @@ def _rays_through(
     """What `rays_of` answers, worked out once for the many passes that read it in a frame."""
     # Each column is the row of the matrix that takes a point, as a column, to one clip number.
     clip = numpy.array(clip_columns, numpy.float64).reshape(4, 4)
+    if not orthographic:
+        # The clip z is left out: it is the clip w less the near depth, which a 32-bit float loses in a
+        # stage far larger.
+        unclip = numpy.linalg.inv(clip[[0, 1, 3], :3])
+        origins = numpy.array([-unclip @ clip[[0, 1, 3], 3], numpy.zeros(3), numpy.zeros(3)])
+        directions = unclip.T[[2, 0, 1]]
+        origins.flags.writeable = directions.flags.writeable = False
+        return origins, directions
     unclip = numpy.linalg.inv(clip)
 
     def depth_of(point: "numpy.ndarray") -> float:
-        clipped = clip @ numpy.append(point, 1.0)
-        return float(near + clipped[2] * (far - near)) if orthographic else float(clipped[3])
+        return float(near + (clip @ numpy.append(point, 1.0))[2] * (far - near))
 
     def ray(x: float, y: float) -> "tuple[numpy.ndarray, numpy.ndarray]":
         points = []

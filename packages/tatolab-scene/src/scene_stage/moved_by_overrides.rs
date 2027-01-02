@@ -236,6 +236,12 @@ impl SceneStage {
         }))
     }
 
+    /// Whether the prim at `prim_path` is at or under one others compose, so a move of it moves
+    /// them too.
+    pub fn is_composed_by_others(&self, prim_path: &str) -> Result<bool, SceneRefusal> {
+        self.is_shared(defined_prim(self.stage_but_for_places_waiting()?, prim_path)?.path())
+    }
+
     /// Whether another prim of the stage composes the one at `path`.
     pub(super) fn is_shared(&self, path: &sdf::Path) -> Result<bool, SceneRefusal> {
         self.find_the_shared_prims()?;

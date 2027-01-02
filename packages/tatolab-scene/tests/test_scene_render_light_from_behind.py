@@ -148,7 +148,7 @@ def test_an_editor_view_without_room_for_the_light_soaked_in_is_left_out_alone(t
     acquire = GpuStandIn.acquire_texture
 
     def without_room(gpu: Any, width: int, height: int, texture_format: str, *rest: Any, **keywords: Any) -> Any:
-        if (width, height) == of_the_view and texture_format == "rgba8_unorm" and keywords.get("stays_in_the_node"):
+        if (width, height) == of_the_view and texture_format == "rgba32_float":
             raise RuntimeError("no room")
         return acquire(gpu, width, height, texture_format, *rest, **keywords)
 

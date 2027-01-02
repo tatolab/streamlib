@@ -137,8 +137,8 @@ Seen main(Row row, uint corner : SV_VulkanVertexID) {{
     // Drawn as standing before the copy it is beside, which never hides it.
     float pulled_along = max(along - row.pen_pulled_and_curves.y, view.near * 1.0001);
     seen.nearness = (1.0 / pulled_along - 1.0 / view.far) / (1.0 / view.near - 1.0 / view.far);
-    float4 pulled = float4(at.xyz - view.forward * (along - pulled_along), 1.0);
-    clip.z = (1.0 - dot(pulled, view.clip_columns[2]) / dot(pulled, view.clip_columns[3])) * clip.w;
+    // Not 1 less the clip z over w, which loses what is far off where the near side is close by.
+    clip.z = seen.nearness * clip.w;
     seen.position = clip;
     return seen;
 }}
@@ -517,8 +517,9 @@ class SceneLabels:
             for kernel, targets in ((self._picture, [render]), (self._linear, [scene_linear, video_mask]))
         ]
 
-    def editor_view_passes(self, gpu: Any, view: Any, extent: "tuple[int, int]", picture: Any, depth: Any) -> "list[FramePass]":
-        """The pass laying the labels over the editor's `picture`, whose scene drew `depth`."""
+    def editor_view_passes(self, gpu: Any, view: Any, extent: "tuple[int, int]", picture: Any, depth: Any, render_area: Any) -> "list[FramePass]":
+        """The pass laying the labels over the editor's `picture` of `extent`, each frame's `render_area`,
+        whose scene drew `depth`."""
         drawn = self._drawn(gpu, self.EDITOR_VIEW, view)
         if drawn is None:
             return []
@@ -529,8 +530,8 @@ class SceneLabels:
                 {
                     **drawn,
                     "draw_counts": self._counts(self.EDITOR_VIEW),
-                    "extent": extent,
-                    "push_constants": label_push_constants(view, extent),
+                    "extent": render_area,
+                    "push_constants": PerFrame(label_push_constants(view, extent)),
                     "color_targets": [picture],
                     "depth_target": depth,
                     "keep": [picture, depth],

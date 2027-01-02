@@ -22,14 +22,12 @@ from tatolab.scene.scene_render_frame_passes import (
     HDR_COLOR_FORMAT,
     SHOWN_AS_IT_ARRIVES,
     SHOWN_AS_IT_ARRIVES_FORMAT,
-    PassTargets,
 )
 from tatolab.scene.scene_render_lamps_landing import LEFT_FORMATS
 from tatolab.scene.scene_render_materialx import BINDINGS
 from tatolab.scene.scene_render_soaked_light import (
     ALONG_COLUMNS_FRAGMENT_SLANG,
     ALONG_ROWS_FRAGMENT_SLANG,
-    COLOR_OF_THE_SOAKED_LIGHT,
     LIGHT_SOAKED_IN,
     SOAKED_LIGHT_ALONG_ROWS,
     SOAKED_LIGHT_OUTPUT_FORMATS,
@@ -98,7 +96,7 @@ def test_a_soaking_surface_tells_it_is_as_near_as_itself_while_surfaces_tell_wha
     materials.surfaces.tell_what_they_mirror = True
     (surface, *_spread) = ready_passes(materials, gpu, StandInTextures(skin(tmp_path)), view=VIEW)
 
-    drawn_apart = [LIGHT_SOAKED_IN, COLOR_OF_THE_SOAKED_LIGHT, WHERE_LIGHT_SOAKED_IN]
+    drawn_apart = [LIGHT_SOAKED_IN, WHERE_LIGHT_SOAKED_IN]
     assert surface.arguments["color_targets"] == [TARGETS[HDR_COLOR], TARGETS[SHOWN_AS_IT_ARRIVES], *drawn_apart]
     asked_for = next(each.arguments for each in gpu.requests if each.built is surface.kernel)
     assert asked_for["color_attachment_formats"] == [HDR_COLOR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT, *SOAKED_LIGHT_OUTPUT_FORMATS]
@@ -131,7 +129,7 @@ def test_the_light_is_spread_right_after_the_opaque_surfaces(tmp_path: Path):
         a_scene_render_s_materials(gpu), gpu, StandInTextures(skin(tmp_path), **both), view=VIEW
     )
 
-    drawn_apart = [LIGHT_SOAKED_IN, COLOR_OF_THE_SOAKED_LIGHT, WHERE_LIGHT_SOAKED_IN]
+    drawn_apart = [LIGHT_SOAKED_IN, WHERE_LIGHT_SOAKED_IN]
     assert surface.arguments["color_targets"] == [TARGETS[HDR_COLOR], *drawn_apart]
     assert not set(drawn_apart) & set(surface.arguments["keep"]), "the first drawn into them clears the frame before's"
     asked_for = next(each.arguments for each in gpu.requests if each.built is surface.kernel)
@@ -230,31 +228,6 @@ def test_a_scene_light_soaks_into_nothing_of_asks_for_nothing(tmp_path: Path):
     assert len(gpu.requests) == 1
 
 
-def test_a_target_held_once_asked_for_is_of_the_others_size_and_let_go_of_with_them():
-    held: "list[Any]" = []
-
-    class Texture:
-        def __init__(self, width: int, height: int) -> None:
-            self.width, self.height, self.closed = width, height, False
-
-        def close(self) -> None:
-            self.closed = True
-
-    class Gpu:
-        def acquire_texture(self, width: int, height: int, *_: Any, **__: Any) -> Texture:
-            held.append(Texture(width, height))
-            return held[-1]
-
-    targets = PassTargets({"light": ("rgba16_float", [])}, once_asked_for={"soaked": ("rgba16_float", [])})
-    targets.fit(Gpu(), 64, 32)
-    assert len(held) == 1
-    soaked = targets["soaked"]
-    assert (soaked.width, soaked.height) == (64, 32)
-    assert targets["soaked"] is soaked
-    targets.fit(Gpu(), 32, 32)
-    assert soaked.closed and len(held) == 3
-
-
 #: A wall a hundred pixels to a unit, seen straight on: lit left of x = 64, light soaking into all but
 #: what is right of x = 100, its red, green and blue coming out from `FARTHEST` of a unit and less.
 FARTHEST = 0.06
@@ -265,7 +238,7 @@ struct Lit {
     float4 Load(int3 at) { return at.x > 100 ? float4(0.0) : float4(float3(at.x < EDGE ? 1.0 : 0.0), FARTHEST); }
     void GetDimensions(out uint width, out uint height) { width = height = 128u; }
 };
-struct Placed { float4 Load(int3 at) { return float4(2.0, 0.0, 0.5, 0.1); } };
+struct Placed { float4 Load(int3 at) { return float4(2.0, 0.5, 0.1, 0.0); } };
 static const Lit soaked_light_drawn = {};
 static const Placed soaked_place = {};
 THE_CODE
@@ -283,7 +256,7 @@ int main() {
     globals.results_0.data = written;
     globals.results_0.count = 128;
     _evaluate(nullptr, nullptr, &globals);
-    for (auto& each : written) std::printf("%g %g %g %g\\n", each.x, each.y, each.z, each.w);
+    for (auto& each : written) std::printf("%.9g %.9g %.9g %.9g\\n", each.x, each.y, each.z, each.w);
     return 0;
 }
 """
@@ -353,14 +326,14 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
     DrawnWithSoakedLight drawn = drawn_apart(fragment);
     results[0] = drawn.light;
     results[1] = drawn.soaked;
-    results[2] = drawn.color;
+    results[2] = drawn.place;
 }
 """
 
 
 def drawn_apart(tmp_path: Path, share: float, radius: float) -> "numpy.ndarray":
     """What a surface `share` of the light soaks into, as far as `radius`, draws: its light, the light
-    that soaked in, and the color that comes back in."""
+    that soaked in, and where, with the color it comes back in."""
     source = "float4 main(VertexToFragment fragment) : SV_Target { return float4(0.25, 0.25, 0.25, 1.0); }"
     code = with_the_soaked_light_drawn_apart(source, False).replace(" main(", " drawn_apart(")
     return evaluated(tmp_path, DRAWN_APART.replace("THE_CODE", code).replace("SHARE", str(share)).replace("RADIUS", str(radius)))
@@ -368,11 +341,13 @@ def drawn_apart(tmp_path: Path, share: float, radius: float) -> "numpy.ndarray":
 
 @pytest.mark.parametrize("share", [1.0, 0.3, 0.02])
 def test_what_comes_back_goes_by_the_share_that_soaks_in_and_what_is_spread_does_not(tmp_path: Path, share: float):
-    light, soaked, color, *_ = drawn_apart(tmp_path, share, radius=0.01)
+    light, soaked, place, *_ = drawn_apart(tmp_path, share, radius=0.01)
     assert light[:3] == pytest.approx(0.25)
     assert soaked[:3] == pytest.approx(1.0), "all the light that lands, so an edge of the share is no edge of light"
     assert soaked[3] > 0.0
-    assert color[:3] ** 2 == pytest.approx(0.5 * share, rel=1e-4), "which light from behind is colored by too"
+    colored = [int(place[3]) >> bits & 255 for bits in (0, 8, 16)]
+    assert [each / 255 for each in colored] == pytest.approx([math.sqrt(0.5 * share)] * 3, abs=0.5 / 255 + 1e-6)
+    assert place[:3] == pytest.approx([2.0, 0.5, 0.0], rel=1e-3), "how deep it lies, and how far green and blue travel"
 
 
 @pytest.mark.parametrize(("share", "radius", "stays"), [(0.0, 0.01, 0.0), (0.7, 0.0, 0.35), (0.7, 1e-9, 0.35)])

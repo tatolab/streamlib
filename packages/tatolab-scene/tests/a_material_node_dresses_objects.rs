@@ -113,7 +113,7 @@ fn objects_and_a_part_share_the_one_material_over_their_own() {
     let part = DrivenPart {
         path: "/Tile".to_owned(),
         placement: None,
-        visible: true,
+        visible: Some(true),
         material: steel.map(str::to_owned),
     };
     stage

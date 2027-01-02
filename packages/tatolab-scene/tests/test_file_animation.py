@@ -196,3 +196,31 @@ def test_what_an_animation_only_moves_is_placed_again_without_laying_the_scene_o
 
     drawn = kernel_labeled(ctx, "scene-render-color").draws[-1]
     assert drawn["vertex_buffers"][0] is vertices and vertices.writes == writes
+
+
+@pytest.mark.parametrize("starts_placed", [False, True])
+def test_a_part_only_placed_comes_and_goes_without_laying_out_the_scene_that_plays_around_it(
+    tile: Path, starts_placed: bool
+):
+    film = SceneState(str(tile), animated_at=2.0)
+    there = (1.0, 0.0, 0.0, 3.0, 0.0, 1.0, 0.0, 4.0, 0.0, 0.0, 1.0, 5.0, 0.0, 0.0, 0.0, 1.0)
+    part = AddedObject("World", "", there, None, "/World/Slider")
+
+    def at(seconds: float, placed: bool) -> SceneState:
+        return replace(film, animated_at=seconds, added=(part,) if placed else ())
+
+    opened = OpenedStage(at(2.0, starts_placed))
+    opened.follow(at(2.0, starts_placed))
+    drawing = opened.stage.drawing_textures()
+    for seconds, placed in ((2.25, not starts_placed), (2.5, starts_placed), (2.75, not starts_placed), (2.875, not starts_placed)):
+        state = at(seconds, placed)
+        changed = opened.values_alone_changed_by(state)
+        assert changed is not None
+        opened.follow(state)
+        assert slid_to(opened, "/World/Slider") == (3.0 if placed else (seconds - 1.0) * 10.0)
+        again = opened.stage.drawing_textures_with_moved_prims(drawing, changed)
+        assert again is not None, "nothing is laid out again"
+        anew = OpenedStage(state)
+        anew.follow(state)
+        assert bytes(again.records) == bytes(anew.stage.drawing_textures().records)
+        drawing = again

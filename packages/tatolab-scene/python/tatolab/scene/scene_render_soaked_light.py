@@ -38,20 +38,18 @@ from .scene_render_occlusion import rays_of
 #: The light landing on what it soaks into, all of it whatever share soaks in, with how far red travels
 #: in alpha, 0 where none soaks in.
 LIGHT_SOAKED_IN = "light soaked in"
-#: The color the light comes back in times the share of it that soaked in, as its square root.
-COLOR_OF_THE_SOAKED_LIGHT = "color of the soaked light"
-#: How far ahead of the eye the surface is, in two numbers that add up to it, and how many times as far
-#: as red green and blue travel.
+#: How far ahead of the eye the surface is, how many times as far as red green and blue travel, and the
+#: color the light comes back in times the share of it that soaked in: the square root of each of its
+#: three in eight bits of one whole number, which leaves an engine's four targets room for the surface's own two.
 WHERE_LIGHT_SOAKED_IN = "where light soaked in"
 #: The light soaked in, spread along the picture's rows.
 SOAKED_LIGHT_ALONG_ROWS = "soaked light along rows"
 
 #: What a surface light soaks into draws into beside the picture's light, in order.
-SOAKED_LIGHT_OUTPUTS = (LIGHT_SOAKED_IN, COLOR_OF_THE_SOAKED_LIGHT, WHERE_LIGHT_SOAKED_IN)
+SOAKED_LIGHT_OUTPUTS = (LIGHT_SOAKED_IN, WHERE_LIGHT_SOAKED_IN)
 SOAKED_LIGHT_TARGETS = {
     LIGHT_SOAKED_IN: (HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE),
-    COLOR_OF_THE_SOAKED_LIGHT: ("rgba8_unorm", DRAWN_AND_READ_USAGE),
-    WHERE_LIGHT_SOAKED_IN: ("rgba16_float", DRAWN_AND_READ_USAGE),
+    WHERE_LIGHT_SOAKED_IN: ("rgba32_float", DRAWN_AND_READ_USAGE),
     SOAKED_LIGHT_ALONG_ROWS: (HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE),
 }
 #: The most of each of two lights one target takes, so that they add up to no more than it holds: what a
@@ -74,8 +72,7 @@ def with_the_soaked_light_drawn_apart(source: str, telling_what_it_mirrors: bool
 struct DrawnWithSoakedLight {{
     float4 light : SV_Target0;
 {told}    float4 soaked : SV_Target{first};
-    float4 color : SV_Target{first + 1};
-    float4 place : SV_Target{first + 2};
+    float4 place : SV_Target{first + 1};
 }};
 
 // How far each color of light travels from where it goes in, for a material's `radius` and the color
@@ -98,21 +95,19 @@ DrawnWithSoakedLight main(VertexToFragment fragment) {{
     // light that travels no distance: what lies beside takes none of it and gives none.
     if (red <= 0.0 || max(share.r, max(share.g, share.b)) < 1e-4) {{
         result.light.rgb = min(result.light.rgb + max({SOAKED_LIGHT}, 0.0) * color * fragment.tint, {HDR_BRIGHTEST!r});
-        result.soaked = result.color = result.place = float4(0.0, 0.0, 0.0, 0.0);
+        result.soaked = result.place = float4(0.0, 0.0, 0.0, 0.0);
         return result;
     }}
     result.light.rgb = min(result.light.rgb, {BRIGHTEST_OF_EACH!r});
     result.soaked = float4(min(max({SOAKED_LIGHT}, 0.0) / max(share, 1e-4), {BRIGHTEST_OF_EACH!r}), red);
-    result.color = float4(sqrt(saturate(color * fragment.tint * share)), 1.0);
-    float depth = min(fragment.camera_depth, {HDR_BRIGHTEST!r});
-    float coarse = f16tof32(f32tof16(depth));
-    result.place = float4(coarse, depth - coarse, distance.gb / red);
+    uint3 colored = uint3(round(255.0 * sqrt(saturate(color * fragment.tint * share))));
+    result.place = float4(fragment.camera_depth, distance.gb / red, float(colored.r | colored.g << 8 | colored.b << 16));
     return result;
 }}
 """
 
 
-_LIGHT_BINDING, _PLACE_BINDING, _COLOR_BINDING = "soaked_light_drawn", "soaked_place", "soaked_light_s_color"
+_LIGHT_BINDING, _PLACE_BINDING = "soaked_light_drawn", "soaked_place"
 
 #: `float4 origin, origin_x, origin_y, direction, direction_x, direction_y;`: where each pixel's ray
 #: starts and the way it runs for a unit of depth, at the picture's center and for a step of 1 along
@@ -143,7 +138,7 @@ float3 point_at(int2 pixel, float2 size, float4 place) {{
     float2 at = (float2(pixel) + 0.5) / size * 2.0 - 1.0;
     float3 starts = rays.origin.xyz + at.x * rays.origin_x.xyz + at.y * rays.origin_y.xyz;
     float3 runs = rays.direction.xyz + at.x * rays.direction_x.xyz + at.y * rays.direction_y.xyz;
-    return starts + (place.x + place.y) * runs;
+    return starts + place.x * runs;
 }}
 
 // The share of the light that comes out farther than `x` from a line it went in along, to one side of
@@ -168,7 +163,7 @@ float4 spread_along(int2 pixel, int2 step) {{
     {_LIGHT_BINDING}.GetDimensions(width, height);
     int2 size = int2(width, height);
     float4 place = {_PLACE_BINDING}.Load(int3(pixel, 0));
-    float3 d = own.a * float3(1.0, place.zw);
+    float3 d = own.a * float3(1.0, place.yz);
     float3 here = point_at(pixel, float2(size), place);
     float a_pixel = length(point_at(pixel + step, float2(size), place) - here);
     float reach = {REACH!r} * max(d.r, max(d.g, d.b)) / max(a_pixel, 1e-20);
@@ -219,14 +214,12 @@ float4 main(float4 position : SV_Position) : SV_Target {{
 }}
 """
 
-ALONG_COLUMNS_FRAGMENT_SLANG = f"""{_SPREAD_SLANG}
-[[vk::binding(2, 0)]] Sampler2D {_COLOR_BINDING};
-
-float4 main(float4 position : SV_Position) : SV_Target {{
+ALONG_COLUMNS_FRAGMENT_SLANG = f"""{_SPREAD_SLANG}float4 main(float4 position : SV_Position) : SV_Target {{
     int2 pixel = int2(position.xy);
     float4 light = spread_along(pixel, int2(0, 1));
     if (light.a <= 0.0) discard;
-    float3 color = {_COLOR_BINDING}.Load(int3(pixel, 0)).rgb;
+    uint colored = uint({_PLACE_BINDING}.Load(int3(pixel, 0)).w);
+    float3 color = float3(colored & 255u, colored >> 8 & 255u, colored >> 16) / 255.0;
     return float4(min(light.rgb * color * color, {BRIGHTEST_OF_EACH!r}), 0.0);
 }}
 """
@@ -295,7 +288,7 @@ class SoakedLight:
                 along_columns,
                 {
                     **drawn,
-                    "bindings": {_LIGHT_BINDING: across, **place, _COLOR_BINDING: targets[COLOR_OF_THE_SOAKED_LIGHT]},
+                    "bindings": {_LIGHT_BINDING: across, **place},
                     "color_targets": [targets[HDR_COLOR]],
                     "keep": [targets[HDR_COLOR]],
                 },

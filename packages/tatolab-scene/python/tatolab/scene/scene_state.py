@@ -26,7 +26,7 @@ class AddedObject:
     its file, where it is placed as a `Transform`'s 16 numbers, and whether it is drawn. One
     naming a `part`, the path of an object already in the scene, drives that object instead of
     adding its file; with no placement, an added object sits at the origin and a part keeps its
-    own place. One `instanced`, such as an Instances node's shape, is drawn as many copies, each
+    own place, and with `None` for `visible`, a part stays hidden or shown as it is. One `instanced`, such as an Instances node's shape, is drawn as many copies, each
     where the scene's `copies` of its name put it, rather than once where it is placed. One naming
     a `material`, one of the scene's `materials` by its name, is drawn with it in place of its
     own. It `drives` attributes of the object live, such as the pose of a character's joint. Its
@@ -36,7 +36,7 @@ class AddedObject:
     name: str
     shape: str
     placement: "tuple[float, ...] | None"
-    visible: bool = True
+    visible: "bool | None" = True
     part: "str | None" = None
     instanced: bool = False
     material: "str | None" = None
@@ -60,8 +60,16 @@ class AddedObject:
         )
         animated_at = float(rest[4]) if len(rest) > 4 and rest[4] is not None else None
         return cls(
-            str(name), str(shape), numbers, bool(visible), None if part is None else str(part), instanced, material,
+            str(name), str(shape), numbers, None if visible is None else bool(visible), None if part is None else str(part), instanced, material,
             drives, animated_at, str(rest[5]) if len(rest) > 5 else "",
+        )
+
+    @property
+    def is_a_part_only_placed(self) -> bool:
+        """Whether it does no more than place an object already in the scene."""
+        return (
+            self.part is not None and self.visible is None and self.material is None
+            and not (self.instanced or self.drives) and self.animated_at is None
         )
 
     def packed(self) -> "list[Any]":
