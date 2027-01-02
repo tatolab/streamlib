@@ -14,7 +14,6 @@ use vulkanalia::vk::KhrVideoQueueExtensionDeviceCommands;
 use crate::vk_video_encoder::vk_encoder_dpb_h265::{
     MAX_NUM_LIST_REF_H265, NO_REFERENCE_PICTURE_H265,
 };
-use crate::vk_video_encoder::vk_video_gop_structure::VkVideoGopStructure;
 use crate::{VideoError, VideoResult};
 
 use super::SimpleEncoder;
@@ -25,6 +24,7 @@ use super::encodes_in_flight::{
     record_the_bitstream_handed_to_the_host, record_the_wait_for_every_earlier_encode,
     submit_the_encode,
 };
+use super::rate_control::h265_rate_control_of_the_gop;
 
 impl SimpleEncoder {
     /// Hand one frame to the encode queue and return once it is submitted,
@@ -977,56 +977,5 @@ impl SimpleEncoder {
         };
         self.submissions_handed += 1;
         submission
-    }
-}
-
-/// The group of pictures `gop` codes, as the H.265 rate controller plans its bits over it: each
-/// P picture predicts from the one before it.
-fn h265_rate_control_of_the_gop(
-    gop: &VkVideoGopStructure,
-) -> vk::VideoEncodeH265RateControlInfoKHR {
-    let mut flags = vk::VideoEncodeH265RateControlFlagsKHR::empty();
-    if gop.gop_frame_count() > 0 {
-        flags |= vk::VideoEncodeH265RateControlFlagsKHR::REGULAR_GOP
-            | vk::VideoEncodeH265RateControlFlagsKHR::REFERENCE_PATTERN_FLAT;
-    }
-    *vk::VideoEncodeH265RateControlInfoKHR::builder()
-        .flags(flags)
-        .gop_frame_count(gop.gop_frame_count())
-        .idr_period(gop.idr_period())
-        .consecutive_b_frame_count(u32::from(gop.consecutive_b_frame_count()))
-        .sub_layer_count(1)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::encode::{Codec, SimpleEncoderConfig};
-
-    #[test]
-    fn the_h265_rate_controller_is_told_the_gop_the_stream_is_coded_in() {
-        for idr_interval_secs in [1, 2, 10] {
-            let gop = SimpleEncoderConfig {
-                width: 1920,
-                height: 1080,
-                fps: 60,
-                codec: Codec::H265,
-                bitrate_bps: Some(12_000_000),
-                idr_interval_secs,
-                ..Default::default()
-            }
-            .to_gop_structure();
-            let told = h265_rate_control_of_the_gop(&gop);
-            assert_eq!(
-                told.flags,
-                vk::VideoEncodeH265RateControlFlagsKHR::REGULAR_GOP
-                    | vk::VideoEncodeH265RateControlFlagsKHR::REFERENCE_PATTERN_FLAT
-            );
-            assert_eq!(told.gop_frame_count, u32::from(gop.gop_frame_count()));
-            assert_eq!(told.idr_period, idr_interval_secs * 60);
-            assert!(told.idr_period >= told.gop_frame_count);
-            assert_eq!(told.consecutive_b_frame_count, 0);
-            assert_eq!(told.sub_layer_count, 1);
-        }
     }
 }

@@ -636,7 +636,7 @@ fn h264_config_of(config: &EncodeConfig) -> EncoderConfigH264 {
     h264_config
 }
 
-fn h265_config_of(config: &EncodeConfig) -> EncoderConfigH265 {
+pub(crate) fn h265_config_of(config: &EncodeConfig) -> EncoderConfigH265 {
     let mut h265_config = EncoderConfigH265::default();
     describe_the_stream(config, &mut h265_config.base);
     let _ = h265_config.initialize_parameters();
@@ -657,27 +657,4 @@ fn describe_the_stream(config: &EncodeConfig, base: &mut EncoderConfig) {
     base.rate_control_mode = config.rate_control.mode.to_vk_flags();
     base.gop_structure
         .set_consecutive_b_frame_count(config.num_b_frames);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::encode::config::EncoderUse;
-    use crate::encode::rate_control::RateControlShape;
-
-    #[test]
-    fn an_h265_streams_level_covers_the_bitrate_it_is_encoded_at() {
-        let level_at = |bitrate_bps| {
-            h265_config_of(&EncodeConfig {
-                width: 1920,
-                height: 1080,
-                framerate_numerator: 60,
-                framerate_denominator: 1,
-                rate_control: RateControlShape::aimed_at(bitrate_bps, EncoderUse::LiveStream, 60),
-                ..Default::default()
-            })
-            .level_idc
-        };
-        assert!(level_at(12_000_000) < level_at(100_000_000));
-    }
 }

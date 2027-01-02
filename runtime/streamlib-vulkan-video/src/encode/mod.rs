@@ -13,9 +13,15 @@ mod encode_frame_reference_planning;
 mod encodes_in_flight;
 mod gop;
 mod h265_syntax_flags;
+#[cfg(test)]
+mod h265_syntax_flags_tests;
 mod rate_control;
+#[cfg(test)]
+mod rate_control_tests;
 mod session;
 mod session_parameters;
+#[cfg(test)]
+mod session_tests;
 mod staging;
 mod submit;
 mod vui_patch;
