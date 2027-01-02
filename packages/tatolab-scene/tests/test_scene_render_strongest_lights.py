@@ -12,11 +12,14 @@ import random
 import shutil
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import numpy
 import pytest
 from tatolab.scene.scene_render_area_lights import AREA_LIGHT_FACES_SLANG
 from tatolab.scene.scene_render_area_lights_reaching import AREA_LIGHTS_REACHING_SLANG
+from tatolab.scene.scene_render_lights_at_hand import MOST_LIGHTS_AT_HAND, _laid_out
 from tatolab.scene.scene_render_strongest_lights import STRONGEST_LIGHTS_SLANG
 from tatolab.scene.scene_render_traced_shadow_shaders import PICKING_A_LIGHT_SLANG
 from test_materialx_area_lights import (
@@ -45,6 +48,11 @@ void scene_light<Records : LightRecords>(int light, float3 p, float3 n, float3 e
     result.direction = normalize(towards);
     result.intensity = Records::texel(light, 1u).rgb * Records::texel(light, 0u).y / dot(towards, towards);
 }
+static const float4 WEIGHED_BY[] = { THE_WEIGHED };
+float4 center_and_reach_at_hand(uint light) { return WEIGHED_BY[light * 2u]; }
+float4 sent_and_cone_at_hand(uint light) { return WEIGHED_BY[light * 2u + 1u]; }
+static const uint shining_from_a_point_0 = THE_FIRST_POINTSu;
+static const uint shining_from_a_point_1 = THE_OTHER_POINTSu;
 THE_PICKING
 THE_STRONGEST
 PickedLight none_met(float number) {
@@ -110,10 +118,21 @@ def landed(lights: "list[Any]", tmp_path: Path, most_at_hand: int = 64) -> "tupl
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
         pytest.skip("slangc and a C++ compiler evaluate the lights on the CPU")
-    records = ", ".join(f"float4({', '.join(repr(float(number)) for number in texel)})" for light in lights for texel in light)
+
+    def texels(numbers: Any) -> str:
+        return ", ".join(f"float4({', '.join(repr(float(number)) for number in texel)})" for texel in numbers)
+
+    flat = [texel for light in lights for texel in light]
+    held = _laid_out(SimpleNamespace(records=numpy.array(flat, "<f4").tobytes(), lights=lights, first_light_texel=0))
+    numbers = numpy.frombuffer(held, "<f4").reshape(-1, 4)
+    points = numbers[:2].view("<u4")[:, 3]
+    weighed = numbers[2:].reshape(MOST_LIGHTS_AT_HAND, -1, 4)[:, -2:].reshape(-1, 4)
     declared = HARNESS[: HARNESS.index("// What a surface scattering")]
-    source = (declared + EVALUATE).replace("THE_RECORDS", records).replace("THE_MOST_AT_HAND", str(most_at_hand))
+    source = (declared + EVALUATE).replace("THE_RECORDS", texels(flat)).replace("THE_MOST_AT_HAND", str(most_at_hand))
     for name, held in (
+        ("THE_WEIGHED", texels(weighed)),
+        ("THE_FIRST_POINTS", str(points[0] & ((1 << min(most_at_hand, 32)) - 1))),
+        ("THE_OTHER_POINTS", str(points[1] if most_at_hand > 32 else 0)),
         ("THE_LIGHT_COUNT", str(len(lights))),
         ("THE_PICKS", str(PICKS)),
         ("THE_AREA_LIGHTS", without_its_textures(AREA_LIGHT_FACES_SLANG)),

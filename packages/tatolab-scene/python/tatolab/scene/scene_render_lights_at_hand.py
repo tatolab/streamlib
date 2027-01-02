@@ -13,30 +13,35 @@ from typing import Any
 import numpy
 
 from . import _native
+from .scene_render_area_lights import DISK_POLYGON_REACH
 from .scene_render_color_pass_bindings import BOUNCED_LIGHT_BINDING_NUMBER
 from .scene_render_frame_program import PerFrame, PerFrameAt
 
-#: How many lights' records a surface's shader has at hand: 7 KiB of the 16 KiB every GPU gives a
+#: How many lights' records a surface's shader has at hand: 9 KiB of the 16 KiB every GPU gives a
 #: constant buffer. It reads those of a light past them from the records texture.
 MOST_LIGHTS_AT_HAND = 64
 LIGHTS_AT_HAND_BINDING = "lights_at_hand"
 
 _TEXELS_PER_LIGHT = _native.DrawingTextures.TEXELS_PER_LIGHT
 _TEXEL_BYTES = 16
-_BYTES_AT_HAND = MOST_LIGHTS_AT_HAND * _TEXELS_PER_LIGHT * _TEXEL_BYTES
+#: What a light is weighed by, after its record: two texels.
+_TEXELS_AT_HAND = _TEXELS_PER_LIGHT + 2
 
 #: What a surface is lit by from every way alike in a scene without lights.
 _LIGHT_WITHOUT_LIGHTS = 0.6
 _DOME = 4
 #: The kinds below this are the distant and the sphere lights.
 _SHINING_FROM_A_FACE = 1.5
+_RECT, _DISK = 2, 3
+_LUMINANCE = (0.2126, 0.7152, 0.0722)
 
 #: What reads the lights' records, `texel(light, texel)` being texel `texel` of light `light`'s:
 #: `LightsAtHand` for the first `MOST_LIGHTS_AT_HAND` and `LightsInTheTexture` for any. One loop that
 #: may read either costs what one reading the texture does, so each takes a loop of its own. Beside
 #: them, what the domes lit from an image multiply its light by, the light that arrives alike
 #: from every way, and which of those at hand shine from a point or from far off, a bit for each, so
-#: a loop over those need not read every rect and disk light's record to pass it by. For a stage that declares the records texture and the view.
+#: a loop over those need not read every rect and disk light's record to pass it by. And what each of
+#: those at hand is weighed by, `_weighed_by` of it. For a stage that declares the records texture and the view.
 LIGHT_RECORDS_SLANG = f"""
 static const uint MOST_LIGHTS_AT_HAND = {MOST_LIGHTS_AT_HAND}u;
 // Whether the scene may hold lights past those, and disk lights.
@@ -49,14 +54,18 @@ static const bool THE_LIGHTS_LIGHT = true;
     uint shining_from_a_point_0;
     float3 from_every_way;
     uint shining_from_a_point_1;
-    float4 texels_at_hand[{MOST_LIGHTS_AT_HAND * _TEXELS_PER_LIGHT}];
+    float4 texels_at_hand[{MOST_LIGHTS_AT_HAND * _TEXELS_AT_HAND}];
 }}
 interface LightRecords {{
     static float4 texel(uint light, uint texel);
 }}
 struct LightsAtHand : LightRecords {{
-    static float4 texel(uint light, uint texel) {{ return texels_at_hand[light * TEXELS_PER_LIGHT + texel]; }}
+    static float4 texel(uint light, uint texel) {{ return texels_at_hand[light * {_TEXELS_AT_HAND}u + texel]; }}
 }}
+// The middle of a rect or disk light's face, with how far its corners reach from there.
+float4 center_and_reach_at_hand(uint light) {{ return texels_at_hand[light * {_TEXELS_AT_HAND}u + {_TEXELS_PER_LIGHT}u]; }}
+// The way it faces, as long as what it sends is bright, with its cone's cosine times that.
+float4 sent_and_cone_at_hand(uint light) {{ return texels_at_hand[light * {_TEXELS_AT_HAND}u + {_TEXELS_PER_LIGHT + 1}u]; }}
 struct LightsInTheTexture : LightRecords {{
     static float4 texel(uint light, uint texel) {{
         return texel_of(records, view.first_light_texel + light * TEXELS_PER_LIGHT + texel);
@@ -115,4 +124,28 @@ def _laid_out(textures: Any) -> bytes:
     around[1, :3] = radiance[~from_an_image].sum(axis=0) if len(lights) else _LIGHT_WITHOUT_LIGHTS
     shining = numpy.flatnonzero(lights[:MOST_LIGHTS_AT_HAND, 0, 0] < _SHINING_FROM_A_FACE)
     around.view("<u4")[:, 3] = [sum(1 << int(at - first) for at in shining if first <= at < first + 32) for first in (0, 32)]
-    return around.tobytes() + records[:_BYTES_AT_HAND].ljust(_BYTES_AT_HAND, b"\0")
+    at_hand = numpy.zeros((MOST_LIGHTS_AT_HAND, _TEXELS_AT_HAND, 4), dtype="<f4")
+    held = lights[:MOST_LIGHTS_AT_HAND]
+    at_hand[: len(held), :_TEXELS_PER_LIGHT] = held
+    at_hand[: len(held), _TEXELS_PER_LIGHT:] = _weighed_by(held)
+    return around.tobytes() + at_hand.tobytes()
+
+
+def _weighed_by(lights: numpy.ndarray) -> numpy.ndarray:
+    """The two texels each of `lights` is weighed by: where the middle of its face is and how far its
+    corners reach from there, and the way it faces times what it sends, with its cone's cosine times
+    that. All 0 for a light that shines from no face."""
+    kind, across, up = numpy.rint(lights[:, 0, 0]), lights[:, 4, :3], lights[:, 5, :3]
+    across_squared, up_squared = (across**2).sum(axis=1), (up**2).sum(axis=1)
+    # One on a surface whose glow may be a live picture shines as bright as that or as its own record says.
+    own = lights[:, 1, :3] @ numpy.array(_LUMINANCE, dtype="<f4") * lights[:, 0, 1]
+    brightness = numpy.where(lights[:, 6, 3] > 0.5, numpy.maximum(own, lights[:, 6, 1]), own)
+    area = numpy.sqrt(across_squared * up_squared) * numpy.where(kind == _DISK, numpy.pi, 4.0)
+    weighed = numpy.zeros((len(lights), 2, 4), dtype="<f4")
+    weighed[:, 0, :3] = lights[:, 2, :3]
+    weighed[:, 0, 3] = DISK_POLYGON_REACH * numpy.sqrt(across_squared + up_squared)
+    weighed[:, 1, :3] = lights[:, 3, :3]
+    weighed[:, 1, 3] = lights[:, 0, 2]
+    weighed[:, 1] *= (brightness * area)[:, None]
+    weighed[(kind != _RECT) & (kind != _DISK)] = 0.0
+    return weighed
