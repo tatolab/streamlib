@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import struct
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,12 @@ from scene_render_stand_ins import ValueInput, a_scene_render, kernel_labeled
 from tatolab.scene import SceneState, scene_render_traced_light
 from tatolab.scene.scene_render_frame_passes import SURFACE_ALPHA_SLANG
 from tatolab.scene.scene_render_images import IMAGE_SAMPLERS
+from tatolab.scene.scene_render_reflections import (
+    MOST_MARCH_STEPS,
+    MOST_MARCH_STEPS_BEFORE_RAYS,
+    REFLECTIONS_VIEW_BINDING,
+    REFLECTIONS_VIEW_FORMAT,
+)
 from tatolab.scene.scene_render_traced_reflections import halvings_to_reflect, squares_traced
 from tatolab.scene.scene_render_traced_reflections_shaders import (
     REFLECTIONS_FILLED_FRAGMENT_SLANG,
@@ -70,6 +77,16 @@ def test_what_rays_cannot_find_is_left_to_the_march(tmp_path: Path, why: str, mo
     for _ in range(2):
         assert each_frame(ctx) is not False
     assert drew(ctx, SMOOTHING) == (why != "no reflections") and not drew(ctx, FILLED)
+
+
+@pytest.mark.parametrize(("traces_rays", "most_steps"), [(True, MOST_MARCH_STEPS_BEFORE_RAYS), (False, MOST_MARCH_STEPS)])
+def test_the_march_takes_fewer_steps_where_rays_find_what_it_steps_over(tmp_path: Path, traces_rays: bool, most_steps: int):
+    each_frame, ctx, states, _, _ = a_scene_render(reflections=ValueInput(True), traces_rays=traces_rays)
+    states.waiting.append(SceneState(str(a_room(tmp_path))))
+    for _ in range(2):
+        each_frame(ctx)
+    march = kernel_labeled(ctx, MARCH).draws[-1]["bindings"][REFLECTIONS_VIEW_BINDING]
+    assert struct.unpack(REFLECTIONS_VIEW_FORMAT, march)[60] == most_steps
 
 
 @pytest.mark.parametrize(("extent", "halvings"), [((1280, 720), 0), ((1920, 1080), 0), ((2560, 1440), 0), ((3840, 2160), 1), ((7680, 4320), 2)])
