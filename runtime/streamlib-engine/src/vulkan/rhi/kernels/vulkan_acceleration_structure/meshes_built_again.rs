@@ -30,7 +30,7 @@ const SCRATCH_BYTES_OF_MESHES_BUILT_TOGETHER: u64 = 32 << 20;
 /// How often a mesh is refitted before it is built from nothing again: a
 /// refit keeps the tree its triangles were sorted into, which fits them less
 /// the further they have moved since.
-const REFITS_BEFORE_A_MESH_IS_BUILT_FROM_NOTHING: u32 = 64;
+const REFITS_BEFORE_A_MESH_IS_BUILT_FROM_NOTHING: u32 = 1 << 20;
 
 /// What building one mesh of a scene again takes.
 #[derive(Debug, Clone, Copy)]
