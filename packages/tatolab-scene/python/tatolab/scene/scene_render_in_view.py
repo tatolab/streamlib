@@ -56,6 +56,13 @@ _SHARE_OF_THE_DISTANCE_OFF = 4e-4
 _RANGE_BYTES = 8
 
 
+def draws_and_indices_of(ranges: "numpy.ndarray") -> "tuple[int, int]":
+    """How many draws the engine makes of `ranges`, each a first index and how many, one for those that
+    follow each other in the index buffer, and of how many indices."""
+    firsts, counts = ranges[ranges[:, 1] > 0].astype(numpy.int64).T
+    return int(numpy.count_nonzero(firsts[1:] != (firsts + counts)[:-1])) + bool(len(counts)), int(counts.sum())
+
+
 class Pieces:
     """The meshes of a drawing, then the simpler ones that stand for some of them, each a run of
     corners that follows the one before."""
@@ -324,13 +331,9 @@ class RangesInView:
         written, one for those that follow each other in the index buffer, and of how many indices."""
         if self._written is None:
             return 0, 0
-        which = slice(first_range, first_range + range_count)
         drawn, _, order = self._written
-        counts = (self._counts * drawn)[order][which]
-        firsts, counts = self._first_indices[order][which][counts > 0], counts[counts > 0]
-        if not len(counts):
-            return 0, 0
-        return 1 + int(numpy.count_nonzero(firsts[1:] != (firsts + counts)[:-1])), int(counts.sum())
+        ranges = numpy.stack([self._first_indices, self._counts * drawn], axis=1)[order]
+        return draws_and_indices_of(ranges[first_range : first_range + range_count])
 
     def _lay_out(
         self, pieces: Pieces, runs: "list[tuple[int, int]]", whole: "tuple[int, int] | None", laid_over: int
