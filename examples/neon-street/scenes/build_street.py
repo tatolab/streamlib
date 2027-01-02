@@ -516,7 +516,8 @@ def left_about(street: Street):
     metal = street.of("Metal")
     for side in (-1, 1):
         x = side * (CURB + 0.3)
-        for a, b in ((14.0, 5.6), (-11.5, -25.0), (-30, -48)):
+        # Open where people cross the road.
+        for a, b in ((14.0, 5.6), (-12.6, -25.0), (-30, -32.4), (-35.9, -48)):
             count = max(2, round((a - b) / 1.5))
             for z in np.linspace(a, b, count):
                 metal.tube([(x, CURB_HEIGHT, z), (x, 1.05, z)], 0.028, 8)
