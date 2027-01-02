@@ -159,7 +159,7 @@ def test_anti_aliased_the_trace_reads_the_history_the_anti_aliasing_drew_the_fra
     each_frame(ctx)
     anti_aliasing = kernel_labeled(ctx, "scene-render-anti-aliasing")
 
-    drawn_the_frame_before, _ = anti_aliasing.draws[0]["color_targets"]
+    drawn_the_frame_before, _, _ = anti_aliasing.draws[0]["color_targets"]
     (trace,) = kernel_labeled(ctx, TRACE).draws
     assert trace["bindings"][REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING] is drawn_the_frame_before
     assert all(

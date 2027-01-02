@@ -25,10 +25,11 @@ from .scene_render_traced_surfaces import TracedSurfaces
 class TracedLight:
     """The scene the rays are traced through, and what they find."""
 
-    def __init__(self, gpu: Any, frame_gpu: Any) -> None:
+    def __init__(self, gpu: Any, frame_gpu: Any, beside: "TracedLight | None" = None) -> None:
         """The graphics kernels come from the full access `gpu`, and the compute kernels from the
-        limited access `frame_gpu`, which alone creates them."""
-        self._scene = TracedScene()
+        limited access `frame_gpu`, which alone creates them. `beside` is another camera's, whose
+        scene this one's rays are traced through too."""
+        self._scene = TracedScene() if beside is None else beside._scene
         self.shadows = TracedShadows(gpu, frame_gpu, self._scene)
         #: What adds the lights up where rays find their shadows; `None` where no rays are traced.
         self.landing = LampsLanding(gpu) if self.shadows.served else None
@@ -37,8 +38,12 @@ class TracedLight:
         self.soaked = TracedSoakedLight(frame_gpu)
         #: The kernel finding what something stands over of the particles that fall; `None` where no rays are traced.
         self.covering_particles = covered_kernel(frame_gpu) if self.shadows.served else None
-        self._surfaces = TracedSurfaces()
-        self._bent = BentMeshesPosed(frame_gpu) if self.shadows.served else None
+        self._surfaces = TracedSurfaces() if beside is None else beside._surfaces
+        if beside is None:
+            self._bent = BentMeshesPosed(frame_gpu) if self.shadows.served else None
+        else:
+            self._bent = beside._bent
+            self.shadows.nothing_traced = beside.shadows.nothing_traced
         self._warned = False
         #: Whether this frame's rays find every shadow of the rect and disk lights that the picture shows.
         self.finds_every_shadow = False
@@ -96,6 +101,14 @@ class TracedLight:
         self.finds_every_shadow = self._scene.holds_every_caster
         return parts | {TracedShadows.PART}
 
+    def follow_as(self, other: "TracedLight") -> None:
+        """Have this frame's rays meet what those of `other`, another camera's, do."""
+        self.finds_every_shadow = other.finds_every_shadow
+        self.shadows.follow_as(other.shadows)
+        self.bounce.follow(other.bounce.surfaces)
+        self.reflections.follow(other.reflections.surfaces)
+        self.soaked.follow(other.soaked.surfaces)
+
     @property
     def structure(self) -> Any:
         """The scene this frame's rays are traced through; `None` where there is none."""
@@ -117,10 +130,13 @@ class TracedLight:
         return {} if self._bent is None else self._bent.enabled
 
     def drawn(self, shadows: bool, bounced_light: bool, light_from_behind: bool) -> None:
-        """A frame was drawn, with its traced `shadows`, its `bounced_light` and its `light_from_behind` or
-        without, and is the one before the next."""
+        """The camera's frame was drawn, with its traced `shadows`, its `bounced_light` and its
+        `light_from_behind` or without, and is the one before its next."""
         self.shadows.drawn(shadows)
         self.bounce.drawn(bounced_light)
         self.soaked.drawn(light_from_behind)
+
+    def scene_drawn(self) -> None:
+        """Every camera's frame was drawn: the scene their rays met is the one before the next."""
         if self._bent is not None:
             self._bent.drawn()

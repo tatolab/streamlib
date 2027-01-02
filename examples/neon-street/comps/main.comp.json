@@ -7,7 +7,7 @@
         "port": "audio"
       },
       "target": {
-        "node": "dd7c68e8-4c08-5a13-ab89-3f22978f4ba0",
+        "node": "b82c36b5-b114-5166-aa91-849421d9c3cd",
         "port": "audio"
       }
     },
@@ -463,6 +463,16 @@
     },
     {
       "source": {
+        "node": "a937a06d-ebe1-559a-9b24-43ad6550df39",
+        "port": "body"
+      },
+      "target": {
+        "node": "7e19f87c-f89d-55d6-a7fc-e19cf07dc98c",
+        "port": "bodies.11.body"
+      }
+    },
+    {
+      "source": {
         "node": "21869fa8-5f9e-5005-9ac8-00d8be1fbf23",
         "port": "camera"
       },
@@ -809,6 +819,16 @@
       "target": {
         "node": "a3ba7b01-8a85-53f3-8417-f836480a0a2b",
         "port": "camera"
+      }
+    },
+    {
+      "source": {
+        "node": "9e3dc257-2c1f-55a9-8fe2-44c76685043a",
+        "port": "shutter_angle"
+      },
+      "target": {
+        "node": "4478f398-1c49-596f-9683-f2afa01f4f33",
+        "port": "shutter_angle"
       }
     }
   ],
@@ -1286,7 +1306,10 @@
         "material_pictures.2.material": "/Street/Looks/SignTicker",
         "material_pictures.2.input": "emissiveColor",
         "material_pictures.3.material": "/Street/Looks/SignGirder",
-        "material_pictures.3.input": "emissiveColor"
+        "material_pictures.3.input": "emissiveColor",
+        "more_cameras.0.camera": "/Street/Watch",
+        "more_cameras.0.width": 640,
+        "more_cameras.0.height": 360
       },
       "name": "scene_render",
       "studio": {
@@ -1311,18 +1334,6 @@
       "type": "tatolab.scene.scene_sound:SceneSound"
     },
     {
-      "id": "dd7c68e8-4c08-5a13-ab89-3f22978f4ba0",
-      "name": "speaker",
-      "studio": {
-        "contract": 1,
-        "position": [
-          920,
-          -300
-        ]
-      },
-      "type": "tatolab.speaker:SpeakerSink"
-    },
-    {
       "id": "56f5cfd4-c0e3-57db-a55a-33086708a347",
       "name": "depth_of_field",
       "studio": {
@@ -1336,9 +1347,6 @@
     },
     {
       "id": "4478f398-1c49-596f-9683-f2afa01f4f33",
-      "input_values": {
-        "shutter_angle": 180.0
-      },
       "name": "motion_blur",
       "studio": {
         "contract": 1,
@@ -1646,6 +1654,24 @@
         "contract": 1,
         "position": [
           300,
+          -1800
+        ]
+      },
+      "type": "tatolab.world.body:Body"
+    },
+    {
+      "id": "a937a06d-ebe1-559a-9b24-43ad6550df39",
+      "input_values": {
+        "object": "/Street/Built/Metal",
+        "moved_by": "nothing",
+        "shape": "mesh",
+        "friction": 0.3
+      },
+      "name": "railings",
+      "studio": {
+        "contract": 1,
+        "position": [
+          0,
           -1800
         ]
       },

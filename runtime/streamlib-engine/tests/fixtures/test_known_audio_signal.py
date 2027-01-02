@@ -151,6 +151,29 @@ class KnownAudioSignalAnalysis(unittest.TestCase):
         self.assertIn("fundamental_hz", report["failed"])
         self.assertIn("symbols", report["failed"])
 
+    def played_at(self, speed):
+        """The clean signal, `speed` times as fast."""
+        return numpy.interp(
+            numpy.arange(0, len(self.clean) - 1, speed),
+            numpy.arange(len(self.clean)),
+            self.clean,
+        )
+
+    def test_the_most_a_speaker_keeps_to_its_devices_clock_by_passes(self):
+        for speed in (0.998, 0.999, 1.001, 1.002):
+            with self.subTest(speed=speed):
+                report = self.report_for(self.played_at(speed))
+                self.assertEqual(report["failed"], [], report)
+                self.assertAlmostEqual(
+                    report["fundamental_hz"], fixture.REFERENCE_TONE_HZ * speed, delta=0.05
+                )
+
+    def test_more_than_a_speaker_keeps_to_its_devices_clock_by_fails(self):
+        for speed in (0.997, 1.003):
+            with self.subTest(speed=speed):
+                report = self.report_for(self.played_at(speed))
+                self.assertIn("fundamental_hz", report["failed"], report)
+
     def test_an_underrun_filled_with_silence_is_caught(self):
         """The shape a real device produces, and the one the span check cannot
         see: an xrun does not drop samples, it substitutes silence, so nothing

@@ -591,6 +591,21 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_project {
                     nodes: Vec::new(),
                 })
             }
+            fn contents_of_a_node(
+                &self,
+                project_id: &str,
+                _node: ::uuid::Uuid,
+            ) -> ::streamlib::sdk::error::Result<
+                ::streamlib_runtime_client_contract::local_api_wire_contract::ReadNodeContentsToolResult,
+            > {
+                $crate::control_plane_stub_support::refuse_a_project_the_stub_runtime_does_not_load(
+                    project_id,
+                )?;
+                Ok(::streamlib_runtime_client_contract::local_api_wire_contract::ReadNodeContentsToolResult {
+                    revision: None,
+                    contents: Vec::new().into(),
+                })
+            }
             fn node_catalog_of_the_comp_a_call_names(
                 &self,
                 project_id: &str,

@@ -68,7 +68,7 @@ def test_a_stage_is_drawn_into_color_and_depth_from_its_corners_vertex_and_index
     assert color_kernel.arguments["color_attachment_formats"] == ["rgba16_float", "rgba8_unorm", "rgba16_float"]
     assert depth_kernel.arguments["color_attachment_formats"] == ["r32_float", "rgba16_float", "rgba16_float"]
     vertices, instances = geometry(ctx, "vertex")
-    indices, editor_indices, *_ = geometry(ctx, "index")
+    indices, *_ = geometry(ctx, "index")
     for kernel in (color_kernel, depth_kernel):
         binding, instance_rows = kernel.arguments["vertex_input"]
         assert instance_rows["input_rate"] == "instance", "then each instance's row"
@@ -93,7 +93,6 @@ def test_a_stage_is_drawn_into_color_and_depth_from_its_corners_vertex_and_index
     assert vertices.byte_size == 6 * binding["stride"]
     assert vertices.floats()[:4] == [-1.0, 0.0, -1.0, 0.0], "the first corner, of mesh 0"
     assert numpy.frombuffer(bytes(indices.data), dtype="<u4").tolist() == [0, 1, 2, 0, 2, 5], "sharing two vertices"
-    assert bytes(editor_indices.data) == bytes(indices.data), "the editor view's, made with them"
     assert len(render.writes) == 1 and len(depth.writes) == 1
     assert ctx.ready_reports == 1
 

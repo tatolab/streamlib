@@ -29,6 +29,7 @@ from tatolab.scene.scene_render_motion import (
     FRAME_BEFORE_BINDING,
     FRAME_BEFORE_FORMAT,
     NOWHERE_IN_THE_FRAME_BEFORE,
+    ONE_OVER_THE_DISTANCE_BEFORE_SLANG,
     RECORDS_BEFORE_BINDING,
     SCENE_RENDER_DEPTH_AND_MOTION_FRAGMENT_SLANG,
     SCENE_RENDER_DEPTH_AND_MOTION_VERTEX_SLANG,
@@ -59,7 +60,7 @@ def test_the_materials_a_live_picture_changed_of_are_named_by_their_index():
 
     def named(*materials: int) -> "tuple[int, ...]":
         block = bytes(motion.bindings(None, False, materials)[FRAME_BEFORE_BINDING].data)
-        return struct.unpack(FRAME_BEFORE_FORMAT, block)[20:]
+        return struct.unpack(FRAME_BEFORE_FORMAT, block)[24:]
 
     assert named() == (-1,) * MOST_MATERIAL_PICTURES
     assert named(3, 0) == (3, 0, *(-1,) * (MOST_MATERIAL_PICTURES - 2))
@@ -291,6 +292,64 @@ def test_each_point_lands_where_the_view_before_saw_it():
 def test_a_corner_its_heights_move_was_where_the_records_before_moved_it():
     assert "moved_before = moved_by_its_heights(records_before, record," in SCENE_RENDER_DEPTH_AND_MOTION_VERTEX_SLANG
     assert "+ moved_before, 1.0)" in SCENE_RENDER_DEPTH_AND_MOTION_VERTEX_SLANG
+
+
+def test_the_distance_a_point_was_at_is_told_whatever_depths_each_frame_was_seen_between(tmp_path: Path):
+    slangc = shutil.which("slangc")
+    compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
+    if slangc is None or compiler is None:
+        pytest.skip("slangc and a C++ compiler run the distance on the CPU")
+    eye = numpy.array([0.3, 1.0, 5.0])
+    asked, told = [], []
+    for across in (a_perspective_view, an_orthographic_view):
+        motion = SceneMotion(SimpleNamespace(create_graphics_kernel=lambda **_: None))
+        motion.take_up(FrameMeasured(across(eye), (64, 32), "room"), 10.0)
+        motion.drawn()
+        columns, *rest = across(eye)
+        # The next frame is seen between other depths, which say nothing of the one before.
+        motion.take_up(FrameMeasured((columns, rest[0], rest[1], 0.7, 33.0, rest[4]), (64, 32), "room"), 10.0)
+        numbers = struct.unpack(
+            FRAME_BEFORE_FORMAT, bytes(motion.bindings(None, False)[FRAME_BEFORE_BINDING].data)
+        )
+        clip_before = numpy.array(numbers[:16]).reshape(4, 4)
+        for distance in (2.0, 7.5):
+            point = eye + distance * numpy.asarray(rest[1])
+            clip = clip_before @ numpy.append(point, 1.0)
+            asked.append([*clip, float(across is an_orthographic_view), *numbers[20:22], 0.0])
+            told.append(1.0 / distance)
+    given = ", ".join(f"{float(number)!r}" for row in asked for number in row)
+    (tmp_path / "distance.slang").write_text(f"""{ONE_OVER_THE_DISTANCE_BEFORE_SLANG}
+static const float given[{8 * len(asked)}] = {{ {given} }};
+RWStructuredBuffer<float> results;
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {{
+    for (int at = 0; at < {len(asked)}; at++) {{
+        int from = 8 * at;
+        results[at] = one_over_the_distance_before(
+            float4(given[from], given[from + 1], given[from + 2], given[from + 3]), given[from + 4] > 0.5,
+            float2(given[from + 5], given[from + 6]));
+    }}
+}}
+""")
+    command = [slangc, "distance.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "distance.cpp"]
+    translated = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
+    assert translated.returncode == 0, translated.stderr
+    cpp = tmp_path / "distance.cpp"
+    cpp.write_text(cpp.read_text() + f"""
+#include <cstdio>
+int main() {{
+    float results[{len(asked)}];
+    GlobalParams_0 globals;
+    globals.results_0.data = results;
+    globals.results_0.count = {len(asked)};
+    _evaluate(nullptr, nullptr, &globals);
+    for (float one : results) std::printf("%.9g\\n", one);
+}}
+""")
+    built = subprocess.run([compiler, "-std=c++17", "-w", "-o", "distance", "distance.cpp"], cwd=tmp_path, capture_output=True, text=True)
+    assert built.returncode == 0, built.stderr[-4000:]
+    printed = subprocess.run([str(tmp_path / "distance")], capture_output=True, text=True, check=True).stdout
+    assert numpy.allclose([float(one) for one in printed.split()], told, rtol=1e-4)
 
 
 @pytest.mark.parametrize(

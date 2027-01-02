@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """The order a drawing's see-through meshes are drawn in for one view: farthest first, so each
-is laid over what stands behind it; and the index buffers drawing corners in an order, as runs of
-`(first corner, corner count)`, of which only what another order changes is written again."""
+is laid over what stands behind it, which the scene's index buffer is drawn in by its ranges; and the
+index buffers the surfaces draw corners from in an order, as runs of `(first corner, corner count)`, of
+which only what another order changes is written again."""
 
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
@@ -31,7 +32,7 @@ def see_through_farthest_first(see_through: "list[Any]", view: Any) -> "list[tup
 class LaidOverTurn:
     """One turn of what is laid over a drawing's opaque surfaces, farthest first: the camera
     cards the color pass draws, as the `(first index, index count)` holding
-    them in the index buffer `corners_in_order` is drawn by, or `None` for none, then the first
+    them in an index buffer that held the meshes in their order, or `None` for none, then the first
     corner of each see-through surface's mesh laid over them."""
 
     color: "tuple[int, int] | None"
@@ -72,17 +73,6 @@ def in_at_most(turns: "list[LaidOverTurn]", most: int) -> "list[LaidOverTurn]":
         LaidOverTurn((first, last + count - first), [start for turn in farthest for start in turn.surfaces]),
         *turns[kept:],
     ]
-
-
-def corners_in_order(corner_count: int, see_through_order: "list[tuple[int, int]]") -> "list[tuple[int, int]]":
-    """The runs that draw `corner_count` corners: every corner before the first see-through mesh
-    in the order it is laid out, then the see-through meshes' corners in `see_through_order`, as
-    `see_through_farthest_first` hands it back, then every corner after them."""
-    if not see_through_order:
-        return [(0, corner_count)]
-    first = min(start for start, _ in see_through_order)
-    end = first + sum(count for _, count in see_through_order)
-    return joined_runs([(0, first), *see_through_order, (end, corner_count - end)])
 
 
 def joined_runs(runs: "Iterable[tuple[int, int]]") -> "list[tuple[int, int]]":

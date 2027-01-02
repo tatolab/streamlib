@@ -35,6 +35,8 @@ dependencies = [
     "rust-function-node-fixture",
     # The virtual camera the camera tests present.
     "tatolab-virtualcamera",
+    # The NDI source, sent through a stand-in for NDI's library.
+    "tatolab-networkvideo",
     # Scene, Model and Scene Render, which the stepped-clock picture test draws a scene with.
     "tatolab-scene",
     # World and Body, which the World test runs two worlds of.
@@ -80,6 +82,7 @@ tatolab-moq = { path = "../../packages/tatolab-moq" }
 tatolab-testpattern = { path = "../../packages/tatolab-testpattern" }
 rust-function-node-fixture = { path = "../../packages/test-fixtures/rust-function-node-module" }
 tatolab-virtualcamera = { path = "../../packages/tatolab-virtualcamera" }
+tatolab-networkvideo = { path = "../../packages/tatolab-networkvideo", editable = true }
 tatolab-scene = { path = "../../packages/tatolab-scene" }
 tatolab-world = { path = "../../packages/tatolab-world" }
 

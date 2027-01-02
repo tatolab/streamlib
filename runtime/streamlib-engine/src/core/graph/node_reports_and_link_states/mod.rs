@@ -5,6 +5,7 @@
 //! itself, and whether each link is wired.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use streamlib_ipc_types::BlocksAndValuesOfOneNameBoardEntry;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
@@ -29,12 +30,26 @@ pub(crate) struct NodeReportsAndLinkStates {
 #[derive(Debug, PartialEq)]
 struct WhatANodeReports {
     health: (NodeHealthOnTheWire, Vec<DiagnosticOnTheWire>),
-    contents: Option<NodeContents>,
+    contents: WhatANodeHolds,
     background_work: Vec<NodeBackgroundWorkOnTheWire>,
     /// Of each output port, in order.
     stream_facts: Vec<Option<PortStreamFacts>>,
     /// The name of each step it timed, whose times a client may read once it knows of them.
     steps_timed: Vec<String>,
+}
+
+/// What a node holds inside it, as it last reported. Two looks between which it reported nothing
+/// share one list, which are told alike without reading each row of a big scene.
+#[derive(Debug)]
+struct WhatANodeHolds(Option<NodeContents>);
+
+impl PartialEq for WhatANodeHolds {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (Some(this), Some(other)) => Arc::ptr_eq(this, other) || this == other,
+            (this, other) => this.is_none() && other.is_none(),
+        }
+    }
 }
 
 impl NodeReportsAndLinkStates {
@@ -62,7 +77,7 @@ fn what_a_node_reports(node: &GraphNode) -> Option<WhatANodeReports> {
     let (_, background_work) = state.state_and_background_work_of_the_node();
     Some(WhatANodeReports {
         health: state.the_health_of_the_node(&node.diagnostic_place()),
-        contents: state.contents_of_the_node(),
+        contents: WhatANodeHolds(state.contents_of_the_node().map(|held| held.rows)),
         background_work,
         stream_facts: node
             .ports

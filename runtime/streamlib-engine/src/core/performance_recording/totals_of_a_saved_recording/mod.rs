@@ -330,7 +330,9 @@ pub(super) fn blocks_taken_together(
             | KindOfARecordedRow::ComputePasses
             | KindOfARecordedRow::TransferPasses
             | KindOfARecordedRow::ShaderCompiles
-            | KindOfARecordedRow::Waits => {
+            | KindOfARecordedRow::Waits
+            | KindOfARecordedRow::RequestsHandled
+            | KindOfARecordedRow::WaitsForLocks => {
                 taken.take_a_row(row, None);
             }
             _ => {}

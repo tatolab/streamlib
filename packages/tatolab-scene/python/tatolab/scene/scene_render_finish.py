@@ -8,8 +8,9 @@ Anti-aliasing moves the color pass's picture by a different fraction of a pixel 
 along the Halton (2, 3) sequence, and blends each frame into the picture kept from the frames
 before, found where the same point was a frame earlier by how it moved since, as
 `scene_render_motion` measures it. What the frames before hold is first clipped to the spread of the colors around
-the pixel this frame, so a surface that moved leaves no trail, and blended by brightness so a
-bright pixel does not flicker. This is the method Karis lays out ("High Quality Temporal
+the pixel this frame, and blended by brightness so a bright pixel does not flicker. Where something
+nearer stood in front of a point the frame before and has moved off it, they hold that thing's light and
+none of the point's, so none of it is kept: over a wall of many colors the clipping alone lets a trail of it through. This is the method Karis lays out ("High Quality Temporal
 Supersampling", 2014), with the variance clipping of Salvi ("An Excursion in Temporal
 Supersampling", 2016) and the five-tap Catmull-Rom read of the history Jimenez's SMAA T2x uses.
 A camera card's or background's video takes nothing from the frames before, since it is live and
@@ -67,6 +68,7 @@ FINISH_VIDEO_BINDING = "finish_video"
 FINISH_VIDEO_HISTORY_BINDING = "finish_video_history"
 FINISH_MOTION_BINDING = "finish_motion"
 FINISH_SURFACE_MOTION_BINDING = "finish_surface_motion"
+FINISH_NEARNESS_BEFORE_BINDING = "finish_nearness_before"
 
 DRAWN_SIZE_DESCRIPTION = (
     "How large the scene is drawn, as a share of the picture's size each way, which the "
@@ -86,18 +88,33 @@ STILL_WIDENING = 2.0
 #: few thousandths of a pixel, and even that much mixes a bright neighbor into a dark edge.
 STANDS_STILL_WITHIN = 1.0 / 64.0
 
+#: How much nearer the camera than a point, as a share of its distance, what was drawn there the frame
+#: before stood in front of it, and how near what is drawn now is to be the same thing.
+IN_FRONT_BY = 0.05
+#: The least, in one over the distance, that is in front: what a 16-bit float drops of the smallest.
+LEAST_IN_FRONT = 1e-7
+#: How far what stood in front moves off a point in a frame to have uncovered it, as a share of how far
+#: the point itself moves, and the most that is, in pixels. Where the camera moves, a floor's rows and
+#: edges a little apart in depth each move a little differently, and lose no frames kept to it.
+UNCOVERS_FROM_A_SHARE_OF_THE_MOTION = 0.25
+UNCOVERS_FROM_AT_MOST = 0.25
+
 #: The temporal histories the anti-aliasing draws its light and its video into, each frame's
 #: read by the next, the video's share in its alpha.
 HISTORY = "anti-aliasing light"
 VIDEO_HISTORY = "anti-aliasing video"
+#: One over the distance of the nearest thing drawn at or beside each pixel, by which the next frame tells
+#: what it uncovers. It is not the nearness, which each frame measures between its own near and far depths.
+NEARNESS_HISTORY = "anti-aliasing nearness"
 #: The name the finished light of a frame that is not anti-aliased is kept under, copied in after
 #: its passes, for a pass of the next frame to read as the anti-aliasing's history is read.
 LIGHT_KEPT = "light kept"
 LIGHT_KEPT_TARGETS = {LIGHT_KEPT: (HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE)}
 
-#: `float kept_share; float exposure; float2 jitter;`: the share kept from the frames before, 0 to
-#: take none, and how far this frame's picture is moved, in pixels.
-ANTI_ALIASING_PUSH_CONSTANT_FORMAT = "<4f"
+#: `float kept_share; float exposure; float2 jitter; float near; float far;`: the share kept from the
+#: frames before, 0 to take none, how far this frame's picture is moved, in pixels, and the near and
+#: far depths its nearness is measured between.
+ANTI_ALIASING_PUSH_CONSTANT_FORMAT = "<6f"
 
 
 def within_float32(number: float) -> float:
@@ -139,11 +156,13 @@ def jittered(view: Any, extent: "tuple[int, int]", jitter: "tuple[float, float]"
 
 
 def anti_aliasing_push_constants(
-    kept_share: float, exposure: float, jitter: "tuple[float, float]"
+    kept_share: float, exposure: float, jitter: "tuple[float, float]", near: float, far: float
 ) -> bytes:
-    """The block the anti-aliasing reads for a picture moved by `jitter`, keeping `kept_share` of
-    the frames before."""
-    return struct.pack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, kept_share, within_float32(exposure), *jitter)
+    """The block the anti-aliasing reads for a picture moved by `jitter` and seen between the depths
+    `near` and `far`, keeping `kept_share` of the frames before."""
+    return struct.pack(
+        ANTI_ALIASING_PUSH_CONSTANT_FORMAT, kept_share, within_float32(exposure), *jitter, near, far
+    )
 
 
 #: The anti-aliasing's blend of this frame into the frames before.
@@ -155,11 +174,17 @@ struct AntiAliasing {{
     float kept_share;
     float exposure;
     float2 jitter;
+    float near;
+    float far;
 }};
 [[vk::push_constant]] ConstantBuffer<AntiAliasing> settings;
 
 static const float STILL_WIDENING = {STILL_WIDENING};
 static const float STANDS_STILL_WITHIN = {STANDS_STILL_WITHIN};
+static const float IN_FRONT_BY = {IN_FRONT_BY};
+static const float LEAST_IN_FRONT = {LEAST_IN_FRONT};
+static const float UNCOVERS_FROM_A_SHARE_OF_THE_MOTION = {UNCOVERS_FROM_A_SHARE_OF_THE_MOTION};
+static const float UNCOVERS_FROM_AT_MOST = {UNCOVERS_FROM_AT_MOST};
 
 [[vk::binding(0, 0)]] Sampler2D {FINISH_LIGHT_BINDING};
 [[vk::binding(1, 0)]] Sampler2D {FINISH_HISTORY_BINDING};
@@ -169,6 +194,7 @@ static const float STANDS_STILL_WITHIN = {STANDS_STILL_WITHIN};
 [[vk::binding(5, 0)]] Sampler2D {FINISH_VIDEO_HISTORY_BINDING};
 [[vk::binding(6, 0)]] Sampler2D {FINISH_MOTION_BINDING};
 [[vk::binding(7, 0)]] Sampler2D {FINISH_SURFACE_MOTION_BINDING};
+[[vk::binding(8, 0)]] Sampler2D {FINISH_NEARNESS_BEFORE_BINDING};
 
 float3 to_ycocg(float3 c) {{
     return float3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b,
@@ -311,15 +337,50 @@ float how_well_the_history_foretold(int2 pixel, int2 size) {{
     return 1.0 - smoothstep(0.1, 0.25, farthest_off);
 }}
 
+// Whether what the frame before drew at or beside `uv` stood in front of what is drawn at `nearest_at`, which
+// moved by `motion` since, and has moved off it. An edge that moves along with what is drawn here is
+// still around the pixel, however the picture's pixels fall on the two. All is told by one over the distance.
+bool uncovered_this_frame(int2 pixel, int2 nearest_at, bool any_drawn, float2 motion, float2 uv, int2 size) {{
+    uint width, height;
+    {FINISH_NEARNESS_BEFORE_BINDING}.GetDimensions(width, height);
+    int2 before = clamp(int2(uv * float2(float(width), float(height))), int2(0, 0), int2(width, height) - 1);
+    float stood_there = {FINISH_NEARNESS_BEFORE_BINDING}.Load(int3(before, 0)).r;
+    float it_stood = any_drawn ? {FINISH_SURFACE_MOTION_BINDING}.Load(int3(nearest_at, 0)).w : 0.0;
+    float in_front_from = it_stood * (1.0 + IN_FRONT_BY) + LEAST_IN_FRONT;
+    bool only_beside = stood_there <= in_front_from;
+    if (only_beside) {{
+        // The light of the pixels around is mixed into this one's, so what has just left the last of them
+        // counts too, but where the camera moves: a railing's gaps would be drawn afresh each frame, and shimmer.
+        if (length(motion) >= STANDS_STILL_WITHIN) return false;
+        for (int corner = 0; corner < 4; corner++) {{
+            int2 beside = clamp(before + int2(corner % 2, corner / 2) * 2 - 1, int2(0, 0), int2(width, height) - 1);
+            stood_there = max(stood_there, {FINISH_NEARNESS_BEFORE_BINDING}.Load(int3(beside, 0)).r);
+        }}
+        if (stood_there <= in_front_from) return false;
+    }}
+    float uncovers_from =
+        clamp(length(motion) * UNCOVERS_FROM_A_SHARE_OF_THE_MOTION, STANDS_STILL_WITHIN, UNCOVERS_FROM_AT_MOST);
+    for (int around = 0; around < 25; around++) {{
+        int2 at = clamp(pixel + int2(around % 5 - 2, around / 5 - 2), int2(0, 0), size - 1);
+        if ({FINISH_NEARNESS_BINDING}.Load(int3(at, 0)).r <= 0.0) continue;
+        if ({FINISH_SURFACE_MOTION_BINDING}.Load(int3(at, 0)).w < stood_there * (1.0 - IN_FRONT_BY)) continue;
+        if (only_beside || distance({FINISH_MOTION_BINDING}.Load(int3(at, 0)).xy, motion) < uncovers_from) return false;
+    }}
+    return true;
+}}
+
 struct Finished {{
     float4 light : SV_Target0;
     float4 video : SV_Target1;
+    float one_over_distance : SV_Target2;
 }};
 
-Finished finished(SetAndVideo apart) {{
+Finished finished(SetAndVideo apart, float nearest) {{
     Finished result;
     result.light = apart.set + apart.video;
     result.video = apart.video;
+    result.one_over_distance = nearest > 0.0
+        ? nearest * (1.0 / settings.near - 1.0 / settings.far) + 1.0 / settings.far : 0.0;
     return result;
 }}
 
@@ -343,6 +404,18 @@ Finished main(float4 position : SV_Position) {{
         pixel = min(int2(drawn_at_place), int2(width, height) - 1);
         center = drawn_at_place - (float2(pixel) + 0.5);
     }}
+    // What is drawn here is found in the frame before by how the nearest of what is drawn around the
+    // pixel moved since, so the smoothed edge of what moves goes with it.
+    int2 nearest_at = pixel;
+    float nearest = {FINISH_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
+    for (int beside = 0; beside < 9; beside++) {{
+        int2 at = clamp(pixel + int2(beside % 3 - 1, beside / 3 - 1), int2(0, 0), int2(width, height) - 1);
+        float nearness = {FINISH_NEARNESS_BINDING}.Load(int3(at, 0)).r;
+        if (nearness > nearest) {{
+            nearest = nearness;
+            nearest_at = at;
+        }}
+    }}
     // The share of each pixel around this one that is a card's video, and whether any is.
     float video_share_around[9];
     bool any_video_around = false;
@@ -353,7 +426,7 @@ Finished main(float4 position : SV_Position) {{
     }}
     SetAndVideo here = drawn_at(pixel, video_share_around[4], any_video_around);
     float kept_share = settings.kept_share;
-    if (!REBUILDS && kept_share <= 0.0) return finished(here);
+    if (!REBUILDS && kept_share <= 0.0) return finished(here, nearest);
     float exposure = settings.exposure;
     // The spread of the colors around the pixel this frame, the history is clipped to; and this
     // frame's light at the pixel's own center, its neighbors each weighed by how near the point
@@ -398,25 +471,14 @@ Finished main(float4 position : SV_Position) {{
     SetAndVideo current;
     current.set = filtered.set / max(filtered_weight, 1e-6);
     current.video = filtered.video / max(filtered_weight, 1e-6);
-    if (REBUILDS && kept_share <= 0.0) return finished(current);
-    // Where what is drawn here was the frame before, by how it moved since: the nearest of what is
-    // drawn around the pixel, so the smoothed edge of what moves goes with it.
-    int2 nearest_at = pixel;
-    float nearest = {FINISH_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
-    for (int beside = 0; beside < 9; beside++) {{
-        int2 at = clamp(pixel + int2(beside % 3 - 1, beside / 3 - 1), int2(0, 0), int2(width, height) - 1);
-        float nearness = {FINISH_NEARNESS_BINDING}.Load(int3(at, 0)).r;
-        if (nearness > nearest) {{
-            nearest = nearness;
-            nearest_at = at;
-        }}
-    }}
-    if (within_a_live_picture_shown_anew(pixel, int2(width, height))) return finished(current);
+    if (REBUILDS && kept_share <= 0.0) return finished(current, nearest);
+    if (within_a_live_picture_shown_anew(pixel, int2(width, height))) return finished(current, nearest);
     float2 motion = {FINISH_MOTION_BINDING}.Load(int3(nearest_at, 0)).xy;
-    if (all(motion == {NOWHERE_IN_THE_FRAME_BEFORE})) return finished(current);
+    if (all(motion == {NOWHERE_IN_THE_FRAME_BEFORE})) return finished(current, nearest);
     if (length(motion) < STANDS_STILL_WITHIN) motion = 0.0;
     float2 uv = REBUILDS ? position.xy / picture_size - motion / size : (float2(pixel) + 0.5 - motion) / size;
-    if (any(uv < 0.0) || any(uv > 1.0)) return finished(current);
+    if (any(uv < 0.0) || any(uv > 1.0)) return finished(current, nearest);
+    if (uncovered_this_frame(pixel, nearest_at, nearest > 0.0, motion, uv, int2(width, height))) return finished(current, nearest);
     // Video the frames before left where no card is drawn around the pixel now is clipped to
     // none, so it is not read.
     float4 kept_video = any_video_around ? history_at({FINISH_VIDEO_HISTORY_BINDING}, uv, picture_size) : 0.0;
@@ -461,7 +523,7 @@ Finished main(float4 position : SV_Position) {{
     SetAndVideo blended;
     blended.set = (current.set * current_weight + kept.set * kept_weight) / total_weight;
     blended.video = (current.video * current_weight + kept.video * kept_weight) / total_weight;
-    return finished(blended);
+    return finished(blended, nearest);
 }}
 """
 ANTI_ALIASING_FRAGMENT_SLANG = _ANTI_ALIASING_SLANG.replace("IT_REBUILDS", "false")
@@ -519,13 +581,13 @@ class PictureFinish:
             "scene-render-anti-aliasing",
             ANTI_ALIASING_FRAGMENT_SLANG,
             ANTI_ALIASING_PUSH_CONSTANT_FORMAT,
-            (HDR_COLOR_FORMAT, VIDEO_LIGHT_FORMAT),
+            (HDR_COLOR_FORMAT, VIDEO_LIGHT_FORMAT, DEPTH_TEXTURE_FORMAT),
         )
         self.rebuilding_kernel = kernel(
             "scene-render-rebuilding",
             REBUILDING_FRAGMENT_SLANG,
             ANTI_ALIASING_PUSH_CONSTANT_FORMAT,
-            (HDR_COLOR_FORMAT, VIDEO_LIGHT_FORMAT),
+            (HDR_COLOR_FORMAT, VIDEO_LIGHT_FORMAT, DEPTH_TEXTURE_FORMAT),
         )
         self.enlarging_kernel = kernel(
             "scene-render-enlarging", ENLARGING_FRAGMENT_SLANG, "<4f", (DEPTH_TEXTURE_FORMAT, MOTION_FORMAT)
@@ -543,6 +605,9 @@ class PictureFinish:
         usage = tuple(DRAWN_AND_READ_USAGE)
         self.history = ProgramTexture(HISTORY, HDR_COLOR_FORMAT, usage, history=True, of_the_picture=True)
         self.video_history = ProgramTexture(VIDEO_HISTORY, VIDEO_LIGHT_FORMAT, usage, history=True, of_the_picture=True)
+        self.nearness_history = ProgramTexture(
+            NEARNESS_HISTORY, DEPTH_TEXTURE_FORMAT, usage, history=True, of_the_picture=True
+        )
         # Held by the node, not the program: one texture, read before this frame's light is
         # copied into it.
         self.light_kept = PassTargets(LIGHT_KEPT_TARGETS)
@@ -617,7 +682,7 @@ class PictureFinish:
         self._goes_on = goes_on
         self._jitter = jitter_of(self._frame, jitter_phases_of(self.drawn_share))
         kept_share = 1.0 - CURRENT_SHARE if goes_on and self._viewed_before is not None else 0.0
-        constants = anti_aliasing_push_constants(kept_share, exposure, self._jitter)
+        constants = anti_aliasing_push_constants(kept_share, exposure, self._jitter, view[3], view[4])
         self._planned = view
         light, video = self.history.current, self.video_history.current
         return [
@@ -634,8 +699,9 @@ class PictureFinish:
                         FINISH_VIDEO_HISTORY_BINDING: self.video_history.previous,
                         FINISH_MOTION_BINDING: motion,
                         FINISH_SURFACE_MOTION_BINDING: drawn[SURFACE_MOTION],
+                        FINISH_NEARNESS_BEFORE_BINDING: self.nearness_history.previous,
                     },
-                    "color_targets": [light, video],
+                    "color_targets": [light, video, self.nearness_history.current],
                     "extent": ExtentOf(of_the_picture=True),
                     "vertex_count": 3,
                     "push_constants": PerFrame(constants),
@@ -662,7 +728,7 @@ class PictureFinish:
     @property
     def anti_aliasing_textures(self) -> "tuple[ProgramTexture, ...]":
         """Every texture the anti-aliasing draws into."""
-        return self.history, self.video_history, self.sharpening.light, self.enlarged_nearness
+        return self.history, self.video_history, self.nearness_history, self.sharpening.light, self.enlarged_nearness
 
     @property
     def anti_aliases_this_frame(self) -> bool:

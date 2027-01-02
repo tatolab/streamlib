@@ -39,12 +39,21 @@ const TIMESTAMPS_AROUND_A_SUBMISSION: u32 = 2;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HowARecordingTimesASubmission<'name> {
     /// Its own command buffers write timestamps, which whoever submits it records.
-    ByTimestampsOfItsOwn,
+    ByTimestampsOfItsOwn { named: &'name str },
     /// From its first command buffer to its last, as one slice.
     AsOneSlice {
         named: &'name str,
         work_known: WorkKnownWhileRecording,
     },
+}
+
+impl<'name> HowARecordingTimesASubmission<'name> {
+    /// What the submission's work is.
+    pub(super) fn named(self) -> &'name str {
+        match self {
+            Self::ByTimestampsOfItsOwn { named } | Self::AsOneSlice { named, .. } => named,
+        }
+    }
 }
 
 /// The two command buffers that write the timestamps around a submission, recorded once.

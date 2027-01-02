@@ -435,7 +435,8 @@ class AmbientOcclusion:
             project_directory,
         )
         self.targets = ProgramTargets(OCCLUSION_TARGETS)
-        self._nothing_occluded: Any = None
+        #: The stand-in, held once it is first bound, which every camera of the node binds.
+        self.nothing_occluded: "dict[str, Any]" = {}
         self._refused_at: "tuple[int, int] | None" = None
 
     def passes(
@@ -495,8 +496,8 @@ class AmbientOcclusion:
         otherwise the stand-in that leaves the dome's light whole."""
         if drawn:
             return {AMBIENT_OCCLUSION_BINDING: self.targets[OCCLUSION]}
-        if self._nothing_occluded is None:
-            self._nothing_occluded = gpu.acquire_texture(
+        if not self.nothing_occluded:
+            self.nothing_occluded[AMBIENT_OCCLUSION_BINDING] = gpu.acquire_texture(
                 1, 1, OCCLUSION_FORMAT, DRAWN_AND_READ_USAGE, stays_in_the_node=True
             )
-        return {AMBIENT_OCCLUSION_BINDING: self._nothing_occluded}
+        return self.nothing_occluded

@@ -52,6 +52,15 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     module.add_class::<python_node_link_data_access::PythonNodeLinkDataAccess>()?;
     module.add_class::<python_node_link_data_access::PythonGarbageCollectionUnderWay>()?;
+    module.add_class::<python_node_link_data_access::PythonWaitForTheEngine>()?;
+    module.add_function(wrap_pyfunction!(
+        python_node_link_data_access::begin_to_wait_for_the_engine,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_node_link_data_access::finish_waiting_for_the_engine,
+        module
+    )?)?;
     module.add_class::<python_node_link_data_access::PythonTimedBlock>()?;
     module.add_class::<python_node_link_data_access::PythonBlocksAndValuesOfThisHelpersNode>()?;
     python_node_scope::add_the_node_scope_to(module)?;

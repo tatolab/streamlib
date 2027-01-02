@@ -29,6 +29,7 @@ mod a_source_swapped_in_one_edit_tests;
 mod a_start_refused_for_each_cause_tests;
 mod a_start_whose_wiring_fails_tests;
 mod a_viewer_opened_on_a_fused_shader_node_tests;
+mod an_edit_reads_the_graph_without_what_its_nodes_hold_tests;
 mod loaded_projects_shutdown_and_wait_tests;
 mod only_the_wired_node_waits_for_a_slow_source_tests;
 mod runner_construction_and_description_tests;

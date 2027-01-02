@@ -218,14 +218,13 @@ def test_each_surface_draws_through_materialx_s_preview_surface_with_its_own_val
     assert "if (material_of(fragment) !=" not in opaque_request.arguments["fragment_source"], "one shader draws every surface"
     assert "drawn_slot = slot_of_the_material(material_of(fragment));" in opaque_request.arguments["fragment_source"]
     coated_draw, glass_draw = drawn
-    assert len(gpu.index_buffers) == 2, "every draw reads one index buffer, and one of what is in view"
+    assert len(gpu.index_buffers) == 3, "every draw reads one index buffer, one of what is in view and one of the glass in order"
     assert coated_draw.arguments["index_buffer"] is glass_draw.arguments["index_buffer"] is gpu.index_buffers[0]
     (coated_first, coated_count), = rows["/Looks/Coated"]["opaque"]
     assert (coated_draw.arguments["first_index"], coated_draw.arguments["index_count"]) == (0, 3)
     assert gpu.index_buffers[0].indices(0, 3) == tuple(range(coated_first, coated_first + coated_count))
     first, count, _middle = rows["/Looks/Glass"]["see_through"][0]
-    assert corners_drawn(glass_draw) == (3, count)
-    assert gpu.index_buffers[0].indices(3, count) == tuple(range(first, first + count)), "the pane's corners"
+    assert corners_drawn(glass_draw) == [*range(first, first + count)], "the pane's corners"
     behind = {"behind_the_glass": "behind", "behind_the_glass_nearness": "nearness", "behind_the_glass_video": "shown behind"}
     far_sides = {FAR_SIDES_BINDING, FAR_SIDES_NEARNESS_BINDING}
     assert set(coated_draw.arguments["bindings"]) == set(StandInKernel().binding_names) - set(behind) - far_sides
@@ -261,7 +260,7 @@ def test_an_edited_input_reaches_the_shader_s_values_without_another_shader(tmp_
     glass_values = values_of_the_draw(glass_draw)
     assert value_of(materials, rows["/Looks/Glass"], True, glass_values, "usd_preview_surface_opacity") == pytest.approx((0.6,))
     assert len(gpu.requests) == 2, "no shader is generated or built again"
-    assert len(gpu.index_buffers) == 2, "the index buffer is kept, and what is in view of it"
+    assert len(gpu.index_buffers) == 3, "the index buffer is kept, and the ranges of it"
 
 
 def test_the_index_buffer_is_made_again_only_for_other_corners(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -277,7 +276,7 @@ def test_the_index_buffer_is_made_again_only_for_other_corners(tmp_path: Path, m
     ready_passes(materials, gpu, stage.drawing_textures())
     assert len(made) == 1, "the frames after the first make no indices, though the drawing was made again"
 
-    surfaces, (held, _in_view) = materials.in_the_picture, gpu.index_buffers
+    surfaces, (held, *_ranges) = materials.in_the_picture, gpu.index_buffers
     vertices = materials.meshes.vertex_of.vertices
     write, drawn = held.write, bytes(held.data)
 

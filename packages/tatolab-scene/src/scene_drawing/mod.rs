@@ -26,7 +26,7 @@ pub(crate) mod skinning;
 mod surface_heights;
 mod texture_coordinates;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use openusd::gf::Mat4d;
@@ -42,7 +42,9 @@ pub(crate) use drawn_materials::{
     TRANSLATED_FROM_GLTF, bound_material_path, bound_preview_surface, resolved_asset_path,
     texture_feeding,
 };
-pub(crate) use drawn_meshes::{is_invisible, points_of_the_mesh, triangles_of_the_mesh};
+pub(crate) use drawn_meshes::{
+    INVISIBLE, VISIBILITY, is_invisible, points_of_the_mesh, triangles_of_the_mesh,
+};
 pub use face_filter::{DrawnBackground, DrawnFace, HEAD_TRANSFORM};
 pub(crate) use face_filter::{FACE_ANCHOR, is_face_anchor, meters_per_unit};
 pub use materialx_source::{DrawnMaterialX, GivenMaterialXValue, MaterialXImage, MaterialXSource};
@@ -187,6 +189,9 @@ pub struct SceneDrawing {
     /// The instance each mesh inside one is placed by, the outermost, by the mesh's path: the
     /// prim an edit moves, as what is inside an instance takes none.
     pub instance_of_mesh: HashMap<String, String>,
+    /// The path of each visible prim a renderer draws that is none of `meshes` or `lights`, among them a
+    /// mesh with no faces and one inside an instance there is no room for.
+    pub drawn_as_nothing: HashSet<String>,
 }
 
 impl SceneDrawing {
@@ -844,7 +849,14 @@ pub(crate) fn drawing_of_the_stage(
                     .push(lights_and_camera::drawn_camera(stage, &prim)?);
             }
             light_type => {
-                if let Some(mut light) = lights_and_camera::drawn_light(stage, &prim, light_type)? {
+                let as_the_stage_has_it = lights_and_camera::LightValues {
+                    prim: &prim,
+                    said_otherwise: None,
+                };
+                let world = world_transform(stage, prim.path())?;
+                if let Some(mut light) =
+                    lights_and_camera::drawn_light(stage, &as_the_stage_has_it, light_type, world)?
+                {
                     if matches!(light.kind, DrawnLightKind::Rect { .. })
                         && let Some(resolved) = lights_and_camera::rect_light_image(&prim)
                     {
@@ -884,6 +896,14 @@ pub(crate) fn drawing_of_the_stage(
         most_triangles,
     )?;
     bound.let_go_of_normal_maps_turned_away();
+    let meshes = drawing.meshes.iter().map(|mesh| mesh.path.as_str());
+    let lights = drawing.lights.iter().map(|light| light.path.as_str());
+    let drawn: HashSet<&str> = meshes.chain(lights).collect();
+    drawing.drawn_as_nothing = (prims.iter())
+        .map(|prim| prim.path.as_str())
+        .filter(|path| !drawn.contains(path))
+        .map(str::to_owned)
+        .collect();
     Ok(drawing)
 }
 

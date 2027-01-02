@@ -207,6 +207,11 @@ class GameWorld:
         """How long the world has run, in its own seconds."""
         return self.step * self.dt
 
+    def clear_way(self, start: Numbers3, end: Numbers3, radius: float) -> float:
+        """How much of the way from `start` to `end` a ball of this `radius` goes before it meets a
+        body nothing moves, such as a wall: 1 for all of it."""
+        return self._bodies.clear_way(start, end, radius)
+
     def action(self, name: str, player: int = 1) -> PlayerAction:
         """The action `name` of a player, still where none is wired."""
         return self._actions.get((name, player)) or PlayerAction()

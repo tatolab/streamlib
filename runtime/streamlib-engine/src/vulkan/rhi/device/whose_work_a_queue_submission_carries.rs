@@ -5,10 +5,10 @@
 //! of the project's beat its run was on. Each queue submission is logged
 //! naming them where the device counts it, one made by a thread that named no
 //! node naming none, and a recording of their project holds the submissions,
-//! the waits on the graphics card and the shader compiles made for them.
+//! the waits on the graphics card and for locks, and the shader compiles made for them.
 
 use std::cell::RefCell;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
 use crate::core::performance_recording::{
@@ -147,12 +147,40 @@ pub(crate) fn recorded_as_a_shader_compile<Outcome>(
     outcome
 }
 
-/// Record the queue submission this thread made as the device's `number`th,
+/// Record that this thread waited since `waiting_since` for the lock `named`, which it has now.
+pub(crate) fn record_a_wait_for_a_lock(named: &'static str, waiting_since: Instant) {
+    record_engine_work_of_this_thread(|| EngineWork::WaitForALock(named), waiting_since.elapsed());
+}
+
+/// Lock `lock`, recording the wait for it under `named` where another thread has it. Recovers from
+/// poisoning.
+pub(crate) fn locked_recording_the_wait<'lock, Held>(
+    named: &'static str,
+    lock: &'lock Mutex<Held>,
+) -> MutexGuard<'lock, Held> {
+    match lock.try_lock() {
+        Ok(held) => return held,
+        Err(TryLockError::Poisoned(poisoned)) => return poisoned.into_inner(),
+        Err(TryLockError::WouldBlock) => {}
+    }
+    let waiting_since = Instant::now();
+    let held = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    record_a_wait_for_a_lock(named, waiting_since);
+    held
+}
+
+/// Record the queue submission of the work `named` that this thread made as the device's `number`th,
 /// begun `begun_ago`, and log it with the nodes whose work it carries as JSON.
 /// The numbers of a device's submissions, on every queue, rise by one, so one
 /// missing from a log is a submission the log lacks.
-pub(crate) fn note_a_queue_submission(number: usize, begun_ago: Duration) {
-    record_engine_work_of_this_thread(|| EngineWork::Submission(number as u64), begun_ago);
+pub(crate) fn note_a_queue_submission(number: usize, named: &str, begun_ago: Duration) {
+    record_engine_work_of_this_thread(
+        || EngineWork::Submission {
+            number: number as u64,
+            named: named.to_owned(),
+        },
+        begun_ago,
+    );
     if !submissions_are_logged() {
         return;
     }
@@ -162,6 +190,7 @@ pub(crate) fn note_a_queue_submission(number: usize, begun_ago: Duration) {
     tracing::debug!(
         target: "streamlib::queue_submission",
         number,
+        named,
         carries = %serde_json::json!(carries),
         "a queue submission is made"
     );

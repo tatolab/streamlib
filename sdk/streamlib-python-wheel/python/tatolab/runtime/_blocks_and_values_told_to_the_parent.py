@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """What this helper's node measures of its own code, told to its parent, with Python's garbage
-collections among it, so a frame one held up says so."""
+collections and its waits for the engine among it, so a frame one held up says so."""
 
 from __future__ import annotations
 
@@ -18,8 +18,8 @@ from tatolab.runtime._engine import BlocksAndValuesOfThisHelpersNode, GarbageCol
 def tell_the_parent_the_blocks_and_values_of_this_helpers_node(
     sink: BlocksAndValuesOfThisHelpersNode,
 ) -> None:
-    """Hand `sink` each block and value the node marks and each garbage collection from here on. A
-    process the node forks tells nobody: what its parent reads has one writer."""
+    """Hand `sink` each block and value the node marks, each garbage collection and each request to the
+    engine from here on. A process the node forks tells nobody: what its parent reads has one writer."""
     collection_under_way: "Optional[GarbageCollectionUnderWay]" = None
 
     def note_a_garbage_collection(phase: str, info: "dict[str, int]") -> None:
@@ -38,6 +38,7 @@ def tell_the_parent_the_blocks_and_values_of_this_helpers_node(
             gc.callbacks.remove(note_a_garbage_collection)
 
     performance.install_helper_process_sink(sink)
+    sink.take_each_request_to_the_engine()
     gc.callbacks.append(note_a_garbage_collection)
     if hasattr(os, "register_at_fork"):
         os.register_at_fork(after_in_child=tell_nobody)

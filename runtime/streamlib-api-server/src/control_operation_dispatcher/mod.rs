@@ -11,7 +11,7 @@ use serde_json::Value;
 use streamlib::sdk::runtime::{OperationsOnTheProjectsLoadedInThisRuntime, ProjectActionQueued};
 use streamlib_control_contract::{
     ControlContractVersionMismatch, ControlOperationCall, DescribeRuntimeRequest, DiscoverRequest,
-    GraphEditMode, GraphRequest, ListAudioCaptureDevicesRequest, ListOpenProjectsRequest,
+    GraphEditMode, ListAudioCaptureDevicesRequest, ListOpenProjectsRequest,
     ListVideoCaptureDevicesRequest, ProjectTransactionAuthorArgument,
     ProjectTransactionAuthorKindArgument, ProjectTransactionRequestArgument,
     SubscribeFinishedPicturesRequest, SubscribeGraphChangesRequest,
@@ -328,6 +328,10 @@ impl ControlOperationDispatcher {
                 .subscribe_to_finished_pictures(project_id, node, request_origin)
                 .await
                 .map(ControlOperationAnswer::SubscribeFinishedPictures),
+            ControlOperationCall::ReadNodeContents(request) => self
+                .read_node_contents(request)
+                .await
+                .map(ControlOperationAnswer::ReadNodeContents),
             ControlOperationCall::ReadProjectTick(request) => self
                 .read_project_tick(request)
                 .await
@@ -476,12 +480,9 @@ impl ControlOperationDispatcher {
                 .list_open_projects()
                 .await
                 .map(ControlOperationAnswer::ListOpenProjects),
-            ControlOperationCall::Graph(GraphRequest {
-                comp: loaded_project,
-            }) => self
-                .graph(loaded_project)
-                .await
-                .map(ControlOperationAnswer::Graph),
+            ControlOperationCall::Graph(request) => {
+                self.graph(request).await.map(ControlOperationAnswer::Graph)
+            }
             ControlOperationCall::Transact(request) => {
                 self.answer_transact(request, request_origin).await
             }

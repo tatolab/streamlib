@@ -155,6 +155,11 @@ class TracedSoakedLight:
         """The name the program holds each of its textures under."""
         return [each.name for each in (self._met, self._way, self._sent, self._came_through)]
 
+    @property
+    def surfaces(self) -> "TracedSurfaces | None":
+        """What this frame's rays meet, where they are traced."""
+        return self._surfaces
+
     def follow(self, surfaces: "TracedSurfaces | None") -> None:
         """Find this frame's light from behind on `surfaces`, or where that is `None` none of it."""
         self._surfaces = surfaces

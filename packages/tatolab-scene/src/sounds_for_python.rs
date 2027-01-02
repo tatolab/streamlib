@@ -5,12 +5,15 @@
 
 use std::path::PathBuf;
 
+use pyo3::buffer::{Element, PyBuffer};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
 
 use crate::PySceneStage;
 use crate::bytes_handed_to_python::float_bytes;
 use crate::sound_files::decoded_sound;
+use crate::sounds_mixed::{BANDS, HeardByAnEar, HeardSound, Loudness, mixed};
 
 /// Each sound of `stage`, its `SpatialAudio` prims that name a file, in prim order: a dict of its
 /// `path`, `file`, whether it is `spatial`, `loops`, is played `from_the_stage_start` and
@@ -84,11 +87,93 @@ fn sound_samples(python: Python<'_>, path: PathBuf) -> PyResult<(u32, usize, Bou
     ))
 }
 
+/// The rows of `N` numbers the array `held` is made of.
+fn rows_of<const N: usize, T: Element>(held: &Bound<'_, PyAny>) -> PyResult<Vec<[T; N]>> {
+    let numbers = PyBuffer::<T>::get(held)?.to_vec(held.py())?;
+    let (rows, left_over) = numbers.as_chunks::<N>();
+    if left_over.is_empty() {
+        Ok(rows.to_vec())
+    } else {
+        Err(PyValueError::new_err(format!(
+            "{} numbers are not rows of {N}",
+            numbers.len()
+        )))
+    }
+}
+
+/// The next `count` samples of some sounds as `float32`s: all of the left ear's, then the right's,
+/// then what goes to the echo. `bands` are three arrays of `int16`s that hold every file's channels
+/// end to end, each followed by its first sample again, the two lower bands at half the rate.
+///
+/// The other arrays have two rows a sound, its left ear's and then its right's. `channels` holds
+/// `int64`s: where the file's channel begins in the lower bands and in the highest, how many samples
+/// long it is there, whether it loops, and whether it starts mid-file. `samples` holds `float64`s:
+/// the sample of the file it is read from and the one it is read towards, and those it sounds from
+/// and until. `loudness` holds `float32`s: how loud each band is at the block's start, then at its
+/// end; `echoed`, with one row a sound, the same of what the left ear hears for the echo. Raises
+/// `ValueError` for a channel past what `bands` hold.
+#[pyfunction]
+fn mixed_sounds<'py>(
+    python: Python<'py>,
+    bands: [PyBuffer<i16>; BANDS],
+    channels: &Bound<'py, PyAny>,
+    samples: &Bound<'py, PyAny>,
+    loudness: &Bound<'py, PyAny>,
+    echoed: &Bound<'py, PyAny>,
+    count: usize,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let channels = rows_of::<5, i64>(channels)?;
+    let samples = rows_of::<4, f64>(samples)?;
+    let loudness = rows_of::<{ 2 * BANDS }, f32>(loudness)?;
+    let echoed = rows_of::<{ 2 * BANDS }, f32>(echoed)?;
+    if [channels.len(), samples.len(), loudness.len()] != [2 * echoed.len(); 3] {
+        return Err(PyValueError::new_err(
+            "each sound has two rows of every array, and one of what is echoed",
+        ));
+    }
+    let heard = (channels.iter().zip(&samples).zip(&loudness))
+        .map(|((channel, samples), loudness)| {
+            let [lower, highest, length, loops, starts_mid_file] = *channel;
+            let [first, last, sounds_from, sounds_until] = *samples;
+            let held_at = |at: i64| {
+                usize::try_from(at)
+                    .map_err(|_| PyValueError::new_err(format!("no channel is at {at}")))
+            };
+            Ok(HeardByAnEar {
+                starts: [held_at(lower)?, held_at(highest)?],
+                length: held_at(length)?,
+                loops: loops != 0,
+                first,
+                last,
+                sounds_from,
+                sounds_until,
+                starts_mid_file: starts_mid_file != 0,
+                loudness: Loudness::at_both_ends(loudness),
+            })
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    let sounds: Vec<HeardSound> = (heard.as_chunks::<2>().0.iter().zip(&echoed))
+        .map(|(ears, echoed)| HeardSound {
+            ears: *ears,
+            echoed: Loudness::at_both_ends(echoed),
+        })
+        .collect();
+    let [lowest, middle, highest] = bands.each_ref().map(|band| band.as_slice(python));
+    let (Some(lowest), Some(middle), Some(highest)) = (lowest, middle, highest) else {
+        return Err(PyValueError::new_err("a band is not held end to end"));
+    };
+    let block = mixed([lowest, middle, highest], &sounds, count)
+        .map_err(|why| PyValueError::new_err(why.to_string()))?;
+    let [left, right] = block.ears;
+    float_bytes(python, &[left, right, block.to_echo].concat())
+}
+
 /// Add what this module hands on to `module`.
 pub fn add_to(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(sounds_of, module)?)?;
     module.add_function(wrap_pyfunction!(gain_of_the_sound_at, module)?)?;
     module.add_function(wrap_pyfunction!(first_visible_camera, module)?)?;
     module.add_function(wrap_pyfunction!(time_and_length_units, module)?)?;
-    module.add_function(wrap_pyfunction!(sound_samples, module)?)
+    module.add_function(wrap_pyfunction!(sound_samples, module)?)?;
+    module.add_function(wrap_pyfunction!(mixed_sounds, module)?)
 }

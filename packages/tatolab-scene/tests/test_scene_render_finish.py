@@ -30,6 +30,7 @@ from tatolab.scene.scene_render_finish import (
     FINISH_HISTORY_BINDING,
     FINISH_LIGHT_BINDING,
     FINISH_MOTION_BINDING,
+    FINISH_NEARNESS_BEFORE_BINDING,
     FINISH_NEARNESS_BINDING,
     FINISH_SHOWN_BINDING,
     FINISH_VIDEO_BINDING,
@@ -81,10 +82,13 @@ def test_the_finish_draws_between_the_color_pass_and_the_tone_map(tmp_path: Path
     assert resolved["bindings"][FINISH_NEARNESS_BINDING].format == "r32_float"
     (motion,) = kernel_labeled(ctx, "scene-render-motion").draws[0]["color_targets"]
     assert resolved["bindings"][FINISH_MOTION_BINDING] is motion, "the frames before are found by how each pixel moved"
-    finished, finished_video = resolved["color_targets"]
-    assert anti_aliasing.arguments["color_attachment_formats"] == ["rgba16_float", "rgba16_float"]
+    finished, finished_video, nearness = resolved["color_targets"]
+    assert anti_aliasing.arguments["color_attachment_formats"] == ["rgba16_float", "rgba16_float", "r32_float"]
     assert resolved["bindings"][FINISH_HISTORY_BINDING] is not finished
     assert resolved["bindings"][FINISH_VIDEO_HISTORY_BINDING] is not finished_video
+    nearness_before = resolved["bindings"][FINISH_NEARNESS_BEFORE_BINDING]
+    assert nearness_before.format == nearness.format == "r32_float"
+    assert nearness_before is not nearness, "what this frame uncovers is told by how near the frame before drew"
     (tone_map,) = tone_map_kernel.draws
     (sharpened,) = sharpening.draws
     assert sharpened["bindings"] == {SHARPENED_LIGHT_BINDING: finished, SHARPENED_VIDEO_BINDING: finished_video}
