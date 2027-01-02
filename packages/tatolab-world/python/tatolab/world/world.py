@@ -172,6 +172,7 @@ class StartedWorld:
         "They read and change `world.bodies[\"Car\"]` (`position`, `velocity`, `push(...)`, `g_force`, and "
         "`drive(force=..., steer=..., brake=...)` for one on wheels), "
         "`world.action(\"jump\", player=1)` (`pressed`, `released`, `held`, `amount`), "
+        "`world.clear_way(start, end, radius)` (how far a ball gets before a wall), "
         "`world.hits`, `world.score`, `world.time`, `world.dt`, `world.random` and "
         "`world.state`, a dict of your own. Keep what lasts from step to step there: a change to the "
         "file takes effect as the world runs, and runs the rest of the file again.\n\n"

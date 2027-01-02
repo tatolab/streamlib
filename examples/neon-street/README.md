@@ -69,7 +69,7 @@ into crates and cones stacked in the other's way, seen from behind the first. Pr
 | `world` | `World` (`tatolab-world`) | Moves the cars, the crates and the cones by physics and by `rules/drive.py`, which keeps the score: 10 for each thing sent flying. Its `reset` puts everything back. |
 | `first_car`, `second_car` | `Body` (`tatolab-world`) | `/Street/Moving/CarAhead` and `/Street/Moving/CarComing`, on their own wheels. |
 | `parked_cars`, `car_farther`, `car_coming_later` | `Body` (`tatolab-world`) | The street's other cars, which stand until they are hit. |
-| `crates`, `cartons`, `cones`, `road`, `pavement`, `buildings` | `Body` (`tatolab-world`) | What they drive on and into. |
+| `crates`, `cartons`, `cones`, `road`, `pavement`, `buildings`, `railings` | `Body` (`tatolab-world`) | What they drive on and into. |
 | `chase` | `ChaseCamera` (`tatolab-world`) | The camera behind the first car. |
 | `crash` | `BodyMotion` (`tatolab-world`) | The speed of the first car and the force it feels, in g. |
 

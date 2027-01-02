@@ -238,39 +238,39 @@ def test_what_the_engine_refuses_while_a_camera_is_laid_out_leaves_out_that_came
     assert len(warned) == 1 and "camera 2" in warned[0] and "no memory left" in warned[0]
 
 
-def test_a_new_scene_opens_where_only_another_camera_s_index_buffer_is_refused(tmp_path: Path, monkeypatch: Any):
+def test_a_new_scene_opens_where_only_another_camera_s_ranges_are_refused(tmp_path: Path, monkeypatch: Any):
     warned: "list[str]" = []
     monkeypatch.setattr(log, "warning", lambda message, **_: warned.append(message))
     beside = a_camera()
     each_frame, ctx, states, render, _ = a_scene_render(more_cameras=ValueInput([beside]))
     states.waiting.append(a_scene_of_two_cameras(tmp_path))
     each_frame(ctx)
-    hold = UploadedDrawing._hold_the_index_buffer
+    in_view = UploadedDrawing.in_view
 
-    def refused_for_the_second(uploaded: UploadedDrawing, gpu: Any, name: str, *rest: Any) -> None:
+    def refused_for_the_second(uploaded: UploadedDrawing, gpu: Any, name: str, *rest: Any) -> Any:
         if name.endswith(" of camera 2"):
             raise RuntimeError("the GPU has no memory left")
-        hold(uploaded, gpu, name, *rest)
+        return in_view(uploaded, gpu, name, *rest)
 
-    monkeypatch.setattr(UploadedDrawing, "_hold_the_index_buffer", refused_for_the_second)
+    monkeypatch.setattr(UploadedDrawing, "in_view", refused_for_the_second)
     (tmp_path / "room").mkdir()
     states.waiting.append(SceneState(the_lit_room(tmp_path / "room")))
     each_frame(ctx)
     assert len(render.writes) == 2 and len(beside.render.writes) == 1 and not ctx.not_ready  # type: ignore[attr-defined]
-    assert len(warned) == 1 and "hold its index buffer" in warned[0]
+    assert len(warned) == 1 and "no memory left" in warned[0]
 
 
-def test_a_camera_never_held_an_index_buffer_costs_the_node_s_own_and_the_editor_view_nothing(tmp_path: Path, monkeypatch: Any):
+def test_a_camera_whose_ranges_are_never_held_costs_the_node_s_own_and_the_editor_view_nothing(tmp_path: Path, monkeypatch: Any):
     warned: "list[str]" = []
     monkeypatch.setattr(log, "warning", lambda message, **_: warned.append(message))
-    hold = UploadedDrawing._hold_the_index_buffer
+    in_view = UploadedDrawing.in_view
 
-    def refused_for_the_second(uploaded: UploadedDrawing, gpu: Any, name: str, *rest: Any) -> None:
+    def refused_for_the_second(uploaded: UploadedDrawing, gpu: Any, name: str, *rest: Any) -> Any:
         if name.endswith(" of camera 2"):
             raise RuntimeError("the GPU has no memory left")
-        hold(uploaded, gpu, name, *rest)
+        return in_view(uploaded, gpu, name, *rest)
 
-    monkeypatch.setattr(UploadedDrawing, "_hold_the_index_buffer", refused_for_the_second)
+    monkeypatch.setattr(UploadedDrawing, "in_view", refused_for_the_second)
     beside, editor = a_camera(), EditorViewInputs()
     editor.camera.value = a_camera_at((0.0, 1.0, 6.0), (0.0, 1.0, 0.0))
     each_frame, ctx, states, render, _ = a_scene_render(more_cameras=ValueInput([beside]), editor=editor)

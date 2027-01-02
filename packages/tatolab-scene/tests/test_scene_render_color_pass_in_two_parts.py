@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from scene_render_stand_ins import a_scene_render, kernel_labeled
+from scene_render_stand_ins import a_scene_render, drawn_by, kernel_labeled
 from test_scene_render_instances import SHARD, copies_of, with_dots
 from tatolab.scene.instances import AddedObject, SceneState, scene_with_the_copies
 from tatolab.scene.scene_render_instances import MOST_INSTANCED_OBJECTS
@@ -166,12 +166,11 @@ def test_the_color_pass_draws_in_two_parts_around_the_materialx_pass_once_every_
         assert card["keep"] == [*card["color_targets"], card["depth_target"]], (
             "the second part keeps every target it draws over"
         )
-    floor_corners, pane_corners = 6, 3
-    assert (far_card["first_index"], near_card["first_index"]) == (
-        first_part["index_count"] - 2 * far_card["index_count"] - pane_corners,
-        first_part["index_count"] - near_card["index_count"],
-    ), "each card is drawn alone, from its own place in the scene's index buffer"
-    assert far_card["first_index"] >= floor_corners
+    pane_corners = 3
+    far, near = drawn_by(far_card), drawn_by(near_card)
+    in_order = drawn_by(first_part)
+    assert len(far) == len(near) and in_order[-len(near) :] == near
+    assert in_order[: -len(near) - pane_corners][-len(far) :] == far, "each card is drawn alone, in its own turn"
     (copied,), (pane,) = behind_the_glass.draws, see_through.draws
     assert copied["bindings"]["light_so_far"] is first_part["color_targets"][0]
     assert pane["bindings"]["behind_the_glass"] is copied["color_targets"][0]
