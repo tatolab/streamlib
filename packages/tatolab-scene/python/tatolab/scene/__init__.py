@@ -464,10 +464,11 @@ def Scene(
     def stage_following(ctx: RuntimeContextLimitedAccess, wanted: _OpenedFrom) -> _OpenedScene:
         """The stage as `wanted` says: the open one under its override layer where the scene and
         its file are the same, so changing one prim reads no scene file again, or else one newly
-        opened. A change that only places, hides or lights prims waits in the stage until something else
-        of it is read, which composing a big scene again for would hold up. Notes which prims that moved. Raises `ValueError` or `LookupError` saying why it
-        cannot open, the open stage keeping the override layer it had."""
-        nonlocal handed_on
+        opened. A change that only places, hides or lights prims waits in the open stage until
+        something else of it is read, so a big scene is not composed again for it. Notes which
+        prims that moved. Raises `ValueError` or `LookupError` saying why it cannot open, the
+        open stage keeping the override layer it had."""
+        nonlocal changed_at
         if (
             opened is None
             or opened_from is None
@@ -476,8 +477,9 @@ def Scene(
         ):
             source = ctx.asset_content_path(wanted.scene.asset, wanted.scene.from_project)
             opening = _OpenedScene(source, wanted.overrides)
-            handed_on = None
             note_moved(None)
+            # The prims of a stage newly opened wait for nothing.
+            changed_at = -math.inf
             return opening
         moved = opened.stage.prims_alone_moved_by_overrides(wanted.overrides)
         if moved is None or not opened.stage.move_by_overrides(wanted.overrides):
@@ -488,8 +490,9 @@ def Scene(
     def note_moved(prims_moved: "set[str] | None") -> None:
         """Have the prims at `prims_moved` read again before they are next handed on, or every
         prim and the span of the file's animation for `None`."""
-        nonlocal moved_since, span_is_read, changed_at
+        nonlocal moved_since, span_is_read, changed_at, waiting_since
         changed_at = monotonic()
+        waiting_since = changed_at if waiting_since is None else waiting_since
         span_is_read = span_is_read and prims_moved is not None
         moved_since = None if moved_since is None or prims_moved is None else moved_since | prims_moved
 
@@ -574,25 +577,24 @@ def Scene(
 
     def the_prims_wait_for_the_scene_to_rest() -> bool:
         """Whether what changed of the prims is handed on later, so that a drag is not held up."""
-        nonlocal waiting_since
-        now = monotonic()
-        if (
-            handed_on is None
-            or len(handed_on.rows) <= MOST_PRIMS_HANDED_ON_WITH_EVERY_CHANGE
-            or now - changed_at >= SCENE_RESTS_BEFORE_ITS_PRIMS_ARE_HANDED_ON_S
-        ):
+        if handed_on is None or len(handed_on.rows) <= MOST_PRIMS_HANDED_ON_WITH_EVERY_CHANGE:
             return False
-        waiting_since = now if waiting_since is None else waiting_since
-        return now - waiting_since < SCENE_HOLDS_ITS_PRIMS_BACK_AT_MOST_S
+        now = monotonic()
+        return (
+            now - changed_at < SCENE_RESTS_BEFORE_ITS_PRIMS_ARE_HANDED_ON_S
+            and waiting_since is not None
+            and now - waiting_since < SCENE_HOLDS_ITS_PRIMS_BACK_AT_MOST_S
+        )
 
     def hand_on_what_changed(ctx: RuntimeContextLimitedAccess, scene_open: _OpenedScene) -> None:
         """Hand on the prims of `scene_open`, and tell of its opening where that is still to do."""
         nonlocal handed_on, moved_since, waiting_since, opening_is_told
+        lacked: "list[str]" = []
         try:
             # Moves alone leave the prims the edits lack as they were.
-            lacked = [] if opening_is_told or moved_since is not None else scene_open.stage.overridden_prims_the_scene_lacks()
+            if not opening_is_told and moved_since is None:
+                lacked = scene_open.stage.overridden_prims_the_scene_lacks()
             read = prims_read(scene_open.stage)
-            read_the_span(scene_open.stage)
         except (ValueError, LookupError) as failure:
             tell_it_cannot_open(ctx, failure)
             return
@@ -615,10 +617,16 @@ def Scene(
             )
         ctx.report_ready()
 
-    def tell_it_cannot_open(ctx: RuntimeContextLimitedAccess, failure: Exception) -> None:
-        nonlocal opened_from, opened, moved_since
-        if opened is not None:
+    def take_the_contents_away(ctx: RuntimeContextLimitedAccess) -> None:
+        nonlocal handed_on
+        if handed_on is not None:
             ctx.report_contents(None)
+        handed_on = None
+
+    def tell_it_cannot_open(ctx: RuntimeContextLimitedAccess, failure: Exception) -> None:
+        nonlocal opened_from, opened, moved_since, opening_is_told
+        take_the_contents_away(ctx)
+        opening_is_told = False
         # Forgotten, so going back to the inputs it last opened with opens them again.
         opened_from, opened, moved_since = None, None, None
         overrides_on_their_way.clear()
@@ -642,7 +650,12 @@ def Scene(
             at = animation.look(now_ns, play.get(), speed.get(), loop.get(), time.get())
             stage.write(SceneState(opened.source, opened_from.overrides, animated_at=at))
         animation.send(animation_time, animation_length)
-        if the_prims_may_follow and opened is not None and moved_since != set() and not the_prims_wait_for_the_scene_to_rest():
+        if (
+            the_prims_may_follow
+            and opened is not None
+            and moved_since != set()
+            and not the_prims_wait_for_the_scene_to_rest()
+        ):
             hand_on_what_changed(ctx, opened)
 
     def look(ctx: RuntimeContextLimitedAccess) -> bool:
@@ -655,8 +668,7 @@ def Scene(
         chosen = scene.get()
 
         if chosen is None:
-            if opened is not None:
-                ctx.report_contents(None)
+            take_the_contents_away(ctx)
             opened_from, opened = None, None
             overrides_on_their_way.clear()
             ctx.report_not_ready(
@@ -676,16 +688,18 @@ def Scene(
         if documents.some_became_ready():
             moved_since = None
         if wanted == opened_from:
+            if opened is not None:
+                read_the_span(opened.stage)
             return True
         try:
             opening = stage_following(ctx, wanted)
-            if opening is not opened:
-                read_the_span(opening.stage)
+            # Ahead of the stage, which says how far into the animation it is.
+            read_the_span(opening.stage)
         except (ValueError, LookupError) as failure:
             tell_it_cannot_open(ctx, failure)
             return False
         opened, opened_from = opening, wanted
-        opening_is_told = opening_is_told and moved_since == set()
+        opening_is_told = moved_since == set()
         overrides_on_their_way.clear()
         return True
 

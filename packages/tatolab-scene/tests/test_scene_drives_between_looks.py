@@ -22,6 +22,7 @@ from test_scene_node import (
     ROOM_ASSET,
     ProjectContext,
     RecordingOutputPin,
+    ValueInput,
     a_lens_scene,
     a_scene_node,
 )
@@ -174,7 +175,9 @@ def test_an_edit_refused_after_one_whose_value_set_never_came_sends_the_stage_th
     assert stage.writes[-1].overrides == "", "the refused edits are gone from the stage it sends"
 
 
-def a_big_scene(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, order: "list[str]") -> "tuple[Any, ProjectContext, Any, Any, Any]":
+def a_big_scene(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, order: "list[str]"
+) -> "tuple[Any, ProjectContext, Any, Any, Any]":
     """A Scene node of more prims than it hands on with every change, noting the `order` it writes in."""
     monkeypatch.setattr(tatolab.scene, "MOST_PRIMS_HANDED_ON_WITH_EVERY_CHANGE", 1)
     room = tmp_path / "room.usda"
@@ -183,7 +186,12 @@ def a_big_scene(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, order: "list[st
     each_frame, _, overrides, prims = a_scene_node(ROOM_ASSET, stage=stage)
     for pin, name in ((stage, "stage"), (prims, "prims")):
         write = pin.write
-        pin.write = lambda value, *given, write=write, name=name, **named: order.append(name) or write(value, *given, **named)
+
+        def writes(value: Any, *given: Any, write: Any = write, name: str = name, **named: Any) -> None:
+            order.append(name)
+            write(value, *given, **named)
+
+        pin.write = writes
     each_frame(ctx)
     return each_frame, ctx, overrides, prims, stage
 
@@ -254,3 +262,124 @@ def test_a_drag_composes_the_scene_again_only_once_it_rests(
     clock.seconds += 1.0
     each_frame(ctx)
     assert composed == ["pose_of"]
+
+
+def test_a_big_scene_whose_file_is_replaced_is_listed_at_once_though_the_one_before_was_dragged(
+    tmp_path: Path, clock: SteppedClock, quiet: None, monkeypatch: pytest.MonkeyPatch
+):
+    each_frame, ctx, overrides, prims, _ = a_big_scene(monkeypatch, tmp_path, [])
+    overrides.value = the_chair_at(2.0)
+    each_frame(ctx)
+    (tmp_path / "room.usda").write_text(A_GARDEN_USDA)
+
+    overrides.value = ""
+    clock.seconds += 0.016
+    each_frame(ctx)
+
+    assert prims.writes[-1] == ["/Garden Xform"]
+
+
+def test_a_big_scene_opened_again_while_its_prims_wait_says_so_with_them(
+    tmp_path: Path, clock: SteppedClock, monkeypatch: pytest.MonkeyPatch
+):
+    told: "list[str]" = []
+    monkeypatch.setattr(tatolab.scene.log, "info", lambda message, **attrs: told.append(message))
+    monkeypatch.setattr(tatolab.scene.log, "warning", lambda message, **attrs: told.append(message))
+    each_frame, ctx, overrides, prims, _ = a_big_scene(monkeypatch, tmp_path, [])
+    told.clear()
+
+    lacking = '#usda 1.0\nover "World" {\n over "Table" {\n  double3 xformOp:translate = (1, 0, 0)\n }\n}\n'
+    for text in (lacking, lacking + "\n"):
+        overrides.value = text
+        clock.seconds += 0.016
+        each_frame(ctx)
+    assert told == [] and ctx.ready_reports == 1 and len(prims.writes) == 1
+
+    clock.seconds += 1.0
+    each_frame(ctx)
+    opened, lacked = told
+    assert opened.startswith("Scene opened room.usda with") and "/World/Table" in lacked
+    assert ctx.ready_reports == 2 and len(prims.writes) == 2
+
+
+def test_overrides_that_break_while_the_prims_of_a_big_scene_wait_take_its_contents_away_once(
+    tmp_path: Path, clock: SteppedClock, quiet: None, monkeypatch: pytest.MonkeyPatch
+):
+    each_frame, ctx, overrides, prims, _ = a_big_scene(monkeypatch, tmp_path, [])
+    for text in (the_chair_at(2.0), "not a layer"):
+        overrides.value = text
+        clock.seconds += 0.016
+        each_frame(ctx)
+    for _ in range(4):
+        clock.seconds += 0.3
+        each_frame(ctx)
+    assert ctx.contents_reports[1:] == [None] and len(ctx.not_ready) >= 4
+
+    overrides.value = the_chair_at(3.0)
+    clock.seconds += 0.016
+    each_frame(ctx)
+    assert prims.writes[-1][1] == "/World/Chair Xform translate=(3, 0, 0)" and ctx.ready_reports == 2
+
+
+def test_a_stage_whose_prims_cannot_be_listed_is_not_ready_saying_why(
+    tmp_path: Path, clock: SteppedClock, quiet: None, monkeypatch: pytest.MonkeyPatch
+):
+    def refuses(*_given: Any) -> Any:
+        raise ValueError("the stage lists no prim")
+
+    each_frame, ctx, overrides, _, _ = a_big_scene(monkeypatch, tmp_path, [])
+    monkeypatch.setattr(tatolab.scene, "rows_of_the_prims", refuses)
+    overrides.value = '#usda 1.0\nover "World" {\n def Xform "New" {}\n}\n'
+    for _ in range(4):
+        each_frame(ctx)
+        clock.seconds += 0.6
+
+    assert ctx.contents_reports[1:] == [None]
+    assert set(ctx.not_ready) == {"Scene cannot open: the stage lists no prim"}
+
+
+AN_ANIMATION_USDA = """#usda 1.0
+over "World" {
+ over "Chair" {
+  double3 xformOp:translate.timeSamples = { %s: (0, 0, 0), %s: (1, 0, 0) }
+ }
+}
+"""
+
+
+def test_a_stage_goes_out_with_how_far_it_is_in_the_animation_its_own_edits_give_it(
+    tmp_path: Path, clock: SteppedClock, quiet: None
+):
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx, stage = ProjectContext({ROOM_ASSET.asset: room}), RecordingOutputPin()
+    each_frame, _, overrides, _ = a_scene_node(
+        ROOM_ASSET, AN_ANIMATION_USDA % (0, 48), stage=stage, time=ValueInput(0.5)
+    )
+    each_frame(ctx)
+    first = stage.writes[-1].animated_at
+
+    overrides.value = AN_ANIMATION_USDA % (240, 288)
+    clock.seconds += 0.016
+    each_frame(ctx)
+
+    assert first == 0.5 and stage.writes[-1].animated_at == 10.5
+
+
+def test_a_stage_an_edit_opened_goes_out_ready_and_as_far_in_its_animation_as_it_is(
+    tmp_path: Path, clock: SteppedClock, quiet: None
+):
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx, stage = ProjectContext({ROOM_ASSET.asset: room}), RecordingOutputPin()
+    each_frame, _, overrides, _ = a_scene_node(ROOM_ASSET, "not a layer", stage=stage, time=ValueInput(0.5))
+    each_frame(ctx)
+    assert ctx.ready_reports == 0 and stage.writes == []
+
+    overrides.value = AN_ANIMATION_USDA % (240, 288)
+    edit = {"path": "/World", "properties": {"translate": [0, 1, 0]}}
+    overrides.value = ctx.editor(edit)["overrides"]
+    clock.seconds += 0.3
+    each_frame(ctx)
+
+    assert stage.writes[-1].animated_at == 10.5 and ctx.ready_reports == 1
