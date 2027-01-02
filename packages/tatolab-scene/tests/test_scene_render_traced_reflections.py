@@ -6,7 +6,6 @@ are, in what order, and what keeps the march alone."""
 
 from __future__ import annotations
 
-import re
 import shutil
 import struct
 import subprocess
@@ -161,7 +160,7 @@ static BroughtBack rays_brought_back;
 THE_BESIDE
 RWStructuredBuffer<float4> results;
 [numthreads(1, 1, 1)]
-void evaluate(uint3 id : SV_DispatchThreadID) { results[0] = brought_beside(int2(8, 7), float3(0.0, 1.0, 0.0), THE_FLOORS); }
+void evaluate(uint3 id : SV_DispatchThreadID) { results[0] = THE_BROUGHT; }
 """
 BESIDE_MAIN = """
 #include <cstdio>
@@ -189,13 +188,36 @@ int main() {
     ids=["what all bring", "a line down a mirror", "a line across a mirror", "an edge in a mirror", "a line beside it", "a rough floor's mean"],
 )
 def test_a_pixel_without_a_ray_shows_what_those_beside_it_brought(light: str, roughness: str, brought: float, tmp_path: Path):
+    called = f"brought_beside(int2(8, 7), float3(0.0, 1.0, 0.0), {roughness})"
+    assert filled_with(called, light, roughness, tmp_path) == pytest.approx((brought, 1.0), rel=0.02)
+
+
+@pytest.mark.parametrize(
+    ("pixel", "has_one", "light", "brought"),
+    [
+        ("int2(8, 8)", "true", "0.4", 0.4),
+        ("int2(8, 7)", "false", "0.4", 0.4),
+        ("int2(8, 8)", "true", "all(at == int2(8, 8)) ? 20.0 : 0.0", 4.0),
+        ("int2(8, 7)", "false", "all(at == int2(9, 9)) ? 20.0 : 0.0", 5.0),
+        # Two of the four are left of the picture.
+        ("int2(0, 7)", "false", "at.x == 1 ? 20.0 : 0.0", 10.0),
+    ],
+    ids=["what all bring", "what all bring, without one", "its own, a fifth", "one around it, a quarter", "beside the picture's edge"],
+)
+def test_a_rough_surface_s_pixel_shows_the_mean_of_the_rays_around_it(pixel: str, has_one: str, light: str, brought: float, tmp_path: Path):
+    called = f"brought_around({pixel}, float3(0.0, 1.0, 0.0), 0.17, {has_one})"
+    assert filled_with(called, light, "0.17", tmp_path) == pytest.approx((brought, 1.0), rel=1e-4)
+
+
+def filled_with(called: str, light: str, roughness: str, tmp_path: Path) -> "tuple[float, float]":
+    """The light and the share the filling's `called` finds on a floor of `roughness`, run on the CPU."""
     slangc, compiler = shutil.which("slangc"), shutil.which("c++") or shutil.which("clang++")
     if slangc is None or compiler is None:
         pytest.skip("slangc and a C++ compiler evaluate the filling on the CPU")
-    beside = re.search(r"float4 brought_beside\(.*?\n\}", REFLECTIONS_FILLED_FRAGMENT_SLANG, re.S)
-    assert beside is not None
+    filling = REFLECTIONS_FILLED_FRAGMENT_SLANG
+    functions = filling[filling.index("float4 brought_from(") : filling.index("float4 main(")]
     source = BESIDE_HARNESS.replace("THE_ROUGHNESS", SURFACE_ALPHA_SLANG).replace("THE_PIXELS", SURFACE_OF_A_PIXEL_SLANG)
-    source = source.replace("THE_LIGHT", light).replace("THE_FLOORS", roughness).replace("THE_BESIDE", beside[0])
+    source = source.replace("THE_LIGHT", light).replace("THE_FLOORS", roughness).replace("THE_BESIDE", functions).replace("THE_BROUGHT", called)
     (tmp_path / "beside.slang").write_text(source)
     translate = [slangc, "beside.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "beside.cpp"]
     translated = subprocess.run(translate, cwd=tmp_path, capture_output=True, text=True)
@@ -205,5 +227,4 @@ def test_a_pixel_without_a_ray_shows_what_those_beside_it_brought(light: str, ro
     subprocess.run([compiler, "-std=c++17", "-w", "-o", "beside", "beside.cpp"], cwd=tmp_path, check=True, capture_output=True)
     run = subprocess.run([str(tmp_path / "beside")], capture_output=True, text=True, check=True)
     found, share = map(float, run.stdout.split())
-    assert found == pytest.approx(brought, rel=0.02)
-    assert share == pytest.approx(1.0)
+    return found, share

@@ -130,8 +130,54 @@ REFLECTIONS_FILLED_FRAGMENT_SLANG = f"""
 [[vk::binding(4, 0)]] Sampler2D {RAYS_NORMALS_BINDING};
 {SURFACE_ALPHA_SLANG}
 {SURFACE_OF_A_PIXEL_SLANG}
+// What the ray of the pixel `at` brought back to a surface `nearness` near, facing `n` and of `roughness`:
+// the light times its share, and the share; and how much that counts there, 0 where it is another surface's.
+float4 brought_from(int2 at, float nearness, float3 n, float roughness, out float weight) {{
+    weight = 0.0;
+    if (any(at < int2(0, 0)) || any(at >= int2(picture_size))) return float4(0.0, 0.0, 0.0, 0.0);
+    float4 normal_there = {RAYS_NORMALS_BINDING}.Load(int3(at, 0));
+    float roughness_there = roughness_held(normal_there.w);
+    if (roughness_there >= {ROUGHNESS_FADED_BY}) return float4(0.0, 0.0, 0.0, 0.0);
+    float same_depth = saturate(1.0 - abs({RAYS_NEARNESS_BINDING}.Load(int3(at, 0)).r - nearness) / (0.02 * nearness));
+    float facing = saturate(dot(normalize(normal_there.xyz), n));
+    weight = same_depth * facing * facing;
+    // One of a mirror shows a rough surface too sharp a light, as one of it does a mirror too blurred
+    // a one, and is better than none.
+    if ((roughness_there < {SHARP_BELOW}) != (roughness < {SHARP_BELOW})) weight *= 0.05;
+    // One whose march found all its light has no ray, and that light.
+    float4 there = {REFLECTIONS_MARCHED_BINDING}.Load(int3(at, 0));
+    if (there.a <= 0.99) there = {RAYS_BROUGHT_BACK_BINDING}.Load(int3(traced_near(at), 0));
+    there.rgb *= there.a;
+    return there;
+}}
+
+// What the rays around `pixel` brought back to its rough surface, facing `n`, as `brought_from` tells it, its
+// own among them where it `has_one`. They lie apart from those the smoothing after this takes up for the
+// pixels beside it, so that half the rays show as little grain as a ray for each pixel does, for a blur of
+// about 2.4 pixels instead of 1.7. The share is below 0 where too few are on its surface.
+float4 brought_around(int2 pixel, float3 n, float roughness, bool has_one) {{
+    float nearness = {RAYS_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
+    float4 brought = float4(0.0, 0.0, 0.0, 0.0);
+    float weights = 0.0;
+    if (has_one) {{
+        brought = {RAYS_BROUGHT_BACK_BINDING}.Load(int3(traced_near(pixel), 0));
+        brought.rgb *= brought.a;
+        weights = 1.0;
+    }}
+    int2 step = has_one ? int2(3, 1) : int2(1, 2);
+    for (int turn = 0; turn < 4; turn++) {{
+        float weight;
+        float4 there = brought_from(pixel + step, nearness, n, roughness, weight);
+        brought += there * weight;
+        weights += weight;
+        step = int2(-step.y, step.x);
+    }}
+    if (weights < 0.5) return float4(0.0, 0.0, 0.0, -1.0);
+    return brought / weights;
+}}
+
 // What the rays of the four pixels beside `pixel`, each of which has one where it has none, brought back to
-// its surface, facing `n`: the light times its share, and the share, below 0 where none is on its surface.
+// its surface, facing `n`, as `brought_from` tells it, the share below 0 where none is on its surface.
 float4 brought_beside(int2 pixel, float3 n, float roughness) {{
     float nearness = {RAYS_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
     // Left and right, then above and below.
@@ -144,23 +190,8 @@ float4 brought_beside(int2 pixel, float3 n, float roughness) {{
         int pair = place >> 1;
         int step = (place & 1) * 2 - 1;
         int2 at = pixel + (pair == 0 ? int2(step, 0) : int2(0, step));
-        float weight = 0.0;
-        float4 there = float4(0.0, 0.0, 0.0, 0.0);
-        if (all(at >= int2(0, 0)) && all(at < int2(picture_size))) {{
-            float4 normal_there = {RAYS_NORMALS_BINDING}.Load(int3(at, 0));
-            float roughness_there = roughness_held(normal_there.w);
-            float same_depth = saturate(1.0 - abs({RAYS_NEARNESS_BINDING}.Load(int3(at, 0)).r - nearness) / (0.02 * nearness));
-            float facing = saturate(dot(normalize(normal_there.xyz), n));
-            weight = same_depth * facing * facing;
-            // One of a mirror shows a rough surface too sharp a light, as one of it does a mirror too blurred
-            // a one, and is better than none.
-            if ((roughness_there < {SHARP_BELOW}) != (roughness < {SHARP_BELOW})) weight *= 0.05;
-            if (roughness_there >= {ROUGHNESS_FADED_BY}) weight = 0.0;
-            // One whose march found all its light has no ray, and that light.
-            there = {REFLECTIONS_MARCHED_BINDING}.Load(int3(at, 0));
-            if (there.a <= 0.99) there = {RAYS_BROUGHT_BACK_BINDING}.Load(int3(traced_near(at), 0));
-            there.rgb *= there.a;
-        }}
+        float weight;
+        float4 there = brought_from(at, nearness, n, roughness, weight);
         float brightness = dot(there.rgb, float3(0.2126, 0.7152, 0.0722));
         least[pair] = min(least[pair], brightness);
         most[pair] = max(most[pair], brightness);
@@ -194,11 +225,16 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     int each_way = int(pixels_each_way);
     float4 found = float4(0.0, 0.0, 0.0, 0.0);
     if (checkered > 0.5) {{
-        if (all(stands_for(traced_near(pixel)) == pixel)) {{
+        bool has_one = all(stands_for(traced_near(pixel)) == pixel);
+        float roughness = roughness_held(normal_and_roughness.w);
+        float3 n = normalize(normal_and_roughness.xyz);
+        found.a = -1.0;
+        if (roughness >= {SHARP_BELOW}) found = brought_around(pixel, n, roughness, has_one);
+        if (found.a < 0.0 && has_one) {{
             found = {RAYS_BROUGHT_BACK_BINDING}.Load(int3(traced_near(pixel), 0));
             found.rgb *= found.a;
-        }} else {{
-            found = brought_beside(pixel, normalize(normal_and_roughness.xyz), roughness_held(normal_and_roughness.w));
+        }} else if (found.a < 0.0) {{
+            found = brought_beside(pixel, n, roughness);
             if (found.a < 0.0) return marched;
         }}
     }} else if (each_way == 1) {{
