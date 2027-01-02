@@ -297,6 +297,12 @@ def test_a_stall_leaves_the_stated_rate_as_it_was(stall_ns):
     assert set(stated_over(frame_rate, after)) == {(25, 1)}
 
 
+def test_a_stall_after_the_first_frame_is_not_taken_for_a_rate():
+    stamps_ns = [0, *(20_000_000_000 + index * 40_000_000 for index in range(30))]
+
+    assert set(stated_over(DeclaredFrameRate(), stamps_ns)) == {(60, 1), (25, 1)}
+
+
 @pytest.mark.parametrize("rate", [(60, 1), (60000, 1001)])
 def test_dropped_frames_leave_the_stated_rate_as_it_is(rate):
     dropped = random.Random(1)

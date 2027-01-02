@@ -47,6 +47,8 @@ TIME_THAT_TELLS_A_RATE_FROM_ITS_1000_OVER_1001_TWIN_NS = 10 * NANOSECONDS_PER_SE
 LONGEST_INTERVAL_WITHOUT_A_DROPPED_FRAME = 1.5
 """In median intervals: a longer one holds a frame that never came."""
 
+INTERVALS_THAT_TELL_A_STALL_FROM_A_RATE = 3
+
 
 def intervals_without_a_dropped_frame(intervals_ns: "list[int]") -> "list[int]":
     """The intervals from one frame to the very next."""
@@ -57,7 +59,7 @@ def intervals_without_a_dropped_frame(intervals_ns: "list[int]") -> "list[int]":
 class DeclaredFrameRate:
     """The rate the frames run at, held steady for receivers that treat another as a new format.
 
-    The first second states it and ten even seconds settle it. After that only ten seconds
+    The first second of at least three intervals states it, and ten even seconds settle it. After that only ten seconds
     running that are all faster than it, or all slower, change it. Dropped frames and stalls
     count for nothing.
     """
@@ -83,7 +85,11 @@ class DeclaredFrameRate:
             return self._stated
         if timestamp_ns > last_frame_ns:
             self._intervals_this_second_ns.append(timestamp_ns - last_frame_ns)
-        if timestamp_ns - self._second_began_ns >= NANOSECONDS_PER_SECOND:
+        tells_a_rate = (
+            self._is_measured
+            or len(self._intervals_this_second_ns) >= INTERVALS_THAT_TELL_A_STALL_FROM_A_RATE
+        )
+        if tells_a_rate and timestamp_ns - self._second_began_ns >= NANOSECONDS_PER_SECOND:
             counted = intervals_without_a_dropped_frame(self._intervals_this_second_ns)
             self._weigh_a_second(len(counted), sum(counted))
             self._begin_a_second(timestamp_ns)
