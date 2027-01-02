@@ -105,3 +105,13 @@ def test_the_nearest_surface_has_the_greatest_depth_and_shadows_the_least():
 
     tests = {label: kernel_labeled(ctx, label).arguments["depth_test"] for label in ("scene-render-depth", "scene-render-shadows")}
     assert tests == {"scene-render-depth": "greater", "scene-render-shadows": "less"}
+
+
+def test_a_camera_background_is_behind_a_mesh_at_the_far_side_of_a_scene_drawn_from_a_centimeter_on():
+    found = re.search(r"BACKGROUND_DEPTH = ([^;]*);", SCENE_RENDER_VERTEX_SLANG)
+    assert found is not None
+    near, far = 0.01, 7_000_000.0
+    # A millionth short of the far side, as the vertex stage finds its depth.
+    at_the_back = near * 1e-6 / (far - near)
+
+    assert 0.0 < struct.unpack("<f", struct.pack("<f", float(found[1])))[0] < at_the_back

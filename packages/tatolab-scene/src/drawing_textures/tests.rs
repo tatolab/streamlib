@@ -29,6 +29,7 @@ pub(super) fn a_read_of(texture: usize, channel: TextureChannel) -> TextureRead 
 /// distant light turned to face down.
 pub(super) fn a_drawing() -> SceneDrawing {
     SceneDrawing {
+        units_per_centimeter: 1.0,
         meshes: vec![DrawnMesh {
             path: "/World/Shard".to_owned(),
             world: Mat4d::translation([2.0, 0.0, 0.0]),
@@ -741,7 +742,7 @@ fn the_bounds_reach_as_wide_as_a_wide_video_and_as_far_out_as_a_cards_relief() {
         .bounds
         .unwrap();
 
-    let half_width = 2.0 * f64::from(CARD_WIDEST_ASPECT) / 2.0;
+    let half_width = 2.0 * f64::from(card_grids::CARD_WIDEST_ASPECT) / 2.0;
     assert!((bounds.min().x + half_width).abs() < 1e-6, "{bounds:?}");
     assert!(
         (bounds.max().z - 3.25).abs() < 1e-6,

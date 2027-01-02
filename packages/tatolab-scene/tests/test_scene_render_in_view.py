@@ -7,6 +7,7 @@ only what the ranges hold is written."""
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -81,6 +82,46 @@ def test_a_mesh_is_seen_where_its_box_reaches_into_the_picture(at: "tuple[float,
     meshes = meshes_of((0, IN_ITS_BOX, (*at, 1.0, 1.0, 1.0)))
 
     assert meshes.seen_through(ALONG_MINUS_Z)[0].tolist() == [seen, True]
+
+
+def test_what_stands_kilometers_off_at_the_back_of_a_scene_is_seen_from_a_camera_that_draws_from_a_centimeter_on(
+    tmp_path: Path,
+):
+    wall = "point3f[] points = [(-7000, -7000, 0), (7000, -7000, 0), (7000, 7000, 0), (-7000, 7000, 0)]"
+    walls = "".join(
+        f"""
+def Mesh "Wall{turn}" {{
+    int[] faceVertexCounts = [4]
+    int[] faceVertexIndices = [0, 1, 2, 3]
+    {wall}
+    matrix4d xformOp:transform = ({x_axis}, (0, 1, 0, 0), {z_axis}, ({x}, 0, {z}, 1))
+    uniform token[] xformOpOrder = ["xformOp:transform"]
+}}"""
+        for turn, (x_axis, z_axis, x, z) in enumerate(
+            [
+                ("(1, 0, 0, 0)", "(0, 0, 1, 0)", 0, -7000),
+                ("(0, 0, 1, 0)", "(-1, 0, 0, 0)", 7000, 0),
+                ("(-1, 0, 0, 0)", "(0, 0, -1, 0)", 0, 7000),
+                ("(0, 0, -1, 0)", "(1, 0, 0, 0)", -7000, 0),
+            ]
+        )
+    )
+    scene, scratch = tmp_path / "walls.usda", tmp_path / "scratch"
+    scene.write_text("#usda 1.0\n( metersPerUnit = 1 )\n" + walls)
+    scratch.mkdir()
+    drawing = _native.SceneStage(scene, "", scratch).drawing_textures()
+    meshes = MeshesShown()
+    meshes.take_up(drawing)
+
+    for step in range(72):
+        turned = math.radians(5.0 * step)
+        cosine, sine = math.cos(turned), math.sin(turned)
+        world = (cosine, 0.0, sine, 0.5, 0.0, 1.0, 0.0, 1.6, -sine, 0.0, cosine, 0.3, 0.0, 0.0, 0.0, 1.0)
+        view, _, _ = drawing.editor_view(1920, 1080, world, 50.0)
+        assert view[3] == pytest.approx(0.01)
+        # The camera looks along its -Z.
+        before_it = numpy.argmax([cosine, -sine, -cosine, sine])
+        assert meshes.seen_through(view)[0][before_it], f"the wall before a camera turned {5 * step} degrees"
 
 
 def test_a_mesh_shown_anywhere_is_always_seen_and_an_instanced_object_s_never():
