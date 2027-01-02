@@ -83,6 +83,12 @@ class RigidBodies:
         """Where each body but those nothing moves is drawn `fraction` of the way from a step ago to
         now, by name, as `(name, position, turn)`."""
 
+    def clear_way(
+        self, start: tuple[float, float, float], end: tuple[float, float, float], radius: float
+    ) -> float:
+        """How much of the way from one point to another a ball of this `radius` goes before it
+        meets a body nothing moves, 1 for all of it."""
+
     def place(
         self, name: str, position: tuple[float, float, float], turn: tuple[float, float, float, float]
     ) -> None:

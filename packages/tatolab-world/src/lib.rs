@@ -159,6 +159,12 @@ impl PyRigidBodies {
             .collect()
     }
 
+    /// How much of the way from one point to another a ball of this `radius` goes before it meets a
+    /// body nothing moves, 1 for all of it.
+    fn clear_way(&self, start: Position, end: Position, radius: f64) -> PyResult<f64> {
+        Ok(self.bodies.clear_way(start, end, radius)?)
+    }
+
     /// Put a body somewhere at once; one the rules move is carried there over the next step.
     fn place(&mut self, name: &str, position: Position, turn: Turn) -> PyResult<()> {
         Ok(self.bodies.place(name, &PlacedAt { position, turn })?)
