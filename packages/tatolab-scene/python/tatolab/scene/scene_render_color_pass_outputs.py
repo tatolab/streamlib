@@ -67,9 +67,10 @@ _ENTRY_POINT_DRAWING_LIGHT = re.compile(
 )
 
 
-def _called_by_another(source: str) -> str:
-    """`source`, a fragment stage returning the light it draws, as a function `light_drawn`."""
-    light_only, entries = _ENTRY_POINT_DRAWING_LIGHT.subn("float4 light_drawn(VertexToFragment fragment)", source)
+def renamed_entry_point(source: str, name: str) -> str:
+    """`source`, a fragment stage returning the light it draws, with its entry point a function `name`
+    for another entry point to call."""
+    light_only, entries = _ENTRY_POINT_DRAWING_LIGHT.subn(f"float4 {name}(VertexToFragment fragment)", source)
     if entries != 1:
         raise ValueError("the fragment stage has no one entry point returning the light it draws")
     return light_only
@@ -78,7 +79,7 @@ def _called_by_another(source: str) -> str:
 def beside_its_mirrored_share(source: str) -> str:
     """`source`, a fragment stage returning the light of an opaque surface and leaving the share of it
     that is mirrored in `mirrored_share`, writing both: none of it is video."""
-    return f"""{_called_by_another(source)}
+    return f"""{renamed_entry_point(source, "light_drawn")}
 struct DrawnOpaque {{
     float4 light : SV_Target0;
     float4 shown_as_it_arrives : SV_Target1;
@@ -96,7 +97,7 @@ def laid_over_the_video(source: str) -> str:
     """`source`, a fragment stage returning the light of a see-through surface, premultiplied by its
     coverage in alpha, laid over the camera cards behind it as over the set: it hides as much of
     their video as of the light."""
-    return f"""{_called_by_another(source)}
+    return f"""{renamed_entry_point(source, "light_drawn")}
 {COLOR_PASS_OUTPUTS_SLANG}
 Drawn main(VertexToFragment fragment) {{
     float4 seen = light_drawn(fragment);

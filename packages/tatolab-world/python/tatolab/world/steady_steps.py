@@ -26,6 +26,11 @@ class SteadySteps:
         self._counted_from = (now_ns, 0)
         self.taken = 0
 
+    @property
+    def speed(self) -> float:
+        """How fast the world's time goes: 1 as the project's, 0 paused."""
+        return self._speed
+
     def _world_ns_at(self, now_ns: int) -> int:
         from_ns, world_ns = self._counted_from
         since = now_ns - from_ns

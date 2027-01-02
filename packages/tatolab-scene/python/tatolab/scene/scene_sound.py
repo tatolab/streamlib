@@ -57,9 +57,14 @@ class SoundOfTheScene:
     def take_up(self, state: SceneState, camera: str, now: float) -> None:
         """Hear `state` through `camera` from now on. Raises `ValueError` for a scene that does not open, once."""
         self._clock.arrived(state.animated_at, now)
+        self._take_up_the_stage(state, camera, now)
+        if self._heard is not None:
+            self._heard.play(state.sounds)
+
+    def _take_up_the_stage(self, state: SceneState, camera: str, now: float) -> None:
         # Where a file's animation has things is looked up as it is heard, between states too.
         silent_left_out = replace(
-            state, animated_at=None, lights=(), materials=(), copies=(), pictures=(), particles=()
+            state, animated_at=None, lights=(), materials=(), copies=(), pictures=(), particles=(), sounds=()
         )
         if silent_left_out == self._taken_up and camera == self._camera_named:
             return
@@ -149,7 +154,9 @@ class SoundOfTheScene:
         "loops, and one with the `auralMode` `nonSpatial` is heard as it was recorded.\n\n"
         "It follows the scene's animation, at the speed it plays at. While that stands still, or goes backward, "
         "only the sounds that loop all through the scene are heard. The copies an Instances node adds, and what is "
-        "inside an instance, are silent."
+        "inside an instance, are silent.\n\n"
+        "A World on the scene wire may play a sound of its bodies louder or faster, such as a car's engine, whose "
+        "pitch then rises with its speed."
     ),
 )
 @node(execution="continuous", interval_ms=5)

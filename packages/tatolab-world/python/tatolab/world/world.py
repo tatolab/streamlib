@@ -102,7 +102,7 @@ class StartedWorld:
             except ValueError as why:
                 taken.append(replace(each, wheels=()))
                 self._left_out.append(f"{each.path} rolls on no wheels: {why}")
-        self.game = GameWorld(self._bodies, [each.path for each in taken], steps_per_second)
+        self.game = GameWorld(self._bodies, {each.path: each.sounds for each in taken}, steps_per_second)
         self._objects = ObjectsMoved(taken, ctx.node_name, ctx.node_uuid)
         faces = {each.path: each.facing for each in taken}
         self._moving = [each.path for each in taken if each.body.moved_by != "nothing"]
@@ -160,6 +160,15 @@ class StartedWorld:
             for wheel, stands in zip(each.wheels, self._bodies.wheels_between_steps(each.path, fraction))
         ]
         drawn = self._objects.in_the_scene(scene, [*placed, *wheels], self.game.with_brake_lights_on())
+        # What goes at its own pace goes as much slower as the world does, and is silent while it is paused.
+        speed = self.steps.speed
+        played = [
+            sound if sound.pace is None else replace(sound, pace=sound.pace * speed, gain=sound.gain if speed else 0.0)
+            for body in self.game.bodies.values() for sound in body.sounds_played.values()
+        ]
+        if played:
+            by_path = {sound.path: sound for sound in (*drawn.sounds, *played)}
+            drawn = replace(drawn, sounds=tuple(by_path.values()))
         return self.with_its_cameras(drawn), BodiesInMotion({
             path: MovingBody(*at[path], self._bodies.velocity(path), self._bodies.felt_g(path)) for path in self._moving
         })
@@ -175,7 +184,8 @@ class StartedWorld:
         "`rules` is a Python file in the project, such as `rules/race.py`, with a "
         "`def start(world):` run as the world starts and a `def step(world):` run at each step. "
         "They read and change `world.bodies[\"Car\"]` (`position`, `velocity`, `push(...)`, `g_force`, and "
-        "`drive(force=..., steer=..., brake=..., brake_lights=...)` for one on wheels), "
+        "`drive(force=..., steer=..., brake=..., brake_lights=...)` for one on wheels, and "
+        "`play(\"Engine\", gain=..., pace=...)` for a sound under it, heard through a Scene Sound), "
         "`world.action(\"jump\", player=1)` (`pressed`, `released`, `held`, `amount`), "
         "`world.clear_way(start, end, radius)` (how far a ball gets before a wall), "
         "`world.hits`, `world.score`, `world.time`, `world.dt`, `world.random` and "

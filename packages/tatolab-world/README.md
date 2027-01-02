@@ -53,6 +53,16 @@ def step(world):
 Name its `brake_lights`, objects under it such as `Body/Brakes*`, and they are drawn while it
 brakes. While it does not, they shrink to a speck at their own origins, so keep those inside the car.
 
+Where the scene's own animation moves parts of the car, such as its `Body` rocking, name them in
+`held_still`, and they stay on it as the scene rests.
+
+Its sounds are `SpatialAudio` prims under it, which a Scene Sound plays from where it is. The rules
+say how loud and how fast each goes, so a loop of its engine rises in pitch as it speeds up:
+
+```python
+    car.play("Engine", gain=0.5 + 0.5 * gas, pace=1.0 + 0.1 * abs(car.velocity[2]))
+```
+
 A `ChaseCamera` node's `camera`, linked to one of the World's `cameras`, follows the car, and a
 `BodyMotion` node linked to the World's `motion` hands its speed and the force it feels, in g, to
 the rest of the graph.

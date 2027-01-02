@@ -307,6 +307,8 @@ class ValuesBuiltIn:
         arguments = self._arguments_of(kind, number)
         arguments["samplers"] = samplers_read(arguments["samplers"], self._missing, self._bindings.specular)
         log.info(f"Scene Render builds {named}, which rested, into the shader of {kind.named}")
+        # The pass landing the lamps adds to the picture's light alone, never to the light that soaks in.
+        leaving = leaving and not shader.soaks
         light = reading_none_of(light_fragment(kind, shader, self._bindings), self._missing) if leaving else ""
         leaving = leaving and leaves_its_lamps(light)
         if leaving:

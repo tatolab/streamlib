@@ -303,6 +303,17 @@ class AddedParticles:
 
 
 @dataclass(frozen=True)
+class SoundPlayed:
+    """How a node down the scene wire, such as a World, plays a sound of the scene for now: the path of its
+    `SpatialAudio` prim, how loud in place of the prim's own `gain`, and how many times as fast as its file, by a
+    clock of its own. With no `pace` it goes with the scene's time, as does one that does not loop."""
+
+    path: str
+    gain: float = 1.0
+    pace: "float | None" = None
+
+
+@dataclass(frozen=True)
 class AddedCamera:
     """A camera a Scene Camera node down the scene wire adds: its node's name for it, where it
     stands and which way it faces as a `Transform`'s 16 numbers, and how much it sees along the
@@ -343,7 +354,8 @@ class SceneState:
     USDA text, and what the nodes down the scene wire add or drive, traveling as UTF-8 JSON.
 
     `copies` places the copies of each instanced object this frame, `pictures` are the frames
-    its materials read, and `particles` are drawn in the air over the finished light. Two states that differ in them alone are equal: what the stage
+    its materials read, `particles` are drawn in the air over the finished light, and
+    `sounds` says how some of its sounds are played. Two states that differ in them alone are equal: what the stage
     lays out is the same, so a renderer takes both up each frame without laying the stage out
     again.
 
@@ -362,6 +374,7 @@ class SceneState:
     #: The live pictures the materials read, each after its material's name.
     pictures: "tuple[tuple[str, PictureOfAMaterial], ...]" = field(default_factory=tuple, compare=False)
     particles: "tuple[AddedParticles, ...]" = field(default_factory=tuple, compare=False)
+    sounds: "tuple[SoundPlayed, ...]" = field(default_factory=tuple, compare=False)
 
     def holding(self, material: MaterialState) -> "SceneState":
         """This scene with `material` for its objects to name, and the frames it reads."""
@@ -394,6 +407,7 @@ class SceneState:
             lights=tuple(AddedLight.from_packed(light) for light in packed.get("lights", [])),
             cameras=tuple(AddedCamera.from_packed(camera) for camera in packed.get("cameras", [])),
             particles=tuple(AddedParticles.from_packed(particles) for particles in packed.get("particles", [])),
+            sounds=tuple(SoundPlayed(**sound) for sound in packed.get("sounds", [])),
             animated_at=None if packed.get("animated_at") is None else float(packed["animated_at"]),
         )
 
@@ -406,6 +420,7 @@ class SceneState:
                 **({"copies": [copies.packed() for copies in self.copies]} if self.copies else {}),
                 **({"lights": [asdict(light) for light in self.lights]} if self.lights else {}),
                 **({"particles": [asdict(particles) for particles in self.particles]} if self.particles else {}),
+                **({"sounds": [asdict(sound) for sound in self.sounds]} if self.sounds else {}),
                 **({"cameras": [asdict(camera) for camera in self.cameras]} if self.cameras else {}),
                 **({"materials": [material.packed() for material in self.materials]} if self.materials else {}),
                 **({} if self.animated_at is None else {"animated_at": self.animated_at}),

@@ -90,6 +90,15 @@ def put(out, x, second, gain=1.0):
     out[where] += x * gain
 
 
+def looped(x, a, b, blend=0.3):
+    """`x` from `a` to `b` seconds, its end laid over what comes before it, so it goes round."""
+    n = round(blend * RATE)
+    fade = np.sin(np.linspace(0, math.pi / 2, n))
+    loop = x[round(a * RATE) : round(b * RATE)].copy()
+    loop[-n:] = loop[-n:] * fade[::-1] + x[round(a * RATE) - n : round(a * RATE)] * fade
+    return loop
+
+
 def cut(x, a, b, fade=0.01):
     piece = x[round(a * RATE) : round(b * RATE)].copy()
     n = round(fade * RATE)
@@ -155,9 +164,9 @@ class Sounds:
         run = ["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", str(len(x)), "-i", "-", "-c:a", "libmp3lame", "-b:a", f"{kbps}k", str(OUT / f"{name}.mp3")]
         subprocess.run(run, input=x.T.astype("f4").tobytes(), check=True)
 
-    def place(self, name, level, at=(0.0, 0.0, 0.0), on=None, within=1.0, offset=0.0, heard_everywhere=False):
+    def place(self, name, level, at=(0.0, 0.0, 0.0), on=None, within=1.0, offset=0.0, heard_everywhere=False, in_the_film=True):
         """The track `name` at `at`, on the moving thing `on` where given, `level` decibels loud up to `within` meters
-        from it. `offset` starts it that many seconds in, so two of one track do not sound as one."""
+        from it. `offset` starts it that many seconds in, so two of one track do not sound as one. One not `in_the_film` is silent until a World plays it."""
         under = "/Street/Sounds" if on is None else f"/Street/Moving/{on}/Sounds"
         UsdGeom.Scope.Define(self.street.stage, under)
         path, i = f"{under}/{name}", 1
@@ -167,7 +176,7 @@ class Sounds:
         it.CreateFilePathAttr(Sdf.AssetPath(f"./sounds/{name}.mp3"))
         it.CreateAuralModeAttr("nonSpatial" if heard_everywhere else "spatial")
         it.CreatePlaybackModeAttr("loopFromStage")
-        it.CreateGainAttr(round(decibels(level - self.made[name]), 4))
+        it.CreateGainAttr(round(decibels(level - self.made[name]), 4) if in_the_film else 0.0)
         if offset:
             it.CreateMediaOffsetAttr(offset)
         if not heard_everywhere:
@@ -291,6 +300,19 @@ def people(sounds: Sounds, strikes: dict):
         sounds.place("crowd", -29, (x, 1.6, z), within=3.0, offset=i * 5.3)
 
 
+#: The cars someone may drive, and when each stands and when it rolls steadily in the film, in seconds.
+DRIVEN = {"CarAhead": ((8.3, 10.0), (3.2, 5.9)), "CarComing": ((10.1, 11.5), (2.0, 6.5))}
+
+
+def driven(sounds: Sounds, name, engine, tires, fast):
+    """The engine of the car `name` idling and its tires rolling, taken from its tracks in the film as loops, which
+    `rules/drive.py` plays as fast and as loud as it is driven."""
+    called, (stands, rolls) = name.lower(), DRIVEN[name]
+    for part, loop, kbps, at in (("engine", looped(engine, *stands), 96, (0, 0.6, -1.4)), ("tires", looped(tires / (0.02 + 0.3 * fast), *rolls), 64, (0, 0.1, 0.4))):
+        sounds.track(f"{called}_driven_{part}", loop, kbps)
+        sounds.place(f"{called}_driven_{part}", 0, at, name, 1.5, in_the_film=False)
+
+
 def vehicles(sounds: Sounds):
     rng = sounds.rng
     tires, brakes, springs = round_and_round(sounds.take("tire"), 4.4), sounds.take("brakes"), sounds.take("springs")
@@ -308,8 +330,9 @@ def vehicles(sounds: Sounds):
         loud = 0.42 + 0.09 * fast + 0.34 * np.clip(pulls, 0, 2.5) + 0.05 * np.clip(pulls, -2, 0)
         running = at_its_pace(idles / idles.std(), turns)
         running = filtered(running, 45) + 1.5 * filtered(running, 180, 3000, 2)
-        sounds.track(f"{called}_engine", np.tanh(0.6 * running) * loud * (1 + 0.1 * noise(rng, 0.2, 2)), 96)
-        sounds.track(f"{called}_tires", filtered(tires, 700, 12000) * (0.02 + 0.3 * fast), 48)
+        engine, rolling = np.tanh(0.6 * running) * loud * (1 + 0.1 * noise(rng, 0.2, 2)), filtered(tires, 700, 12000) * (0.02 + 0.3 * fast)
+        sounds.track(f"{called}_engine", engine, 96)
+        sounds.track(f"{called}_tires", rolling, 48)
         # Its brakes at the end of each stop, and its springs over what is uneven.
         out, stops = np.zeros(LONG), np.flatnonzero((pace[1:] <= 0) & (pace[:-1] > 0))
         for i in stops:
@@ -324,6 +347,8 @@ def vehicles(sounds: Sounds):
         sounds.place(f"{called}_engine", {"taxi": -14, "sedan": -17, "sportscar": -13}[shape], (0, 0.6, -1.4), name, 1.5)
         sounds.place(f"{called}_tires", -22, (0, 0.1, 0.4), name, 1.5)
         sounds.place(f"{called}_body", -22, (0, 0.3, -0.6), name, 1.5)
+        if name in DRIVEN:
+            driven(sounds, name, engine, rolling, fast)
     hover = round_and_round(sounds.take("hover"))
     beat = np.cumsum(41 + 1.2 * np.sin(2 * np.pi * TIMES * 2 / SECONDS)) / RATE
     sounds.track("flyer_drone", hover / hover.std() + 0.9 * np.sin(2 * np.pi * beat) + 0.9 * np.sin(2 * np.pi * (beat * 1.02)))

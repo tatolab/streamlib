@@ -55,16 +55,9 @@ from .scene_render_matte import MatteKernels
 from .scene_render_own_shadows import OwnShadowsOfMaterials
 from .scene_render_pass_names import names_of_materials, pass_drawing
 from .scene_render_same_from_frame_to_frame import contents_of, is_the_same, with_images
-from .scene_render_see_through import (
-    INDEX_BYTES,
-    in_at_most,
-    indices_of,
-    joined_runs,
-    laid_over_in_turn,
-    see_through_farthest_first,
-    what_changed,
-)
+from .scene_render_see_through import IndicesHeld, in_at_most, laid_over_in_turn, see_through_farthest_first
 from .scene_render_shadows import SHADOW_ATLAS_BINDING
+from .scene_render_soaked_light import SOAKED_LIGHT_OUTPUT_FORMATS, SOAKED_LIGHT_OUTPUTS, SoakedLight
 from .scene_render_surface_shaders import (
     LAID_OVER_TARGETS,
     DocumentsAlike,
@@ -108,6 +101,8 @@ class _Draw:
     images: "list[int] | None" = None
     #: Which of its kind's kernels it draws with, one drawing only so often in a batch.
     kernel: int = 0
+    #: Whether it is the first drawing the light that soaks into what it draws, over none.
+    first_to_soak: bool = False
     #: What it was last drawn with, and the pass and what else that made.
     drawn: "_Drawn | None" = None
 
@@ -164,7 +159,7 @@ class Surfaces:
         self._asked_at: "dict[SurfaceKind, float]" = {}
         self._failed: "set[SurfaceKind]" = set()
         self._alike = DocumentsAlike()
-        self.behind_the_glass, self.far_sides = LightBehindTheGlass(), far_sides
+        self.behind_the_glass, self.far_sides, self.soaked_light = LightBehindTheGlass(), far_sides, SoakedLight()
         self.values_built_in = ValuesBuiltIn(
             bindings,
             self.shader,
@@ -255,16 +250,22 @@ class Surfaces:
         if kind.tells_what_it_mirrors and kind in self._failed:
             kind, other = other, kind
         others = self.kernels_ready(self._alike.drawn_as(other)) if other != kind else 0
+        if others and self.soaks(other) and not self._are_ready(gpu, other, self.soaked_light):
+            others = 0
         if self._drawn_through(gpu, kind) and all([self.kernel_ready(gpu, kind, number) for number in range(1, others)]):
             return kind, True
         # One that cannot tell what it mirrors is asked for without from the next frame on.
         return other if others else None, kind in self._failed and not kind.tells_what_it_mirrors
 
     def _drawn_through(self, gpu: Any, kind: SurfaceKind) -> bool:
-        """Whether the kernel of `kind`, and the copy it reads where it shows what is behind it, is
-        ready, asking for each the first time."""
-        copied = not kind.draws_glass or self._the_copy_is_ready(gpu, kind)
-        return self.kernel_ready(gpu, kind) and copied
+        """Whether the kernel of `kind`, the copy it reads where it shows what is behind it, and what
+        spreads the light soaking into it, is ready, asking for each the first time."""
+        copied = not kind.draws_glass or self._are_ready(gpu, kind, self.behind_the_glass, self.far_sides)
+        return self.kernel_ready(gpu, kind) and copied and (not self.soaks(kind) or self._are_ready(gpu, kind, self.soaked_light))
+
+    def soaks(self, kind: SurfaceKind) -> bool:
+        """Whether light soaks into the surfaces of `kind`, whose shader is generated."""
+        return not isinstance(kind.shader, Matte) and self.shader(kind).soaks
 
     def _reads_its_images(
         self, kind: SurfaceKind, row: "dict[str, Any]", images_read: "dict[int, dict[str, int]]"
@@ -405,11 +406,11 @@ class Surfaces:
             ready += 1
         return ready
 
-    def _the_copy_is_ready(self, gpu: Any, kind: SurfaceKind) -> bool:
-        """Whether the kernels copying the light behind the glass of `kind` and drawing its far sides
+    def _are_ready(self, gpu: Any, kind: SurfaceKind, *drawn_beside: Any) -> bool:
+        """Whether the kernels of each of `drawn_beside`, which the surfaces of `kind` are drawn with,
         are built."""
         try:
-            return all([self.behind_the_glass.ready(gpu), self.far_sides.ready(gpu)])
+            return all([each.ready(gpu) for each in drawn_beside])
         except RuntimeError as failure:
             self._fail(kind, failure)
             return False
@@ -425,7 +426,9 @@ class Surfaces:
         }
         samplers = {name: sampler for name, sampler in self._kernel_arguments["samplers"].items() if name not in unread}
         return {
-            "color_attachment_formats": COLOR_PASS_OUTPUT_FORMATS[: len(targets_of(kind))],
+            "color_attachment_formats": [
+                *COLOR_PASS_OUTPUT_FORMATS[: len(targets_of(kind))], *(SOAKED_LIGHT_OUTPUT_FORMATS if self.soaks(kind) else ())
+            ],
             "label": f"materialx {kind.labeled}{f' {number + 1}' if number else ''}",
             **self._kernel_arguments,
             "samplers": samplers,
@@ -459,11 +462,8 @@ class SurfacesSeen:
         self._shows_far_sides = shows_far_sides
         self._far_sides: "list[tuple[int, int]]" = []
         self._far_sides_drawn: "tuple[Any, FramePass] | None" = None
-        # The index buffer every draw reads its corners from, each from where its own start, the
-        # vertices they are, and the runs of corners it holds, none where they are not known.
-        self._index_buffer: Any = None
-        self._vertices_held: Any = None
-        self._corners_held: "list[tuple[int, int]]" = []
+        # What every draw reads its corners from, each from where its own start.
+        self._indices = IndicesHeld()
         # The ranges of it drawing the scene's see-through meshes, those of what else the view sees, and of what.
         self.ranges_laid_over = RangesLaidOver()
         self.ranges_in_view, self._runs_in_view = RangesInView(as_they_are=as_they_are), list[tuple[int, int]]()
@@ -555,7 +555,9 @@ class SurfacesSeen:
             turns, _all_ready, some_wait = self._lay_over(gpu, order, most_turns)
         self._cards_of_each_turn = turns
         self._draws = [*whole, *_drawn_matte(waiting), *self._see_through.of_copies]
+        soaking = [draw for draw in self._draws if surfaces.soaks(draw.kind)]
         for draw in self._draws:
+            draw.first_to_soak = soaking[:1] == [draw]
             if draw.drawn is None:
                 draw.images = surfaces.images_of(draw)
         self.some_glass_hides_its_depth = any(
@@ -687,12 +689,13 @@ class SurfacesSeen:
         copies: "Mapping[int, CopiesOfAnObject]",
         nearness_behind_the_glass: Any,
         cards_laid_over: CardsLaidOver,
+        light_from_behind: "list[FramePass]" = [],
     ) -> "list[FramePass]":
         """The draws `plan` planned, over `targets`' color at its depth, seen from `eye`: those of
-        opaque surfaces, then those of the solid parts of cut-out ones, which hide what is behind them,
-        then those laying see-through ones over what is behind them, each turn of
-        them after the cards `cards_laid_over` draws in it. Each naming a flag runs where `enabled`
-        holds it on."""
+        opaque surfaces, `light_from_behind` and what spreads the light soaked into them, then those of
+        the solid parts of cut-out ones, which hide what is behind them, then those laying see-through
+        ones over what is behind them, each turn of them after the cards `cards_laid_over` draws in it.
+        Each naming a flag runs where `enabled` holds it on."""
         taken = self._taken_by_every_draw(
             gpu, draw_arguments, targets, extent, constants, bound_beside, nearness_behind_the_glass
         )
@@ -706,13 +709,13 @@ class SurfacesSeen:
                 draw.held = draw.corners if draw.copies_of is not None else self._seen_of[0].pieces.with_the_simpler(draw.corners)
                 draw.index_count = sum(count for _, count in draw.held)
             self._runs_in_view = [run for draw in self._draws for run in draw.held]
-            self._index_buffer_holding(gpu, [*self._runs_in_view, *self._see_through.corners], self._seen_of[0].vertex_of.vertices)
+            self._indices.hold(gpu, [*self._runs_in_view, *self._see_through.corners], self._seen_of[0].vertex_of.vertices)
             first_index = sum(draw.index_count for draw in self._draws)
             self.ranges_laid_over.take_up(gpu, self._see_through.corners, first_index, places, self._far_sides)
             self._corners_written = True
         if self._draws:
             self.ranges_in_view.take_up(gpu, self._seen_of[0], self._runs_in_view, self._seen_of[1])
-        first_index = 0
+        first_index, soaks_in_view = 0, None
         opaque: "list[FramePass]" = []
         cut_out: "list[tuple[int | None, dict[str, Any]]]" = []
         laid_over = [[] if cards is None else cards_laid_over(cards) for cards in self._cards_of_each_turn]
@@ -728,8 +731,13 @@ class SurfacesSeen:
             if drawn.solid_parts is not None:
                 cut_out.append((draw.copies_of, drawn.solid_parts))
             (laid_over[0] if draw.kind.see_through else opaque).append(drawn.drawn_by)
+            if self._surfaces.soaks(draw.kind):
+                soaks_in_view = soaks_in_view or self._is_in_view(draw, drawn)
             first_index += drawn.drawn_by.arguments["index_count"]
         self.enabled = {}
+        if soaks_in_view is not None:
+            self.enabled[SoakedLight.FLAG] = soaks_in_view
+            opaque += light_from_behind + self._surfaces.soaked_light.passes(targets, extent, self._seen_of[1])
         for number, place in enumerate(places):
             if place.flag is not None:
                 self.enabled[place.flag] = place.used
@@ -759,7 +767,7 @@ class SurfacesSeen:
         if not self._far_sides:
             return []
         in_order = self.ranges_laid_over.far_sides()
-        made_with = (taken, self._index_buffer, in_order, self._see_through)
+        made_with = (taken, self._indices.buffer, in_order, self._see_through)
         if self._far_sides_drawn is None or self._far_sides_drawn[0] != made_with:
             groups = self._see_through.groups if self._see_through is not None else []
             read = {at for group in groups if shows_its_far_side(group) for at in group.images or ()}
@@ -767,6 +775,11 @@ class SurfacesSeen:
             arguments = self._arguments(taken, bindings, in_order, LAID_OVER_TARGETS)
             self._far_sides_drawn = (made_with, self._surfaces.far_sides.drawn(arguments))
         return [self._far_sides_drawn[1]]
+
+    def _is_in_view(self, draw: _Draw, drawn: _Drawn) -> bool:
+        """Whether the view may see any of `draw`, which `drawn` draws."""
+        arguments = drawn.drawn_by.arguments
+        return draw.copies_of is not None or self.ranges_in_view.draws_and_indices(arguments["first_range"], arguments["range_count"])[0] > 0
 
     def _drawn_with(self, gpu: Any, draw: _Draw, taken: _TakenByEveryDraw, first_index: int) -> _Drawn:
         """The pass of `draw`: the one it had while it is drawn with the same."""
@@ -776,7 +789,7 @@ class SurfacesSeen:
         elif draw.copies_of is None:
             # A copy stands elsewhere than its object's mesh, so what the view sees of that says nothing.
             indices.update(self.ranges_in_view.drawn_from(first_index, draw.index_count))
-        made_with = (taken, self._surfaces.kernel(gpu, draw), self._index_buffer, indices, self._values_from)
+        made_with = (taken, self._surfaces.kernel(gpu, draw), self._indices.buffer, indices, self._values_from, draw.first_to_soak)
         if draw.drawn is None or draw.drawn.made_with != made_with:
             draw.drawn = self._drawn(draw, made_with)
         return draw.drawn
@@ -799,7 +812,7 @@ class SurfacesSeen:
         if not any(place.corners for place in self._places.places) or not any(may_be_cut_out(row) for group in groups for row in group.rows.values()):
             return None
         indices = self.ranges_laid_over.every_mesh
-        made_with = (taken, self._index_buffer, indices, self._see_through)
+        made_with = (taken, self._indices.buffer, indices, self._see_through)
         if self._solid_scene is None or self._solid_scene[0] != made_with:
             images = [group.images for group in groups]
             read = None if any(each is None for each in images) else sorted({at for each in images for at in each or ()})
@@ -822,6 +835,8 @@ class SurfacesSeen:
         but for what a choice chooses, so that passes made with it hold."""
         kinds = {draw.kind for draw in (*self._draws, *self._laid_over.values())}
         names = {HDR_COLOR, DEPTH_ATTACHMENT, *(name for kind in kinds for name in targets_of(kind))}
+        if any(map(self._surfaces.soaks, kinds)):
+            names |= {*SOAKED_LIGHT_OUTPUTS}
         glass = any(kind.draws_glass for kind in kinds)
         parts = {
             "bindings": {**draw_arguments["bindings"], **bound_beside},
@@ -858,7 +873,7 @@ class SurfacesSeen:
 
     def _drawn(self, draw: _Draw, made_with: "tuple[Any, ...]") -> _Drawn:
         """The pass of `draw`, made with what every draw takes, its kernel, the index buffer and the indices of it."""
-        taken, kernel, _index_buffer, indices, _values_from = made_with
+        taken, kernel, _index_buffer, indices, *_ = made_with
         bound = with_images(taken.bindings, draw.images)
         if draw.kind.draws_glass:
             bound.update(taken.behind_the_glass)
@@ -871,17 +886,22 @@ class SurfacesSeen:
             if held_by not in self._values_of_draws:
                 self._values_of_draws[held_by] = self._values(draw)
             bindings[PIXEL_UNIFORM_BUFFER] = self._values_of_draws[held_by]
-        left_in = self._surfaces.values_built_in.what_it_leaves_in(kernel)
+        left_in, soaks = self._surfaces.values_built_in.what_it_leaves_in(kernel), self._surfaces.soaks(draw.kind)
         arguments = self._arguments(taken, bindings, indices, (HDR_COLOR,) if left_in else targets_of(draw.kind), left_in)
+        if soaks:
+            beside = [taken.targets[name] for name in SOAKED_LIGHT_OUTPUTS]
+            arguments["color_targets"] += beside
+            arguments["keep"] += [] if draw.first_to_soak else beside
         if draw.copies_of is not None:
             arguments["draw_counts"] = Counts({})
         elif draw.place is not None:
             arguments["draw_counts"] = draw.place.counts
         cut_out = draw.place is None and draw.kind.see_through and any(map(may_be_cut_out, draw.rows.values()))
+        flag = draw.place.flag if draw.place else SoakedLight.FLAG if soaks else None
         name = pass_drawing([self._surfaces.called[row["path"]] for row in draw.rows.values()])
         return _Drawn(
             made_with,
-            FramePass(name, kernel, arguments, draw.place.flag if draw.place else None, tuple(row["path"] or "none" for row in draw.rows.values())),
+            FramePass(name, kernel, arguments, flag, tuple(row["path"] or "none" for row in draw.rows.values())),
             {**arguments, "bindings": bound} if cut_out else None,
             held_by,
         )
@@ -896,7 +916,7 @@ class SurfacesSeen:
         return {
             **{name: value for name, value in taken.arguments.items() if name != "shading_rates" or drawn_into != LAID_OVER_TARGETS},
             "bindings": bindings,
-            "index_buffer": self._index_buffer,
+            "index_buffer": self._indices.buffer,
             "index_type": "uint32",
             **indices,
             "color_targets": color_targets,
@@ -909,28 +929,6 @@ class SurfacesSeen:
         values = self._surfaces.values(draw)
         eye_at = where_the_eye_lies(self._surfaces.shader(draw.kind), len(draw.rows))
         return PerFrameAt(values, self._eye, eye_at) if eye_at else PerFrame(values)
-
-    def _index_buffer_holding(self, gpu: Any, corners: "list[tuple[int, int]]", vertices: Any) -> Any:
-        """The index buffer drawing each `(first corner, corner count)` of `corners`, each as the vertex
-        `vertices` holds for it, in order from its start: the one held, only what differs written, since a
-        scene has millions of corners, or, where they do not fit, one twice as large as they need, made once."""
-        held, runs = self._index_buffer, joined_runs(corners)
-        if self._vertices_held is not vertices:
-            self._vertices_held, self._corners_held = vertices, []
-        byte_size = sum(count for _, count in runs) * INDEX_BYTES
-        if not runs:
-            return held
-        if held is None or held.byte_size < byte_size:
-            held = gpu.create_geometry_buffer(indices_of(runs, vertices).ljust(2 * byte_size, b"\0"), ["index"])
-            self._index_buffer = held
-        else:
-            at, changed = what_changed(self._corners_held, runs)
-            if changed:
-                # Not known until the write lands, so one that fails is written again.
-                self._corners_held = []
-                held.write(indices_of(changed, vertices), offset=at * INDEX_BYTES)
-        self._corners_held = runs
-        return held
 
     def _opaque(self, copies: "Mapping[int, CopiesOfAnObject]") -> "list[_Draw]":
         """The draws of the surfaces' opaque meshes, then of those of the objects of `copies`, as

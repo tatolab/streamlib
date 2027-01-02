@@ -64,6 +64,7 @@ from .scene_render_shading_rates import ShadingRates
 from .scene_render_shadows import Shadows
 from .scene_render_traced_light import TracedLight
 from .scene_render_traced_shadows import TracedShadows
+from .scene_render_traced_soaked_light import TracedSoakedLight
 from .scene_render_same_from_frame_to_frame import with_images
 from .scene_render_surfaces import CardsLaidOver, SurfacesSeen
 
@@ -169,6 +170,7 @@ class FrameParts:
         owned.update({name: SceneReflections.PART for name in (*self.reflections.names(), *self.traced.reflections.names())})
         owned.update({name: BouncedLight.PART for name in (*self.bounced.names(), *self.traced.bounce.names())})
         owned.update({name: TracedShadows.PART for name in (*self.traced.shadows.names(), *(self.traced.landing.names() if self.traced.landing else ()))})
+        owned.update({name: TracedSoakedLight.PART for name in self.traced.soaked.names()})
         finish = self.finish
         owned.update({texture.name: PictureFinish.ANTI_ALIASING for texture in finish.anti_aliasing_textures})
         owned.update({texture.name: LightWrap.PART for texture in self.wrap.steps})
@@ -189,6 +191,8 @@ class FrameParts:
             self.bounced.refused(extent, reason)
         elif part == TracedShadows.PART:
             self.traced.shadows.refused(extent, reason)
+        elif part == TracedSoakedLight.PART:
+            self.traced.soaked.refused(extent, reason)
         elif part == LightWrap.PART:
             self.wrap.refused(extent, reason)
         elif part == Haze.PART:
@@ -207,7 +211,7 @@ class FrameParts:
         and is the one before its next."""
         self.finish.drawn(drawn_with, extent)
         self.motion.drawn()
-        self.traced.drawn(TracedShadows.PART in drawn_with, BouncedLight.PART in drawn_with)
+        self.traced.drawn(TracedShadows.PART in drawn_with, BouncedLight.PART in drawn_with, TracedSoakedLight.PART in drawn_with)
         self.depth_shown.drawn(DepthShown.PART in drawn_with)
         for part, drawn_as in (
             (SceneReflections.PART, self.reflections),
@@ -469,6 +473,8 @@ def lay_out_the_frame(
         )
         surface_draw_arguments = {**scene_draw_arguments, "shading_rates": parts.shading_rates.rates}
     parts.materialx_values.begin_a_frame()
+    from_behind = TracedSoakedLight.PART in drawn_with
+    light_from_behind = parts.traced.soaked.passes(gpu, targets, extent, view, scene_bindings, constants) if from_behind else []
     they_land = traces and parts.traced.finds_every_shadow and len(frame.textures.lights) <= MOST_LIGHTS_AT_HAND
     landing = parts.traced.landing if they_land else None
     built_in = parts.materialx.surfaces.values_built_in
@@ -478,6 +484,7 @@ def lay_out_the_frame(
             gpu, surface_draw_arguments, targets, whole, color_constants, {**frame.lit_by, **found_ahead}, view[1],
             copies.of_each_object, targets[NEARNESS_BEHIND_THE_GLASS if surfaces.some_glass_hides_its_depth else NEARNESS],
             cards_laid_over(kernels.color, targets, whole, laid_over_constants, {**scene_draw_arguments, **frame.in_view}, frame.ranges_in_view),
+            light_from_behind,
         ),
         parts.materialx_values,
     )
@@ -603,6 +610,7 @@ def lay_out_the_frame(
     drawn |= {SceneReflections.PART} if reflection_passes else set()
     drawn |= {BouncedLight.PART} if bounce_passes else set()
     drawn |= {TracedShadows.PART} if traces else set()
+    drawn |= {TracedSoakedLight.PART} if light_from_behind else set()
     drawn |= {LightWrap.PART} if wrapped else set()
     drawn |= {Haze.PART} if hazed else set()
     drawn |= {DepthShown.PART} if shown_passes else set()
