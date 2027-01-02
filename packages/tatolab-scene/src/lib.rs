@@ -15,6 +15,7 @@ pub mod scene_stage;
 pub mod scene_stage_layers;
 pub mod sound_files;
 mod sounds_for_python;
+pub mod sounds_mixed;
 
 use std::cell::RefCell;
 use std::path::PathBuf;

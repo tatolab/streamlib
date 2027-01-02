@@ -7,7 +7,7 @@ Hand-written and gated against the compiled module by stubtest. The engine
 never calls anything here.
 """
 
-from collections.abc import Sequence
+from collections.abc import Buffer, Sequence
 from os import PathLike
 from typing import Any, ClassVar, final
 
@@ -26,6 +26,7 @@ __all__ = [
     "gain_of_the_sound_at",
     "gltf_animation_length",
     "meshes_laid_out",
+    "mixed_sounds",
     "sound_samples",
     "sounds_of",
     "time_and_length_units",
@@ -537,6 +538,27 @@ def sound_samples(path: str) -> tuple[int, int, bytes]:
     """The MP3 or WAV file at `path` as `(samples a second, channels, samples)`: the samples are
     little-endian 32-bit floats, one of each channel after another. Raises `ValueError` for a file
     that does not decode."""
+
+def mixed_sounds(
+    bands: Sequence[Buffer],
+    channels: Buffer,
+    samples: Buffer,
+    loudness: Buffer,
+    echoed: Buffer,
+    count: int,
+) -> bytes:
+    """The next `count` samples of some sounds as `float32`s: all of the left ear's, then the
+    right's, then what goes to the echo. `bands` are three arrays of `int16`s that hold every file's
+    channels end to end, each followed by its first sample again, the two lower bands at half the
+    rate.
+
+    The other arrays have two rows a sound, its left ear's and then its right's. `channels` holds
+    `int64`s: where the file's channel begins in the lower bands and in the highest, how many samples
+    long it is there, whether it loops, and whether it starts mid-file. `samples` holds `float64`s:
+    the sample of the file it is read from and the one it is read towards, and those it sounds from
+    and until. `loudness` holds `float32`s: how loud each band is at the block's start, then at its
+    end; `echoed`, with one row a sound, the same of what the left ear hears for the echo. Raises
+    `ValueError` for a channel past what `bands` hold."""
 
 def gltf_animation_length(path: str) -> "float | None":
     """How long the first animation of the glTF or GLB file at `path` is, in seconds, or `None`
