@@ -20,8 +20,8 @@ use crate::scene_drawing::prim_pose::{self, COMMON_OPS, OpOrder, TRANSLATE_OP};
 use crate::scene_drawing::{
     BoundGeometry, DecodedTextures, EDITABLE_INPUTS, EditableInput, PivotAndAxes,
     RESET_XFORM_STACK, SceneDrawing, XFORM_OP_ORDER, blend_shape_weights_of, bound_preview_surface,
-    drawing_of_the_stage, joint_poses_of, prims_drawn, texture_feeding, transform_time_span,
-    world_transform, world_transform_at,
+    drawing_of_the_stage, joint_poses_of, own_transform_sample_times, prims_drawn, texture_feeding,
+    transform_time_span, world_transform, world_transform_at,
 };
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{
@@ -319,6 +319,13 @@ impl SceneStage {
     ) -> Result<Option<(f64, f64)>, SceneRefusal> {
         let stage = self.stage_at(prim_path)?;
         transform_time_span(stage, defined_prim(stage, prim_path)?.path())
+    }
+
+    /// Each time code a transform operation of the prim at `prim_path` itself, not its parents',
+    /// holds a time sample at, in order; empty where its own transform is not time-sampled.
+    pub fn own_transform_sample_times_of(&self, prim_path: &str) -> Result<Vec<f64>, SceneRefusal> {
+        let stage = self.stage_at(prim_path)?;
+        own_transform_sample_times(stage, defined_prim(stage, prim_path)?.path())
     }
 
     /// Every prim the stage defines, parents before their children; a prim that only an `over`

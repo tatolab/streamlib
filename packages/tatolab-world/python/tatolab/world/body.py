@@ -35,7 +35,9 @@ from .body_state import BodyState
         "only where the World's rules put it and pushes others out of its way.\n\n"
         "To make a car, name its `wheels`, objects under it, such as `Wheel0, Wheel1` or `Wheel*`, "
         "and the way it `faces`. Each stands on a spring, rolls and grips, those in front steer, and "
-        "the World's rules drive it: `world.bodies[\"Car\"].drive(force=6000, steer=0.3)`.\n\n"
+        "the World's rules drive it: `world.bodies[\"Car\"].drive(force=6000, steer=0.3)`. "
+        "Its `brake_lights`, such as `Body/Brakes*`, are drawn while it brakes "
+        "and shrink to a speck at their own origins while it does not, so keep those inside the body.\n\n"
         "It collides as a `shape` as large as the object, or of `size`. A `mesh` is the object's own "
         "triangles, such as a road with its curbs. Its `mass`, `friction` and "
         "`bounce` change as the World runs; any other change starts the World over."
@@ -98,6 +100,15 @@ def Body(
             Description("The way its front faces, along its own axes, its own Y up, for its wheels and a Chase Camera"),
         ]
     ] = Input("-z"),
+    brake_lights: Input[
+        Annotated[
+            str,
+            Description(
+                "The objects drawn only while it brakes, as large as the scene ever has them, by their paths "
+                "from it with commas between, such as `Body/Brakes*`; empty for none"
+            ),
+        ]
+    ] = Input(""),
     body: OutputPin[Annotated[BodyState, Description("The body, for a World node's `bodies`")]],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Sends the body its inputs describe, at every look."""
@@ -116,6 +127,7 @@ def Body(
                 bounce.get(),
                 wheels.get().strip(),
                 faces.get(),
+                brake_lights.get().strip(),
             )
         )
 

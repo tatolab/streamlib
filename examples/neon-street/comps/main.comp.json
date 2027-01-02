@@ -1471,7 +1471,8 @@
         "object": "/Street/Moving/CarAhead",
         "mass": 1300.0,
         "friction": 0.5,
-        "wheels": "Wheel*"
+        "wheels": "Wheel*",
+        "brake_lights": "Body/Brakes*"
       },
       "name": "first_car",
       "studio": {
@@ -1489,7 +1490,8 @@
         "object": "/Street/Moving/CarComing",
         "mass": 1500.0,
         "friction": 0.5,
-        "wheels": "Wheel*"
+        "wheels": "Wheel*",
+        "brake_lights": "Body/Brakes*"
       },
       "name": "second_car",
       "studio": {

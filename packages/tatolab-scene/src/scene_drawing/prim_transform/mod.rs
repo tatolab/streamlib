@@ -325,15 +325,7 @@ pub(crate) fn transform_time_span(
             break;
         }
         let order = order_of(&prim)?;
-        for entry in order.iter().map(tf::Token::as_str) {
-            if entry == RESET_XFORM_STACK {
-                continue;
-            }
-            let name = entry.strip_prefix(INVERTED_OPERATION).unwrap_or(entry);
-            let times = prim
-                .attribute(name)
-                .time_sample_times()
-                .map_err(SceneRefusal::stage)?;
+        for times in sampled_times_of_each_operation(&prim, &order)? {
             if let (Some(&first), Some(&last)) = (times.first(), times.last()) {
                 span = Some(match span {
                     Some((earliest, latest)) => (earliest.min(first), latest.max(last)),
@@ -349,6 +341,37 @@ pub(crate) fn transform_time_span(
         }
     }
     Ok(span)
+}
+
+/// Each time a transform operation of the prim at `path` itself holds a time sample at, in order;
+/// empty where none of them is sampled.
+pub(crate) fn own_transform_sample_times(
+    stage: &usd::Stage,
+    path: &sdf::Path,
+) -> Result<Vec<f64>, SceneRefusal> {
+    let prim = stage.prim(path.clone()).map_err(SceneRefusal::stage)?;
+    let mut times = sampled_times_of_each_operation(&prim, &order_of(&prim)?)?.concat();
+    times.sort_by(f64::total_cmp);
+    times.dedup();
+    Ok(times)
+}
+
+/// The times each transform operation of `prim` that `order` lists holds a time sample at.
+fn sampled_times_of_each_operation(
+    prim: &usd::Prim,
+    order: &[tf::Token],
+) -> Result<Vec<Vec<f64>>, SceneRefusal> {
+    order
+        .iter()
+        .map(tf::Token::as_str)
+        .filter(|entry| *entry != RESET_XFORM_STACK)
+        .map(|entry| {
+            let name = entry.strip_prefix(INVERTED_OPERATION).unwrap_or(entry);
+            prim.attribute(name)
+                .time_sample_times()
+                .map_err(SceneRefusal::stage)
+        })
+        .collect()
 }
 
 #[cfg(test)]
