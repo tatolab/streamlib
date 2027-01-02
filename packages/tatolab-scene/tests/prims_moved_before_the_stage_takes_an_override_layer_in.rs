@@ -604,3 +604,24 @@ fn a_light_whose_color_the_scene_declares_as_three_floats_is_colored_in_place() 
     assert_eq!(shining["/Lamp"].light.color, [1.0, 0.0, 0.0]);
     assert_eq!(stage.drawing().unwrap().lights[0].color, [1.0, 0.0, 0.0]);
 }
+
+#[test]
+fn what_hangs_under_a_light_that_only_shines_otherwise_has_nothing_drawn_whole() {
+    let folder = tempfile::tempdir().unwrap();
+    let scene = folder.path().join("lamp.usda");
+    std::fs::write(
+        &scene,
+        "#usda 1.0\ndef SphereLight \"Lamp\" {\n def DomeLight \"Sky\" {\n }\n}\n\
+         def Mesh \"Cup\" {\n point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0)]\n \
+         int[] faceVertexCounts = [3]\n int[] faceVertexIndices = [0, 1, 2]\n}\n",
+    )
+    .unwrap();
+    let stage = SceneStage::open(&scene, "", &folder.path().join("scratch")).unwrap();
+    stage.drawing().unwrap();
+    let lit = "#usda 1.0\nover \"Lamp\" {\n float inputs:intensity = 2\n}\n";
+    assert!(stage.move_by_overrides(lit).unwrap());
+
+    let hidden = hidden_in_place_by(&stage, &format!("{lit}over \"Cup\" {{\n{HIDDEN}\n}}\n"));
+
+    assert_eq!(hidden, Some(vec!["/Cup".to_owned()]));
+}

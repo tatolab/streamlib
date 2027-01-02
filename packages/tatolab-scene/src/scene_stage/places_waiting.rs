@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Places an override layer moves prims to, prims it hides or shows and how it has lights shine, that
-//! the stage has yet to take in. The first opinion of
-//! a prim has the stage compose every instance below it again, which in a big scene takes longer
-//! than many pictures, so the prims are placed, hidden and lit by from the override layer's values themselves
-//! and the stage takes the layer in once something else of it is read.
+//! the stage has yet to take in. The first opinion of a prim has the stage compose every instance
+//! below it again, which in a big scene takes longer than many pictures, so these are read from the
+//! override layer's values themselves and the stage takes the layer in once something else of it is
+//! read.
 
 use std::collections::HashMap;
 
@@ -57,10 +57,10 @@ struct PlaceSaid {
     shines: HashMap<String, vt::Value>,
 }
 
-impl PlaceSaid {
-    /// Whether all it says is how a light shines, which is read apart from the prims that move.
-    fn only_shines(&self) -> bool {
-        self.order.is_none() && self.operations.is_empty() && self.hides.is_none()
+impl PlaceWaiting {
+    /// Whether the layer places, hides or shows the prim, not only has it shine.
+    fn places_or_hides(&self) -> bool {
+        self.order.is_some() || !self.operations.is_empty() || self.hides.is_some()
     }
 }
 
@@ -156,9 +156,14 @@ impl PlacesWaiting {
         self.prims.get(path).map(|place| &place.shines)
     }
 
+    /// Each prim they place, hide or show, by its path.
+    fn placed_or_hidden(&self) -> impl Iterator<Item = (&String, &PlaceWaiting)> {
+        (self.prims.iter()).filter(|(_, place)| place.places_or_hides())
+    }
+
     /// Each attribute they place, hide or show a prim by, as `(prim, attribute)`.
     pub(super) fn attributes(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.prims.iter().flat_map(|(path, place)| {
+        self.placed_or_hidden().flat_map(|(path, place)| {
             (place.operations.keys().map(String::as_str))
                 .chain([XFORM_OP_ORDER])
                 .chain(place.hides.map(|_| VISIBILITY))
@@ -204,11 +209,8 @@ impl PlacesWaiting {
     /// whether the prims that move must be read again for it.
     fn replace(&mut self, overrides: LayerOpinions, mut said: HashMap<String, PlaceSaid>) -> bool {
         let mut must_be_read_again = false;
-        for (path, place) in &said {
-            if !self.prims.contains_key(path) {
-                must_be_read_again |= !place.only_shines();
-                self.prims.insert(path.clone(), PlaceWaiting::default());
-            }
+        for path in said.keys() {
+            self.prims.entry(path.clone()).or_default();
         }
         for (path, place) in &mut self.prims {
             let PlaceSaid {
@@ -389,7 +391,7 @@ impl SceneStage {
             if waiting.overrides.is_none() {
                 return Ok(stage);
             }
-            let waiting = waiting.prims.keys().filter_map(|path| whole_path(path));
+            let waiting = (waiting.placed_or_hidden()).filter_map(|(path, _)| whole_path(path));
             (paths.into_iter().filter_map(whole_path))
                 .chain(waiting)
                 .collect()
