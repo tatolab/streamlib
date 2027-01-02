@@ -51,7 +51,7 @@ MOTION_DESCRIPTION = (
 )
 #: The format the depth and normals pass leaves the surfaces' motion in: that, then in blue 1 where the
 #: surface is drawn with a material a live picture of which changed this frame, and 0 elsewhere, and in
-#: alpha how near the surface drawn was in the frame before, as the pass's nearness says it.
+#: alpha one over the distance the surface drawn was at in the frame before, 0 where that had it behind the camera.
 SURFACE_MOTION_FORMAT = "rgba16_float"
 
 #: The motion, in both directions, of what the frame before had behind the camera, which was
@@ -74,9 +74,10 @@ FRAME_BEFORE_BINDING = "frame_before"
 
 #: `float4 clip_column[4]; float4 settings;`: the frame before's clip columns, then whether the
 #: records changed since, the picture's width and height, and whether there is a frame before; then
+#: `float4 before_depths;`: the near and far depths the frame before was seen between; then
 #: `int4 shows_anew_0, shows_anew_1;`: the materials a live picture of which changed this frame,
 #: by their index in the drawing, -1 past the last.
-FRAME_BEFORE_FORMAT = f"<20f{MOST_MATERIAL_PICTURES}i"
+FRAME_BEFORE_FORMAT = f"<24f{MOST_MATERIAL_PICTURES}i"
 #: `float4 at, at_x, at_y, along, along_x, along_y, settings;`: where the point drawn at a pixel
 #: lands in the frame before's clip space, `at + depth * along`, each affine in the pixel's place on
 #: the picture from -1 to 1; then the far depth and whether there is a frame before.
@@ -89,6 +90,7 @@ _FRAME_BEFORE_SLANG = f"""
     float4 before_clip_column_2;
     float4 before_clip_column_3;
     float4 before_settings;
+    float4 before_depths;
     int4 shows_anew_0;
     int4 shows_anew_1;
 }};
@@ -175,10 +177,19 @@ SCENE_RENDER_DEPTH_AND_MOTION_VERTEX_SLANG = _replaced(
     ),
 )
 
+#: One over the distance a point was at in the frame before, which had it at `clip` and was seen between
+#: the near and far depths `depths`: 0 for a point behind the camera.
+ONE_OVER_THE_DISTANCE_BEFORE_SLANG = """
+float one_over_the_distance_before(float4 clip, bool orthographic, float2 depths) {
+    float distance = orthographic ? lerp(depths.x, depths.y, clip.z) : clip.w;
+    return distance > 1e-6 ? 1.0 / distance : 0.0;
+}
+"""
+
 #: The depth and normals pass's fragment stage, with how far the surface moved across the picture.
 SCENE_RENDER_DEPTH_AND_MOTION_FRAGMENT_SLANG = _replaced(
     SCENE_RENDER_DEPTH_FRAGMENT_SLANG,
-    _CLIP_POSITIONS_HANDED_ON,
+    (_CLIP_POSITIONS_HANDED_ON[0], _CLIP_POSITIONS_HANDED_ON[1] + ONE_OVER_THE_DISTANCE_BEFORE_SLANG),
     (
         "    float4 normal : SV_Target1;\n};",
         """    float4 normal : SV_Target1;
@@ -193,9 +204,8 @@ SCENE_RENDER_DEPTH_AND_MOTION_FRAGMENT_SLANG = _replaced(
         ? (fragment.clip_now.xy / fragment.clip_now.w - fragment.clip_before.xy / fragment.clip_before.w)
             * 0.5 * before_settings.yz
         : float2({NOWHERE_IN_THE_FRAME_BEFORE}, {NOWHERE_IN_THE_FRAME_BEFORE});
-    float depth_before = (view.flags & FLAG_ORTHOGRAPHIC) != 0u
-        ? view.near + fragment.clip_before.z * (view.far - view.near) : fragment.clip_before.w;
-    result.motion.w = saturate((1.0 / max(depth_before, 1e-6) - 1.0 / view.far) / (1.0 / view.near - 1.0 / view.far));
+    result.motion.w = one_over_the_distance_before(fragment.clip_before, (view.flags & FLAG_ORTHOGRAPHIC) != 0u,
+                                                   before_depths.xy);
     // Which of the materials it is, counted from 1, so the edge between two such surfaces is told
     // from the inside of one.
     result.motion.z = 0.0;
@@ -362,13 +372,13 @@ class SceneMotion:
         frame before, whose records `records_before` holds where they changed since. `shows_anew`
         is the index of each material a live picture of which changed this frame."""
         assert self._now is not None
-        columns = (self._now.view if self.view_before is None else self.view_before)[0]
+        columns, _, _, near, far, _ = self._now.view if self.view_before is None else self.view_before
         width, height = self._now.extent
         settings = (float(records_changed), float(width), float(height), float(self.view_before is not None))
         materials = [*shows_anew, *[-1] * MOST_MATERIAL_PICTURES][:MOST_MATERIAL_PICTURES]
         return {
             RECORDS_BEFORE_BINDING: records_before,
-            FRAME_BEFORE_BINDING: PerFrame(struct.pack(FRAME_BEFORE_FORMAT, *columns, *settings, *materials)),
+            FRAME_BEFORE_BINDING: PerFrame(struct.pack(FRAME_BEFORE_FORMAT, *columns, *settings, near, far, 0.0, 0.0, *materials)),
         }
 
     def whole_picture_pass(self, drawn: ProgramTargets, into: Any = None) -> FramePass:

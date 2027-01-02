@@ -32,6 +32,8 @@ EDGE, SCREEN = 5.3, 60.0
 DOT_RADIUS, DOT, WALL = 1.6, 0.8, 0.03
 #: How bright every other check of a checkered wall is.
 LIT_CHECK = 0.5
+#: How far away the dot and the wall are, and the depth the picture is seen from.
+DOT_DISTANCE, WALL_DISTANCE, NEAR = 10.0, 20.0, 1.0
 
 #: The shader's textures as pictures drawn here: a screen above an edge that leans a little, drawn
 #: moved by the jitter, over a dark wall, and the light the shader itself left the frame before.
@@ -56,7 +58,13 @@ static const bool SHOWS_STRIPES = IT_SHOWS_STRIPES;
 // Whether the wall behind the dot is checkered, and how near each pixel's nearest was the frame before.
 static const bool CHECKERED = IT_IS_CHECKERED;
 static float kept_nearness[{SIDE * SIDE}];
-bool is_the_dot(int2 at) {{ return distance(place_of(at), dot_at) < {DOT_RADIUS}; }}
+// The depth this frame is seen to, which a still camera's may change from frame to frame.
+static float seen_to;
+// Only the light is drawn moved by the jitter.
+bool is_the_dot(int2 at, float2 moved_by = 0.0) {{
+    return distance(place_of(at) + (drawn_with_jitter - moved_by) * (float(SIDE) / float(DRAWN_SIDE)), dot_at) < {DOT_RADIUS};
+}}
+float distance_at(int2 at) {{ return is_the_dot(at) ? {DOT_DISTANCE} : {WALL_DISTANCE}; }}
 bool is_the_screen(int2 at) {{
     float2 point = place_of(at);
     return point.y - 0.03 * point.x < {EDGE};
@@ -69,16 +77,17 @@ struct Picture {{
         at = clamp(at, int2(0, 0), int2(side(), side()) - 1);
         if (drawn == Drawn.History) return kept[at.y * SIDE + at.x];
         if (drawn == Drawn.NearnessBefore) return float4(kept_nearness[at.y * SIDE + at.x], 0.0, 0.0, 0.0);
-        if (drawn == Drawn.Nearness) return float4(is_the_dot(at) ? 0.9 : 0.5, 0.0, 0.0, 0.0);
+        if (drawn == Drawn.Nearness) 
+            return float4((1.0 / distance_at(at) - 1.0 / seen_to) / (1.0 / {NEAR} - 1.0 / seen_to), 0.0, 0.0, 0.0);
         if (drawn == Drawn.Motion) return float4(is_the_dot(at) ? dot_moved * float(DRAWN_SIDE) / float(SIDE) : float2(0.0, 0.0), 0.0, 0.0);
         if (drawn == Drawn.SurfaceMotion)
             return float4(0.0, 0.0, !SHOWS_ANEW ? 0.0 : dot_at.x > -100.0 || is_the_screen(at) ? 1.0 : THE_WALLS_OWN,
-                          is_the_dot(at) ? 0.9 : 0.5);
+                          1.0 / distance_at(at));
         if (drawn == Drawn.Nothing) return float4(0.0, 0.0, 0.0, 0.0);
         if (dot_at.x > -100.0) {{
             float2 place = place_of(at);
             bool lit = CHECKERED && frac((floor(place.x / 2.0) + floor(place.y / 2.0)) / 2.0) > 0.25;
-            float seen = is_the_dot(at) ? {DOT} : lit ? {LIT_CHECK} : {WALL};
+            float seen = is_the_dot(at, drawn_with_jitter) ? {DOT} : lit ? {LIT_CHECK} : {WALL};
             return float4(seen, seen, seen, 1.0);
         }}
         if (SHOWS_STRIPES) {{
@@ -123,6 +132,9 @@ void evaluate(uint3 id : SV_DispatchThreadID) {{
     for (int frame = 0; frame < {FRAMES}; frame++) {{
         settings.kept_share = frames[frame].x;
         settings.exposure = 1.0;
+        settings.near = {NEAR};
+        seen_to = THE_DEPTH_SEEN_TO_CHANGES && frame % 2 == 1 ? {WALL_DISTANCE} * 1.02 : {WALL_DISTANCE} * 1.01;
+        settings.far = seen_to;
         settings.jitter = frames[frame].yz;
         drawn_with_jitter = frames[frame].yz;
         screen_light = frames[frame].w;
@@ -133,7 +145,7 @@ void evaluate(uint3 id : SV_DispatchThreadID) {{
             finished_now[at] = anti_aliased(float4(float(at % SIDE) + 0.5, float(at / SIDE) + 0.5, 0.0, 1.0));
         for (int at = 0; at < SIDE * SIDE; at++) {{
             kept[at] = as_a_half_float_holds_it(finished_now[at].light);
-            kept_nearness[at] = finished_now[at].nearness;
+            kept_nearness[at] = finished_now[at].one_over_distance;
             results[frame * SIDE * SIDE + at] = finished_now[at].light.g;
         }}
     }}
@@ -163,12 +175,13 @@ int main() {{
 def anti_aliased(
     scratch: Path, dots: "list[tuple[float, float, float, float]]", shows_anew: bool = False,
     drawn_side: int = SIDE, stripes: bool = False,
-    before_a_live_wall: bool = False, checkered: bool = False,
+    before_a_live_wall: bool = False, checkered: bool = False, depth_seen_to_changes: bool = False,
 ) -> "numpy.ndarray":
     """Each frame's finished light as a screen shows it, 0 to 255, by frame, row and column, of a dot
     where `dots` has it, each its middle and how it moved, or of the screen where it is far away,
     the screen or the wall a live picture that changes every frame where it `shows_anew`. With
-    `before_a_live_wall`, the wall below the screen is another, and a `checkered` one is behind the dot. Drawn `drawn_side` pixels wide and
+    `before_a_live_wall`, the wall below the screen is another, and a `checkered` one is behind the dot.
+    With `depth_seen_to_changes`, each frame is seen to another depth than the last. Drawn `drawn_side` pixels wide and
     high, the picture is rebuilt from it."""
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
@@ -190,7 +203,8 @@ def anti_aliased(
     harness = harness.replace("IT_IS_CHECKERED", str(checkered).lower())
     harness = harness.replace("THE_WALLS_OWN", "2.0" if before_a_live_wall else "0.0")
     phases = jitter_phases_of(drawn_side / SIDE)
-    (scratch / "anti_aliasing.slang").write_text(harness + source + EVALUATE)
+    evaluate = EVALUATE.replace("THE_DEPTH_SEEN_TO_CHANGES", str(depth_seen_to_changes).lower())
+    (scratch / "anti_aliasing.slang").write_text(harness + source + evaluate)
     translated = subprocess.run(
         [slangc, "anti_aliasing.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "anti_aliasing.cpp"],
         cwd=scratch, capture_output=True, text=True,
@@ -230,6 +244,11 @@ def test_the_edge_of_a_screen_brighter_than_white_stays_steady_while_nothing_mov
     assert changed < 15.0, f"a pixel of the edge jumps by {changed:.0f} of 255 from one frame to the next"
 
 
+def test_an_edge_stays_steady_while_the_depth_the_scene_is_seen_to_changes(tmp_path: Path, shown: "numpy.ndarray"):
+    changing = anti_aliased(tmp_path, NOWHERE, depth_seen_to_changes=True)
+    assert numpy.abs(changing - shown).max() < 0.5, "the depth seen to tells nothing of what stands in front"
+
+
 def test_a_light_that_goes_out_leaves_nothing_in_the_frames_kept(shown: "numpy.ndarray"):
     assert shown[LIGHT_GOES_OUT_AT - 1].max() > 200.0
     assert shown[LIGHT_GOES_OUT_AT:].max() < 30.0
@@ -251,11 +270,14 @@ def test_a_dot_moving_over_a_still_wall_leaves_no_outline_where_it_was(tmp_path:
     assert brightest < 4.0, f"the wall beside the dot is {brightest:.0f} of 255 brighter than the wall"
 
 
+@pytest.mark.parametrize("speed", [1.5, 0.7, 0.24])
 @pytest.mark.parametrize("drawn_side, most", [(SIDE, 4.0), (SIDE // 2, 8.0)])
-def test_a_dot_moving_over_a_checkered_wall_leaves_no_trail(tmp_path: Path, drawn_side: int, most: float):
-    # The dot crosses the wall a pixel and a half a frame and comes in again at the other side.
-    middles = [(1.5 * frame % (2.0 * SIDE) - SIDE / 2.0, 5.5) for frame in range(FRAMES)]
-    crossing = [(x, y, 1.5, 0.0) for x, y in middles]
+def test_a_dot_moving_over_a_checkered_wall_leaves_no_trail(
+    tmp_path: Path, drawn_side: int, most: float, speed: float
+):
+    # The dot crosses the wall `speed` pixels a frame and comes in again at the other side.
+    middles = [(speed * frame % (2.0 * SIDE) - SIDE / 2.0, 5.5) for frame in range(FRAMES)]
+    crossing = [(x, y, speed, 0.0) for x, y in middles]
     gone = [(-50.0, 5.5, 0.0, 0.0)] * FRAMES
 
     def of(name: str, dots: "list[tuple[float, float, float, float]]") -> "numpy.ndarray":
