@@ -7,6 +7,7 @@ them is answered with the input value the node's editor names, or refused."""
 import pytest
 
 from helper_process_test_support import PROBE_MODULE, drive_lifecycle_on_a_thread
+from tatolab.runtime import _engine
 from tatolab.runtime._node_interpreter_bootstrap import (
     ParentProcessBridge,
     load_node_class,
@@ -83,3 +84,23 @@ def test_a_node_reports_its_contents_and_answers_an_edit_of_them_or_refuses_one(
     assert ends == ["stopped", "done"]
     lifecycle_thread.join(timeout=5.0)
     assert not lifecycle_thread.is_alive()
+
+
+def test_the_rows_a_node_holds_are_read_once_for_each_report():
+    """The rows are handed over where the node reported since, and not at each later frame: a
+    scene of 47,000 prims has megabytes of them, which took 16 ms of every frame to copy.
+    """
+    ctx = _engine.open_runtime_context_full_access_for_helper_process(
+        _engine.open_node_link_data_access_for_helper_process(), "runtime-under-test", "scene-1"
+    )
+    assert _engine.contents_report_on_runtime_context(ctx, 0) is None
+
+    ctx.report_contents([{"path": "/Box", "kind": "Cube"}])
+    assert _engine.contents_report_on_runtime_context(ctx, 0) == (
+        1,
+        '[{"path": "/Box", "kind": "Cube"}]',
+    )
+    assert _engine.contents_report_on_runtime_context(ctx, 1) is None
+
+    ctx.report_contents(None)
+    assert _engine.contents_report_on_runtime_context(ctx, 1) == (2, None)
