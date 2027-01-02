@@ -7,7 +7,9 @@
 
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
-use streamlib_project_repository::DISTRIBUTIONS_EVERY_RUNTIME_CARRIES;
+use streamlib_project_repository::{
+    CORE_PROJECT_IMPORT_FOLDER, DISTRIBUTIONS_EVERY_RUNTIME_CARRIES, PROJECT_IMPORTS_DIRECTORY,
+};
 
 use crate::build_runtime::{
     core_nodes_project_directory_beside_the_lend, runtime_unit_lend_directory_in_the_workspace,
@@ -30,8 +32,13 @@ const FILES_THE_CORE_PROJECT_COPY_NEVER_CARRIES: [&str; 1] = ["uv.lock"];
 /// rewrote names its sources and find-links under.
 const PROJECT_RUNTIME_DIRECTORY_PREFIX: &str = ".tatolab/";
 
-/// The link a runtime makes in each project it opens to the Core Nodes project it carries.
-const CORE_NODES_LINK_OF_A_PROJECT: &str = "imports/core-nodes";
+/// Whether `path`, as a project's `pyproject.toml` writes it, is the link a runtime makes in each
+/// project it opens to the Core Nodes project it carries.
+pub(crate) fn is_the_core_nodes_link_of_a_project(path: &str) -> bool {
+    path.strip_prefix(PROJECT_IMPORTS_DIRECTORY)
+        .and_then(|below_the_imports| below_the_imports.strip_prefix('/'))
+        == Some(CORE_PROJECT_IMPORT_FOLDER)
+}
 
 /// The Core Nodes project directory of the runtime unit in `workspace_root`.
 pub fn runtime_unit_core_nodes_project_directory_in_the_workspace(
@@ -154,7 +161,7 @@ pub fn pyproject_without_what_a_runtime_wrote_into_it(pyproject_text: &str) -> R
                     .and_then(toml_edit::Item::as_str)
                     .is_some_and(|path| {
                         path.starts_with(PROJECT_RUNTIME_DIRECTORY_PREFIX)
-                            || path == CORE_NODES_LINK_OF_A_PROJECT
+                            || is_the_core_nodes_link_of_a_project(path)
                     })
             })
             .map(|(distribution_name, _)| distribution_name.to_owned())

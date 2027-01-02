@@ -382,6 +382,7 @@ fn the_distribution_name_a_requirement_names(requirement_text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage_core_projects::is_the_core_nodes_link_of_a_project;
     use streamlib_project_repository::{
         DISTRIBUTIONS_EVERY_RUNTIME_CARRIES, PROJECT_CARRIED_WHEELS_LINK,
         PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY, pyproject_naming_a_uv_find_links_folder,
@@ -527,7 +528,7 @@ mod tests {
                             source
                                 .get("path")
                                 .and_then(toml::Value::as_str)
-                                .is_some_and(|path| path != "imports/core-nodes")
+                                .is_some_and(|path| !is_the_core_nodes_link_of_a_project(path))
                         })
                         .map(|(name, _)| name)
                         .collect()

@@ -170,7 +170,7 @@ pub use project_node_ui_elements::{
     every_node_ui_element_a_project_and_its_imports_bring, the_node_ui_manifest_file_read,
 };
 pub use project_pyproject_import_sources::{
-    DISTRIBUTIONS_EVERY_RUNTIME_CARRIES, FirstPartyModuleDeclaredByAProject,
+    DISTRIBUTIONS_EVERY_RUNTIME_CARRIES, FirstPartyModuleLinkAPyprojectNames,
     PROJECT_CARRIED_WHEELS_LINK, PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY, PYPROJECT_FILE_NAME,
     a_pyproject_names_a_uv_find_links_folder, distribution_names_are_one,
     distributions_a_pyproject_sources, first_party_module_links_a_pyproject_names,

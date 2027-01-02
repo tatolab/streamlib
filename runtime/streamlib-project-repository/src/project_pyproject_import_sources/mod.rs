@@ -28,15 +28,7 @@ pub fn pyproject_with_each_import_as_a_uv_path_source(
     project_directory: &Path,
     imports: &[ProjectImport],
 ) -> Result<String, ProjectRepositoryRefusal> {
-    let mut pyproject: DocumentMut =
-        pyproject_text
-            .parse()
-            .map_err(|not_toml: toml_edit::TomlError| {
-                ProjectRepositoryRefusal::PyprojectUnreadable {
-                    path: project_directory.join(PYPROJECT_FILE_NAME),
-                    why: not_toml.to_string(),
-                }
-            })?;
+    let mut pyproject = the_pyproject_in(pyproject_text, project_directory)?;
     if !pyproject.contains_table("project") {
         return Ok(pyproject_text.to_owned());
     }
@@ -144,10 +136,9 @@ pub fn pyproject_with_each_import_as_a_uv_path_source(
 pub const PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY: &str = ".tatolab/first-party-imports";
 
 /// A first-party module an import's `pyproject.toml` names: the distribution its wheel installs and
-/// the wheel file name its link has under
-/// [`PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY`].
+/// the wheel file name its link has under [`PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FirstPartyModuleDeclaredByAProject {
+pub struct FirstPartyModuleLinkAPyprojectNames {
     /// The distribution name the module's wheel installs.
     pub distribution_name: String,
     /// The module's wheel file name, which its link inside
@@ -236,16 +227,8 @@ fn take_out_each_source_into_the_first_party_module_links(
 pub fn first_party_module_links_a_pyproject_names(
     pyproject_text: &str,
     project_directory: &Path,
-) -> Result<Vec<FirstPartyModuleDeclaredByAProject>, ProjectRepositoryRefusal> {
-    let pyproject: DocumentMut =
-        pyproject_text
-            .parse()
-            .map_err(|not_toml: toml_edit::TomlError| {
-                ProjectRepositoryRefusal::PyprojectUnreadable {
-                    path: project_directory.join(PYPROJECT_FILE_NAME),
-                    why: not_toml.to_string(),
-                }
-            })?;
+) -> Result<Vec<FirstPartyModuleLinkAPyprojectNames>, ProjectRepositoryRefusal> {
+    let pyproject = the_pyproject_in(pyproject_text, project_directory)?;
     let Some(uv_sources) = pyproject
         .get("tool")
         .and_then(|tool| tool.get("uv"))
@@ -266,7 +249,7 @@ pub fn first_party_module_links_a_pyproject_names(
                 && !link_file_name.contains(['/', '\\'])
                 && link_file_name != ".."
                 && link_file_name != ".";
-            is_one_file_in_the_links_folder.then(|| FirstPartyModuleDeclaredByAProject {
+            is_one_file_in_the_links_folder.then(|| FirstPartyModuleLinkAPyprojectNames {
                 distribution_name: distribution_name.to_owned(),
                 link_file_name: link_file_name.to_owned(),
             })
@@ -395,12 +378,7 @@ fn what_the_folder_declares(
         Err(not_read) if not_read.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(not_read) => return Err(not_read.into()),
     };
-    let pyproject: DocumentMut = text.parse().map_err(|not_toml: toml_edit::TomlError| {
-        ProjectRepositoryRefusal::PyprojectUnreadable {
-            path: path.clone(),
-            why: not_toml.to_string(),
-        }
-    })?;
+    let pyproject = the_pyproject_in(&text, folder)?;
     let distribution_name = pyproject
         .get("project")
         .and_then(|project| project.get("name"))

@@ -329,7 +329,16 @@ pub(super) fn declare_the_carried_wheels_in_the_project(
                 })?;
             }
         }
-        None => return remove_what_stands_at(&link),
+        None => {
+            return if link
+                .symlink_metadata()
+                .is_ok_and(|metadata| stands_for_a_directory(&metadata))
+            {
+                remove_what_stands_at(&link)
+            } else {
+                Ok(())
+            };
+        }
     }
     let pyproject_as_it_was = std::fs::read_to_string(&pyproject_path)
         .map_err(|not_read| not_declared_because(format!("it was not read: {not_read}")))?;
@@ -347,9 +356,9 @@ pub(super) fn declare_the_carried_wheels_in_the_project(
     Ok(())
 }
 
-/// Make each find-links folder of the runtime's the project's `pyproject.toml` names and this
-/// runtime carries nothing for, left empty: uv refuses a find-links folder that is not there, and
-/// the line stays for the next runtime that carries one.
+/// Make, empty, each find-links folder of the runtime's that the project's `pyproject.toml` names
+/// and that is not there: uv refuses a missing one, and the line stays for the next runtime that
+/// carries something for it.
 pub(super) fn make_each_find_links_folder_the_project_names(
     project_directory: &Path,
 ) -> Result<(), ProjectVenvNotMade> {

@@ -3,7 +3,6 @@
 
 //! Syncing a project's `.venv` with the runtime unit's uv: installing the carried Python first, then the offline and index runs tried in turn.
 
-use std::ffi::OsString;
 use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -45,14 +44,13 @@ pub(super) enum WhatAFailedSyncLeaves {
 }
 
 /// The uv runs a sync or a lock with `arguments` tries in turn, each a step name and its
-/// command: offline first,
-/// against the carried wheels and uv's cache, when the unit carries wheels, and then the same
-/// run reaching the project's indexes.
+/// command: offline first, against the carried wheels and uv's cache, when the unit carries
+/// wheels, and then the same run reaching the project's indexes.
 pub(super) fn the_uv_runs_tried_in_turn(
     runtime_unit_uv: &Path,
     project_directory: &Path,
     uv_subcommand: &str,
-    arguments: &[OsString],
+    arguments: &[String],
     packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
 ) -> Vec<(String, Command)> {
     let mut runs = Vec::new();
@@ -70,12 +68,18 @@ pub(super) fn the_uv_runs_tried_in_turn(
     runs
 }
 
-/// The name and version of each first-party module the unit carries that the project's
-/// `pyproject.toml` gives no uv source of its own, as one taken from a checkout has.
+/// A first-party module the unit carries that a project takes from it.
+struct CarriedModuleTheProjectTakes {
+    distribution_name: String,
+    version: String,
+}
+
+/// Each first-party module the unit carries that the project's `pyproject.toml` gives no uv
+/// source of its own, as one taken from a checkout has.
 fn each_carried_module_the_project_takes(
     project_directory: &Path,
     packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
-) -> Vec<(String, String)> {
+) -> Vec<CarriedModuleTheProjectTakes> {
     let distributions_the_project_sources = distributions_a_pyproject_sources(
         &std::fs::read_to_string(project_directory.join("pyproject.toml")).unwrap_or_default(),
     );
@@ -83,15 +87,27 @@ fn each_carried_module_the_project_takes(
         .first_party_module_wheels
         .iter()
         .filter_map(|module_wheel| {
-            Some((
-                the_distribution_name_of_the_module_wheel(module_wheel)?,
-                the_version_of_the_module_wheel(module_wheel)?,
-            ))
+            Some(CarriedModuleTheProjectTakes {
+                distribution_name: the_distribution_name_of_the_module_wheel(module_wheel)?,
+                version: the_version_of_the_module_wheel(module_wheel)?,
+            })
         })
-        .filter(|(name, _)| {
+        .filter(|module| {
             !distributions_the_project_sources
                 .iter()
-                .any(|sourced| distribution_names_are_one(sourced, name))
+                .any(|sourced| distribution_names_are_one(sourced, &module.distribution_name))
+        })
+        .collect()
+}
+
+fn the_arguments_holding(modules: &[CarriedModuleTheProjectTakes]) -> Vec<String> {
+    modules
+        .iter()
+        .flat_map(|module| {
+            [
+                "--upgrade-package".to_owned(),
+                format!("{}=={}", module.distribution_name, module.version),
+            ]
         })
         .collect()
 }
@@ -101,16 +117,11 @@ fn each_carried_module_the_project_takes(
 pub(crate) fn the_arguments_holding_each_carried_module_at_its_version(
     project_directory: &Path,
     packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
-) -> Vec<OsString> {
-    each_carried_module_the_project_takes(project_directory, packages_the_runtime_unit_carries)
-        .into_iter()
-        .flat_map(|(name, version)| {
-            [
-                OsString::from("--upgrade-package"),
-                OsString::from(format!("{name}=={version}")),
-            ]
-        })
-        .collect()
+) -> Vec<String> {
+    the_arguments_holding(&each_carried_module_the_project_takes(
+        project_directory,
+        packages_the_runtime_unit_carries,
+    ))
 }
 
 /// The `uv sync` runs tried in turn. Each carried module is installed again, since a wheel built
@@ -120,15 +131,11 @@ fn the_sync_runs_tried_in_turn(
     project_directory: &Path,
     packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
 ) -> Vec<(String, Command)> {
-    let mut arguments = the_arguments_holding_each_carried_module_at_its_version(
-        project_directory,
-        packages_the_runtime_unit_carries,
-    );
-    for (name, _) in
-        each_carried_module_the_project_takes(project_directory, packages_the_runtime_unit_carries)
-    {
-        arguments.push("--reinstall-package".into());
-        arguments.push(name.into());
+    let modules =
+        each_carried_module_the_project_takes(project_directory, packages_the_runtime_unit_carries);
+    let mut arguments = the_arguments_holding(&modules);
+    for module in modules {
+        arguments.extend(["--reinstall-package".to_owned(), module.distribution_name]);
     }
     the_uv_runs_tried_in_turn(
         runtime_unit_uv,

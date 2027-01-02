@@ -17,7 +17,10 @@
 use std::path::Path;
 use std::time::Duration;
 
-use streamlib_project_repository::{distribution_names_are_one, distributions_a_pyproject_sources};
+use streamlib_project_repository::{
+    PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY, distribution_names_are_one,
+    distributions_a_pyproject_sources,
+};
 
 use crate::core::compiler::compiler_ops::node_interpreter_spawn_host::{
     HowABoundedChildProcessRunEnded, run_a_child_process_to_its_exit_within,
@@ -120,10 +123,6 @@ const PROJECT_UV_LOCK_FILE_NAME: &str = "uv.lock";
 /// The manifest whose `[tool.uv.sources]` says where each package comes from.
 const PROJECT_PYPROJECT_FILE_NAME: &str = "pyproject.toml";
 
-/// Where the runtime links the first-party modules it carries; a lock source there moves with
-/// the runtime's own wheel, never with an index.
-const FIRST_PARTY_MODULE_LINKS_FOLDER: &str = ".tatolab/first-party-imports";
-
 /// What a move's `uv lock` standard-error lines are logged under.
 const FIRST_PARTY_PACKAGE_MOVE_STANDARD_ERROR_LOG_LABEL: &str = "project-first-party-package-move";
 
@@ -182,7 +181,7 @@ fn locks_from_an_index_next(source: &toml::Value, name: &str, sources_named: &[S
         return false;
     };
     local != "."
-        && !local.starts_with(FIRST_PARTY_MODULE_LINKS_FOLDER)
+        && !local.starts_with(PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY)
         && !sources_named
             .iter()
             .any(|sourced| distribution_names_are_one(sourced, name))

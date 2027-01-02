@@ -119,7 +119,8 @@ fn a_links_folder_that_is_itself_a_link_is_replaced_and_what_it_stood_for_is_kep
         links_directory.parent().unwrap(),
     )
     .unwrap();
-    std::os::unix::fs::symlink(compositor.parent().unwrap(), &links_directory).unwrap();
+    streamlib_project_repository::link_a_directory(compositor.parent().unwrap(), &links_directory)
+        .unwrap();
 
     project
         .make_the_venv_with_the_first_party_modules(std::slice::from_ref(&compositor))
@@ -127,11 +128,13 @@ fn a_links_folder_that_is_itself_a_link_is_replaced_and_what_it_stood_for_is_kep
 
     assert_eq!(std::fs::read_to_string(&compositor).unwrap(), "a wheel");
     assert!(only_in_the_other_unit.is_file());
-    assert!(!links_directory.is_symlink());
-    assert_eq!(
-        std::fs::read_link(links_directory.join(compositor.file_name().unwrap())).unwrap(),
-        compositor
-    );
+    assert!(!stands_for_a_directory(
+        &links_directory.symlink_metadata().unwrap()
+    ));
+    assert!(link_to_a_carried_wheel::a_link_stands_for_the_wheel(
+        &links_directory.join(compositor.file_name().unwrap()),
+        &compositor
+    ));
 }
 
 #[test]
