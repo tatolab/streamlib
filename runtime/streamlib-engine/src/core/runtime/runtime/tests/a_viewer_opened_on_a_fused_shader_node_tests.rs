@@ -24,6 +24,7 @@ use crate::core::execution::{ExecutionConfig, ProcessExecution};
 use crate::core::nodes::{DynGeneratedNode, HowANodeOfADescribedTypeRuns, NODE_REGISTRY, NodeSpec};
 use crate::core::rhi::TextureFormat;
 use crate::core::runtime::RuntimeOperations;
+use crate::core::test_support::skipped_for_want_of_memory_export;
 use crate::core::{InputLinkPortRef, NodeRunId, OutputLinkPortRef};
 use crate::iceoryx2::{
     InputMailboxes, InputMailboxesInner, MessageGroupBoundary, OutputWriter, OutputWriterInner,
@@ -302,12 +303,6 @@ fn a_viewer_opened_on_a_fused_shader_node_has_its_shaders_compiled_first() {
             .expect("the chain links");
     }
     project.start().expect("the project starts");
-    wait_for_more_pictures_at_the_end(10);
-    let node_uuid = project.compiler.scope_reading(|graph| {
-        let fused = graph.traversal().v(&fused).first().expect("the fused node");
-        fused.node_uuid.to_string()
-    });
-
     let gpu = project
         .runtime_context
         .lock()
@@ -315,6 +310,18 @@ fn a_viewer_opened_on_a_fused_shader_node_has_its_shaders_compiled_first() {
         .expect("the project runs")
         .gpu
         .clone();
+    // A shader node writes a picture a node interpreter can open, so a device handing no memory to
+    // another process draws none.
+    if skipped_for_want_of_memory_export(&gpu) {
+        drop(gpu);
+        runner.shut_down().expect("the engine shuts down");
+        return;
+    }
+    wait_for_more_pictures_at_the_end(10);
+    let node_uuid = project.compiler.scope_reading(|graph| {
+        let fused = graph.traversal().v(&fused).first().expect("the fused node");
+        fused.node_uuid.to_string()
+    });
     let compiled_before = gpu.slang_shader_compiler_invocation_count();
 
     let viewer = async_runtime
