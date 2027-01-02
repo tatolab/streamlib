@@ -313,6 +313,21 @@ def test_the_node_follows_what_the_wire_moves_without_a_click(tmp_path: Path, mo
     assert numpy.abs(numpy.diff(numpy.concatenate([before[0, 9600:], added[0]]), 2)).max() < 3 * bends
 
 
+def test_the_node_falls_silent_as_an_edit_hides_what_sounds(tmp_path: Path):
+    a_wav(tmp_path / "tone.wav", a_tone(300))
+    source = str(a_scene(tmp_path, a_sound("Tone", "tone.wav", "xformOp:translate = (0, 0, -2)")))
+    sounding = ASceneSound()
+    sounding.states.waiting.append(SceneState(source))
+    heard = sounding.drive(0.5)
+    hidden = '#usda 1.0\nover "Tone" {\n token visibility = "invisible"\n}\n'
+
+    sounding.states.waiting.append(SceneState(source, hidden))
+    sounding.drive(1.5)
+    after = sounding.drive(0.2)
+
+    assert (loudness(after) < 0.01 * loudness(heard)).all()
+
+
 def test_the_node_hears_from_a_camera_a_wire_moves(tmp_path: Path):
     a_wav(tmp_path / "tone.wav", a_tone(300))
     source = str(a_scene(tmp_path, a_sound("Tone", "tone.wav", "xformOp:translate = (0, 0, -2)")))

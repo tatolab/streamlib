@@ -213,11 +213,12 @@ fn refill_geometry_buffer(
         hold_the_helper_buffers_once_no_submission_reads_their_geometry(sandbox, registry)?;
     geometry_buffers.note_a_refill_or_a_release();
     let index_bytes_kept_on_the_host = geometry_buffers.index_bytes_kept_on_the_host();
-    let host_copy = index_bytes_kept_on_the_host.host_copy_range_to_refill_forgetting_it_passed(
-        &req.surface_id,
-        byte_offset as usize,
-        byte_count as usize,
-    )?;
+    let host_copy = index_bytes_kept_on_the_host
+        .host_copy_range_to_refill_forgetting_what_passed_there(
+            &req.surface_id,
+            byte_offset as usize,
+            byte_count as usize,
+        )?;
     let staging_is_a_copy_source = staging.buffer_usages().contains(BufferUsages::COPY_SRC);
     match host_copy {
         // An index buffer's staging is read once, and the buffer and then its
@@ -253,11 +254,12 @@ fn submit_a_refill_behind_the_draws(
     }
     geometry_buffers.note_a_refill_or_a_release();
     let index_bytes_kept_on_the_host = geometry_buffers.index_bytes_kept_on_the_host();
-    let host_copy = index_bytes_kept_on_the_host.host_copy_range_to_refill_forgetting_it_passed(
-        surface_id,
-        byte_offset as usize,
-        staged.len(),
-    )?;
+    let host_copy = index_bytes_kept_on_the_host
+        .host_copy_range_to_refill_forgetting_what_passed_there(
+            surface_id,
+            byte_offset as usize,
+            staged.len(),
+        )?;
     let copy = destination
         .host_inner()
         .submit_a_copy_in_of_host_bytes(byte_offset, staged)?;
@@ -767,7 +769,7 @@ fn check_every_index_names_a_vertex_the_buffers_hold(
         vertex_offset,
         vertices_readable,
     };
-    index_bytes_kept_on_the_host.check_unless_already_passed(surface_id, range, |starts_at, index_bytes_read| {
+    index_bytes_kept_on_the_host.check_what_has_not_passed(surface_id, range, |indices_before, index_bytes_read| {
         let first_out_of_bounds = match index_buffer.index_type {
             IndexType::Uint16 => first_index_naming_no_vertex(
                 index_bytes_read,
@@ -787,7 +789,7 @@ fn check_every_index_names_a_vertex_the_buffers_hold(
             Some((position, index, vertex)) => Err(Error::Configuration(format!(
                 "index {} (value {index}, vertex_offset {vertex_offset}) names vertex {vertex}, \
                  and the vertex buffers hold {vertices_readable} vertex(es)",
-                u64::from(first_index) + starts_at + position as u64
+                u64::from(first_index) + indices_before + position as u64
             ))),
         }
     })

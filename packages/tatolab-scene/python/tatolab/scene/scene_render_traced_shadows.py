@@ -111,7 +111,8 @@ class TracedShadows:
         """The rays are traced through `scene`. The graphics kernels come from the full access `gpu`,
         and the compute kernel from the limited access `frame_gpu`, which alone creates one."""
         self._scene = scene
-        self._nothing_traced: "dict[str, Any] | None" = None
+        #: The stand-ins, held once they are first bound, which every camera of the node binds.
+        self.nothing_traced: "dict[str, Any]" = {}
         self._refused_at: "tuple[int, int] | None" = None
         self._lights_to_trace = False
         self._extent_before: "tuple[int, int] | None" = None
@@ -164,6 +165,10 @@ class TracedShadows:
         """This frame's rays are traced, through a scene of which something `moved` since the frame
         before."""
         self._frames_since_it_moved = 0 if moved else self._frames_since_it_moved + 1
+
+    def follow_as(self, other: "TracedShadows") -> None:
+        """This frame's rays are traced as those of `other`, another camera's through the same scene."""
+        self._frames_since_it_moved = other._frames_since_it_moved
 
     def passes(
         self,
@@ -299,9 +304,9 @@ class TracedShadows:
         otherwise the stand-ins that leave each light the atlas's shadow."""
         if traced:
             return {name: self._targets[name] for name in _SHARES}
-        if self._nothing_traced is None:
-            self._nothing_traced = {
+        if not self.nothing_traced:
+            self.nothing_traced.update({
                 name: gpu.acquire_texture(1, 1, _SHARE_FORMAT, DRAWN_AND_READ_USAGE, stays_in_the_node=True)
                 for name in _SHARES
-            }
-        return self._nothing_traced
+            })
+        return self.nothing_traced

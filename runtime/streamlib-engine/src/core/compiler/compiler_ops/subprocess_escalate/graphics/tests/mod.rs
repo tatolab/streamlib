@@ -54,6 +54,7 @@ use crate::core::rhi::{
     TextureFormat, TextureUsages,
 };
 
+#[cfg(target_os = "linux")]
 mod a_batch_found_failed_after_its_reply_tests;
 mod a_batch_s_reply_splits_its_time_tests;
 mod a_batch_writing_a_shared_storage_buffer_tests;
@@ -164,7 +165,6 @@ mod concurrent_helper_draw_batch_tests;
 mod depth_tested_draw_tests;
 mod depth_tested_mesh_draw_tests;
 mod draws_sharing_a_rendering_scope_tests;
-#[cfg(target_os = "linux")]
 mod first_index_naming_no_vertex_tests;
 #[cfg(target_os = "linux")]
 mod frame_program_ticks_on_and_off_the_beat_measured_tests;

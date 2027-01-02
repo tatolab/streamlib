@@ -11,8 +11,8 @@ use openusd::{sdf, vt};
 
 use crate::gltf_scene_layer::BLEND_SHAPE_WEIGHT_NAMESPACE;
 use crate::scene_drawing::{
-    HEAD_TRANSFORM, JOINT_POSE_NAMESPACE, TRANSFORM_OPERATION_NAMESPACE, XFORM_OP_ORDER,
-    places_a_prim,
+    HEAD_TRANSFORM, JOINT_POSE_NAMESPACE, TRANSFORM_OPERATION_NAMESPACE, VISIBILITY,
+    XFORM_OP_ORDER, places_a_prim,
 };
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::layer_path;
@@ -160,7 +160,7 @@ impl LayerOpinions {
 
     /// Whether every opinion that is not in both `self` and `other`, or differs between them, is
     /// of an attribute that [`leaves_the_geometry_as_it_is`], an order of transform operations,
-    /// or an `over` that says nothing itself, and the prims both list are in one order.
+    /// a prim's visibility, or an `over` that says nothing itself, and the prims both list are in one order.
     pub(super) fn differs_in_no_geometry_from(&self, other: &Self) -> bool {
         self.lists_prims_in_the_order_of(other)
             && (self.specs_differing_from(other))
@@ -168,8 +168,8 @@ impl LayerOpinions {
     }
 
     /// Each attribute that is not in both `self` and `other`, or differs between them, as
-    /// `(prim, attribute)`, where each is one that [`places_a_prim`] and holds one value, and
-    /// nothing else differs but an `over` that says nothing itself; `None` where anything else does.
+    /// `(prim, attribute)`, where each is one that [`places_a_prim`] or its visibility and holds one
+    /// value, and nothing else differs but an `over` that says nothing itself; `None` where anything else does.
     pub(super) fn places_differing_from(&self, other: &Self) -> Option<Vec<(String, String)>> {
         if !self.lists_prims_in_the_order_of(other) {
             return None;
@@ -177,7 +177,7 @@ impl LayerOpinions {
         let mut places = Vec::new();
         for (path, mut specs) in self.specs_differing_from(other) {
             match path.rsplit_once('.') {
-                Some((prim, attribute)) if places_a_prim(attribute) => {
+                Some((prim, attribute)) if places_a_prim(attribute) || attribute == VISIBILITY => {
                     if !specs.all(SpecOpinions::holds_one_value) {
                         return None;
                     }
@@ -207,7 +207,7 @@ impl SpecOpinions {
         match self.kind {
             Some(sdf::SpecType::Attribute) => {
                 path.rsplit_once('.').is_some_and(|(_, attribute)| {
-                    attribute == XFORM_OP_ORDER
+                    [XFORM_OP_ORDER, VISIBILITY].contains(&attribute)
                         || (leaves_the_geometry_as_it_is(attribute)
                             && !self.can_name_texture_coordinates())
                 })
