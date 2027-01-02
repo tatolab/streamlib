@@ -512,7 +512,7 @@ fn a_hidden_mesh_is_left_out_of_everything_a_layout_without_it_leaves_it_out_of(
 
     let hidden = first.with_prims_moved(&hiding(true)).unwrap();
 
-    let spheres = |textures: &DrawingTextures| textures.mesh_spheres().collect::<Vec<_>>();
+    let spheres = |textures: &DrawingTextures| textures.mesh_spheres(usize::MAX);
     assert_eq!(hidden.bounds, without.bounds);
     assert_eq!(spheres(&hidden), spheres(&without));
     assert!(!first.floats_of_the_glowing_parts().is_empty());

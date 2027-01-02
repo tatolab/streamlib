@@ -238,16 +238,21 @@ impl DrawingTextures {
     }
 
     /// The middle of the box of each mesh the bounds take in, in the stage's space, and half the
-    /// box's diagonal.
-    pub fn mesh_spheres(&self) -> impl Iterator<Item = [f32; 4]> {
-        (self.placed_records.iter())
-            .map(PlacedRecord::framed_bounds)
-            .filter(|placed| !placed.is_empty())
+    /// box's diagonal: of `most` at most, picked evenly from more.
+    pub fn mesh_spheres(&self, most: usize) -> Vec<[f32; 4]> {
+        let takes_in = |placed: &&PlacedRecord| {
+            placed.framed && !placed.is_hidden && !placed.local_bounds.is_empty()
+        };
+        let count = self.placed_records.iter().filter(takes_in).count();
+        (self.placed_records.iter().filter(takes_in))
+            .step_by(count.div_ceil(most.max(1)).max(1))
             .map(|placed| {
+                let placed = placed.framed_bounds();
                 let middle: [f64; 3] = placed.midpoint().into();
                 let [x, y, z] = middle.map(|along| along as f32);
                 [x, y, z, (placed.size().length() / 2.0) as f32]
             })
+            .collect()
     }
 
     /// This drawing with each mesh, light and camera `prims` moves at its world transform there, and
