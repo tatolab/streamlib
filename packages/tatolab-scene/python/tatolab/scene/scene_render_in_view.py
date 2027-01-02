@@ -217,7 +217,7 @@ class RangesInView:
         self._written: "tuple[numpy.ndarray, int, Any] | None" = None
         # The corners the index buffer holds, and the meshes' first corners, the ranges are laid out
         # from, then each range's mesh, how many steps simpler it is, first index and count.
-        self._laid_out_from: "tuple[Any, list[tuple[int, int]], tuple[int, int] | None] | None" = None
+        self._laid_out_from: "tuple[Any, list[tuple[int, int]], tuple[int, int] | None, int] | None" = None
         self._meshes = self._steps = self._first_indices = self._begins = self._counts = numpy.zeros(0, dtype=numpy.int64)
         # What `which_ranges` answered of them.
         self._which: "dict[tuple[int, int], dict[str, int]]" = {}

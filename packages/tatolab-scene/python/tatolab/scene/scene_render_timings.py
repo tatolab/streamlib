@@ -17,14 +17,16 @@ SCENE_RENDER_TIMED_PARTS = (
     "cards",
     "view and index buffer",
     "frame passes",
+    "other cameras",
     "editor view",
     GPU_WAIT_TIMING,
 )
 """The parts of a frame Scene Render reports a timing for, beside `whole frame`: taking up a
 changed scene, taking up the cards' pictures, placing the instanced objects' copies and laying
 out the view and its index buffer and taking this frame's targets, drawing the frame's passes in
-one submission as the CPU waits on it, drawing the editor view, and how long the frame's submission
-waited on the GPU."""
+one submission as the CPU waits on it, drawing the cameras of `more_cameras` after the node's own, whose
+passes are in a submission each, drawing the editor view, and how long the submission of the node's own
+camera waited on the GPU."""
 
 
 def time_the_frame_is_for(ctx: RuntimeContextLimitedAccess) -> int:
@@ -42,8 +44,8 @@ def report_how_the_frame_was_handed_over(
     face_point_count: int,
     time_code: "float | None",
 ) -> None:
-    """Report what a recording's blocks and passes don't show of `frame`, as the frame program
-    answered it: how long building its passes took, `pass_list_ms` laying out their list among it;
+    """Report what a recording's blocks and passes don't show of `frame`, that of the node's own
+    camera, as the frame program answered it: how long building its passes took, `pass_list_ms` laying out their list among it;
     `submission ms`, from their request leaving to its reply coming back, and what that went to,
     on the wire, in each part of the engine's handling and blocked on the GPU; how long the engine
     blocked on the GPU for the node since the frame before; how many of the node's frames were on
