@@ -584,3 +584,23 @@ fn what_only_a_stage_can_say_of_a_light_is_left_to_it() {
         );
     }
 }
+
+#[test]
+fn a_light_whose_color_the_scene_declares_as_three_floats_is_colored_in_place() {
+    let folder = tempfile::tempdir().unwrap();
+    let scene = folder.path().join("lamp.usda");
+    std::fs::write(
+        &scene,
+        "#usda 1.0\ndef SphereLight \"Lamp\" {\n float3 inputs:color = (1, 1, 1)\n}\n",
+    )
+    .unwrap();
+    let stage = SceneStage::open(&scene, "", &folder.path().join("scratch")).unwrap();
+    let red = "#usda 1.0\nover \"Lamp\" {\n color3f inputs:color = (1, 0, 0)\n}\n";
+
+    assert!(stage.move_by_overrides(red).unwrap());
+
+    let moved = [("/Lamp".to_owned(), "inputs:color".to_owned())];
+    let shining = stage.prims_moved(&moved).unwrap().unwrap().shining;
+    assert_eq!(shining["/Lamp"].light.color, [1.0, 0.0, 0.0]);
+    assert_eq!(stage.drawing().unwrap().lights[0].color, [1.0, 0.0, 0.0]);
+}

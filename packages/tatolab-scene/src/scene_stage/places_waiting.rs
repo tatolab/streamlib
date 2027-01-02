@@ -246,6 +246,18 @@ fn stands_by_a_face_anchor(stage: &usd::Stage, path: &sdf::Path) -> Result<bool,
     Ok(false)
 }
 
+/// The types that hold three floats and say what these are.
+const THREE_FLOATS_WITH_A_ROLE: [&str; 4] = ["color3f", "normal3f", "point3f", "vector3f"];
+
+/// Whether attributes declared `one` and `other` hold values of one type.
+fn hold_one_type(one: &vt::Value, other: &vt::Value) -> bool {
+    let are_three_floats = |declared: &vt::Value| {
+        matches!(declared, vt::Value::Token(name)
+            if name.as_str() == "float3" || THREE_FLOATS_WITH_A_ROLE.contains(&name.as_str()))
+    };
+    one == other || (are_three_floats(one) && are_three_floats(other))
+}
+
 /// The path `path` writes, where it is one of a prim from the root.
 fn whole_path(path: &str) -> Option<sdf::Path> {
     sdf::Path::new(path).ok().filter(sdf::Path::is_abs)
@@ -321,7 +333,7 @@ impl SceneStage {
     }
 
     /// Whether every layer of the stage declares each of `attributes`, as `(prim, attribute)`, of the
-    /// type `layer` does: one of another type may be read from under the strongest.
+    /// type `layer` does, whatever its role: one of another may be read from under the strongest.
     fn are_declared_as_in<'a>(
         &self,
         layer: &LayerOpinions,
@@ -339,7 +351,7 @@ impl SceneStage {
                 && specs.iter().all(|spec| {
                     let held = spec.layer.borrow();
                     let value_type = held.data().field(&spec.path, VALUE_TYPE_FIELD);
-                    value_type.map_or(true, |value_type| &*value_type == declared)
+                    value_type.map_or(true, |value_type| hold_one_type(&value_type, declared))
                 }))
         })
     }
