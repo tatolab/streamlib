@@ -129,10 +129,10 @@ class MeshesShown:
         """Whether `view`, as `DrawingTextures.view` hands it back, may see each mesh, and whether it
         may once it has moved a little; after each, whether it draws the corners of none, which it
         always does. Then how many steps simpler it draws each, and those corners none."""
-        seen_by = (view[0], self.picture_height)
+        seen_by = (view[0], *view[3:], self.picture_height)
         if self._seen is None or self._seen[0] != seen_by:
             clip_columns = numpy.asarray(view[0], dtype=float).reshape(4, 4)
-            self._seen = (seen_by, (*self._through(clip_columns), self._steps_simpler(clip_columns)))
+            self._seen = (seen_by, (*self._through(clip_columns, *view[3:]), self._steps_simpler(clip_columns)))
         return self._seen[1]
 
     def _steps_simpler(self, clip_columns: "numpy.ndarray") -> "numpy.ndarray":
@@ -156,14 +156,22 @@ class MeshesShown:
         numpy.maximum.at(steps, meshes[near_enough], self.pieces.step[len(self.middles) : -1][near_enough])
         return steps
 
-    def _through(self, clip_columns: "numpy.ndarray") -> "tuple[numpy.ndarray, numpy.ndarray]":
-        across, down, along, far = clip_columns
+    def _through(
+        self, clip_columns: "numpy.ndarray", near: float, far: float, orthographic: bool
+    ) -> "tuple[numpy.ndarray, numpy.ndarray]":
+        across, down, along, ahead = clip_columns
+        past_the_near, short_of_the_far = along, ahead - along
+        if not orthographic:
+            # By how far ahead a point is, as it is drawn: the clip z is that less the near depth, which
+            # a 32-bit float loses beside a far side kilometers off.
+            past_the_near = ahead - numpy.array([0.0, 0.0, 0.0, near])
+            short_of_the_far = numpy.array([0.0, 0.0, 0.0, far]) - ahead
         # Each plane bounding what is seen, a point on its inner side where the plane times it is
         # not negative: the picture's edges, then nearest and farthest.
-        planes = numpy.array([far + across, far - across, far + down, far - down, along, far - along])
+        planes = numpy.array([ahead + across, ahead - across, ahead + down, ahead - down, past_the_near, short_of_the_far])
         reaches = self.reach(planes)
         # An edge moves out by a share of how far in front of the eye the box reaches.
-        in_front = numpy.maximum(self.reach(far[None]), 0.0)
+        in_front = numpy.maximum(self.reach(ahead[None]), 0.0)
         edges = numpy.array([1.0, 1.0, 1.0, 1.0, 0.0, 0.0])
         seen, beside = (
             self.drawn_where((reaches + wider * in_front * edges < 0.0).any(axis=1))
