@@ -71,6 +71,10 @@ pub enum KindOfARecordedRow {
     /// One figure of a process, read a few times a second: what it holds in memory, or what it
     /// reads from disk or writes to it, which on Windows counts what it moves through pipes too.
     FigureOfAProcess,
+    /// The engine's handling of the requests a node made to it from a process of its own.
+    RequestsHandled,
+    /// Waits of the engine's threads, working for a node, for another to let go of a lock.
+    WaitsForLocks,
     /// Something this client does not know; the runtime never sends it.
     // `#[serde(other)]` holds only on the last variant, so a new one goes above this one.
     #[serde(other)]
@@ -309,8 +313,8 @@ pub struct TotalRecordedBlocksToolResult {
 }
 
 /// What ran between a late picture and the one before it: a node's runs, one of its passes on the
-/// graphics card, its waits for the card, one of its shader compiles, or a step its code marks outside
-/// of its runs.
+/// graphics card, its waits for the card, one of its shader compiles, its requests the engine handled,
+/// its waits for a lock, or a step its code marks outside of its runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct RanBeforeALatePicture {

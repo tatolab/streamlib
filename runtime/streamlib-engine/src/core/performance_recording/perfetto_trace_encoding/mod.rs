@@ -6,6 +6,7 @@
 //! Each packet stands alone in the file, so a file cut short still opens with every packet before the cut.
 
 mod blocks_and_values;
+mod engine_work;
 mod figures_of_processes;
 mod figures_of_the_graphics_card;
 mod kinds_of_tracks;
@@ -21,6 +22,7 @@ use std::ops::{Bound, RangeInclusive};
 
 use super::protobuf_message::ProtobufMessage;
 use blocks_and_values::TrackOfBlocksOrValues;
+use engine_work::TrackOfEngineWork;
 pub(super) use kinds_of_tracks::kind_of_the_track;
 use kinds_of_tracks::*;
 use messages::ArrowsOfAnEvent;
@@ -106,44 +108,6 @@ pub(super) struct PerfettoTraceEncoder {
     graphics_card: Option<GraphicsCardDuringARecording>,
     /// The furthest the card's clock may have been from the machine's; `None` with no pass.
     graphics_clock_off_by_at_most_ns: Option<u64>,
-}
-
-/// A track of one kind of the engine's work for a node. What takes time has one for each thread
-/// that did it, as two may overlap; Perfetto shows those of one name together.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum TrackOfEngineWork {
-    Waits(RowOfANodeInRecordings, ThreadOfThisProcess),
-    ShaderCompiles(RowOfANodeInRecordings, ThreadOfThisProcess),
-    Submissions(RowOfANodeInRecordings),
-    FramesInFlight(RowOfANodeInRecordings),
-}
-
-impl TrackOfEngineWork {
-    fn of(finished: &FinishedEngineWork) -> Self {
-        let FinishedEngineWork { row, thread, .. } = *finished;
-        match finished.work {
-            EngineWork::WaitOnTheGraphicsCard => Self::Waits(row, thread),
-            EngineWork::ShaderCompile(_) => Self::ShaderCompiles(row, thread),
-            EngineWork::Submission(_) => Self::Submissions(row),
-            EngineWork::FramesInFlight(_) => Self::FramesInFlight(row),
-        }
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::Waits(..) => TRACK_NAME_OF_WAITS,
-            Self::ShaderCompiles(..) => TRACK_NAME_OF_SHADER_COMPILES,
-            Self::Submissions(_) => TRACK_NAME_OF_SUBMISSIONS,
-            Self::FramesInFlight(_) => TRACK_NAME_OF_FRAMES_IN_FLIGHT,
-        }
-    }
-
-    fn holds(self) -> WhatATrackHolds<'static> {
-        match self {
-            Self::FramesInFlight(_) => WhatATrackHolds::Numbers,
-            _ => WhatATrackHolds::Events,
-        }
-    }
 }
 
 /// When the latest submissions on a track of passes ran, since the recording began: their
@@ -414,73 +378,6 @@ impl PerfettoTraceEncoder {
                     facts: &facts,
                 },
             );
-        }
-    }
-
-    /// Append `finished` to `file_bytes`, on the track of its kind under its node's.
-    fn append_engine_work(
-        &mut self,
-        finished: &FinishedEngineWork,
-        node_of_the_row: impl FnOnce(RowOfANodeInRecordings) -> Option<NodeOfARow>,
-        file_bytes: &mut Vec<u8>,
-    ) {
-        track_of_the_node_written(
-            &mut self.node_of_each_track_written,
-            finished.row,
-            node_of_the_row,
-            file_bytes,
-        );
-        let track = track_written(
-            &mut self.tracks_of_engine_work_written,
-            FIRST_TRACK_OF_ENGINE_WORK,
-            TrackOfEngineWork::of(finished),
-            |its_track, track| {
-                append_a_track_holding(
-                    its_track.holds(),
-                    file_bytes,
-                    track,
-                    its_track.name(),
-                    Some(track_of_the_node(finished.row)),
-                );
-            },
-        );
-        let begins_at_ns = finished
-            .began_at_ns
-            .saturating_sub(self.began_at_monotonic_ns);
-        let mut facts: Vec<_> = finished
-            .tick
-            .into_iter()
-            .flat_map(facts_of_the_tick)
-            .collect();
-        let slice_named = |name| SliceOfARecording {
-            track,
-            name,
-            begins_at_ns,
-            lasts_ns: finished.elapsed_ns,
-            facts: &facts,
-        };
-        match &finished.work {
-            EngineWork::WaitOnTheGraphicsCard => {
-                self.names.append_a_slice(file_bytes, slice_named("wait"));
-            }
-            EngineWork::ShaderCompile(name) => {
-                self.names.append_a_slice(file_bytes, slice_named(name));
-            }
-            EngineWork::Submission(number) => {
-                facts.push((FactName::Submission, FactValue::Unsigned(*number)));
-                self.names
-                    .append_an_instant(file_bytes, track, "submission", begins_at_ns, &facts);
-            }
-            EngineWork::FramesInFlight(frames) => append_a_packet(
-                file_bytes,
-                &event_packet(
-                    begins_at_ns,
-                    &ProtobufMessage::new()
-                        .with_unsigned(track_event_field::TYPE, COUNTER)
-                        .with_unsigned(track_event_field::TRACK_UUID, track)
-                        .with_unsigned(track_event_field::COUNTER_VALUE, u64::from(*frames)),
-                ),
-            ),
         }
     }
 

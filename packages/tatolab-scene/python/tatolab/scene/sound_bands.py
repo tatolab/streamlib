@@ -15,7 +15,7 @@ import numpy
 from . import _native
 
 SAMPLE_RATE = 48_000
-"""The samples a second everything is mixed at."""
+"""The samples a second everything is mixed at, which `sounds_mixed` counts its fades in."""
 
 BANDS = 3
 """Below `LOW_BELOW_HZ`, up to `HIGH_ABOVE_HZ`, and above it."""
@@ -25,9 +25,6 @@ HIGH_ABOVE_HZ = 3_500.0
 
 #: How many times fewer samples hold the two lower bands than the highest.
 DULL_STEP = 2
-
-#: How many silent samples each held channel starts with, read for what is outside its file.
-SILENT_LEAD = 2
 
 #: What the highest sample of a band is held as.
 _FULL_SCALE = 32_000.0
@@ -78,16 +75,16 @@ class SoundInBands:
         bands = (*dull, bright)
         #: How loud each band gets in any of its rows.
         self.peaks = [max(float(numpy.abs(band).max()), 1e-9) for band in bands]
-        #: Each row's bands as they are held: silence, the samples, and the first again, to go round to.
+        #: Each row's bands as they are held: the samples, and the first again, to go round to.
         self.held = [[self._as_held(band[row], peak) for band, peak in zip(bands, self.peaks)] for row in range(len(rows))]
 
     @staticmethod
     def _as_held(samples: Samples, peak: float) -> Samples:
         # Mapped alone, it goes back to the system when let go of. Among the allocator's blocks it would leave a hole.
-        mapped = mmap.mmap(-1, (SILENT_LEAD + len(samples) + 1) * numpy.dtype(numpy.int16).itemsize)
+        mapped = mmap.mmap(-1, (len(samples) + 1) * numpy.dtype(numpy.int16).itemsize)
         held = numpy.frombuffer(mapped, numpy.int16)
-        held[SILENT_LEAD:-1] = numpy.rint(samples * (_FULL_SCALE / peak))
-        held[-1] = held[SILENT_LEAD]
+        held[:-1] = numpy.rint(samples * (_FULL_SCALE / peak))
+        held[-1] = held[0]
         return held
 
     def row_of(self, ear: "int | None") -> int:
@@ -98,7 +95,7 @@ class SoundInBands:
 
 
 class SoundsHeld:
-    """Every row a set of files holds, end to end, read at any places between samples at once."""
+    """Every row a set of files holds, end to end, read at any places between samples and added up at once."""
 
     def __init__(self, files: "Iterable[SoundInBands]", channels: "Sequence[tuple[SoundInBands, int]]") -> None:
         """Takes over what `files` hold, which then look into it, so that each sample is in memory once. `channels`
@@ -112,7 +109,7 @@ class SoundsHeld:
         ).reshape(-1, BANDS)
         self.lengths = numpy.array([sound.length for sound, _ in channels], numpy.int64)
         lengths = numpy.array([sound.length for sound, _ in rows], numpy.int64).reshape(-1, 1)
-        sizes = lengths // numpy.array([DULL_STEP, 1], numpy.int64) + SILENT_LEAD + 1
+        sizes = lengths // numpy.array([DULL_STEP, 1], numpy.int64) + 1
         starts = numpy.concatenate([numpy.zeros((1, 2), numpy.int64), numpy.cumsum(sizes, 0)])
         self._starts = starts[[where[channel] for channel in channels]].reshape(-1, 2)
 
@@ -128,39 +125,32 @@ class SoundsHeld:
             begins += len(here)
         return together
 
-    def read(self, which: Samples, loops: Samples, first: Samples, last: Samples, ramp: Samples) -> "list[Samples]":
-        """The three bands of the channels `which`, each read from its sample number `first` towards `last` by `ramp`:
-        past its end one that `loops` starts over, and any other is silent."""
-        read: "list[Samples]" = []
-        for held, step in enumerate((DULL_STEP, 1)):
-            begins, long = first / step, (last - first) / step
-            base = numpy.floor(numpy.minimum(begins, begins + long))
-            # Counted from the first sample read, 32 bits place each finely enough.
-            at = numpy.multiply.outer(long.astype(numpy.float32), ramp)
-            at += (begins - base).astype(numpy.float32)[:, None]
-            index = at.astype(numpy.int32)
-            at -= index
-            length = self.lengths[which] // step
-            base = base.astype(numpy.int64)
-            base = numpy.where(loops, base % length, base)
-            starts = self._starts[which, held] + SILENT_LEAD
-            crosses = numpy.flatnonzero((base < 0) | (base + numpy.ceil(numpy.abs(long)) + 1 >= length - 1))
-            index = index.astype(numpy.int64)
-            if len(crosses):
-                there = index[crosses] + base[crosses, None]
-                its_length = length[crosses, None]
-                outside = (there < 0) | (there >= its_length - 1)
-                there = numpy.where(loops[crosses, None], there % its_length, numpy.where(outside, -SILENT_LEAD, there))
-                index[crosses] = there
-                base[crosses] = 0
-            index += (base + starts)[:, None]
-            for band in (0, 1) if held == 0 else (2,):
-                here = self._bands[band].take(index, mode="clip").astype(numpy.float32)
-                index += 1
-                after = self._bands[band].take(index, mode="clip").astype(numpy.float32)
-                index -= 1
-                after -= here
-                after *= at
-                after += here
-                read.append(after)
-        return read
+    def mixed(
+        self,
+        sounds: Samples,
+        loops: Samples,
+        starts_mid_file: Samples,
+        samples: Samples,
+        loudness: Samples,
+        echoed: Samples,
+        count: int,
+    ) -> "tuple[Samples, Samples]":
+        """The next `count` samples of the numbered `sounds`, whose ears' channels are two by two those this was made
+        with, added up: the left ear's and the right's, and what goes to the echo.
+
+        `loops` and `starts_mid_file` say so of each ear of each. `samples` are the samples of its file each ear reads
+        from and towards, and those it sounds from and until. `loudness` is how loud each of its bands is at the
+        block's start and at its end, and `echoed` the same for the echo, of each sound."""
+        ears = (sounds[:, None] * 2 + numpy.arange(2)).reshape(-1)
+        scales = self.scales[ears, None]
+        channels = numpy.column_stack([self._starts[ears], self.lengths[ears], loops, starts_mid_file])
+        heard = _native.mixed_sounds(
+            self._bands,
+            channels.astype(numpy.int64),
+            samples.astype(numpy.float64),
+            (loudness * scales).astype(numpy.float32),
+            (echoed * scales[::2]).astype(numpy.float32),
+            count,
+        )
+        left_right_and_echo = numpy.frombuffer(heard, "<f4").reshape(3, count)
+        return left_right_and_echo[:2], left_right_and_echo[2]

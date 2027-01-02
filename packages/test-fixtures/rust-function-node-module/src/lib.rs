@@ -9,10 +9,10 @@
 use std::time::Duration;
 
 use pyo3::prelude::*;
-use tatolab_module_sdk::ModuleHost;
 use tatolab_module_sdk::function_node::{
     FunctionNodeRecord, State, Stateful, UnreadMessage, function_node,
 };
+use tatolab_module_sdk::{ModuleHost, ModuleHostNodeOutputTextureRequest};
 
 #[function_node]
 #[meta(description = "`x` scaled by `gain`, then moved by `offset`.")]
@@ -92,7 +92,8 @@ fn this_thread_has_the_engines_thread_locals() -> bool {
 
 /// Mark, on a thread of its own as a sound device's callback has, a block inside another and a
 /// value every few milliseconds, until the node whose module host table `module_host_table` is
-/// stops. Another value says whether marking had the thread allocated the engine's thread locals.
+/// stops, asking the engine for a texture inside them. Another value says whether marking had the
+/// thread allocated the engine's thread locals.
 #[pyfunction]
 fn mark_until_its_node_stops(module_host_table: &Bound<'_, PyAny>) -> PyResult<()> {
     let module_host = ModuleHost::from_python_module_host_table_capsule(module_host_table)?;
@@ -100,6 +101,7 @@ fn mark_until_its_node_stops(module_host_table: &Bound<'_, PyAny>) -> PyResult<(
         while !module_host.stop_requested() {
             let _outer = module_host.timed_block("fill the device");
             let _inner = module_host.timed_block("convert");
+            ask_the_engine_for_a_texture(&module_host);
             module_host.report_value("samples waiting", 480.5);
             module_host.report_value(
                 "has the engine's thread locals",
@@ -109,6 +111,30 @@ fn mark_until_its_node_stops(module_host_table: &Bound<'_, PyAny>) -> PyResult<(
         }
     });
     Ok(())
+}
+
+/// Ask the engine for a texture on the thread that called, the interpreter released meanwhile.
+#[pyfunction]
+fn ask_the_engine_with_the_interpreter_released(
+    python: Python<'_>,
+    module_host_table: &Bound<'_, PyAny>,
+) -> PyResult<()> {
+    let module_host = ModuleHost::from_python_module_host_table_capsule(module_host_table)?;
+    python.detach(|| ask_the_engine_for_a_texture(&module_host));
+    Ok(())
+}
+
+fn ask_the_engine_for_a_texture(module_host: &ModuleHost) {
+    module_host
+        .acquire_texture_from_node_output_pool(&ModuleHostNodeOutputTextureRequest {
+            pool_key: "filled",
+            rotation_depth: 2,
+            width: 16,
+            height: 16,
+            texture_format: "rgba8_unorm",
+            usage: &["texture_binding", "copy_dst"],
+        })
+        .expect("the engine has a texture");
 }
 
 #[pymodule]
@@ -127,5 +153,9 @@ fn _rust_function_node_fixture_native(module: &Bound<'_, PyModule>) -> PyResult<
         rust_gate_function_node_declaration().to_python_declaration(python)?,
     )?;
     module.add_function(wrap_pyfunction!(mark_until_its_node_stops, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        ask_the_engine_with_the_interpreter_released,
+        module
+    )?)?;
     Ok(())
 }

@@ -62,6 +62,7 @@ mod questions_of_a_saved_recording;
 mod readings_of_the_graphics_card;
 mod recording_read_into_memory;
 mod recordings_held_in_memory;
+mod requests_to_the_engine;
 mod saved_performance_recordings;
 mod shader_numbers_of_a_recording;
 mod stretch_of_a_saved_recording;
@@ -109,6 +110,8 @@ pub(crate) use performance_recorder_of_one_project::{
 pub(crate) use performance_recordings_of_this_runtime::PerformanceRecordingsOfThisRuntime;
 pub use pictures_of_a_saved_recording::PicturesOfARecording;
 pub(crate) use readings_of_the_graphics_card::{FigureOfTheGraphicsCard, ReadsTheGraphicsCard};
+pub use requests_to_the_engine::RequestToTheEngine;
+pub(crate) use requests_to_the_engine::{HandledRequest, number_of_the_request};
 pub use saved_performance_recordings::{ChangeOfTheSavedRecordings, SavedPerformanceRecordings};
 pub(crate) use saved_performance_recordings::{
     InputValuesOfANodeAsARecordingBegan, WhatARecordingIsOf,

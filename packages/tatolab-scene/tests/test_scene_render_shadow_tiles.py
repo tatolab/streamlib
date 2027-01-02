@@ -87,6 +87,16 @@ def chosen(tiles: TilesInTurns, gpu: Any, meshes: Any, corners: int) -> "list[in
     return now
 
 
+def test_a_box_that_is_no_number_is_drawn_in_every_tile():
+    gpu, places = AGpu(), (0.0, 10.0)
+    tiles = tiles_over(gpu, *places, taking_turns=False)
+
+    sees, beside = tiles._sees(boxes_at(0.0, 10.0, 50.0, float("nan")), None)
+
+    # The last is the see-through meshes, which every tile draws.
+    assert sees.tolist() == beside.tolist() == [[True, False, False, True, True], [False, True, False, True, True]]
+
+
 def test_every_tile_is_drawn_first_and_then_those_something_moved_in_two_a_frame_in_turn():
     gpu, places = AGpu(), (0.0, 10.0, 20.0, 30.0, 40.0)
     tiles = tiles_over(gpu, *places)

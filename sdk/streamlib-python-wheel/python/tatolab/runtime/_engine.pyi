@@ -53,10 +53,13 @@ __all__ = [
     "RunningNodeScope",
     "SessionStartedInAFrame",
     "TimedBlock",
+    "WaitForTheEngine",
+    "begin_to_wait_for_the_engine",
     "capture_this_helper_processes_engine_log_records",
     "drain_the_engine_log_records_this_helper_captured",
     "engine_build_id_compiled_into_this_extension",
     "feed_an_input_port_from_a_function_node_island",
+    "finish_waiting_for_the_engine",
     "hand_an_unread_message_on",
     "limited_access_view_of_runtime_context_for_helper_process",
     "not_ready_report_on_runtime_context",
@@ -446,6 +449,9 @@ class BlocksAndValuesOfThisHelpersNode:
     def finish_a_garbage_collection(self, collection: GarbageCollectionUnderWay) -> None:
         """Finish `collection`."""
 
+    def take_each_request_to_the_engine(self) -> None:
+        """Be told of each request this helper makes to the engine from here on too."""
+
     def report_a_value(self, name: object, value: float) -> None:
         """Report that what `name` names is `value` now."""
 
@@ -469,6 +475,19 @@ class TimedBlock:
 @final
 class GarbageCollectionUnderWay:
     """A garbage collection under way, for `finish_a_garbage_collection`."""
+
+@final
+class WaitForTheEngine:
+    """A wait for the engine under way, for `finish_waiting_for_the_engine`."""
+
+def begin_to_wait_for_the_engine(op: str) -> WaitForTheEngine | None:
+    """Begin to wait on this thread for the engine to do `op`; `None` while the project is not recorded."""
+
+def finish_waiting_for_the_engine(
+    wait: WaitForTheEngine, request_id: str, byte_count: int, raised: bool
+) -> None:
+    """Finish `wait`, the request known by `request_id`, which took `byte_count` to send, having been
+    answered, or refused or never answered where `raised`."""
 
 def open_node_link_data_access_for_helper_process() -> _project_protocols.NodeLinkDataAccess:
     """A helper process's own data plane, opened in the iceoryx2 domain its parent handed it.

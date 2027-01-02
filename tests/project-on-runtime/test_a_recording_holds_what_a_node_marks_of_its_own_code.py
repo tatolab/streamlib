@@ -35,7 +35,10 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from rust_function_node_fixture import mark_until_its_node_stops
+from rust_function_node_fixture import (
+    ask_the_engine_with_the_interpreter_released,
+    mark_until_its_node_stops,
+)
 from tatolab.sdk import (
     OutputPin,
     RuntimeContextFullAccess,
@@ -109,6 +112,48 @@ def MarksWithoutEnd(
                 pass
 
     return mark
+
+
+@node(execution="continuous")
+def AsksTheEngine(
+    *, nothing_to_downstream: OutputPin[Trigger], ctx: RuntimeContextFullAccess
+) -> Callable[[RuntimeContextLimitedAccess], None]:
+    """Runs a retained frame program, asks for a texture from native code that released the
+    interpreter and waits for the graphics card, in each run."""
+    module_host_table = ctx.open_module_host_table()
+    gpu = ctx.gpu_full_access
+    usage = ["render_attachment", "copy_dst"]
+    target = gpu.acquire_texture(16, 16, "rgba8_unorm", usage)
+    paint = gpu.create_graphics_kernel(
+        color_attachment_formats=["rgba8_unorm"],
+        vertex_source="float4 main(uint corner : SV_VulkanVertexID) : SV_Position "
+        "{ return float4(float2((corner << 1) & 2, corner & 2) * 2.0 - 1.0, 0.0, 1.0); }",
+        fragment_source="struct Paint { float4 color; }; "
+        "[[vk::push_constant]] ConstantBuffer<Paint> paint; "
+        "float4 main() : SV_Target0 { return paint.color; }",
+        push_constant_size=16,
+        label="paint",
+    )
+    program = gpu.frame_program("paint")
+    with program.declare() as declaration:
+        color = declaration.per_frame_bytes("color", bytes(16))
+        declaration.draw(
+            paint,
+            bindings={},
+            color_targets=[target],
+            extent=(16, 16),
+            vertex_count=3,
+            push_constants=color,
+            name="paint",
+        )
+
+    def ask(limited: RuntimeContextLimitedAccess) -> None:
+        with program.frame() as frame:
+            frame.set(color, bytes(16))
+        ask_the_engine_with_the_interpreter_released(module_host_table)
+        gpu.wait_device_idle()
+
+    return ask
 
 
 @node(execution="manual")
@@ -216,6 +261,48 @@ def test_a_nodes_blocks_nest_under_it_its_value_is_a_line_and_no_name_fails_it(
     names = {name for [name] in ask("select distinct name from slice")}
     assert {"unnamed", "nul", "long" * 16} <= names, names
     assert any(name.startswith("garbage collection of generation") for name in names), names
+
+
+#: Each request a node made, beside what the engine did of it: how many, and of those how many are
+#: under the node on both sides, carry bytes, and were handled while the node waited.
+REQUESTS_AND_THEIR_HANDLING = """
+select handled.name, count(*),
+sum(blocks.name = 'blocks' and handlings.name = 'requests handled' and asked_by.id = handled_for.id
+    and asked_by.name = 'main-marking'),
+sum(extract_arg(asked.arg_set_id, 'debug.bytes') > 0
+    and extract_arg(asked.arg_set_id, 'debug.bytes')
+    = extract_arg(handled.arg_set_id, 'debug.bytes')),
+sum(asked.ts <= handled.ts and handled.ts < asked.ts + asked.dur)
+from flow join slice asked on flow.slice_out = asked.id join slice handled on flow.slice_in = handled.id
+join track blocks on asked.track_id = blocks.id join track asked_by on blocks.parent_id = asked_by.id
+join track handlings on handled.track_id = handlings.id
+join track handled_for on handlings.parent_id = handled_for.id
+where asked.name = 'request ' || handled.name group by handled.name order by handled.name
+"""
+
+
+def test_each_request_a_node_makes_to_the_engine_is_joined_to_what_the_engine_did_of_it(
+    record_a_project_of: "Callable[..., Any]",
+):
+    """Fail-without-fix: a node that waits for the engine shows a long block, and nothing says what it
+    waited for; and one whose native code asks with the interpreter released dies as it is recorded."""
+    saved, ask = record_a_project_of("AsksTheEngine")
+    assert saved["events_lost"] == 0, saved
+    [[runs]] = ask("select count(*) from slice where name = 'main-marking'")
+    made_of_each = {op: counts for op, *counts in ask(REQUESTS_AND_THEIR_HANDLING)}
+    for op in ("acquire_texture", "frame_program_tick", "wait_device_idle"):
+        assert made_of_each[op][0] >= runs - 1 > 0, (op, runs, made_of_each)
+    for counts in made_of_each.values():
+        assert len(set(counts)) == 1, made_of_each
+
+
+def test_a_request_of_a_nodes_compiled_module_is_joined_to_what_the_engine_did_of_it(
+    record_a_project_of: "Callable[..., Any]",
+):
+    _, ask = record_a_project_of("MarksFromItsNativeCode")
+    made_of_each = {op: counts for op, *counts in ask(REQUESTS_AND_THEIR_HANDLING)}
+    assert made_of_each["acquire_texture"][0] > 50, "one every 5 ms or so"
+    assert len(set(made_of_each["acquire_texture"])) == 1, made_of_each
 
 
 def test_a_thread_of_a_nodes_compiled_module_marks_under_the_node(

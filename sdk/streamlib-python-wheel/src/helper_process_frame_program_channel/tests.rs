@@ -116,7 +116,7 @@ fn a_ticks_delta_and_its_answer_cross_the_channel_whole() {
     });
 
     let answered = helper
-        .run_a_tick(fill_every_field)
+        .run_a_tick(None, fill_every_field)
         .expect("the parent answers the tick");
 
     let mut sent = FrameProgramDelta::zeroed();

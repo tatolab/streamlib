@@ -22,8 +22,7 @@ where it is, as the camera hears it. Nothing leaves the GPU.
 | `motion_blur`, `bloom`, `output_transform`, `color_grade`, `rgb_split`, `film_finish` | core nodes | The finish, in this order. |
 | `glitch` | `Action` (core nodes) | How far `rgb_split` tears the colors apart, which a key and an event move. |
 | `street_sound` | `SceneSound` (`tatolab-scene`) | Plays the sounds placed in the scene as `/Street/Shot` hears them. |
-| `speaker` | `SpeakerSink` (`tatolab-speaker`) | Plays `street_sound` on the default speakers. |
-| `preview` | Preview | Shows `film_finish`'s result. |
+| `preview` | Audio Video Preview (core nodes) | Shows `film_finish`'s result and plays `street_sound` on the default sound output, as loud as its Monitor slider says. |
 
 `play` on `scene` also moves the camera. Turn it off and all of the street stands
 still, seen from its near end.
