@@ -290,6 +290,9 @@ def test_a_mesh_that_grows_is_drawn_finer_at_once_and_one_that_shrinks_stays_as_
         meshes.middles, meshes.halves = grown.middles, grown.halves
         assert the_simpler_drawn(tiles, meshes) == sorted([*drawn, *the_other])
         assert tiles.draws_and_indices(len(tiles._meshes), len(tiles._meshes))[1] in (0, len(drawn) + 12)
+        for which in range(2):
+            held = tiles._written.reshape(-1, len(tiles._meshes))[which]
+            assert tiles.draws_and_indices(which * len(tiles._meshes), len(tiles._meshes)) == tiles._draws_and_indices_of(held)
         tiles.drawn()
 
 

@@ -229,6 +229,29 @@ def test_the_nearest_meshes_are_drawn_first_and_what_the_view_orders_itself_stay
     assert ranges.draws_and_indices(0, 7) == (4, 21), "the two beside each other are one draw, and so is all from the veils on"
 
 
+def test_what_the_ranges_draw_is_counted_again_once_they_change():
+    gpu, ranges = StandInGpu(), RangesInView()
+    runs, ahead = [(0, 3), (3, 3), (6, 6)], (0.0, 0.0, -5.0, 1.0, 1.0, 1.0)
+    ranges.take_up(gpu, meshes_of((0, IN_ITS_BOX, ahead), (3, IN_ITS_BOX, ahead), (6, IN_ITS_BOX, ahead)), runs, ALONG_MINUS_Z)
+    assert [ranges.draws_and_indices(0, count) for count in (3, 2, 3)] == [(1, 12), (1, 6), (1, 12)]
+
+    hidden = meshes_of((0, IN_ITS_BOX, ahead), (3, NOWHERE, ahead), (6, IN_ITS_BOX, ahead))
+    ranges.take_up(gpu, hidden, runs, ALONG_MINUS_Z)
+    told = {(first, count): ranges.draws_and_indices(first, count) for first, count in ((0, 3), (0, 2), (1, 1), (1, 2))}
+    assert told == {(0, 3): (2, 9), (0, 2): (1, 3), (1, 1): (0, 0), (1, 2): (1, 6)}
+
+    ranges.take_up(gpu, hidden, runs[:1], ALONG_MINUS_Z)
+    assert ranges.draws_and_indices(0, 1) == (1, 3)
+
+
+def test_what_the_ranges_draw_is_counted_again_once_those_laid_over_each_other_change_places():
+    gpu, ranges, ahead = StandInGpu(), RangesInView(), (0.0, 0.0, -5.0, 1.0, 1.0, 1.0)
+    meshes = meshes_of((0, IN_ITS_BOX, ahead), (3, IN_ITS_BOX, ahead), (9, IN_ITS_BOX, ahead))
+    for laid_over, first in ([(0, 3), (3, 6), (9, 3)], 3), ([(3, 6), (0, 3), (9, 3)], 6):
+        ranges.take_up(gpu, meshes, [(0, 12)], ALONG_MINUS_Z, laid_over)
+        assert ranges.draws_and_indices(0, 1)[1] == first
+
+
 def test_a_drawing_of_no_mesh_draws_every_corner():
     gpu, ranges = StandInGpu(), RangesInView()
 
