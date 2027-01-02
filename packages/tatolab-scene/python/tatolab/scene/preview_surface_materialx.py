@@ -560,6 +560,7 @@ def _occlusion_dims_the_dome(source: str, model: SurfaceModel) -> str:
         "sky_visible = lerp(1.0, saturate(surface_occlusion_input) * ambient_occlusion_reaching("
         "fragment_clip_position, fragment_camera_depth, "
         f"dot({model.scattered}, float3(0.2126, 0.7152, 0.0722))), u_ambOccGain);\n"
+        "        dome_suns_let_through *= lerp(1.0, saturate(surface_occlusion_input), u_ambOccGain);\n"
         "        occlusion = 1.0;",
     )
 

@@ -26,6 +26,7 @@ from scene_render_stand_ins import (
     the_room,
 )
 from tatolab.scene import SceneState, _native, scene_render_occlusion
+from tatolab.scene.materialx_shaders import DOME_READ_SLANG
 from tatolab.scene.scene_render_occlusion import (
     AMBIENT_OCCLUSION_BINDING,
     OCCLUSION_FORMAT,
@@ -266,7 +267,7 @@ def specular_occlusions(cases: "list[tuple[float, float, float]]", tmp_path: Pat
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
         pytest.skip("slangc and a C++ compiler evaluate the specular occlusion on the CPU")
-    read = scene_render_occlusion.AMBIENT_OCCLUSION_READ_SLANG
+    read = DOME_READ_SLANG
     start = read.index("float specular_occlusion(")
     function = read[start : read.index("\n}\n", start) + 3]
     count = str(len(cases))

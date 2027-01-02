@@ -153,12 +153,17 @@ def suns_of_an_image(light: "numpy.ndarray") -> "tuple[list[DomeSun], numpy.ndar
     return suns, taken_by_sun
 
 
+def may_hold_suns(environment: Any) -> bool:
+    """Whether the image of `environment`, as `DrawingTextures.environment` names it, may hold suns:
+    an 8-bit image's brightest texels are clipped at white, so its light all stays in the dome."""
+    return environment is not None and environment[3] == "rgba16_float"
+
+
 def suns_of(environment: Any, texels: bytes) -> SunsOfAnImage:
     """The suns pulled out of `environment`'s image, as `DrawingTextures.environment` names it,
-    from its `texels`. An 8-bit image's brightest texels are clipped at white, so its light all
-    stays in the dome."""
-    _, width, height, texture_format, _ = environment
-    if texture_format != "rgba16_float":
+    from its `texels`."""
+    _, width, height, _, _ = environment
+    if not may_hold_suns(environment):
         return SunsOfAnImage((), None)
     rgba = numpy.frombuffer(texels, dtype=numpy.float16).reshape(height, width, 4)
     suns, taken_by_sun = suns_of_an_image(rgba[..., :3].astype(numpy.float64))
@@ -222,6 +227,9 @@ static float3 dome_lit_point;
 static float3 dome_lit_normal;
 static float2 dome_lit_spiral_turn;
 static float4 dome_suns_lit = float4(-1.0, -1.0, -1.0, -1.0);
+// The most of a sun's light that what lies close around the point lets through. The occlusion of the
+// dome may also be of what hides the sky farther off, which the sun's own shadow tells.
+static float dome_suns_let_through = 1.0;
 
 // Light the point `world`, whose surface's own normal is `surface_normal`, drawn at `pixel`, from
 // here on. A stage calls it before it reads the dome's light.
@@ -231,17 +239,18 @@ void dome_light_reaches(float3 world, float3 surface_normal, float2 pixel) {{
     dome_lit_spiral_turn = spiral_turn_at(pixel);
 }}
 
-// `dome`, light read from one of the dome's cubes, dimmed by `occlusion`, and the share `suns`
-// holds of it, each sun's brightness read the same way from the suns' own cube, by the sun's
-// shadow where that dims it more: under an edge too near for the shadow's texels to tell apart,
-// the occlusion does. A sun without a tile of the shadow atlas keeps the dome's occlusion; so
-// does one whose share, so dimmed, is too small to show, which spares its shadow's reading.
+// `dome`, light read from one of the dome's cubes, dimmed by `occlusion`. The share `suns` holds of it,
+// each sun's brightness read the same way from the suns' own cube, is dimmed by the sun's shadow
+// instead, and by no less than what lies close around the point, too near for the shadow's texels to
+// tell apart. A sun without a tile of the shadow atlas keeps the dome's occlusion; so does one whose
+// share, so dimmed, is too small to show, which spares its shadow's reading.
 float3 dome_light_past_its_shadows(float3 dome, float4 suns, float occlusion) {{
     float3 brightness = float3(0.2126, 0.7152, 0.0722);
     float least = SMALLEST_VISIBLE_SUN_SHARE * dot(dome, brightness);
     float3 light = dome * occlusion;
+    float sun_occlusion = max(occlusion, dome_suns_let_through);
     for (uint sun = 0u; sun < MOST_DOME_SUNS; sun++) {{
-        if (suns[sun] * occlusion <= least) continue;
+        if (suns[sun] * sun_occlusion <= least) continue;
         uint entry_texel = dome_sun_entry(sun);
         float4 entry = texel_of(THE_SHADOW_VIEWS_BINDING, entry_texel);
         // No tile, or no such sun.
@@ -254,7 +263,7 @@ float3 dome_light_past_its_shadows(float3 dome, float4 suns, float occlusion) {{
         }}
         float3 irradiance = texel_of(THE_SHADOW_VIEWS_BINDING, entry_texel + 2u).rgb;
         float3 share = min(suns[sun] * irradiance / max(dot(irradiance, brightness), 1e-12), dome);
-        light += share * min(dome_suns_lit[sun] - occlusion, 0.0);
+        light += share * (min(dome_suns_lit[sun], sun_occlusion) - occlusion);
     }}
     return max(light, 0.0);
 }}

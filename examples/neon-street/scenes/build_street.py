@@ -43,6 +43,7 @@ from street_parts import (
     CURB,
     CURB_HEIGHT,
     FAR,
+    HERE,
     JAPANESE,
     LEFT,
     NEAR,
@@ -700,7 +701,10 @@ def build(downloads: Path):
 
     sky = UsdLux.DomeLight.Define(stage, "/Street/Lights/Sky")
     sky.CreateIntensityAttr(1.0)
-    sky.CreateColorAttr(Gf.Vec3f(0.035, 0.06, 0.1))
+    color = night_sky(HERE / "textures" / "NightSky.png")
+    sky.CreateColorAttr(Gf.Vec3f(*color))
+    sky.CreateTextureFileAttr("./textures/NightSky.png")
+    sky.CreateTextureFormatAttr(UsdLux.Tokens.latlong)
     # The sky's own color behind the far towers, which the haze lies before as it does before everything else.
     street.look("NightSky", (0.0, 0.0, 0.0), emissive=(0.035, 0.06, 0.1), roughness=1.0)
     mesh(stage, "/Street/Ground/Sky", [(-260, -4, -215), (260, -4, -215), (260, 240, -215), (-260, 240, -215)], [[0, 1, 2, 3]], [(0, 0), (1, 0), (1, 1), (0, 1)], "/Street/Looks/NightSky")
@@ -737,6 +741,25 @@ def build(downloads: Path):
     watch.AddRotateXYZOp().Set(Gf.Vec3f(-17, 189, 0))
     street.write()
     dress_the_street()
+
+
+def night_sky(path: Path) -> "tuple[float, float, float]":
+    """Draws the city's night sky, its glow along the horizon and dark overhead, for the dome to light the
+    street's gaps and doorways by where they see it, and hands back the color that has open ground lit
+    (0.035, 0.06, 0.1)."""
+    across, down = 128, 64
+    up = np.sin((0.5 - (np.arange(down) + 0.5) / down) * np.pi)[:, None]
+    around = (0.5 - (np.arange(across) + 0.5) / across)[None] * 2 * np.pi
+    glow = np.exp(-np.clip(up, 0, 1) / 0.22) * (1 + 0.35 * np.cos(around - 0.6))
+    above = np.array((0.03, 0.055, 0.1)) + glow[..., None] * np.array((0.075, 0.06, 0.07))
+    light = np.where(up[..., None] > 0, above, np.array((0.03, 0.035, 0.045)))
+    weight = np.clip(up, 0, 1) * np.sqrt(1 - up**2)
+    over = (light * weight[..., None]).sum((0, 1)) / (weight.sum() * across)
+    brightest = light.max()
+    shown = light / brightest
+    shown = np.where(shown <= 0.0031308, shown * 12.92, 1.055 * shown ** (1 / 2.4) - 0.055)
+    Image.fromarray(np.uint8(np.round(shown * 255))).save(path, optimize=True)
+    return tuple(round(float(each), 4) for each in np.array((0.035, 0.06, 0.1)) / over * brightest)
 
 
 if __name__ == "__main__":

@@ -45,12 +45,14 @@ from tatolab.scene.scene_render_bounce import (
     BOUNCED_LIGHT_NEARNESS_BINDING,
     GLOW_SHINE_BINDING,
     BRIGHTEST_BOUNCED,
+    BOUNCED_LIGHT_READ_SLANG,
     WIDEST_BOUNCE_SHARE,
     bounce_view,
     halvings_to_scan,
 )
 from tatolab.scene.scene_render_glowing_objects import GlowingObjects
 from tatolab.scene.scene_render_reflections import REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING
+from test_scene_render_dome_suns import evaluated_on_the_cpu
 
 NEAR, FAR = 0.5, 40.0
 GATHER = "scene-render-bounce"
@@ -311,3 +313,45 @@ def test_the_bounce_fragments_compile(tmp_path: Path, fragment: str):
         text=True,
     )
     assert compiled.returncode == 0, compiled.stderr
+
+
+#: The surfaces' reading of the bounced light evaluated on the CPU at the pixel (4, 4) of a picture of a
+#: surface 4 ahead left of the pixel's column and a wall 8 ahead from it on, for a surface each case's first
+#: number ahead. A quarter of the near one's hemisphere is left to the dome, and half of the wall's.
+EDGE_HARNESS = """
+struct View { float near; float far; };
+static View view;
+struct Nearness { float4 Load(int3 at) { return (1.0 / (at.x < 4 ? 4.0 : 8.0) - 1.0 / 40.0) / (1.0 / 0.5 - 1.0 / 40.0); } };
+struct Light {
+    float4 Load(int3 at) { return at.x < 4 ? float4(1.0, 1.0, 1.0, 0.25) : float4(2.0, 2.0, 2.0, 0.5); }
+    void GetDimensions(out uint width, out uint height) { width = 8u; height = 8u; }
+};
+static Nearness bounced_light_nearness;
+static Light bounced_light, glow_shine;
+THE_READ
+RWStructuredBuffer<float4> cases;
+RWStructuredBuffer<float4> results;
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {
+    view.near = 0.5;
+    view.far = 40.0;
+    for (int at = 0; at < THE_COUNT; at++) {
+        float4 position = float4(4.5, 4.5, 0.0, 1.0);
+        float4 found = bounced_light_reaching(position, cases[at].x);
+        results[at] = float4(found.r, found.a, glow_shine_reaching(position, cases[at].x).r, 0.0);
+    }
+}
+"""
+
+
+def test_a_surface_s_edge_is_lit_as_the_surface_and_not_by_the_whole_sky(tmp_path: Path):
+    reading = "\n".join(line for line in BOUNCED_LIGHT_READ_SLANG.splitlines() if not line.startswith("[[vk::binding"))
+    ahead = (8.0, 4.0, 4.2, 5.5)
+    wall, edge, round_edge, seen_through = evaluated_on_the_cpu(
+        tmp_path, EDGE_HARNESS.replace("THE_READ", reading), [(each, 0.0, 0.0, 0.0) for each in ahead], len(ahead)
+    )
+
+    assert wall == [2.0, 0.5, 2.0, 0.0]
+    assert edge == [1.0, 0.25, 1.0, 0.0], "the pixel holds the wall beside it, and the one next to it the surface"
+    assert round_edge == edge, "a round one bends away over its last pixel"
+    assert seen_through == [0.0, 1.0, 0.0, 0.0], "a pane in front of both is lit by the whole sky"
