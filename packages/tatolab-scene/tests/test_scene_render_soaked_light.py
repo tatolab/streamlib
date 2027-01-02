@@ -17,6 +17,7 @@ import numpy
 import pytest
 from materialx_stand_ins import TARGETS, StandInGpu, StandInTextures, a_scene_render_s_materials, drawn_by, is_matte, passes_until, ready_passes, view_from
 from tatolab.scene import scene_render_values_built_in
+from tatolab.scene.scene_render_finish import JITTER_PHASES
 from tatolab.scene.scene_render_frame_passes import (
     HDR_COLOR,
     HDR_COLOR_FORMAT,
@@ -228,14 +229,14 @@ def test_a_scene_light_soaks_into_nothing_of_asks_for_nothing(tmp_path: Path):
     assert len(gpu.requests) == 1
 
 
-#: A wall a hundred pixels to a unit, seen straight on: lit left of x = 64, light soaking into all but
+#: A wall a hundred pixels to a unit, seen straight on: lit where `LIT`, light soaking into all but
 #: what is right of x = 100, its red, green and blue coming out from `FARTHEST` of a unit and less.
 FARTHEST = 0.06
 HARNESS = """
-struct Rays { float4 origin; float4 origin_x; float4 origin_y; float4 direction; float4 direction_x; float4 direction_y; };
-static const Rays rays = { float4(0.0), float4(0.64, 0.0, 0.0, 0.0), float4(0.0, 0.64, 0.0, 0.0), float4(0.0, 0.0, 1.0, 0.0), float4(0.0), float4(0.0) };
+struct Rays { float4 jitter; float4 origin_x; float4 origin_y; float4 direction; float4 direction_x; float4 direction_y; };
+static const Rays rays = { float4(PHASE, 0.0, 0.0, 0.0), float4(0.64, 0.0, 0.0, 0.0), float4(0.0, 0.64, 0.0, 0.0), float4(0.0, 0.0, 1.0, 0.0), float4(0.0), float4(0.0) };
 struct Lit {
-    float4 Load(int3 at) { return at.x > 100 ? float4(0.0) : float4(float3(at.x < EDGE ? 1.0 : 0.0), FARTHEST); }
+    float4 Load(int3 at) { return at.x > 100 ? float4(0.0) : float4(float3(LIT ? 1.0 : 0.0), FARTHEST); }
     void GetDimensions(out uint width, out uint height) { width = height = 128u; }
 };
 struct Placed { float4 Load(int3 at) { return float4(2.0, 0.5, 0.1, 0.0); } };
@@ -280,11 +281,13 @@ def evaluated(tmp_path: Path, harness: str) -> "numpy.ndarray":
     return numpy.array([[float(number) for number in line.split()] for line in run.stdout.splitlines()])
 
 
-def spread_over_the_wall(tmp_path: Path, edge: int) -> "numpy.ndarray":
-    """What each pixel of a row of the wall, lit left of `edge`, shows once the light is spread."""
+def spread_over_the_wall(tmp_path: Path, lit: str, jitter_phase: "int | None" = None) -> "numpy.ndarray":
+    """What each pixel of a row of the wall shows once the light is spread, `lit` saying which are lit."""
     code = ALONG_ROWS_FRAGMENT_SLANG[ALONG_ROWS_FRAGMENT_SLANG.index("static const int MOST_READ") :]
     code = code[: code.index("float4 main(")]
-    return evaluated(tmp_path, HARNESS.replace("THE_CODE", code).replace("EDGE", str(edge)).replace("FARTHEST", str(FARTHEST)))
+    phase = 0.0 if jitter_phase is None else 1.0 + jitter_phase
+    wall = HARNESS.replace("THE_CODE", code).replace("LIT", lit).replace("PHASE", str(phase)).replace("FARTHEST", str(FARTHEST))
+    return evaluated(tmp_path, wall)
 
 
 def comes_out_past(x: float, d: float) -> float:
@@ -296,7 +299,7 @@ def comes_out_past(x: float, d: float) -> float:
 
 
 def test_light_reaches_as_far_into_the_dark_as_the_profile_says(tmp_path: Path):
-    shown = spread_over_the_wall(tmp_path, edge=64)
+    shown = spread_over_the_wall(tmp_path, "at.x < 64")
     for pixel in (64, 66, 70, 76, 84):
         past_the_edge = (pixel + 0.5 - 64) / 100
         expected = [0.5 * comes_out_past(past_the_edge, FARTHEST * share) for share in (1.0, 0.5, 0.1)]
@@ -304,9 +307,19 @@ def test_light_reaches_as_far_into_the_dark_as_the_profile_says(tmp_path: Path):
 
 
 def test_light_stays_on_the_surface_it_soaks_into(tmp_path: Path):
-    shown = spread_over_the_wall(tmp_path, edge=128)
+    shown = spread_over_the_wall(tmp_path, "true")
     assert shown[:101, :3] == pytest.approx(1.0), "a wall lit alike stays so up to its edge"
     assert not shown[101:].any(), "and lights nothing past it"
+
+
+def test_a_bright_sliver_is_not_seen_again_at_each_read_once_the_anti_aliasing_averages_its_frames(tmp_path: Path):
+    def steps_beside_it(shown: "numpy.ndarray") -> float:
+        return float(numpy.abs(numpy.diff(shown[68:100, 0])).max())
+
+    sliver = "at.x >= 62 && at.x < 65"
+    still = spread_over_the_wall(tmp_path, sliver)
+    averaged = numpy.mean([spread_over_the_wall(tmp_path, sliver, phase) for phase in range(JITTER_PHASES)], axis=0)
+    assert steps_beside_it(averaged) < 0.35 * steps_beside_it(still)
 
 
 #: A surface a light of 1 lands on, `SHARE` of it soaking in, the rest of which shines 0.25.

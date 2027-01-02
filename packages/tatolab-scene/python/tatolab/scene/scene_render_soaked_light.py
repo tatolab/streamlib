@@ -34,6 +34,7 @@ from .scene_render_frame_passes import (
 from .scene_render_frame_program import PerFrame
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_occlusion import rays_of
+from .scene_render_reflections import MARCH_OFFSET_SLANG
 
 #: The light landing on what it soaks into, all of it whatever share soaks in, with how far red travels
 #: in alpha, 0 where none soaks in.
@@ -109,9 +110,10 @@ DrawnWithSoakedLight main(VertexToFragment fragment) {{
 
 _LIGHT_BINDING, _PLACE_BINDING = "soaked_light_drawn", "soaked_place"
 
-#: `float4 origin, origin_x, origin_y, direction, direction_x, direction_y;`: where each pixel's ray
-#: starts and the way it runs for a unit of depth, at the picture's center and for a step of 1 along
-#: clip x and y.
+#: `float4 jitter, origin_x, origin_y, direction, direction_x, direction_y;`: how much farther along than
+#: the picture's center each pixel's ray starts for a step of 1 along clip x and y, and the way it runs
+#: for a unit of depth there and for such a step. `jitter.x` is 1 more than which frame of the
+#: anti-aliasing's jitter this one is, 0 where it is not anti-aliased.
 SPREAD_PUSH_CONSTANT_FORMAT = "<24f"
 
 #: How many pixels each pass reads at most to each side, and how many times as far as a color travels
@@ -121,7 +123,7 @@ REACH = 8.0
 
 _SPREAD_SLANG = f"""
 struct Rays {{
-    float4 origin;
+    float4 jitter;
     float4 origin_x;
     float4 origin_y;
     float4 direction;
@@ -133,10 +135,12 @@ struct Rays {{
 [[vk::binding(1, 0)]] Sampler2D {_PLACE_BINDING};
 
 static const int MOST_READ = {MOST_READ_TO_A_SIDE};
-
+#define march_offset_phase (rays.jitter.x - 1.0)
+{MARCH_OFFSET_SLANG}
+// From where the ray at the picture's center starts: a float loses a pixel's width far from a scene's origin.
 float3 point_at(int2 pixel, float2 size, float4 place) {{
     float2 at = (float2(pixel) + 0.5) / size * 2.0 - 1.0;
-    float3 starts = rays.origin.xyz + at.x * rays.origin_x.xyz + at.y * rays.origin_y.xyz;
+    float3 starts = at.x * rays.origin_x.xyz + at.y * rays.origin_y.xyz;
     float3 runs = rays.direction.xyz + at.x * rays.direction_x.xyz + at.y * rays.direction_y.xyz;
     return starts + place.x * runs;
 }}
@@ -170,6 +174,8 @@ float4 spread_along(int2 pixel, int2 step) {{
     // Light that stays within its pixel.
     if (reach < 1.0) return own;
     int reads = int(min(ceil(reach), float(MOST_READ)));
+    // Neighbors read between each other's reads, so one bright sliver is not seen again at each of them.
+    float sooner = rays.jitter.x > 0.0 ? march_offset(float2(pixel)) : 0.0;
     float3 light = float3(0.0, 0.0, 0.0);
     float3 weights = float3(0.0, 0.0, 0.0);
     for (int side = -1; side <= 1; side += 2) {{
@@ -182,7 +188,7 @@ float4 spread_along(int2 pixel, int2 step) {{
         float stretch = a_pixel;
         for (int i = 1; i <= reads; i++) {{
             // Closer together near the pixel, where most of the light comes from.
-            float share = float(i) / float(reads);
+            float share = (float(i) - sooner) / float(reads);
             offset = max(offset + 1, int(round(reach * share * share)));
             int2 at = pixel + side * offset * step;
             float4 beside = float4(0.0, 0.0, 0.0, 0.0);
@@ -268,11 +274,11 @@ class SoakedLight:
                 raise RuntimeError(request.refusal)
         return all(request.state == "ready" for request in self._requests)
 
-    def passes(self, targets: Any, extent: Any, view: Any) -> "list[FramePass]":
+    def passes(self, targets: Any, extent: Any, view: Any, jitter_phase: "int | None") -> "list[FramePass]":
         """The passes spreading the light that soaked into what `targets` shows through `view`, and laying
-        it over their light."""
+        it over their light, in the frame `jitter_phase` of the anti-aliasing's jitter, `None` without."""
         along_rows, along_columns = (request.kernel() for request in self._requests)
-        rays = PerFrame(spread_push_constants(view))
+        rays = PerFrame(spread_push_constants(view, jitter_phase))
         place = {_PLACE_BINDING: targets[WHERE_LIGHT_SOAKED_IN]}
         across = targets[SOAKED_LIGHT_ALONG_ROWS]
         drawn = {"extent": extent, "vertex_count": 3, "push_constants": rays}
@@ -297,7 +303,9 @@ class SoakedLight:
         ]
 
 
-def spread_push_constants(view: Any) -> bytes:
-    """The rays the passes find each pixel's surface along, through `view`."""
-    origins, directions = rays_of(view)
-    return struct.pack(SPREAD_PUSH_CONSTANT_FORMAT, *(float(number) for row in (*origins, *directions) for number in (*row, 0.0)))
+def spread_push_constants(view: Any, jitter_phase: "int | None") -> bytes:
+    """The rays the passes find each pixel's surface along, through `view`, and the frame `jitter_phase`
+    of the anti-aliasing's jitter."""
+    (_, *starts), ways = rays_of(view)
+    jitter = (0.0 if jitter_phase is None else 1.0 + jitter_phase, 0.0, 0.0)
+    return struct.pack(SPREAD_PUSH_CONSTANT_FORMAT, *(float(number) for row in (jitter, *starts, *ways) for number in (*row, 0.0)))

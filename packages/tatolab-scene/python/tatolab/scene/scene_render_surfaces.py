@@ -690,9 +690,11 @@ class SurfacesSeen:
         nearness_behind_the_glass: Any,
         cards_laid_over: CardsLaidOver,
         light_from_behind: "list[FramePass]" = [],
+        jitter_phase: "int | None" = None,
     ) -> "list[FramePass]":
         """The draws `plan` planned, over `targets`' color at its depth, seen from `eye`: those of
-        opaque surfaces, `light_from_behind` and what spreads the light soaked into them, then those of
+        opaque surfaces, `light_from_behind` and what spreads the light soaked into them in the frame
+        `jitter_phase` of the anti-aliasing's jitter, then those of
         the solid parts of cut-out ones, which hide what is behind them, then those laying see-through
         ones over what is behind them, each turn of them after the cards `cards_laid_over` draws in it.
         Each naming a flag runs where `enabled` holds it on."""
@@ -737,7 +739,7 @@ class SurfacesSeen:
         self.enabled = {}
         if soaks_in_view is not None:
             self.enabled[SoakedLight.FLAG] = soaks_in_view
-            opaque += light_from_behind + self._surfaces.soaked_light.passes(targets, extent, self._seen_of[1])
+            opaque += light_from_behind + self._surfaces.soaked_light.passes(targets, extent, self._seen_of[1], jitter_phase)
         for number, place in enumerate(places):
             if place.flag is not None:
                 self.enabled[place.flag] = place.used
