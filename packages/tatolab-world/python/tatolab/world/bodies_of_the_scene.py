@@ -389,7 +389,7 @@ class ObjectsMoved:
                 already_placed[each.placed_by] = tuple(numbers)
             else:
                 name = f"{self._node_name} {each.path}"
-                parts.append(AddedObject(name, "", tuple(numbers), part=each.path, node=self._node_uuid))
+                parts.append(AddedObject(name, "", tuple(numbers), None, each.path, node=self._node_uuid))
         added = (
             replace(object_, placement=already_placed[key]) if (key := (object_.name, object_.part)) in already_placed
             else object_

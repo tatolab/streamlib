@@ -138,6 +138,16 @@ class StartedWorld:
         self.cameras.take_step(self.game)
         return hits
 
+    def with_its_cameras(self, scene: SceneState) -> SceneState:
+        """`scene` with the cameras after its bodies, each there while the world does not run too: one
+        that came and went would have the whole scene laid out anew."""
+        fraction = self.steps.fraction_of_the_next
+        at = {path: position for path, position, _ in self._bodies.placed_between_steps(fraction)}
+        cameras = self.cameras.added(
+            self.game, lambda path: at[path] if path in at else self.game.bodies[path].position, fraction
+        )
+        return replace(scene, cameras=(*scene.cameras, *cameras)) if cameras else scene
+
     def drawn_in(self, scene: SceneState) -> "tuple[SceneState, BodiesInMotion]":
         """`scene` with each body, its wheels and the cameras after it drawn between the last two
         steps, where the world's time is, and how each body it moves goes there."""
@@ -150,12 +160,7 @@ class StartedWorld:
             for wheel, stands in zip(each.wheels, self._bodies.wheels_between_steps(each.path, fraction))
         ]
         drawn = self._objects.in_the_scene(scene, [*placed, *wheels])
-        cameras = self.cameras.added(
-            self.game, lambda path: at[path][0] if path in at else self.game.bodies[path].position, fraction
-        )
-        if cameras:
-            drawn = replace(drawn, cameras=(*drawn.cameras, *cameras))
-        return drawn, BodiesInMotion({
+        return self.with_its_cameras(drawn), BodiesInMotion({
             path: MovingBody(*at[path], self._bodies.velocity(path), self._bodies.felt_g(path)) for path in self._moving
         })
 
@@ -201,7 +206,7 @@ def World(
     running: Input[
         Annotated[
             bool,
-            Description("On, the world runs, started over as it is turned on; off, the scene goes on as it came"),
+            Description("On, the world runs, started over as it is turned on; off, the scene goes on as it came with the cameras standing by"),
         ]
     ] = Input(True),
     reset: InputPin[Annotated[Trigger, Description("Starts the world over")]],
@@ -302,11 +307,8 @@ def World(
             say_what_is_wrong(ctx, "World has no scene. To fix: link a Scene node's `stage` to `scene`")
             return
         runs = running.get()
-        if not runs and (isinstance(arrived, SceneState) or ran):
-            stage.write(newest)
         if not newest.source and not newest.added:
-            if runs:
-                stage.write(newest)
+            stage.write(newest)
             say_what_is_wrong(ctx, "World waits for a scene that draws something")
             return
         # A reset made before there was a scene to start stays unread until there is one.
@@ -314,9 +316,9 @@ def World(
         while (made := reset.read_message()) is not None:
             in_time = now_ns - LATEST_A_RESET_ARRIVES_NS <= made.timestamp_ns <= now_ns
             starts_at_ns = made.timestamp_ns if in_time else now_ns
-        if runs != ran and starts_at_ns is None:
+        changed_over, ran = runs != ran, runs
+        if changed_over and starts_at_ns is None:
             starts_at_ns = now_ns
-        ran = runs
         if rules_file is None:
             rules_file = RulesFile(ctx.project_directory)
         if rules_file.follow(rules.get()) and starts_at_ns is None:
@@ -338,6 +340,8 @@ def World(
         world.pulled_by(pulled_by)
         world.cameras.follow_as([each.camera for each in cameras.get() if each.camera is not None], world.game)
         if not runs:
+            if isinstance(arrived, SceneState) or changed_over:
+                stage.write(world.with_its_cameras(newest))
             if starts_at_ns is not None:
                 motion.write(world.drawn_in(newest)[1])
                 score.write(world.game.score, now_ns)

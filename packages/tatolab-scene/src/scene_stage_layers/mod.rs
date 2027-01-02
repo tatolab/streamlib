@@ -134,7 +134,7 @@ pub struct AddedObject {
 
 /// An added object's prim, by its path, with what of it settles its meshes: its file, whether it is
 /// drawn, and the material it is drawn with in place of its file's own.
-pub(crate) type AddedPrim = (String, PathBuf, bool, Option<String>);
+pub(crate) type AddedPrim = (String, PathBuf, Option<bool>, Option<String>);
 
 /// The added layer's text, each object's prim in it, and the path of each drawn as many copies.
 #[derive(Debug)]
@@ -219,7 +219,7 @@ pub(crate) fn usda_of_the_added_objects(
         prims.push((
             path,
             object.shape.clone(),
-            object.visible,
+            Some(object.visible),
             object.material.clone(),
         ));
     }

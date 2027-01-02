@@ -383,3 +383,14 @@ def test_a_camera_stands_all_the_way_behind_a_small_body_on_the_floor(tmp_path: 
     world = RunningWorld(tmp_path, scene, FLOOR, BodyState("/World/Box"), cameras=(chase,))
     (camera,) = world.look(SECOND).cameras
     assert numpy.array(camera.placement).reshape(4, 4)[:3, 3] == pytest.approx((10.0, 2.15, 6.0), abs=0.05)
+
+
+def test_a_camera_stands_by_while_its_world_is_off(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_car("Car", 0.0))
+    world = RunningWorld(tmp_path, scene, FLOOR, CAR, cameras=(CHASE,), running=False)
+    off = world.look(0)
+    assert (off.added, [each.name for each in off.cameras]) == ((), [CHASE.name])
+    world.pins["running"].value = True
+    assert world.look(SECOND).cameras == off.cameras, "it starts from where it stood"
+    world.pins["running"].value = False
+    assert world.look(2 * SECOND) == off

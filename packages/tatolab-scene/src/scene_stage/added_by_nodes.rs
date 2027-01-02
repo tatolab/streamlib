@@ -44,7 +44,8 @@ impl SceneStage {
         // of, given another file or material, hidden or shown changes them.
         let paths = added.prims.iter().map(|(path, ..)| path.clone()).collect();
         let mut drawn = added.prims;
-        drawn.extend(parts.iter().map(|part| {
+        let more_than_placed = parts.iter().filter(|part| !part.is_only_placed());
+        drawn.extend(more_than_placed.map(|part| {
             (
                 part.path.clone(),
                 PathBuf::new(),
