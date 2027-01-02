@@ -390,7 +390,8 @@ jobs:
       !cancelled()
       && needs.what-was-asked-for.result == 'success'
       && needs.what-was-asked-for.outputs.stress_projects != ''
-      && needs.every-example-plays.result != 'cancelled'
+      && (needs.every-example-plays.result == 'success' || needs.every-example-plays.result == 'skipped'
+      || needs.every-example-plays.result == 'failure')
     runs-on: [self-hosted, linux, x64, tatolab-gpu-rig]
     # The build and the stress projects each have a step timeout below this one. A step that
     # times out fails rather than cancels the job, so the summary and comment steps, which skip
