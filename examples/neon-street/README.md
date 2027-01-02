@@ -65,7 +65,7 @@ into crates and cones stacked in the other's way, seen from behind the first. Pr
 
 | Node | Type | What it does here |
 | --- | --- | --- |
-| `take_the_wheel` | `TakeTheWheel` (`nodes/driving.py`) | Starts the World and looks and listens from behind the first car, or stops it and goes back to `/Street/Shot`. |
+| `take_the_wheel` | `TakeTheWheel` (`nodes/driving.py`) | Starts the World and looks and listens from behind the first car, or stops it and goes back to `/Street/Shot`. While driving, Motion Blur's shutter is open a third as long. |
 | `first_gas`, `first_back`, `first_left`, `first_right`, `first_brake`, and five more from `second_gas` on | `Action` | What each player does. Press and let go of one, or move its `move_to` from 0 to 1 to push it part of the way. |
 | `world` | `World` (`tatolab-world`) | Moves the cars, the crates and the cones by physics and by `rules/drive.py`, which keeps the score: 10 for each thing sent flying. Its `reset` puts everything back. |
 | `first_car`, `second_car` | `Body` (`tatolab-world`) | `/Street/Moving/CarAhead` and `/Street/Moving/CarComing`, on their own wheels. |
