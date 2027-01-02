@@ -50,7 +50,8 @@ MOTION_DESCRIPTION = (
     "own motion, 0 right after a cut. Link it to a node that blurs or follows what moves"
 )
 #: The format the depth and normals pass leaves the surfaces' motion in: that, then in blue 1 where the
-#: surface is drawn with a material a live picture of which changed this frame, and 0 elsewhere.
+#: surface is drawn with a material a live picture of which changed this frame, and 0 elsewhere, and in
+#: alpha how near the surface drawn was in the frame before, as the pass's nearness says it.
 SURFACE_MOTION_FORMAT = "rgba16_float"
 
 #: The motion, in both directions, of what the frame before had behind the camera, which was
@@ -192,9 +193,12 @@ SCENE_RENDER_DEPTH_AND_MOTION_FRAGMENT_SLANG = _replaced(
         ? (fragment.clip_now.xy / fragment.clip_now.w - fragment.clip_before.xy / fragment.clip_before.w)
             * 0.5 * before_settings.yz
         : float2({NOWHERE_IN_THE_FRAME_BEFORE}, {NOWHERE_IN_THE_FRAME_BEFORE});
+    float depth_before = (view.flags & FLAG_ORTHOGRAPHIC) != 0u
+        ? view.near + fragment.clip_before.z * (view.far - view.near) : fragment.clip_before.w;
+    result.motion.w = saturate((1.0 / max(depth_before, 1e-6) - 1.0 / view.far) / (1.0 / view.near - 1.0 / view.far));
     // Which of the materials it is, counted from 1, so the edge between two such surfaces is told
     // from the inside of one.
-    result.motion.zw = 0.0;
+    result.motion.z = 0.0;
     if (fragment.card == 0 && fragment.material >= 0) {{
         for (int place = 0; place < 4; place++) {{
             if (shows_anew_0[place] == fragment.material) result.motion.z = float(place) + 1.0;
