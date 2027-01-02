@@ -11,6 +11,7 @@ use crate::core::performance_recording::finished_events_awaiting_their_file::{
     FinishedEventOfARecording, FinishedEventsAwaitingTheirFile,
 };
 use crate::core::performance_recording::finished_graphics_passes::FinishedGraphicsPasses;
+use crate::core::performance_recording::saved_performance_recordings::SavedPerformanceRecordings;
 use crate::core::performance_recording::tests::{SliceOfAFile, slices_of_the_file_at, the_show};
 use crate::core::performance_recording::{
     PerformanceRecordingsOfThisRuntime, QueueARecordedPassRanOn,
@@ -225,8 +226,17 @@ fn engine_work_is_read_whole_in_perfettos_reader() {
         .unwrap();
     let (recording, _) = a_recording_of_engine_work(&recordings);
     let saved = recordings.saved().unwrap();
+    let copy = state_directory.path().join("copy.pftrace");
+    saved.export(&recording, &copy).unwrap();
+    let imported = saved.import(&copy, None).unwrap().recording.recording_id;
+    for recording in [&recording, &imported] {
+        its_engine_work_is_read_whole(&saved, recording);
+    }
+}
+
+fn its_engine_work_is_read_whole(saved: &SavedPerformanceRecordings, recording: &str) {
     let answered =
-        |sql: &str| serde_json::to_value(saved.query(&recording, sql, None).unwrap().rows).unwrap();
+        |sql: &str| serde_json::to_value(saved.query(recording, sql, None).unwrap().rows).unwrap();
     assert_eq!(
         answered(
             "SELECT count(*) FROM stats WHERE severity IN ('error', 'data_loss') AND value > 0"
@@ -256,7 +266,7 @@ fn engine_work_is_read_whole_in_perfettos_reader() {
     );
     assert!(
         saved
-            .runs_recorded(&recording, None, None, None)
+            .runs_recorded(recording, None, None, None)
             .unwrap()
             .runs
             .is_empty(),

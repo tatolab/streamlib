@@ -303,7 +303,7 @@ impl PerformanceRecorderOfOneProject {
         run: &RunGraphicsWorkIsFor,
         name: String,
     ) -> ShaderBuildByThisThread {
-        ShaderBuildByThisThread::begun(Arc::clone(self), run.row, run.tick.clone(), name)
+        ShaderBuildByThisThread::begun(Arc::clone(self), run.row, run.tick, name)
     }
 
     /// Hold `event` for the recording `finished_events` await the file of, answering whether they

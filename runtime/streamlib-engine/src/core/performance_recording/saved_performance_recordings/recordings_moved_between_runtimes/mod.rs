@@ -231,15 +231,13 @@ fn what_was_kept_beside(
     )?;
     let mut kept: PutInAnExportedFile = read_as_json(put_there, from)?;
     // Told by when its file was last written otherwise, which for the copy is now.
-    kept.facts
-        .ended
-        .get_or_insert_with(|| EndOfASavedRecording {
-            recorded_for_ms,
-            events: None,
-            because: WhyARecordingEndedOnTheWire::Interrupted,
-            graphics_card: None,
-            threads_on_cores: None,
-        });
+    kept.facts.ended.get_or_insert(EndOfASavedRecording {
+        recorded_for_ms,
+        events: None,
+        because: WhyARecordingEndedOnTheWire::Interrupted,
+        graphics_card: None,
+        threads_on_cores: None,
+    });
     Ok(kept)
 }
 
