@@ -95,6 +95,8 @@ REFLECTIONS_TRACED_BINDING = "reflections_traced"
 #: The most steps a ray takes across the picture, and the halvings that then close in on the
 #: surface it passed behind.
 MOST_MARCH_STEPS = 96
+#: The most where rays find what the march steps over, in a picture no larger than is marched whole.
+MOST_MARCH_STEPS_BEFORE_RAYS = 48
 CLOSING_IN_HALVINGS = 5
 #: How far, in the scene's units, a ray is followed before the dome is taken instead.
 FARTHEST_REFLECTED = 30.0
@@ -124,18 +126,18 @@ DITHER_PHASES = 8
 
 #: `float4 clip_row[4]; float4 origin, origin_x, origin_y, direction, direction_x,
 #: direction_y; float4 before_row[4]; float2 picture_size; float farthest_reflected; float
-#: march_offset_phase;`, std140, padded to 64 floats: this frame's clip matrix, row by row; where
+#: march_offset_phase; float most_steps;`, std140, padded to 64 floats: this frame's clip matrix, row by row; where
 #: each pixel's ray starts and which way it runs, each affine in the pixel's place on the picture
 #: from -1 to 1, as the occlusion reads them, with the near and far depths in the fourth numbers
 #: of `origin_x` and `origin_y` and whether the view is a perspective one in `direction`'s; the
 #: frame before's clip matrix, row by row; the picture's width and height; how far a ray is
-#: followed; and the phase the march's starting offsets are moved by this frame.
+#: followed; the phase the march's starting offsets are moved by this frame; and the most steps it takes.
 REFLECTIONS_VIEW_FORMAT = "<64f"
 
 
-def reflections_view(view: Any, before: Any, extent: "tuple[int, int]", march_offset_phase: int = 0) -> bytes:
+def reflections_view(view: Any, before: Any, extent: "tuple[int, int]", march_offset_phase: int = 0, most_steps: int = MOST_MARCH_STEPS) -> bytes:
     """The block the trace reads for a picture `extent` pixels drawn through `view`, after one
-    drawn through `before`, its march's starting offsets moved by `march_offset_phase`."""
+    drawn through `before`, its march's starting offsets moved by `march_offset_phase`, of `most_steps`."""
     origins, directions = rays_of(view)
     clip_columns, _, _, near, far, orthographic = view
     clip = numpy.array(clip_columns, numpy.float64).reshape(4, 4)
@@ -148,7 +150,7 @@ def reflections_view(view: Any, before: Any, extent: "tuple[int, int]", march_of
         numbers += [*row, fourth]
     numbers += [float(number) for number in clip_before.reshape(16)]
     numbers += [float(extent[0]), float(extent[1]), FARTHEST_REFLECTED, float(march_offset_phase % DITHER_PHASES)]
-    numbers += [0.0, 0.0, 0.0, 0.0]
+    numbers += [float(most_steps), 0.0, 0.0, 0.0]
     return struct.pack(REFLECTIONS_VIEW_FORMAT, *numbers)
 
 
@@ -229,9 +231,9 @@ _TRACE_SLANG = f"""
     float2 picture_size;
     float farthest_reflected;
     float march_offset_phase;
+    float most_steps;
 }};
 
-static const uint MOST_STEPS = {MOST_MARCH_STEPS}u;
 static const uint HALVINGS = {CLOSING_IN_HALVINGS}u;
 static const float FADED_BY = {ROUGHNESS_FADED_BY};
 static const float WIDEST_BLUR = {WIDEST_BLUR_PIXELS};
@@ -324,7 +326,7 @@ THE_START_OF_HOW_FAR    float2 pixel = position.xy;
     reach = max(reach, 0.0);
     float pixels_across = length(across) * reach;
     if (pixels_across < 1.0) return float4(0.0, 0.0, 0.0, 0.0);
-    uint steps = min(MOST_STEPS, uint(ceil(pixels_across)));
+    uint steps = min(uint(most_steps), uint(ceil(pixels_across)));
     // Perspective-correct: 1 / depth runs straight across the picture, depth itself does not.
     float start_key = perspective() ? 1.0 / depth_of_clip(clip_start) : depth_of_clip(clip_start);
     float end_key = perspective() ? 1.0 / depth_of_clip(clip_end) : depth_of_clip(clip_end);
@@ -654,7 +656,9 @@ class SceneReflections:
         # Timed together, under one name.
         passes: "list[FramePass]" = []
         trace_kernel, marched_through = self.trace_kernel if how_far is None else how_far.whole, {}
+        most_steps = MOST_MARCH_STEPS if by_rays is None else MOST_MARCH_STEPS_BEFORE_RAYS
         if extent[0] * extent[1] > MOST_PIXELS_MARCHED_WHOLE:
+            most_steps = MOST_MARCH_STEPS
             sparse_nearness = self.sparse_targets[SPARSE_NEARNESS]
             trace_kernel = self.sparse_trace_kernel if how_far is None else how_far.sparse
             marched_through = {REFLECTIONS_SPARSE_NEARNESS_BINDING: sparse_nearness}
@@ -682,7 +686,7 @@ class SceneReflections:
                         **marched_through,
                         REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING: light_before,
                         REFLECTIONS_VIEW_BINDING: PerFrame(
-                            reflections_view(view, viewed_before if viewed_before is not None else view, extent, phase)
+                            reflections_view(view, viewed_before if viewed_before is not None else view, extent, phase, most_steps)
                         ),
                     },
                     "color_targets": [marched, *([] if how_far is None else [how_far.texture])],
