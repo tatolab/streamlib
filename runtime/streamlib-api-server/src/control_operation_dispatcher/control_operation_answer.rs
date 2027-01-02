@@ -18,12 +18,12 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     DescribeProjectActionToolResult, DescribeRuntimeToolResult, DuplicateProjectToolResult,
     ExportRecordingToolResult, ExternalControlBindingTransactionToolResult,
     FindRecordedBlockToolResult, GraphTransactionToolResult, ImportProjectToolResult,
-    LearnExternalControlToolResult, LinkCandidatesCheckResult, LinkCheckResult,
-    ListAssetsToolResult, ListAudioCaptureDevicesToolResult, ListColorSpacesToolResult,
-    ListCompsToolResult, ListDependenciesToolResult, ListExternalControlsToolResult,
-    ListLatePicturesToolResult, ListNodeTypesToolResult, ListOpenProjectsToolResult,
-    ListPendingChangesToolResult, ListPinTypesToolResult, ListProjectFilesToolResult,
-    ListProjectNodeUiElementsToolResult, ListProjectViewsToolResult,
+    ImportRecordingToolResult, LearnExternalControlToolResult, LinkCandidatesCheckResult,
+    LinkCheckResult, ListAssetsToolResult, ListAudioCaptureDevicesToolResult,
+    ListColorSpacesToolResult, ListCompsToolResult, ListDependenciesToolResult,
+    ListExternalControlsToolResult, ListLatePicturesToolResult, ListNodeTypesToolResult,
+    ListOpenProjectsToolResult, ListPendingChangesToolResult, ListPinTypesToolResult,
+    ListProjectFilesToolResult, ListProjectNodeUiElementsToolResult, ListProjectViewsToolResult,
     ListRecordedLogLinesToolResult, ListRecordedRunsToolResult, ListRecordingsToolResult,
     ListSamplesToolResult, ListVideoCaptureDevicesToolResult, LogsToolResult, OpenViewerToolResult,
     ProjectActionQueuedToolResult, ProjectCodeCheckResult, ProjectFileTransactionToolResult,
@@ -84,6 +84,8 @@ pub(crate) enum ControlOperationAnswer {
     ChangeRecording(ChangeRecordingToolResult),
     /// `export_recording`'s.
     ExportRecording(ExportRecordingToolResult),
+    /// `import_recording`'s.
+    ImportRecording(Box<ImportRecordingToolResult>),
     /// `delete_recording`'s.
     DeleteRecording(DeleteRecordingToolResult),
     /// `list_recorded_runs`'.

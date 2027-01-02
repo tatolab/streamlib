@@ -829,6 +829,17 @@ fn append_a_track_holding(
 }
 
 /// `packet` appended as the file's next `Trace.packet`.
+/// The packet an export puts before a recording's first, holding `kept_beside_it` as JSON.
+pub(super) fn packet_an_export_puts_first(kept_beside_it: &str) -> Vec<u8> {
+    let mut packet = Vec::new();
+    append_a_packet(
+        &mut packet,
+        &ProtobufMessage::new()
+            .with_text(trace_packet_field::PUT_THERE_BY_AN_EXPORT, kept_beside_it),
+    );
+    packet
+}
+
 fn append_a_packet(file_bytes: &mut Vec<u8>, packet: &ProtobufMessage) {
     ProtobufMessage::new()
         .with_message(trace_field::PACKET, packet)

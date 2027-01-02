@@ -95,8 +95,12 @@ pub(super) fn prepare_graphics_kernel_registration(
         ShaderCompilationTargetStage::Fragment,
         &req.fragment_entry_point,
     )?;
-    let vertex_spv = vertex_source.spirv(sandbox).map_err(|e| e.to_string())?;
-    let fragment_spv = fragment_source.spirv(sandbox).map_err(|e| e.to_string())?;
+    let vertex_spv = vertex_source
+        .spirv(sandbox, &req.label)
+        .map_err(|e| e.to_string())?;
+    let fragment_spv = fragment_source
+        .spirv(sandbox, &req.label)
+        .map_err(|e| e.to_string())?;
 
     let mut declared_bindings = Vec::with_capacity(req.bindings.len());
     for wire in &req.bindings {

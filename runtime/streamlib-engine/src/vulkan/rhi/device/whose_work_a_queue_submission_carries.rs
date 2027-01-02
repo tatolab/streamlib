@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use crate::core::performance_recording::{
     EngineWork, PerformanceRecorderOfOneProject, RunGraphicsWorkIsFor,
-    the_run_of_the_node_this_thread_runs,
+    a_shader_built_for_the_node_this_thread_runs, the_run_of_the_node_this_thread_runs,
 };
 
 /// A node, by its run id, and the tick of the project's beat its run is on;
@@ -21,7 +21,7 @@ use crate::core::performance_recording::{
 pub(crate) type NodeOnATickOfTheBeat = (String, Option<i64>);
 
 /// The nodes a thread works for.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct NodesAThreadWorksFor {
     nodes: Vec<NodeOnATickOfTheBeat>,
     /// What records their project.
@@ -132,19 +132,44 @@ pub(crate) fn record_the_frames_in_flight_of_this_threads_node(frames_in_flight:
     );
 }
 
-/// Run `compile`, which compiles the shader `name` or makes a pipeline of it,
-/// recorded for the runs this thread works for.
+/// `work`, made to run as the work of those the calling thread works for: for a thread it hands
+/// work to.
+pub(crate) fn for_those_this_thread_works_for<Outcome>(
+    work: impl FnOnce() -> Outcome,
+) -> impl FnOnce() -> Outcome {
+    let named = WHOSE_WORK_THIS_THREAD_DOES
+        .try_with(|named| named.borrow().clone())
+        .unwrap_or_default();
+    move || {
+        let _named_before =
+            WHOSE_WORK_THIS_THREAD_DOES.try_with(|its_own| NamedBefore(its_own.replace(named)));
+        work()
+    }
+}
+
+/// Run `compile`, which compiles the shader `name` or makes a pipeline of it, recorded for the
+/// runs this thread works for, also where their project is recorded from or until the middle of it.
 pub(crate) fn recorded_as_a_shader_compile<Outcome>(
     name: impl Fn() -> String,
     compile: impl FnOnce() -> Outcome,
 ) -> Outcome {
-    let compiling_since = Instant::now();
-    let outcome = compile();
-    record_engine_work_of_this_thread(
-        || EngineWork::ShaderCompile(name()),
-        compiling_since.elapsed(),
-    );
-    outcome
+    let _recorded_until_it_ends = WHOSE_WORK_THIS_THREAD_DOES.try_with(|named| {
+        let named = named.borrow();
+        if named.nodes.is_empty() {
+            return Vec::from_iter(a_shader_built_for_the_node_this_thread_runs(name));
+        }
+        named
+            .recorder
+            .iter()
+            .flat_map(|recorder| {
+                named
+                    .runs
+                    .iter()
+                    .map(|run| recorder.this_thread_builds_a_shader_for(run, name()))
+            })
+            .collect()
+    });
+    compile()
 }
 
 /// Record that this thread waited since `waiting_since` for the lock `named`, which it has now.

@@ -88,6 +88,16 @@ fn a_comparison() -> CompareRecordingsToolResult {
             },
         ],
         more_times: false,
+        shader_builds: Some(ComparedShaderBuilds {
+            a: ShaderBuildsOfARecording {
+                build_count: 3,
+                under_way_ns: 2_629_000_000,
+            },
+            b: ShaderBuildsOfARecording {
+                build_count: 0,
+                under_way_ns: 0,
+            },
+        }),
         input_values: Some(ComparedInputValues {
             that_differ: vec![InputValueThatDiffers {
                 node: "render".to_owned(),
@@ -145,6 +155,8 @@ Graphics card                      A Card
 Driver                             its driver 2
 Clock                              1695 to 1905 MHz
 Temperature
+
+Shaders: 3 shaders were built during A, for 2629.000 ms; no shader was built during B. Building slows every node, so the times below may differ for that alone.
 
 NAME       KIND  NODE    MEDIAN A  MEDIAN B  DIFFERENCE  99TH A    99TH B    DIFFERENCE  COUNT A  COUNT B
 render     node  render  4.000 ms  3.500 ms  -0.500 ms   6.000 ms  6.000 ms  +0.000 ms   150      150

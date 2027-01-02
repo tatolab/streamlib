@@ -333,6 +333,14 @@ pub struct ExportRecordingToolResult {
     pub notice: String,
 }
 
+/// The `import_recording` operation's result.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ImportRecordingToolResult {
+    /// The recording as it is saved here, under an id of its own.
+    pub recording: SavedRecordingOnTheWire,
+}
+
 /// The `delete_recording` operation's result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]

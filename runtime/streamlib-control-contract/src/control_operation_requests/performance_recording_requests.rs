@@ -119,6 +119,23 @@ pub struct ExportRecordingRequest {
     pub to: PathBuf,
 }
 
+/// `import_recording`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ImportRecordingRequest {
+    /// The file it is copied from.
+    #[schemars(
+        description = "The recording's file, an absolute path on the runtime's machine, such as the `to` of an `export_recording` another runtime answered."
+    )]
+    pub from: PathBuf,
+    /// The name people know it by.
+    #[serde(default)]
+    #[schemars(
+        description = "The name people know it by here, not blank; the file's name without its extension when absent."
+    )]
+    pub name: Option<String>,
+}
+
 /// `delete_recording`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

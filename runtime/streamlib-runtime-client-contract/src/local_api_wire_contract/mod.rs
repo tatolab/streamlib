@@ -145,12 +145,12 @@ pub use performance_recording_wire_types::{
     AddRecordingMarkerToolResult, CellOfARecordingQuery, ChangeRecordingLimitsToolResult,
     ChangeRecordingToolResult, DeleteRecordingToolResult, EndOfASavedRecording,
     EventsOfASavedRecording, ExportRecordingToolResult, GraphicsCardDuringARecording,
-    GraphicsDeviceOfARecording, HowThreadsWereSeenOnTheirCores, ListRecordedRunsToolResult,
-    ListRecordingsToolResult, LowestAndHighestReading, MOST_ROWS_A_RECORDING_ANSWERS,
-    PackageOfARecording, QueryRecordingToolResult, RecordedRun, RecordedRunsOfANode,
-    RecordingLimits, RecordingUnderWaySoFar, SavedRecordingOnTheWire, StartRecordingToolResult,
-    StopRecordingToolResult, TotalRecordedRunsByNodeToolResult, WhatARecordedTickCountsOnTheWire,
-    WhyARecordingEndedOnTheWire,
+    GraphicsDeviceOfARecording, HowThreadsWereSeenOnTheirCores, ImportRecordingToolResult,
+    ListRecordedRunsToolResult, ListRecordingsToolResult, LowestAndHighestReading,
+    MOST_ROWS_A_RECORDING_ANSWERS, PackageOfARecording, QueryRecordingToolResult, RecordedRun,
+    RecordedRunsOfANode, RecordingLimits, RecordingUnderWaySoFar, SavedRecordingOnTheWire,
+    StartRecordingToolResult, StopRecordingToolResult, TotalRecordedRunsByNodeToolResult,
+    WhatARecordedTickCountsOnTheWire, WhyARecordingEndedOnTheWire,
 };
 pub use project_beat::{
     AnchoredProjectBeat, ProjectBeat, ProjectBeatAnchor, ProjectBeatTick, ticks_passed_over_between,
@@ -196,9 +196,9 @@ pub use recorded_shader_numbers_wire_types::{
     TotalOfARecordedShaderNumber, TotalRecordedShaderNumbersToolResult,
 };
 pub use recording_comparison_wire_types::{
-    CompareRecordingsToolResult, ComparedInputValues, ComparedPictures,
+    CompareRecordingsToolResult, ComparedInputValues, ComparedPictures, ComparedShaderBuilds,
     ComparedTimesOfRecordedBlocks, InputValueThatDiffers, PackageThatDiffers,
-    PicturesOfANodeTogether, TimesOfRecordedBlocks,
+    PicturesOfANodeTogether, ShaderBuildsOfARecording, TimesOfRecordedBlocks,
 };
 pub use recording_stretch_wire_types::{
     BlockAtTheOtherEndOfMessages, BlockFoundInARecording, FindRecordedBlockToolResult,

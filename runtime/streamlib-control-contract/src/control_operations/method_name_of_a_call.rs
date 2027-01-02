@@ -29,6 +29,7 @@ impl ControlOperationCall {
             Self::ListRecordings(_) => ListRecordings::METHOD_NAME,
             Self::ChangeRecording(_) => ChangeRecording::METHOD_NAME,
             Self::ExportRecording(_) => ExportRecording::METHOD_NAME,
+            Self::ImportRecording(_) => ImportRecording::METHOD_NAME,
             Self::DeleteRecording(_) => DeleteRecording::METHOD_NAME,
             Self::ListRecordedRuns(_) => ListRecordedRuns::METHOD_NAME,
             Self::TotalRecordedRunsByNode(_) => TotalRecordedRunsByNode::METHOD_NAME,

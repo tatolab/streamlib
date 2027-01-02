@@ -228,7 +228,7 @@ fn slang_for_each_stage_reaches_the_engine_as_compiled_spirv() {
     ] {
         let compiled = registered_shader_stage_source(field_prefix, source, "", stage, "")
             .expect("Slang alone is one of the two alternatives")
-            .spirv(&sandbox)
+            .spirv(&sandbox, "invert")
             .expect("the engine compiles it");
         assert_eq!(
             compiled.get(..4),

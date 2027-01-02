@@ -43,7 +43,7 @@ const BYTE_BEFORE_EACH_PACKET: u8 = tag_of_a_length_delimited_field(trace_field:
 /// The largest file read. What is held of it takes about as much: 48 bytes for each block
 /// and 16 for each end of a message, which take about 60 and 10 of it, and about 200 more for what
 /// the graphics card did in a pass, which takes about 60.
-const MOST_BYTES_READ: u64 = 1_000_000_000;
+pub(super) const MOST_BYTES_READ: u64 = 1_000_000_000;
 
 /// The facts a block keeps, of all its packet states, but for each count of its graphics work.
 const FACTS_READ: [FactName; 13] = [
@@ -60,6 +60,21 @@ const FACTS_READ: [FactName; 13] = [
     FactName::CoreItBeganOn,
     FactName::CoreItEndedOn,
     FactName::WhatItDraws,
+];
+
+/// The facts the end of a recording's file states of all of it, but for how many events were lost.
+const FACTS_OF_THE_WHOLE_RECORDING: [FactName; 11] = [
+    FactName::ProjectId,
+    FactName::ProjectName,
+    FactName::CompName,
+    FactName::BeatFrames,
+    FactName::BeatPerSeconds,
+    FactName::GraphicsDevice,
+    FactName::GraphicsDriver,
+    FactName::RuntimeVersion,
+    FactName::EventsRecorded,
+    FactName::EndedBecause,
+    FactName::CountsGraphicsWork,
 ];
 
 /// What a tick may count.
@@ -84,6 +99,29 @@ pub(super) struct RecordingInMemory {
     pub(super) drawn_by_passes: HashMap<(u32, u32), BTreeSet<String>>,
     /// Each pair of cores a run began and ended on, once.
     cores_of_runs: Vec<CoresOfARun>,
+    pub(super) says_of_itself: WhatAFileSaysOfItsRecording,
+}
+
+/// What a recording's file says of all of it.
+#[derive(Debug, Default)]
+pub(super) struct WhatAFileSaysOfItsRecording {
+    /// What an export put before the recording, as the JSON it is.
+    pub(super) put_there_by_an_export: Option<Vec<u8>>,
+    numbers: HashMap<FactName, u64>,
+    texts: HashMap<FactName, String>,
+}
+
+impl WhatAFileSaysOfItsRecording {
+    /// The number its end states as `fact`; `None` where it states none, as that of one whose
+    /// runtime was gone before it ended.
+    pub(super) fn number(&self, fact: FactName) -> Option<u64> {
+        self.numbers.get(&fact).copied()
+    }
+
+    /// The text its end states as `fact`, so.
+    pub(super) fn text(&self, fact: FactName) -> Option<&str> {
+        self.texts.get(&fact).map(String::as_str)
+    }
 }
 
 #[derive(Debug)]
@@ -322,6 +360,7 @@ struct EventInAPacket<'a> {
     /// The number of the text saying what the pass drew.
     draws: Option<u64>,
     messages: EndsOfAMessage<Vec<u64>>,
+    of_the_whole_recording: Vec<(FactName, u64, Option<String>)>,
 }
 
 impl RecordingBeingRead {
@@ -340,6 +379,13 @@ impl RecordingBeingRead {
                 }
                 (trace_packet_field::TRACK_DESCRIPTOR, ProtobufFieldValue::Bytes(track)) => {
                     self.take_a_track(track).ok_or("a row that does not read")?;
+                }
+                (trace_packet_field::PUT_THERE_BY_AN_EXPORT, ProtobufFieldValue::Bytes(facts)) => {
+                    // The latest export's is the first: one of an imported recording has both.
+                    self.recording
+                        .says_of_itself
+                        .put_there_by_an_export
+                        .get_or_insert_with(|| facts.to_vec());
                 }
                 _ => {}
             }
@@ -376,6 +422,7 @@ impl RecordingBeingRead {
                 interned_data_field::DEBUG_ANNOTATION_NAMES => {
                     let fact = FACTS_READ
                         .into_iter()
+                        .chain(FACTS_OF_THE_WHOLE_RECORDING)
                         .chain(CountOfAPass::ALL.map(FactName::Counted))
                         .find(|fact| fact.words() == name);
                     if let Some(fact) = fact {
@@ -524,6 +571,11 @@ impl RecordingBeingRead {
             Some(FactName::WhatItDraws) => event.draws = number_of_its_text,
             Some(FactName::Node) => event.node_id = text.cloned(),
             Some(FactName::Counted(count)) => *count.place_in(&mut event.work) = Some(number),
+            Some(fact) if FACTS_OF_THE_WHOLE_RECORDING.contains(fact) => {
+                event
+                    .of_the_whole_recording
+                    .push((*fact, number, text.cloned()));
+            }
             _ => {}
         }
         Some(())
@@ -574,6 +626,17 @@ impl RecordingBeingRead {
         match event.event_type {
             SLICE_BEGIN => {
                 let row_begun_on = &mut self.recording.rows[row as usize];
+                if row_begun_on.kind == KindOfARecordedRow::Project {
+                    let says = &mut self.recording.says_of_itself;
+                    says.numbers
+                        .insert(FactName::EventsLost, u64::from(block.messages));
+                    for (fact, number, text) in event.of_the_whole_recording {
+                        match text {
+                            Some(text) => drop(says.texts.insert(fact, text)),
+                            None => drop(says.numbers.insert(fact, number)),
+                        }
+                    }
+                }
                 if row_begun_on.node_id.is_none() {
                     row_begun_on.node_id = event.node_id;
                 }

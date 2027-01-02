@@ -10,6 +10,7 @@ use super::finished_graphics_passes::RunGraphicsWorkIsFor;
 use super::performance_recorder_of_one_project::{
     PerformanceRecorderOfOneProject, RowOfANodeInRecordings,
 };
+use super::shader_builds_under_way::ShaderBuildByThisThread;
 
 /// The node a thread runs, or works for.
 #[derive(Debug, Clone)]
@@ -69,6 +70,19 @@ fn of_the_node_this_thread_runs<Answer>(
 /// The row of the node this thread runs, where it runs one.
 pub(super) fn row_of_the_node_this_thread_runs() -> Option<RowOfANodeInRecordings> {
     of_the_node_this_thread_runs(|node| Some(node.row))
+}
+
+/// This thread begins to build the shader or pipeline `name` for the node it runs, until what this
+/// answers drops; `None` where it runs none.
+pub(crate) fn a_shader_built_for_the_node_this_thread_runs(
+    name: impl FnOnce() -> String,
+) -> Option<ShaderBuildByThisThread> {
+    of_the_node_this_thread_runs(|node| {
+        let run = node
+            .recorder
+            .run_in_progress_on_this_thread_of_the_node_of(node.row);
+        Some(node.recorder.this_thread_builds_a_shader_for(&run, name()))
+    })
 }
 
 /// The run in progress of the node this thread runs, or what the thread does between its runs;

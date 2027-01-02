@@ -4,10 +4,10 @@
 //! What `tatolab recordings compare` prints: two recordings side by side.
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    CompareRecordingsToolResult, ComparedInputValues, ComparedPictures,
+    CompareRecordingsToolResult, ComparedInputValues, ComparedPictures, ComparedShaderBuilds,
     ComparedTimesOfRecordedBlocks, KindOfARecordedRow, LowestAndHighestReading,
     PackageOfARecording, PackageThatDiffers, PicturesOfANodeTogether, SavedRecordingOnTheWire,
-    TimesOfRecordedBlocks,
+    ShaderBuildsOfARecording, TimesOfRecordedBlocks,
 };
 
 use super::{line_saying_there_are_more, printable, rendered_milliseconds, rendered_rows_answered};
@@ -16,6 +16,7 @@ use crate::verb_output_table::rendered_padded_table;
 pub(super) fn rendered_comparison(compared: &CompareRecordingsToolResult) -> String {
     [
         rendered_recordings_and_their_pictures(compared),
+        rendered_shader_builds(compared.shader_builds),
         rendered_times(&compared.times, compared.more_times),
         rendered_input_values(compared.input_values.as_ref()),
         rendered_packages(compared.packages_that_differ.as_deref()),
@@ -92,6 +93,34 @@ fn rendered_recordings_and_their_pictures(compared: &CompareRecordingsToolResult
             rendered_reading(card.and_then(|card| card.temperature_celsius), "°C")
         }),
     ])
+}
+
+fn rendered_shader_builds(shader_builds: Option<ComparedShaderBuilds>) -> String {
+    let Some(ComparedShaderBuilds { a, b }) = shader_builds else {
+        return "This runtime does not tell how long either was building shaders.\n".to_owned();
+    };
+    let side = |name: &str, side: ShaderBuildsOfARecording| match side.build_count {
+        0 => format!("no shader was built during {name}"),
+        1 => format!(
+            "1 shader was built during {name}, for {}",
+            rendered_milliseconds(side.under_way_ns)
+        ),
+        builds => format!(
+            "{builds} shaders were built during {name}, for {}",
+            rendered_milliseconds(side.under_way_ns)
+        ),
+    };
+    let only_one_was_building = (a.build_count == 0) != (b.build_count == 0);
+    let what_it_does = if only_one_was_building {
+        " Building slows every node, so the times below may differ for that alone."
+    } else {
+        ""
+    };
+    format!(
+        "Shaders: {}; {}.{what_it_does}\n",
+        side("A", a),
+        side("B", b)
+    )
 }
 
 /// Each row's name two spaces further in than the one it is inside of.

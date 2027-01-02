@@ -37,6 +37,7 @@ use crate::core::performance_recording::perfetto_trace_encoding::{
 use crate::core::performance_recording::performance_recorder_of_one_project::{
     NodeAsItsProjectNamesIt, NodeOfARow, RowOfANodeInRecordings,
 };
+use crate::core::performance_recording::shader_builds_under_way::ShaderBuildOfARecording;
 use crate::core::performance_recording::tests::the_show;
 use crate::core::test_support::a_temporary_directory_at_owner_only_mode;
 
@@ -245,6 +246,14 @@ pub(in crate::core::performance_recording) fn messages_lost(
     }))
 }
 
+pub(in crate::core::performance_recording) fn a_shader_build(name: &str) -> EngineWork {
+    EngineWork::ShaderBuild(ShaderBuildOfARecording {
+        name: name.to_owned(),
+        began_before_the_recording: None,
+        is_unfinished: false,
+    })
+}
+
 pub(in crate::core::performance_recording) fn engine_work(
     work: EngineWork,
     at_ns: u64,
@@ -378,7 +387,7 @@ fn every_kind_of_event_is_read_back_on_a_row_of_its_kind() {
             a_pass(QueueARecordedPassRanOn::Compute),
             a_pass(QueueARecordedPassRanOn::Transfer),
             engine_work(EngineWork::WaitOnTheGraphicsCard, 20, 5),
-            engine_work(EngineWork::ShaderCompile("bloom.slang".to_owned()), 20, 5),
+            engine_work(a_shader_build("bloom.slang"), 20, 5),
             engine_work(
                 EngineWork::Submission {
                     number: 9,

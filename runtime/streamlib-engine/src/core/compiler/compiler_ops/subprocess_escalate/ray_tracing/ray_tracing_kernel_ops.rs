@@ -372,7 +372,9 @@ pub(super) fn prepare_ray_tracing_kernel_registration(
         )?;
         stages.push(PreparedRayTracingKernelStage {
             stage: ray_tracing_stage_from_wire(st.stage),
-            spirv: stage_source.spirv(sandbox).map_err(|e| e.to_string())?,
+            spirv: stage_source
+                .spirv(sandbox, &req.label)
+                .map_err(|e| e.to_string())?,
             entry_point: stage_source.entry_point().to_string(),
         });
     }

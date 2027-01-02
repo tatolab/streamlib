@@ -13,21 +13,21 @@ use streamlib::sdk::runtime::{
 use streamlib_control_contract::{
     AddRecordingMarkerRequest, ChangeRecordingLimitsRequest, ChangeRecordingRequest,
     CompareRecordingsRequest, DeleteRecordingRequest, ExportRecordingRequest,
-    FindRecordedBlockRequest, ListLatePicturesRequest, ListRecordedLogLinesRequest,
-    ListRecordedRunsRequest, ListRecordingsRequest, QueryRecordingRequest,
-    ReadRecordedBlockRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
-    StartRecordingRequest, StopRecordingRequest, SubscribeRecordingChangesRequest,
-    SubscribeRecordingChangesResult, TotalRecordedBlocksRequest, TotalRecordedMeshesRequest,
-    TotalRecordedRunsByNodeRequest, TotalRecordedShaderNumbersRequest,
+    FindRecordedBlockRequest, ImportRecordingRequest, ListLatePicturesRequest,
+    ListRecordedLogLinesRequest, ListRecordedRunsRequest, ListRecordingsRequest,
+    QueryRecordingRequest, ReadRecordedBlockRequest, ReadRecordingPicturesRequest,
+    ReadRecordingStretchRequest, StartRecordingRequest, StopRecordingRequest,
+    SubscribeRecordingChangesRequest, SubscribeRecordingChangesResult, TotalRecordedBlocksRequest,
+    TotalRecordedMeshesRequest, TotalRecordedRunsByNodeRequest, TotalRecordedShaderNumbersRequest,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AddRecordingMarkerToolResult, ChangeRecordingLimitsToolResult, ChangeRecordingToolResult,
     CompareRecordingsToolResult, DeleteRecordingToolResult, ExportRecordingToolResult,
-    FindRecordedBlockToolResult, ListLatePicturesToolResult, ListRecordedLogLinesToolResult,
-    ListRecordedRunsToolResult, ListRecordingsToolResult, QueryRecordingToolResult,
-    ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult,
-    RecordingLimits, StartRecordingToolResult, StopRecordingToolResult,
-    TotalRecordedBlocksToolResult, TotalRecordedMeshesToolResult,
+    FindRecordedBlockToolResult, ImportRecordingToolResult, ListLatePicturesToolResult,
+    ListRecordedLogLinesToolResult, ListRecordedRunsToolResult, ListRecordingsToolResult,
+    QueryRecordingToolResult, ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult,
+    ReadRecordingStretchToolResult, RecordingLimits, StartRecordingToolResult,
+    StopRecordingToolResult, TotalRecordedBlocksToolResult, TotalRecordedMeshesToolResult,
     TotalRecordedRunsByNodeToolResult, TotalRecordedShaderNumbersToolResult,
 };
 
@@ -117,6 +117,14 @@ impl ControlOperationDispatcher {
         ExportRecordingRequest { recording_id, to }: ExportRecordingRequest,
     ) -> Result<ExportRecordingToolResult, ControlOperationRefusal> {
         self.on_the_saved_recordings(move |saved| saved.export(&recording_id, &to))
+            .await
+    }
+
+    pub(crate) async fn import_recording(
+        &self,
+        ImportRecordingRequest { from, name }: ImportRecordingRequest,
+    ) -> Result<ImportRecordingToolResult, ControlOperationRefusal> {
+        self.on_the_saved_recordings(move |saved| saved.import(&from, name.as_deref()))
             .await
     }
 

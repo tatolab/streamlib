@@ -9,9 +9,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde_json::Value;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    CompareRecordingsToolResult, ComparedInputValues, ComparedPictures,
+    CompareRecordingsToolResult, ComparedInputValues, ComparedPictures, ComparedShaderBuilds,
     ComparedTimesOfRecordedBlocks, InputValueThatDiffers, KindOfARecordedRow, PackageOfARecording,
-    PackageThatDiffers, PicturesOfANodeTogether, TimesOfRecordedBlocks, WorkOfAGraphicsPass,
+    PackageThatDiffers, PicturesOfANodeTogether, ShaderBuildsOfARecording, TimesOfRecordedBlocks,
+    WorkOfAGraphicsPass,
 };
 
 use super::one_block_of_a_saved_recording::{
@@ -67,9 +68,34 @@ impl SavedPerformanceRecordings {
             pictures: pictures_compared(&a, &b, &nodes),
             times,
             more_times,
+            shader_builds: Some(ComparedShaderBuilds {
+                a: shader_builds_of(&a),
+                b: shader_builds_of(&b),
+            }),
             input_values,
             packages_that_differ,
         })
+    }
+}
+
+fn shader_builds_of(recording: &RecordingInMemory) -> ShaderBuildsOfARecording {
+    let mut builds: Vec<_> = recording
+        .rows
+        .iter()
+        .filter(|row| row.kind == KindOfARecordedRow::ShaderCompiles)
+        .flat_map(|row| row.blocks_by_depth.iter().flatten())
+        .map(|build| (build.began_after_ns, build.ended_after_ns()))
+        .collect();
+    builds.sort_unstable();
+    let mut until_ns = 0;
+    let mut under_way_ns = 0;
+    for (began_after_ns, ended_after_ns) in &builds {
+        under_way_ns += ended_after_ns.saturating_sub(until_ns.max(*began_after_ns));
+        until_ns = until_ns.max(*ended_after_ns);
+    }
+    ShaderBuildsOfARecording {
+        build_count: builds.len() as u32,
+        under_way_ns,
     }
 }
 

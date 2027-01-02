@@ -24,6 +24,7 @@ use super::messages_of_a_node::{
     MarkedMessage, MarkedMessageOfANode, TakesTheMarkedMessagesOfANode,
 };
 use super::processes_of_the_project::WhoseProcess;
+use super::shader_builds_under_way::{ShaderBuildByThisThread, ShaderBuildsUnderWay};
 use super::threads_of_the_project_on_their_cores::ThreadOfANode;
 use super::what_each_node_did_lately::{
     PicturesFinishedLately, ProjectTickOfARun, WhatANodeDidInATick, WhatEachNodeDidLately,
@@ -87,6 +88,7 @@ pub(crate) struct PerformanceRecorderOfOneProject {
     /// The name of each function node that runs inside its readers' runs, by its run id.
     name_of_each_function_node: Mutex<HashMap<NodeRunId, Arc<str>>>,
     work_read_off_helper_boards: WorkReadOffHelperBoards,
+    shader_builds_under_way: ShaderBuildsUnderWay,
     /// The number of the process each node that has its own last ran in.
     process_of_each_node: Mutex<BTreeMap<RowOfANodeInRecordings, u32>>,
     did_lately: Arc<WhatEachNodeDidLately>,
@@ -274,9 +276,34 @@ impl PerformanceRecorderOfOneProject {
 
     /// Hold `event` for the recording under way, if one is.
     pub(super) fn hold_for_the_recording(&self, event: impl FnOnce() -> FinishedEventOfARecording) {
-        if let Some(finished_events) = self.finished_events_of_the_recording.read().as_ref() {
+        self.with_the_recording_under_way(|finished_events| {
             finished_events.hold(event());
+        });
+    }
+
+    /// Do `what` with the events of the recording under way, if one is, which does not end
+    /// meanwhile.
+    pub(super) fn with_the_recording_under_way(
+        &self,
+        what: impl FnOnce(&FinishedEventsAwaitingTheirFile),
+    ) {
+        if let Some(finished_events) = self.finished_events_of_the_recording.read().as_ref() {
+            what(finished_events);
         }
+    }
+
+    pub(super) fn shader_builds_under_way(&self) -> &ShaderBuildsUnderWay {
+        &self.shader_builds_under_way
+    }
+
+    /// This thread begins to build the shader or pipeline `name` for `run`, until what this answers
+    /// drops.
+    pub(crate) fn this_thread_builds_a_shader_for(
+        self: &Arc<Self>,
+        run: &RunGraphicsWorkIsFor,
+        name: String,
+    ) -> ShaderBuildByThisThread {
+        ShaderBuildByThisThread::begun(Arc::clone(self), run.row, run.tick.clone(), name)
     }
 
     /// Hold `event` for the recording `finished_events` await the file of, answering whether they
@@ -570,6 +597,7 @@ impl PerformanceRecorderOfOneProject {
         self.a_recording_is_under_way
             .store(false, Ordering::Relaxed);
         self.tell_the_helpers_whether_a_recording_is_under_way();
-        *self.finished_events_of_the_recording.write() = None;
+        self.shader_builds_under_way
+            .hold_each_as_a_recording_ends(|| self.finished_events_of_the_recording.write().take());
     }
 }

@@ -75,6 +75,7 @@ impl RegisteredShaderStageSource {
     pub(super) fn spirv(
         &self,
         sandbox: &GpuContextLimitedAccess,
+        kernel_label: &str,
     ) -> crate::core::error::Result<Arc<[u8]>> {
         match self {
             Self::SlangSource {
@@ -86,7 +87,11 @@ impl RegisteredShaderStageSource {
                 source,
                 *stage,
                 entry_point,
-                field_name,
+                &if kernel_label.is_empty() {
+                    field_name.clone()
+                } else {
+                    format!("{kernel_label}, {field_name}")
+                },
             ),
             Self::PreCompiledSpirv { spirv, .. } => Ok(Arc::clone(spirv)),
         }

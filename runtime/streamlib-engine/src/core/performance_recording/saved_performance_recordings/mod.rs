@@ -15,10 +15,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ChangeRecordingLimitsToolResult, ChangeRecordingToolResult, DeleteRecordingToolResult,
-    EndOfASavedRecording, ExportRecordingToolResult, GraphicsDeviceOfARecording,
-    ListRecordingsToolResult, PackageOfARecording, ProjectBeat, RecordingLimits,
-    RecordingUnderWaySoFar, SavedRecordingOnTheWire, TotalOfARecordedMesh,
-    TotalOfARecordedShaderNumber, WhyARecordingEndedOnTheWire,
+    EndOfASavedRecording, GraphicsDeviceOfARecording, ListRecordingsToolResult,
+    PackageOfARecording, ProjectBeat, RecordingLimits, RecordingUnderWaySoFar,
+    SavedRecordingOnTheWire, TotalOfARecordedMesh, TotalOfARecordedShaderNumber,
+    WhyARecordingEndedOnTheWire,
 };
 use streamlib_runtime_client_contract::once_no_program_holds_it::remove_a_file_once_no_program_holds_it;
 use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
@@ -32,6 +32,8 @@ use super::recording_read_into_memory::WhereAFileMayStop;
 use super::recordings_held_in_memory::RecordingsHeldInMemory;
 use crate::core::utils::free_bytes_on_the_filesystem_holding;
 use crate::core::{Error, Result};
+
+mod recordings_moved_between_runtimes;
 
 /// The extension of a recording's file, which Perfetto opens.
 const RECORDING_FILE_EXTENSION: &str = "pftrace";
@@ -52,9 +54,6 @@ const FORM_OF_A_RECORDING: u32 = 3;
 
 /// How many announcements a listener may fall behind by before it misses one.
 const CHANGE_ANNOUNCEMENTS_HELD: usize = 256;
-
-/// What an export's answer says of what the copy holds.
-const NOTICE_OF_THE_NAMES_IN_AN_EXPORTED_RECORDING: &str = "The file names the project, its comp and each node that ran, private ones too, and this machine's graphics device: whoever is handed it can read them.";
 
 /// What a recording is of, known as it begins.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -257,13 +256,9 @@ impl SavedPerformanceRecordings {
                  it is kept"
             )));
         }
-        let name = name.map(str::trim);
-        if name.is_some_and(|name| name.is_empty() || name.contains(char::is_control)) {
-            return Err(Error::Configuration(format!(
-                "the recording `{recording_id}` takes a name that is not blank and holds no \
-                 control character"
-            )));
-        }
+        let name = name
+            .map(|name| the_name_taken(&format!("the recording `{recording_id}`"), name))
+            .transpose()?;
         let recording = {
             let _one_change = self.one_change_at_a_time.lock();
             let mut facts = self.facts_of(recording_id)?;
@@ -278,39 +273,6 @@ impl SavedPerformanceRecordings {
         };
         self.announce_a_change_of(recording_id);
         Ok(ChangeRecordingToolResult { recording })
-    }
-
-    /// Copy the recording `recording_id` into the new file `to`. Refused while it is under way,
-    /// and for a `to` that is relative or there already.
-    pub fn export(&self, recording_id: &str, to: &Path) -> Result<ExportRecordingToolResult> {
-        self.refuse_one_under_way(recording_id)?;
-        if !to.is_absolute() {
-            return Err(Error::Configuration(format!(
-                "a recording is exported to an absolute path, not `{}`",
-                to.display()
-            )));
-        }
-        self.facts_of(recording_id)?;
-        let could_not_be_exported = |failure: std::io::Error| {
-            Error::Runtime(format!(
-                "the recording `{recording_id}` could not be exported to {}: {failure}",
-                to.display()
-            ))
-        };
-        let mut recorded = File::open(self.path_of(recording_id)).map_err(could_not_be_exported)?;
-        let mut copy = create_an_owner_only_file(to).map_err(could_not_be_exported)?;
-        let bytes = std::io::copy(&mut recorded, &mut copy)
-            .and_then(|bytes| copy.sync_all().map(|()| bytes))
-            .map_err(|failure| {
-                let _ = remove_a_file_once_no_program_holds_it(to);
-                could_not_be_exported(failure)
-            })?;
-        Ok(ExportRecordingToolResult {
-            recording_id: recording_id.to_owned(),
-            path: to.to_path_buf(),
-            bytes,
-            notice: NOTICE_OF_THE_NAMES_IN_AN_EXPORTED_RECORDING.to_owned(),
-        })
     }
 
     /// Delete the recording `recording_id`, a kept one and one whose facts do not read too.
@@ -440,20 +402,15 @@ impl SavedPerformanceRecordings {
         &self,
         recording_id: &str,
     ) -> Result<WhereAFileMayStop> {
-        let FormOfARecording {
-            runtime_version,
-            form,
-        } = self.kept_beside(recording_id)?;
-        if form > FORM_OF_A_RECORDING {
-            return Err(Error::Configuration(format!(
-                "the recording `{recording_id}` is from a newer version, Tatolab \
-                 {runtime_version}, in a form this one, {}, does not read; update Tatolab to read \
-                 it",
-                env!("CARGO_PKG_VERSION")
-            )));
-        }
+        refuse_a_newer_form(
+            &format!("the recording `{recording_id}`"),
+            self.kept_beside(recording_id)?,
+        )?;
         let facts = self.facts_of(recording_id)?;
-        Ok(if facts.ended.is_some() {
+        let ended_by_itself = facts
+            .ended
+            .is_some_and(|ended| ended.because != WhyARecordingEndedOnTheWire::Interrupted);
+        Ok(if ended_by_itself {
             WhereAFileMayStop::AtItsEnd
         } else {
             WhereAFileMayStop::Anywhere
@@ -471,6 +428,18 @@ impl SavedPerformanceRecordings {
             .is_some_and(|free_bytes| free_bytes < self.limits().least_free_bytes)
     }
 
+    fn refuse_while_the_disk_is_nearly_full(&self, what_is_refused: &str) -> Result<()> {
+        if self.the_disk_is_nearly_full() {
+            return Err(Error::Runtime(format!(
+                "{what_is_refused}: the disk holding {} has less than the {} MB free that \
+                 recordings leave free; make room on it or change the limit",
+                self.directory.display(),
+                self.limits().least_free_bytes.div_ceil(1_000_000)
+            )));
+        }
+        Ok(())
+    }
+
     /// Make the new, empty file of the recording `recording_id` of `what_it_is_of`, under way
     /// from now on, its `nodes` kept beside it. Refused while the disk is nearly full.
     pub(super) fn begin(
@@ -480,14 +449,7 @@ impl SavedPerformanceRecordings {
         nodes: &[InputValuesOfANodeAsARecordingBegan],
     ) -> Result<(PathBuf, File)> {
         self.make_the_directory()?;
-        if self.the_disk_is_nearly_full() {
-            return Err(Error::Runtime(format!(
-                "nothing is recorded: the disk holding {} has less than the {} MB free that \
-                 recordings leave free; make room on it or change the limit",
-                self.directory.display(),
-                self.limits().least_free_bytes.div_ceil(1_000_000)
-            )));
-        }
+        self.refuse_while_the_disk_is_nearly_full("nothing is recorded")?;
         let path = self.path_of(recording_id);
         let could_not_be_made = |failure: std::io::Error| {
             Error::Runtime(format!(
@@ -787,6 +749,36 @@ impl SavedPerformanceRecordings {
     fn announce(&self, change: ChangeOfTheSavedRecordings) {
         let _no_listener_is_fine = self.changes.send(change);
     }
+}
+
+/// Refuse `what_is_read` in a form newer than this runtime's.
+fn refuse_a_newer_form(
+    what_is_read: &str,
+    FormOfARecording {
+        runtime_version,
+        form,
+    }: FormOfARecording,
+) -> Result<()> {
+    if form > FORM_OF_A_RECORDING {
+        return Err(Error::Configuration(format!(
+            "{what_is_read} is from a newer version, Tatolab {runtime_version}, in a form this \
+             one, {}, does not read; update Tatolab to read it",
+            env!("CARGO_PKG_VERSION")
+        )));
+    }
+    Ok(())
+}
+
+/// `name` as `who_takes_it` is named from now on. Refused for one that is blank or holds a control
+/// character.
+fn the_name_taken<'name>(who_takes_it: &str, name: &'name str) -> Result<&'name str> {
+    let name = name.trim();
+    if name.is_empty() || name.contains(char::is_control) {
+        return Err(Error::Configuration(format!(
+            "{who_takes_it} takes a name that is not blank and holds no control character"
+        )));
+    }
+    Ok(name)
 }
 
 fn refuse_an_id_that_is_not_one_file_name(recording_id: &str) -> Result<()> {

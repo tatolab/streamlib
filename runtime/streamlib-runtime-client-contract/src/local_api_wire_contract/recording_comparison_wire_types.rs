@@ -24,6 +24,10 @@ pub struct CompareRecordingsToolResult {
     pub times: Vec<ComparedTimesOfRecordedBlocks>,
     /// Whether `times` has more than were asked for.
     pub more_times: bool,
+    /// How much of each the engine was building shaders in, which slows everything beside it on the
+    /// processor; absent from a runtime of an earlier version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shader_builds: Option<ComparedShaderBuilds>,
     /// What the input values were as each began; absent when either recording kept none, as those
     /// an earlier version made did not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -33,6 +37,27 @@ pub struct CompareRecordingsToolResult {
     /// alike; absent when either recording does not know its packages.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub packages_that_differ: Option<Vec<PackageThatDiffers>>,
+}
+
+/// The shaders built for the project's nodes during each of two recordings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ComparedShaderBuilds {
+    /// Those during A.
+    pub a: ShaderBuildsOfARecording,
+    /// Those during B.
+    pub b: ShaderBuildsOfARecording,
+}
+
+/// The shaders compiled and the pipelines made for a project's nodes during one recording, those
+/// under way as it began or ended among them, which a recording an earlier version made lacks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ShaderBuildsOfARecording {
+    /// How many there were.
+    pub build_count: u32,
+    /// How long at least one was under way, in all.
+    pub under_way_ns: u64,
 }
 
 /// A package of two recorded projects that is not the same in both, or may not be.

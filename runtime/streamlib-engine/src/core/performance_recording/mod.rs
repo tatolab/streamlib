@@ -64,6 +64,7 @@ mod recording_read_into_memory;
 mod recordings_held_in_memory;
 mod requests_to_the_engine;
 mod saved_performance_recordings;
+mod shader_builds_under_way;
 mod shader_numbers_of_a_recording;
 mod stretch_of_a_saved_recording;
 mod threads_of_the_project_on_their_cores;
@@ -98,8 +99,8 @@ pub(crate) use messages_of_a_node::{
 };
 pub(crate) use moments_of_a_recording::LineLogged;
 pub(crate) use node_this_thread_runs::{
-    for_the_node_this_thread_runs, the_run_of_the_node_this_thread_runs,
-    this_thread_runs_the_node_of,
+    a_shader_built_for_the_node_this_thread_runs, for_the_node_this_thread_runs,
+    the_run_of_the_node_this_thread_runs, this_thread_runs_the_node_of,
 };
 pub use one_block_of_a_saved_recording::{BlockOfARecording, BlockOfARecordingAskedFor};
 pub(crate) use performance_recorder_of_one_project::{
