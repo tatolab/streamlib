@@ -411,8 +411,7 @@ impl SimpleEncoder {
             // The spec requires every later begin to carry the same H.265 rate
             // control as the session was configured with.
             let mut h265_rate_control_info = h265_rate_control_of_the_gop(&self.gop);
-            let carries_h265_rate_control =
-                is_h265 && needs_layers && std::env::var("T17_gop").as_deref() != Ok("0");
+            let carries_h265_rate_control = is_h265 && needs_layers;
 
             let mut rate_control_info =
                 vk::VideoEncodeRateControlInfoKHR::builder().rate_control_mode(rc_mode);
