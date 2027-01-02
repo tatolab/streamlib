@@ -25,7 +25,9 @@ use streamlib::sdk::runtime::{
     note_what_the_engine_teardown_is_waiting_on,
     raise_the_open_descriptor_soft_limit_to_its_ceiling,
 };
-use streamlib_api_server::{LocalApiServedForAnEngine, serve_the_local_api_for_an_engine};
+use streamlib_api_server::{
+    LocalApiServedForAnEngine, WhereExternalControlsAreKept, serve_the_local_api_for_an_engine,
+};
 use streamlib_runtime_client_contract::tatolab_state_directory::TatolabStateDirectory;
 
 use crate::loopback_http_listener_of_this_runtime::serve_the_loopback_http_listener_of_this_runtime;
@@ -276,7 +278,13 @@ pub(crate) fn host_the_machines_projects_until_a_machine_shutdown(
     let mut loopback_http_listener = None;
     let run_outcome = engine
         .run_owning_the_machine_shutdown_signals(|| {
-            let local_api_served = serve_the_local_api_for_an_engine(&engine)?;
+            let local_api_served = serve_the_local_api_for_an_engine(
+                &engine,
+                WhereExternalControlsAreKept {
+                    osc_listening: Some(tatolab_state_directory.osc_listening_path()),
+                    remote_events: Some(tatolab_state_directory.remote_events_path()),
+                },
+            )?;
             loopback_http_listener = serve_the_loopback_http_listener_of_this_runtime(
                 &engine,
                 &local_api_served,

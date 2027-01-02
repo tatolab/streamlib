@@ -22,7 +22,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from .materialx_textures_left_out import IN_PLACE_OF_A_TEXTURE, stand_in_for, with_stand_ins
-from .scene_render_area_lights_reaching import AREA_LIGHTS_REACHING_SLANG
+from .scene_render_area_lights_reaching import AREA_LIGHTS_REACHING_SLANG, AREA_LIGHTS_TOLD_SLANG
 from .scene_render_lights_at_hand import LIGHT_RECORDS_SLANG
 
 #: The `cbuffer` the generator keeps a pixel shader's values in.
@@ -439,6 +439,98 @@ _RADIANCE_RETURNED = "    return Li * FG * u_envLightIntensity;\n}"
 _IRRADIANCE_RETURNED = re.compile(r"(    return Li \* u_envLightIntensity(?: \* sky_visible)?);\n\}")
 
 
+#: What MaterialX's closures hand on, and how its entry point starts each one off.
+_CLOSURE = "struct BSDF { float3 response; float3 throughput; };"
+_NO_CLOSURE = "BSDF(float3(0.0),float3(1.0))"
+#: Where a lobe takes the light around it that it reflects, by its alpha, or scatters.
+_ENVIRONMENT_TAKEN = re.compile(
+    r"float3 Li = mx_environment_(?:radiance\(N, V, X, (\w+), \w+, fd\)|irradiance\(N\)(?: \*([^;]*))?);\n"
+    r"(?:[^\n}]*\n)*?( *)bsdf\.response = Li \*([^;]*);\n"
+)
+#: Where MaterialX weighs the light around that a lobe reflects by how much its surface reflects of it.
+_ENVIRONMENT_WEIGHED = "    return Li * FG * u_envLightIntensity"
+#: Where closures are added, layered, mixed and dimmed, each in proportion to what they respond with.
+_CLOSURES_JOINED = re.compile(r"( *)result\.response = ([^;]*in1\.response[^;]*|[^;]*top\.response[^;]*|[^;]*fg\.response[^;]*);\n")
+#: Where a surface gives what its closures send of the light around it to the eye.
+_ENVIRONMENT_GIVEN = re.compile(r"( *)\w+\.color \+= occlusion \* (\w+)\.response;\n")
+#: Where a surface gives light no lamp or surrounding shines on it: what it glows with, and what passes through it.
+_ITS_OWN_GIVEN = re.compile(r"( *)\w+\.color \+= (?!occlusion \*|lightShader\.intensity \*)([^;]*);\n")
+_GLOWS = "makeClosureData(CLOSURE_TYPE_EMISSION,"
+
+
+#: What the surface shader adds up of the light around the fragment that it mirrors to the eye, as far as
+#: its surface is smooth enough to show the scene in it, and how much of all the light leaving it that is.
+#: The same again were all of it lit by 1 from all around, and all the surface would send of that.
+_MIRRORED_SLANG = """static float3 mirrored_light = float3(0.0, 0.0, 0.0);
+static float3 mirrored_of_even_light = float3(0.0, 0.0, 0.0);
+static float3 sent_of_even_light = float3(0.0, 0.0, 0.0);
+// What it glows with and what passes through it, which no light shining on it makes more or less.
+static float3 its_own_light = float3(0.0, 0.0, 0.0);
+// How much of its light it mirrors, of what shines on it and were that even all around; the larger counts.
+static float mirrored_of_its_light = 0.0;
+static float mirrored_were_it_even = 0.0;
+static float mirrored_share = 0.0;
+// How much of the light around the last lobe asking for it reflects.
+static float3 last_reflects = float3(0.0, 0.0, 0.0);
+"""
+
+
+def telling_what_it_mirrors(source: str) -> str:
+    """`source`, a stage `scene_render_fragment` wrote, leaving how much of its light is mirrored in
+    `mirrored_share`: each of its closures carries beside what it responds with how much of that is
+    mirrored by a surface smooth enough to show the scene, weighed and hidden by the layers over it as
+    the rest is, and both again as they would be in even light.
+
+    The share is the larger of the two: that of its light, so a bright sign counts on a surface that
+    mirrors little, and that in even light, so what is dark in a mirror counts as what is bright in it,
+    of as much of its light as is not its own, so a neon tube of dark glass does not count as a mirror."""
+    if _CLOSURE not in source:
+        return _MIRRORED_SLANG + source
+    source = source.replace(_CLOSURE, _CLOSURE.replace(" };", " float3 mirrored; float3 even_mirrored; float3 even; };"))
+    source = source.replace(_NO_CLOSURE, "BSDF(float3(0.0),float3(1.0),float3(0.0),float3(0.0),float3(0.0))")
+    lobes = len(re.findall(r"float3 Li = mx_environment_(?:ir)?radiance\(", source))
+
+    def telling(taken: "re.Match[str]") -> str:
+        alpha, scattered, indent, sent = taken.groups()
+        if alpha is None:
+            return f"{taken[0]}{indent}bsdf.even = {f'({scattered.strip()}) * ' if scattered else ''}{sent.strip()};\n"
+        told = f"{taken[0]}{indent}bsdf.even = last_reflects * {sent.strip()};\n"
+        shown = f"share_shown_by(sqrt(mx_average_alpha({alpha})))"
+        return f"{told}{indent}bsdf.mirrored = bsdf.response * {shown};\n{indent}bsdf.even_mirrored = bsdf.even * {shown};\n"
+
+    source, told = _ENVIRONMENT_TAKEN.subn(telling, source)
+    source = _CLOSURES_JOINED.sub(
+        lambda joined: joined[0]
+        + "".join(
+            f"{joined[1]}result.{member} = {joined[2].replace('.response', f'.{member}')};\n"
+            for member in ("mirrored", "even_mirrored", "even")
+        ),
+        source,
+    )
+    source, given = _ENVIRONMENT_GIVEN.subn(
+        r"\g<0>\1mirrored_light += occlusion * \2.mirrored;\n"
+        r"\1mirrored_of_even_light += \2.even_mirrored;\n\1sent_of_even_light += \2.even;\n",
+        source,
+    )
+    source, its_own = _ITS_OWN_GIVEN.subn(r"\g<0>\1its_own_light += \2;\n", source)
+    weighed = source.count(_ENVIRONMENT_WEIGHED)
+    source = source.replace(_ENVIRONMENT_WEIGHED, f"    last_reflects = FG;\n{_ENVIRONMENT_WEIGHED}")
+    if told != lobes or (lobes and not (given and weighed)) or its_own < source.count(_GLOWS):
+        raise MaterialXShaderNotGenerated("the generated shader reflects its environment otherwise than Scene Render expects")
+    light, returned, rest = source.rpartition("    return float4(min(")
+    return f"{_MIRRORED_SLANG}{light}{_MIRRORED_SHARE_SLANG}{returned}{rest}"
+
+
+#: How much of the light an entry point returns is mirrored, before its surface's tint.
+_MIRRORED_SHARE_SLANG = """    const float3 seen_as = float3(0.2126, 0.7152, 0.0722);
+    float all_its_light = max(dot(out1.rgb, seen_as), 1e-6);
+    mirrored_of_its_light = dot(mirrored_light, seen_as) / all_its_light;
+    mirrored_were_it_even = dot(mirrored_of_even_light, seen_as) / max(dot(sent_of_even_light, seen_as), 1e-6)
+                          * saturate(1.0 - dot(its_own_light, seen_as) / all_its_light);
+    mirrored_share = saturate(max(mirrored_of_its_light, mirrored_were_it_even));
+"""
+
+
 #: The light the scene's dome lights send, read from `LIGHT_RECORDS_SLANG` and from the prefiltered cube each
 #: read is handed: from the image of one that has one, and as much from every way from one that
 #: has none, or in a scene without lights, which is lit softly all around. What blocks the sky dims
@@ -551,23 +643,42 @@ void scene_light<Records : LightRecords>(int index, float3 position, float3 surf
 """
 
 #: The scene's lights as a loop over them reads them: `SCENE_LIGHT_SLANG` over the records the
-#: scene's passes read, as many as the scene has, and in a scene without lights the one a viewer opens a
-#: model with, from above the camera.
+#: scene's passes read, of those at hand the ones that shine from a point or from far off, as the rest
+#: send nothing here, every one past those, and in a scene without lights the one a viewer opens a
+#: model with, from above the camera. Each loop starts at its first light and takes them in turn.
 SCENE_LIGHTS_SLANG = (
     SCENE_LIGHT_SLANG
     + """
+// The lights at hand that shine from a point, or from far off along one way, the loop has yet to take.
+static uint2 yet_to_shine;
+
 int numActiveLightSources()
 {
     if (!THE_LIGHTS_LIGHT) return 0;
-    return max(int(view.light_count), 1);
+    if (view.light_count == 0u) return 1;
+    yet_to_shine = uint2(shining_from_a_point_0, shining_from_a_point_1);
+    int past = LIGHTS_PAST_THOSE_AT_HAND ? max(int(view.light_count) - int(MOST_LIGHTS_AT_HAND), 0) : 0;
+    return countbits(yet_to_shine.x) + countbits(yet_to_shine.y) + past;
 }
 
 void light_reaching(int index, float3 position, float3 surface_normal, float3 eye, out lightshader result)
 {
     if (view.light_count > 0u) {
         [branch]
-        if (!LIGHTS_PAST_THOSE_AT_HAND || uint(index) < MOST_LIGHTS_AT_HAND) scene_light<LightsAtHand>(index, position, surface_normal, eye, result);
-        else scene_light<LightsInTheTexture>(index, position, surface_normal, eye, result);
+        if (!LIGHTS_PAST_THOSE_AT_HAND || any(yet_to_shine != 0u)) {
+            uint light;
+            if (yet_to_shine.x != 0u) {
+                light = firstbitlow(yet_to_shine.x);
+                yet_to_shine.x &= yet_to_shine.x - 1u;
+            } else {
+                light = 32u + firstbitlow(yet_to_shine.y);
+                yet_to_shine.y &= yet_to_shine.y - 1u;
+            }
+            scene_light<LightsAtHand>(light, position, surface_normal, eye, result);
+        } else {
+            uint before = countbits(shining_from_a_point_0) + countbits(shining_from_a_point_1);
+            scene_light<LightsInTheTexture>(MOST_LIGHTS_AT_HAND + index - before, position, surface_normal, eye, result);
+        }
         return;
     }
     float3 up = (view.flags & FLAG_Z_UP) != 0u ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
@@ -764,10 +875,10 @@ def scene_render_fragment(
         source = source.replace(
             f"Sampler2D {name};\n", f"#define {name} {bindings.images}[{image_of_texture[name]}]\n", 1
         )
-    lights_read = light_reaches = ""
+    lights_read = light_reaches = lights_told = ""
     if not shader.unlit:
         source, lights_read = _lit_by_the_scene(source, shader, bindings, dome_reflection_occlusion, dome_scatter_occlusion)
-        light_reaches = _LIGHT_REACHES_THE_FRAGMENT
+        light_reaches, lights_told = _LIGHT_REACHES_THE_FRAGMENT, AREA_LIGHTS_TOLD_SLANG
     source = source.replace(
         f"cbuffer {PIXEL_UNIFORM_BUFFER}", f"[[vk::binding({bindings.uniforms_binding}, 0)]] cbuffer {PIXEL_UNIFORM_BUFFER}", 1
     )
@@ -809,5 +920,5 @@ def scene_render_fragment(
     if not source.rstrip().endswith(returned):
         raise MaterialXShaderNotGenerated("the generated shader's entry point does not end returning `out1`")
     light = "out1.rgb" if tint is None else f"out1.rgb * {tint}"
-    source = source.rstrip()[: -len(returned)] + f"    return float4(min({light}, {bindings.brightest!r}), out1.a);\n}}\n"
+    source = source.rstrip()[: -len(returned)] + f"{lights_told}    return float4(min({light}, {bindings.brightest!r}), out1.a);\n}}\n"
     return declared + source

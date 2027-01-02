@@ -270,6 +270,14 @@ fn each_saved_in(
 pub(crate) fn a_recording_while(
     works: impl FnOnce(&Arc<PerformanceRecorderOfOneProject>),
 ) -> (Vec<SliceOfAFile>, u64) {
+    a_recording_of_while(the_show("show"), works)
+}
+
+/// As [`a_recording_while`], of `what`, a recording of the project "show".
+pub(crate) fn a_recording_of_while(
+    what: WhatARecordingIsOf,
+    works: impl FnOnce(&Arc<PerformanceRecorderOfOneProject>),
+) -> (Vec<SliceOfAFile>, u64) {
     let state_directory =
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
     let recordings = recordings_saved_in(state_directory.path());
@@ -280,7 +288,7 @@ pub(crate) fn a_recording_while(
     recorder.row_of_the_node(&"blur-1".into(), None, "blur");
     super::this_thread_runs_the_node_of(Arc::clone(&recorder), row);
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
+        .start_a_recording_of_the_project(what, None, None, |_| None)
         .unwrap();
     works(&recorder);
     let saved = recordings
@@ -311,6 +319,7 @@ pub(crate) fn the_show(project_id: &str) -> WhatARecordingIsOf {
         packages: Some(Vec::new()),
         counts_graphics_work: false,
         counts_each_mesh: false,
+        counts_shader_numbers: false,
         nodes: Vec::new(),
     }
 }

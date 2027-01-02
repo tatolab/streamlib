@@ -65,6 +65,8 @@ WHERE_THE_FRAME_BEFORE_HAD_EACH_COPY = [
 
 #: The lowest and the highest corner of a box.
 Box = tuple[tuple[float, ...], tuple[float, ...]]
+#: What `box_of_each_copy` lays out for no copy.
+NO_BOXES = numpy.zeros((0, 2, 3))
 
 
 class CopiesOfAnObject(NamedTuple):
@@ -156,12 +158,18 @@ def instance_rows(
     return numpy.concatenate(parts).tobytes(), first_rows
 
 
-def box_of_the_copies(copies: ObjectCopies, box: "Box") -> Box:
-    """The box `copies` fill together, of an object whose meshes fill `box` where it stands."""
+def box_of_each_copy(copies: ObjectCopies, box: "Box") -> "numpy.ndarray":
+    """The lowest and the highest corner of the box each of `copies` fills, a row of two corners each,
+    of an object whose meshes fill `box` where it stands."""
     values = numpy.frombuffer(copies.numbers, dtype="<f4").reshape(-1, NUMBERS_PER_COPY).astype(numpy.float64)
     # A size below zero turns the object over.
     corners = [values[:, 0:3] + values[:, 3:6] * numpy.asarray(corner) for corner in box]
-    lowest, highest = numpy.minimum(*corners).min(axis=0), numpy.maximum(*corners).max(axis=0)
+    return numpy.stack([numpy.minimum(*corners), numpy.maximum(*corners)], axis=1)
+
+
+def box_of_the_copies(box_of_each: "numpy.ndarray") -> Box:
+    """The box copies fill together, each filling its row of `box_of_each`."""
+    lowest, highest = box_of_each[:, 0].min(axis=0), box_of_each[:, 1].max(axis=0)
     return tuple(lowest.tolist()), tuple(highest.tolist())
 
 
@@ -212,10 +220,13 @@ class CopiesDrawn:
         #: The box every copy drawn stands in, which the scene's own bounds leave out; `None` while
         #: none is drawn.
         self.box: "Box | None" = None
+        #: The box each copy drawn fills, as `box_of_each_copy` lays them out; another array only once
+        #: a copy moved, came or left.
+        self.box_of_each = NO_BOXES
         # The box each object's meshes fill, of the drawing they were read from, and the box of its
         # copies, by the copies it was found for.
         self._object_boxes: "tuple[Any, list[Box | None]]" = (None, [])
-        self._boxes: "dict[str, tuple[ObjectCopies, Box, Box]]" = {}
+        self._boxes: "dict[str, tuple[ObjectCopies, Box, numpy.ndarray, Box]]" = {}
         # Whether it warned of a scene with more instanced objects than it draws, once for good.
         self._warned_past_the_most = False
 
@@ -304,16 +315,19 @@ class CopiesDrawn:
         `textures` lays out, again only for those that changed."""
         if drawn and self._object_boxes[0] is not textures:
             self._object_boxes = (textures, textures.instanced_boxes)
-        boxes: "dict[str, tuple[ObjectCopies, Box, Box]]" = {}
+        boxes: "dict[str, tuple[ObjectCopies, Box, numpy.ndarray, Box]]" = {}
         for place, copies in drawn:
             of_the_object = self._object_boxes[1][place]
             if of_the_object is None:
                 continue
             held = self._boxes.get(copies.name)
             if held is None or held[0] is not copies or held[1] != of_the_object:
-                held = (copies, of_the_object, box_of_the_copies(copies, of_the_object))
+                of_each = box_of_each_copy(copies, of_the_object)
+                held = (copies, of_the_object, of_each, box_of_the_copies(of_each))
             boxes[copies.name] = held
-        self._boxes = boxes
+        held_before, self._boxes = list(self._boxes.values()), boxes
+        if [id(held) for held in boxes.values()] != [id(held) for held in held_before]:
+            self.box_of_each = numpy.concatenate([NO_BOXES, *(of_each for _, _, of_each, _ in boxes.values())])
         self.box = box_around([box for *_, box in boxes.values()])
 
     def drawn(self) -> None:
@@ -399,8 +413,9 @@ class CopiesDrawn:
 
 
 def mesh_and_copy_drawn_at(picked: Any, at: Any) -> "tuple[int, int | None]":
-    """The index of the mesh the pick pass drew into `picked` at the pixel `at`, below 0 where it
-    drew none, and which copy of an instanced object it is, from 0; `None` where it is none."""
+    """The index of the mesh the pick pass drew into `picked` at the pixel `at`, -1 where it drew
+    none and -1 less the number of the outline it drew instead, and which copy of an instanced
+    object it is, from 0; `None` where it is none."""
     column = min(max(int(at.x), 0), picked.width - 1)
     row = min(max(int(at.y), 0), picked.height - 1)
     picked.lock(read_only=True)

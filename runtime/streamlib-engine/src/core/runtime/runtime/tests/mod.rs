@@ -20,11 +20,17 @@ use serial_test::serial;
 
 mod a_failed_node_made_anew_in_place_tests;
 mod a_follower_told_its_beat_links_by_each_compile_tests;
+mod a_graph_change_compiled_off_the_async_runtime_tests;
+mod a_knob_turned_beside_a_source_slow_to_set_up_tests;
+mod a_link_changed_while_its_node_runs_long_tests;
 mod a_node_failed_for_each_cause_tests;
 mod a_port_following_its_device_switched_live_tests;
+mod a_source_swapped_in_one_edit_tests;
 mod a_start_refused_for_each_cause_tests;
 mod a_start_whose_wiring_fails_tests;
+mod a_viewer_opened_on_a_fused_shader_node_tests;
 mod loaded_projects_shutdown_and_wait_tests;
+mod only_the_wired_node_waits_for_a_slow_source_tests;
 mod runner_construction_and_description_tests;
 mod surface_share_service_tests;
 mod threads_ended_projects_abandoned_tests;

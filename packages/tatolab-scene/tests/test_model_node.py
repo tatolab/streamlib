@@ -293,6 +293,19 @@ def test_a_part_the_override_layer_defines_or_lets_go_of_is_looked_for_again(tmp
     assert "/World/Extra" not in prims.of(SceneState(str(room), "#usda 1.0\n"))
 
 
+def test_an_override_layer_that_only_moves_prims_has_none_looked_for_again(tmp_path: Path):
+    """Listing the prims of a scene of 47,000 takes a third of a second."""
+    room = tmp_path / "room.usda"
+    room.write_text(LAMP_ONE_ALONG_X)
+    moves_it = 'over "World"\n{\n    over "Floor"\n    {\n        double3 xformOp:translate = (5, 0, 0)\n    }\n}\n'
+    prims = ScenePrims()
+
+    resting = prims.of(SceneState(str(room)))
+
+    assert "/World/Floor" in resting
+    assert prims.of(SceneState(str(room), "#usda 1.0\n" + moves_it)) is resting
+
+
 def test_the_open_stage_names_the_node_each_prim_is_of(tmp_path: Path):
     """Names a prim cannot take, or that another node's took, are told apart by the stage alone."""
     shard, floor = tmp_path / "shard.usda", tmp_path / "floor.usda"

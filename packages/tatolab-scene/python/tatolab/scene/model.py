@@ -106,8 +106,10 @@ class ScenePrims:
             except ValueError as failure:
                 self._failure = str(failure)
         elif scene.overrides != self._overrides and self._opened is not None:
-            self._overrides, self._prims, self._failure = scene.overrides, None, None
+            self._overrides, self._failure = scene.overrides, None
             try:
+                if self._opened.stage.prims_alone_moved_by_overrides(scene.overrides) is None:
+                    self._prims = None
                 self._opened.stage.replace_overrides(scene.overrides)
             except ValueError as failure:
                 self._failure = str(failure)

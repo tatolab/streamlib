@@ -1,11 +1,15 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::cell::RefCell;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    ExternalControl, ExternalControlBinding, ExternalControlTarget, MidiControlMessageKind,
+};
 use streamlib_runtime_client_contract::once_no_program_holds_it::{
     move_once_no_program_holds_it, remove_a_file_once_no_program_holds_it,
 };
@@ -55,22 +59,26 @@ use crate::project_pyproject_import_sources::{
     PYPROJECT_FILE_NAME, pyproject_with_each_import_as_a_uv_path_source,
 };
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
+use crate::project_settings_change::ProjectSettingsAction;
 use crate::project_transaction::{
     AppliedProjectTransaction, GraphOperationOnAComp, PROJECT_TRANSACTION_FORMAT_VERSION,
     ProjectAction, ProjectActionApplyOutcome, ProjectActionIdempotencyKey, ProjectAssetAction,
     ProjectAssetContent, ProjectAssetImportSource, ProjectAssetOperation,
     ProjectCompDocumentOperation, ProjectFileContent, ProjectFileOperation, ProjectImportFiles,
-    ProjectImportOperation, ProjectOperation, ProjectSettingsAction, ProjectTransaction,
+    ProjectImportOperation, ProjectOperation, ProjectTransaction,
     ProjectTransactionAsSentAndAnswered, ProjectTransactionAuthor,
     ProjectTransactionEnvelopeHeader, ProjectTransactionLineage, ProjectTransactionReversal,
     ProjectTransactionUndoState,
 };
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
+use history_replayed::HistoryReplayed;
+
 mod asset_effects;
 mod asset_operations;
 mod assets_and_transactions;
 mod creating_and_opening;
+mod history_replayed;
 mod imports_and_dependencies;
 pub use imports_and_dependencies::ModuleArchiveImport;
 mod comp_documents;
@@ -125,6 +133,7 @@ pub struct ProjectRepository {
     module_archives_the_runtime_fetches: Option<ModuleArchivesTheRuntimeFetches>,
     asset_files_waiting_for_their_import: BTreeMap<Uuid, AssetFileWaitingForItsImport>,
     commit_of_each_idempotency_key: HashMap<ProjectActionIdempotencyKey, String>,
+    history_replayed: RefCell<HistoryReplayed>,
 }
 
 /// The bytes an import of an asset moves to its path once the transaction applies.
@@ -265,6 +274,17 @@ fn applied_transaction_read_from_its_trailer(
     })
 }
 
+/// The transaction `history_commit` records, `None` for a commit without one, such as the first.
+fn the_applied_transaction_a_commit_records(
+    history_commit: ProjectHistoryCommit,
+) -> Option<Result<AppliedProjectTransaction, ProjectRepositoryRefusal>> {
+    let transaction_json = the_transaction_trailer_of(&history_commit.message)?.to_owned();
+    Some(applied_transaction_read_from_its_trailer(
+        &transaction_json,
+        history_commit,
+    ))
+}
+
 fn transaction_commit_message(
     transaction: &ProjectTransaction,
 ) -> Result<String, ProjectRepositoryRefusal> {
@@ -315,6 +335,76 @@ fn copy_a_folder_whole(source: &Path, destination: &Path) -> Result<(), ProjectR
     Ok(())
 }
 
+fn refuse_external_control_bindings_that_do_not_read(
+    bindings: &[ExternalControlBinding],
+) -> Result<(), ProjectRepositoryRefusal> {
+    let mut named_before = BTreeSet::new();
+    for binding in bindings {
+        let why = if named_before.insert(binding.binding) {
+            why_an_external_control_binding_does_not_read(binding)
+        } else {
+            Some("another binding of the project has its UUID")
+        };
+        if let Some(why) = why {
+            return Err(
+                ProjectRepositoryRefusal::ExternalControlBindingDoesNotRead {
+                    binding: binding.binding,
+                    why,
+                },
+            );
+        }
+    }
+    Ok(())
+}
+
+fn why_an_external_control_binding_does_not_read(
+    binding: &ExternalControlBinding,
+) -> Option<&'static str> {
+    match &binding.control {
+        ExternalControl::Midi { channel, .. } if !(1..=16).contains(channel) => {
+            return Some("a MIDI `channel` is from 1 to 16");
+        }
+        ExternalControl::Midi {
+            message: MidiControlMessageKind::PitchBend,
+            number: Some(_),
+            ..
+        } => return Some("a channel has one pitch bend, so it takes no `number`"),
+        ExternalControl::Midi {
+            message: MidiControlMessageKind::PitchBend,
+            ..
+        } => {}
+        ExternalControl::Midi { number, .. } if number.is_none_or(|number| number > 127) => {
+            return Some("a MIDI `number` is from 0 to 127");
+        }
+        ExternalControl::Osc { address, .. } if !address.starts_with('/') => {
+            return Some("an OSC `address` begins with `/`");
+        }
+        ExternalControl::Key { code, .. } if code.trim().is_empty() => {
+            return Some("a key needs its `code`");
+        }
+        ExternalControl::Event { name } if name.trim().is_empty() => {
+            return Some("an event needs its `name`");
+        }
+        ExternalControl::Midi { .. }
+        | ExternalControl::Osc { .. }
+        | ExternalControl::Key { .. }
+        | ExternalControl::Event { .. } => {}
+    }
+    if let ExternalControlTarget::Action { action } = &binding.target {
+        if action.trim().is_empty() {
+            return Some("an action needs its name");
+        }
+        let is_no_number = |end: &Option<Value>| end.as_ref().is_some_and(|end| !end.is_number());
+        if is_no_number(&binding.low) || is_no_number(&binding.high) {
+            return Some("`low` and `high` of an action are numbers");
+        }
+    }
+    let low = binding.control_low.unwrap_or(0.0);
+    let high = binding.control_high.unwrap_or(1.0);
+    (low == high || !low.is_finite() || !high.is_finite())
+        .then_some("`control_low` and `control_high` are two different numbers")
+}
+
 fn refuse_project_settings_the_project_cannot_hold(
     project_file: &TatolabProjectFile,
     assets: &BTreeMap<Uuid, ProjectAsset>,
@@ -338,6 +428,7 @@ fn refuse_project_settings_the_project_cannot_hold(
     {
         return Err(ProjectRepositoryRefusal::OcioIsNotAnOcioName { ocio: ocio.clone() });
     }
+    refuse_external_control_bindings_that_do_not_read(&project_file.external_control_bindings)?;
     let Some(cover) = project_file.cover else {
         return Ok(());
     };
@@ -672,105 +763,4 @@ fn refuse_a_display_name_that_shows_nothing(
         ));
     }
     Ok(trimmed.to_owned())
-}
-
-/// One author's transactions an undo reverses and a redo reapplies, each newest last.
-#[derive(Default)]
-struct UndoAndRedoStacksOfOneAuthor {
-    undoable: Vec<AppliedProjectTransaction>,
-    redoable: Vec<AppliedProjectTransaction>,
-}
-
-impl UndoAndRedoStacksOfOneAuthor {
-    /// Follow `applied`, the author's next transaction: an edit clears what could be redone.
-    fn replay(&mut self, applied: AppliedProjectTransaction) {
-        match applied.transaction.lineage() {
-            ProjectTransactionLineage::NewEdit | ProjectTransactionLineage::TakingBack(_) => {
-                self.redoable.clear();
-                self.undoable.push(applied);
-            }
-            ProjectTransactionLineage::UndoOf(undone) => {
-                if let Some(position) = self
-                    .undoable
-                    .iter()
-                    .rposition(|held| held.transaction.transaction == undone)
-                {
-                    self.redoable.push(self.undoable.remove(position));
-                }
-            }
-            ProjectTransactionLineage::RedoOf(redone) => {
-                if let Some(position) = self
-                    .redoable
-                    .iter()
-                    .rposition(|held| held.transaction.transaction == redone)
-                {
-                    self.redoable.remove(position);
-                    self.undoable.push(applied);
-                }
-            }
-            ProjectTransactionLineage::AcceptanceOf(_) => {}
-        }
-    }
-}
-
-/// Every author's stacks, in the order the authors first appear in history.
-#[derive(Default)]
-struct UndoAndRedoStacksOfEachAuthor {
-    stacks: Vec<(ProjectTransactionAuthor, UndoAndRedoStacksOfOneAuthor)>,
-}
-
-impl UndoAndRedoStacksOfEachAuthor {
-    /// Follow `applied`, history's next transaction.
-    fn replay(&mut self, applied: AppliedProjectTransaction) {
-        let author = &applied.transaction.author;
-        let position = self
-            .stacks
-            .iter()
-            .position(|(held, _)| held.is_the_author(author))
-            .unwrap_or_else(|| {
-                self.stacks
-                    .push((author.clone(), UndoAndRedoStacksOfOneAuthor::default()));
-                self.stacks.len() - 1
-            });
-        self.stacks[position].1.replay(applied);
-    }
-
-    /// The stacks of `author`, empty for one with no transaction.
-    fn into_the_stacks_of(self, author: &ProjectTransactionAuthor) -> UndoAndRedoStacksOfOneAuthor {
-        self.stacks
-            .into_iter()
-            .find(|(held, _)| held.is_the_author(author))
-            .map(|(_, stacks)| stacks)
-            .unwrap_or_default()
-    }
-
-    /// Each transaction the undo of a whole change took back, that undo itself neither undone
-    /// nor taken back.
-    fn each_transaction_taken_back(&self) -> HashSet<Uuid> {
-        let undos_of_a_whole_change: HashMap<Uuid, &[Uuid]> = self
-            .stacks
-            .iter()
-            .flat_map(|(_, stacks)| &stacks.undoable)
-            .filter(|held| !held.transaction.takes_back.is_empty())
-            .map(|held| {
-                (
-                    held.transaction.transaction,
-                    held.transaction.takes_back.as_slice(),
-                )
-            })
-            .collect();
-        let mut taken_back: HashSet<Uuid> = HashSet::new();
-        // A transaction only ever takes back earlier ones, so each pass settles one more level.
-        loop {
-            let now_taken_back: HashSet<Uuid> = undos_of_a_whole_change
-                .iter()
-                .filter(|(undo, _)| !taken_back.contains(*undo))
-                .flat_map(|(_, taken_back)| taken_back.iter().copied())
-                .collect();
-            if now_taken_back == taken_back {
-                return taken_back;
-            }
-            taken_back = now_taken_back;
-        }
-    }
 }

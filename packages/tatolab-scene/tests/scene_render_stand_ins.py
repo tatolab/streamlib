@@ -23,6 +23,9 @@ from tatolab.sdk import Color, Transform, performance
 #: The most textures of one shape a frame program copies into that one node may hold, as the
 #: engine counts them.
 TEXTURES_A_FRAME_PROGRAM_COPIES_INTO_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE = 40
+#: The most textures of one shape one node may hold beside those and the ones a frame program declares, as
+#: the engine counts them.
+TEXTURES_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE = 16
 
 A_ROOM_WITH_A_FLOOR_USDA = """#usda 1.0
 (
@@ -51,6 +54,11 @@ over "World"
     }
 }
 """
+
+#: The floor raised and painted, which a drawing of the whole stage alone takes up.
+THE_FLOOR_RAISED_AND_PAINTED = THE_FLOOR_RAISED.replace(
+    "        double3", "        color3f[] primvars:displayColor = [(1, 0, 0)]\n        double3"
+)
 
 
 class ValueInput:
@@ -146,6 +154,7 @@ class TextureStandIn:
         # Whether it was acquired as a texture a frame program copies into.
         self.copied_into_by_a_frame_program = False
         self.stays_in_the_node = False
+        self.held_by_a_frame_program = False
 
     def lock(self, read_only: bool = True) -> None:
         assert self.mip_level_count == 1 and not self.cube, "a chained texture or cube has no CPU doors"
@@ -356,13 +365,14 @@ class GpuStandIn:
 
     def build_scene_of_triangle_meshes(
         self, vertices: Any, stride: int, meshes: "list[tuple[int, int]]", placed: bytes, *,
-        position_offset: int = 0, label: str = "", built_again: "Sequence[int]" = (),
+        position_offset: int = 0, label: str = "", built_again: "Sequence[int]" = (), boxes: "bytes | None" = None,
     ) -> TracedSceneStandIn:
+        assert boxes is None or len(boxes) == 24 * len(meshes), "a box for each mesh"
         assert "acceleration_structure_input" in vertices.usage, "rays are traced through a buffer made for it"
         assert meshes and all(count >= 3 and count % 3 == 0 for _, count in meshes), "whole triangles"
         if self.refusing == "traced scene":
             raise RuntimeError("the GPU has no memory for the scene's structure")
-        self.traced_scenes.append(TracedSceneStandIn(vertices, meshes, placed, built_again))
+        self.traced_scenes.append(TracedSceneStandIn(vertices, meshes, placed, built_again, boxes))
         return self.traced_scenes[-1]
 
     def copy_surface_to_surface(self, source_surface_id: str, destination: TextureStandIn) -> None:
@@ -407,6 +417,7 @@ class GpuStandIn:
         cube: bool = False,
         copied_into_by_a_frame_program: bool = False,
         stays_in_the_node: bool = False,
+        held_by_a_frame_program: bool = False,
     ) -> TextureStandIn:
         if texture_format == self.refusing:
             self.refusing = None
@@ -423,9 +434,21 @@ class GpuStandIn:
             )
             if held >= TEXTURES_A_FRAME_PROGRAM_COPIES_INTO_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE:
                 raise RuntimeError(f"every texture a frame program copies into of {shape} the node may hold is held")
+        # The engine holds a node to as many of no mip chain and no cube.
+        if mip_level_count == 1 and not cube and not (copied_into_by_a_frame_program or held_by_a_frame_program):
+            shape = (width, height, texture_format, tuple(usage))
+            held = sum(
+                (each.width, each.height, each.format, tuple(each.usage)) == shape
+                for each in self.acquired
+                if each.mip_level_count == 1 and not each.cube
+                and not (each.copied_into_by_a_frame_program or each.held_by_a_frame_program or each.closed)
+            )
+            if held >= TEXTURES_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE:
+                raise RuntimeError(f"every texture of {shape} the node may hold is held")
         texture = TextureStandIn(width, height, texture_format, usage, mip_level_count, cube)
         texture.copied_into_by_a_frame_program = copied_into_by_a_frame_program
         texture.stays_in_the_node = stays_in_the_node
+        texture.held_by_a_frame_program = held_by_a_frame_program
         self.acquired.append(texture)
         return texture
 
@@ -454,7 +477,8 @@ class GpuStandIn:
 class TracedSceneStandIn:
     """What rays are traced through, keeping the meshes it was built of and each placement."""
 
-    def __init__(self, vertices: Any, meshes: "list[tuple[int, int]]", placed: bytes, built_again: "Sequence[int]") -> None:
+    def __init__(self, vertices: Any, meshes: "list[tuple[int, int]]", placed: bytes, built_again: "Sequence[int]", boxes: "bytes | None" = None) -> None:
+        self.boxes = boxes
         self.vertices, self.meshes, self.may_be_built_again = vertices, list(meshes), list(built_again)
         # Each build of some of them again: the corners and each mesh with its first corner.
         self.builds: "list[tuple[Any, list[tuple[int, int]]]]" = []
@@ -576,6 +600,7 @@ class ContextStandIn:
         self.motion = RecordingOutputPin()
         # What it hands a node that blurs what is out of focus.
         self.depth_in_focus, self.lens_blur = RecordingOutputPin(), RecordingOutputPin()
+        self.depth_shown = RecordingOutputPin()
         # A project holding no project file, so its color config is OCIO's ACES studio config.
         self.project_directory = "/a/project/holding/no/project/file"
 
@@ -633,6 +658,10 @@ class EditorViewInputs:
         self.pick_at = ValueInput(None)
         self.view_prim = ValueInput(None)
         self.view_copy = ValueInput(None)
+        self.ground_grid = ValueInput(False)
+        self.outlines = ValueInput(False)
+        self.through_camera = ValueInput(None)
+        self.pixels_per_point = ValueInput(1.0)
         self.editor_view = RecordingOutputPin()
 
 
@@ -660,6 +689,7 @@ def a_scene_render(
     focus_distance: "ValueInput | None" = None,
     shown_through_view: "ValueInput | None" = None,
     traces_rays: bool = False,
+    more_cameras: "ValueInput | None" = None,
 ) -> "tuple[Any, ContextStandIn, StatesArriving, RecordingOutputPin, RecordingOutputPin]":
     ctx, states, render, depth = ContextStandIn(), StatesArriving(), RecordingOutputPin(), RecordingOutputPin()
     editor = editor or EditorViewInputs()
@@ -697,13 +727,19 @@ def a_scene_render(
         pick_at=editor.pick_at,
         view_prim=editor.view_prim,
         view_copy=editor.view_copy,
+        view_ground_grid=editor.ground_grid,
+        view_outlines=editor.outlines,
+        view_through_camera=editor.through_camera,
+        view_pixels_per_point=editor.pixels_per_point,
         cards=cards or ValueInput([]),
         material_pictures=material_pictures or ValueInput([]),
+        more_cameras=more_cameras or ValueInput([]),
         face_points=face_points or StatesArriving(),
         render=render,
         scene_linear=ctx.scene_linear,
         video_mask=ctx.video_mask,
         depth=depth,
+        depth_shown=ctx.depth_shown,
         motion=ctx.motion,
         depth_in_focus=ctx.depth_in_focus,
         lens_blur=ctx.lens_blur,

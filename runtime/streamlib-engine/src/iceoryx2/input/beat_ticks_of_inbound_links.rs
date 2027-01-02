@@ -3,7 +3,8 @@
 
 use super::{InputMailboxesInner, InstalledInputPortAudioWindowing, PortConfig};
 use crate::core::execution::reactive_runs_on_the_beat::{
-    BeatTicksTheLiveLinksBrought, beat_ticks_the_live_links_brought,
+    BeatTicksALinkBroughtSinceItsFirst, BeatTicksTheLiveLinksBrought,
+    beat_ticks_the_live_links_brought,
 };
 use crate::iceoryx2::ReadMode;
 
@@ -25,7 +26,13 @@ impl InputMailboxesInner {
                 .subscribers
                 .iter()
                 .filter(|bound| link_ids.contains(&bound.link_id))
-                .map(|bound| bound.beat_ticks_brought),
+                .map(|bound| {
+                    let first_brought = bound.times_of_the_beat_ticks_brought.oldest()?;
+                    Some(BeatTicksALinkBroughtSinceItsFirst {
+                        brought: bound.beat_ticks_brought?,
+                        first_brought,
+                    })
+                }),
             oldest_live_tick,
         )
     }
