@@ -129,7 +129,7 @@ impl HostVulkanTexture {
         desc: &TextureDescriptor,
     ) -> Result<Self> {
         desc.refuse_a_mip_level_count_or_shape_the_texture_cannot_have()?;
-        desc.refuse_a_mip_chain_or_cube_on_a_shared_texture("an opaque-handle export")?;
+        desc.refuse_what_no_shared_texture_can_be("an opaque-handle export")?;
         if desc.format.plane_count() != 1 {
             return Err(Error::Configuration(format!(
                 "HostVulkanTexture::new_exported_as_an_opaque_handle: format {:?} is multi-plane; an \

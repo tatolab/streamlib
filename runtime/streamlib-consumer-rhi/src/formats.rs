@@ -36,11 +36,20 @@ pub enum TextureFormat {
     Rg16Float = 10,
     /// One 32-bit float depth value, for a render pass's depth attachment.
     Depth32Float = 11,
+    /// RGBA in BC7 blocks of 4x4 pixels, 16 bytes a block, unsigned
+    /// normalized.
+    Bc7Unorm = 12,
+    /// Two channels in BC5 blocks of 4x4 pixels, 16 bytes a block, unsigned
+    /// normalized, such as a normal map's X and Y.
+    Bc5Unorm = 13,
 }
+
+/// How many pixels each way one block of a block-compressed format covers.
+pub const PIXELS_ACROSS_A_BLOCK: u32 = 4;
 
 impl TextureFormat {
     /// Every format, in discriminant order.
-    pub const EVERY_FORMAT: [Self; 12] = [
+    pub const EVERY_FORMAT: [Self; 14] = [
         Self::Rgba8Unorm,
         Self::Rgba8UnormSrgb,
         Self::Bgra8Unorm,
@@ -53,16 +62,20 @@ impl TextureFormat {
         Self::R32Float,
         Self::Rg16Float,
         Self::Depth32Float,
+        Self::Bc7Unorm,
+        Self::Bc5Unorm,
     ];
 
-    /// Bytes per pixel for this format.
+    /// Bytes per pixel for this format: of a block-compressed one, a block's
+    /// bytes shared among its pixels, which says a texture's size only where its
+    /// sides are whole blocks.
     pub fn bytes_per_pixel(&self) -> u32 {
         match self {
             Self::Rgba8Unorm | Self::Rgba8UnormSrgb | Self::Bgra8Unorm | Self::Bgra8UnormSrgb => 4,
             Self::Rgba16Float => 8,
             Self::Rgba32Float => 16,
             Self::Nv12 => 1, // Planar format, varies per plane
-            Self::R8Unorm => 1,
+            Self::R8Unorm | Self::Bc7Unorm | Self::Bc5Unorm => 1,
             Self::R16Float => 2,
             Self::R32Float | Self::Rg16Float | Self::Depth32Float => 4,
         }
@@ -77,8 +90,9 @@ impl TextureFormat {
             | Self::Bgra8Unorm
             | Self::Bgra8UnormSrgb
             | Self::Rgba16Float
-            | Self::Rgba32Float => Some(4),
-            Self::Rg16Float => Some(2),
+            | Self::Rgba32Float
+            | Self::Bc7Unorm => Some(4),
+            Self::Rg16Float | Self::Bc5Unorm => Some(2),
             Self::R8Unorm | Self::R16Float | Self::R32Float => Some(1),
             Self::Nv12 | Self::Depth32Float => None,
         }
@@ -101,6 +115,12 @@ impl TextureFormat {
     /// rather than color.
     pub fn is_depth(&self) -> bool {
         matches!(self, Self::Depth32Float)
+    }
+
+    /// Whether this format holds its pixels in compressed blocks, which a
+    /// kernel samples and a copy fills, and nothing draws into.
+    pub fn is_block_compressed(&self) -> bool {
+        matches!(self, Self::Bc7Unorm | Self::Bc5Unorm)
     }
 
     /// Whether this format has an sRGB transfer function.
@@ -133,7 +153,9 @@ impl TextureFormat {
             | Self::R16Float
             | Self::R32Float
             | Self::Rg16Float
-            | Self::Depth32Float => 1,
+            | Self::Depth32Float
+            | Self::Bc7Unorm
+            | Self::Bc5Unorm => 1,
         }
     }
 
@@ -162,10 +184,11 @@ impl TextureFormat {
             .find(|format| format.wire_name() == name)
     }
 
-    /// The pixel format a host view of this texture's bytes reads them as —
-    /// one strided buffer — or `None` for a planar format, which one buffer
-    /// cannot hold. BGRA stays BGRA and the float formats stay float, so no
-    /// view relabels the bytes it spans.
+    /// The pixel format a host view of this texture's bytes reads them as — one
+    /// strided buffer — or `None` for a planar format, which one buffer cannot
+    /// hold, and for a block-compressed one, whose bytes are no pixels. BGRA
+    /// stays BGRA and the float formats stay float, so no view relabels the
+    /// bytes it spans.
     pub fn host_view_pixel_format(&self) -> Option<crate::PixelFormat> {
         match self {
             Self::Rgba8Unorm | Self::Rgba8UnormSrgb => Some(crate::PixelFormat::Rgba32),
@@ -176,7 +199,7 @@ impl TextureFormat {
             Self::R16Float => Some(crate::PixelFormat::R16Float),
             Self::R32Float => Some(crate::PixelFormat::R32Float),
             Self::Rg16Float => Some(crate::PixelFormat::Rg16Float),
-            Self::Nv12 | Self::Depth32Float => None,
+            Self::Nv12 | Self::Depth32Float | Self::Bc7Unorm | Self::Bc5Unorm => None,
         }
     }
 
@@ -210,6 +233,8 @@ impl TextureFormat {
             Self::R32Float => "r32_float",
             Self::Rg16Float => "rg16_float",
             Self::Depth32Float => "depth32_float",
+            Self::Bc7Unorm => "bc7_unorm",
+            Self::Bc5Unorm => "bc5_unorm",
         }
     }
 }
@@ -252,6 +277,10 @@ impl TextureUsages {
     /// copies every texture rides.
     pub const EVERY_USAGE_A_DEPTH_TEXTURE_MAY_CARRY: Self =
         Self(Self::DEPTH_ATTACHMENT.0 | Self::COPY_SRC.0 | Self::COPY_DST.0);
+    /// Every usage a block-compressed texture may carry: kernels sampling it
+    /// and the copies every texture rides.
+    pub const EVERY_USAGE_A_BLOCK_COMPRESSED_TEXTURE_MAY_CARRY: Self =
+        Self(Self::TEXTURE_BINDING.0 | Self::COPY_SRC.0 | Self::COPY_DST.0);
 
     pub fn contains(&self, other: Self) -> bool {
         (self.0 & other.0) == other.0
@@ -358,6 +387,8 @@ mod layout_tests {
         assert_eq!(TextureFormat::R32Float as u32, 9);
         assert_eq!(TextureFormat::Rg16Float as u32, 10);
         assert_eq!(TextureFormat::Depth32Float as u32, 11);
+        assert_eq!(TextureFormat::Bc7Unorm as u32, 12);
+        assert_eq!(TextureFormat::Bc5Unorm as u32, 13);
     }
 
     #[test]

@@ -188,6 +188,39 @@ fn a_copy_with_a_buffer_reaches_one_level_of_one_face_and_one_between_textures_e
     );
 }
 
+/// Fail-without-fix: count such a copy as reaching the first level alone, and
+/// the levels after it are written and sampled with no barrier.
+#[test]
+fn a_copy_with_a_buffer_reaches_every_level_of_a_block_compressed_texture() {
+    let Some(mut list) = ListOverACubeAndABuffer::new(false) else {
+        println!("a_copy_with_a_buffer_reaches_every_level: no GPU, skipping");
+        return;
+    };
+    // 8x8 and 4x4 pixels: four blocks and one, in rows of two.
+    let blocks = match list.gpu.device().create_texture_local(
+        &TextureDescriptor::new(8, 8, TextureFormat::Bc7Unorm)
+            .with_usage(TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST)
+            .with_mip_level_count(2),
+    ) {
+        Ok(blocks) => TextureRegistration::new(blocks, TextureAccessLeft::never_written()),
+        Err(refusal) => {
+            println!("a_copy_with_a_buffer_reaches_every_level: {refusal}, skipping");
+            return;
+        }
+    };
+    let blocks = bound_texture(&mut list.bound, "blocks", &blocks);
+    let (_, staged) = list
+        .gpu
+        .acquire_pixel_buffer(2, 3, PixelFormat::Rgba32Float)
+        .expect("a pixel buffer");
+    let staged = list
+        .bound
+        .resource_of_the_surface("staged", BoundResource::PixelBuffer(staged));
+    list.copy("upload", staged, blocks);
+
+    assert_eq!(reached_by_the_textures_of(&list.lowered()), [(0..2, 0..1)]);
+}
+
 /// A copy from a buffer leaves the levels it does not reach unwritten, so a
 /// draw keeping one of them starts from a clear, and the cube still ends in
 /// the one layout its registration can name.

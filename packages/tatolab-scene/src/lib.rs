@@ -98,10 +98,14 @@ impl PySceneStage {
         Ok(world.transpose().0.to_vec())
     }
 
-    /// The first and last time code a transform operation of the prim at `prim_path` or its parents
-    /// holds a time sample at, or `None` where none does.
+    /// See [`scene_stage::SceneStage::transform_time_span_of`].
     fn transform_time_span_of(&self, prim_path: &str) -> PyResult<Option<(f64, f64)>> {
         Ok(self.stage.transform_time_span_of(prim_path)?)
+    }
+
+    /// See [`scene_stage::SceneStage::own_transform_sample_times_of`].
+    fn own_transform_sample_times_of(&self, prim_path: &str) -> PyResult<Vec<f64>> {
+        Ok(self.stage.own_transform_sample_times_of(prim_path)?)
     }
 
     /// See [`scene_stage::SceneStage::animation_span`].

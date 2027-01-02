@@ -89,7 +89,7 @@ mod vulkan_loader_library;
 mod waiting_for_a_producers_write;
 
 pub use error::{ConsumerRhiError, Result};
-pub use formats::{TextureFormat, TextureUsages};
+pub use formats::{PIXELS_ACROSS_A_BLOCK, TextureFormat, TextureUsages};
 pub use h273_color_vui::{H273_UNSPECIFIED, H273ColorVui};
 pub use pixel_format::PixelFormat;
 pub use runtime_vulkan_device_named_at_spawn::{

@@ -9,7 +9,6 @@
 //! parted, as the corners on either side hold different floats.
 
 use std::ops::Range;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use meshopt::{SimplifyOptions, VertexDataAdapter};
 use openusd::gf::Vec3f;
@@ -17,6 +16,7 @@ use openusd::gf::Vec3f;
 use super::vertices_shared::{FRONT, vertex_but_for_the_front};
 use super::{FACES_OFFSET, FLOATS_PER_CORNER};
 use crate::scene_drawing::DrawnSkin;
+use crate::scene_drawing::over_every_core::over_every_core;
 
 /// The fewest triangles a mesh has to be worth drawing in fewer.
 const FEWEST_TRIANGLES: usize = 128;
@@ -111,26 +111,8 @@ impl SimplerMeshes {
             .iter()
             .filter(|mesh| mesh.corners.len() >= 3 * FEWEST_TRIANGLES)
             .collect();
-        let next = AtomicUsize::new(0);
-        let threads = std::thread::available_parallelism()
-            .map_or(1, |threads| threads.get())
-            .min(fine.len());
-        let mut simplified: Vec<(usize, Vec<InFewerTriangles>)> = std::thread::scope(|scope| {
-            let simplifying: Vec<_> = (0..threads)
-                .map(|_| {
-                    scope.spawn(|| {
-                        let mut simplified = Vec::new();
-                        while let Some(mesh) = fine.get(next.fetch_add(1, Ordering::Relaxed)) {
-                            simplified.push((mesh.corners.start, in_fewer_triangles(floats, mesh)));
-                        }
-                        simplified
-                    })
-                })
-                .collect();
-            simplifying
-                .into_iter()
-                .flat_map(|thread| thread.join().unwrap_or_default())
-                .collect()
+        let mut simplified = over_every_core(&fine, |mesh| {
+            (mesh.corners.start, in_fewer_triangles(floats, mesh))
         });
         simplified.sort_by_key(|(first_corner, _)| *first_corner);
         let mut all = Self::default();

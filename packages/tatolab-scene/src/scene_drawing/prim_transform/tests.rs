@@ -162,6 +162,10 @@ fn a_time_sampled_transform_is_read_at_a_time_code_and_spans_its_samples_and_its
         transform_time_span(&stage, &sdf::Path::new("/Rig").unwrap()).unwrap(),
         Some((10.0, 20.0))
     );
+    assert_eq!(
+        own_transform_sample_times(&stage, &shot).unwrap(),
+        [0.0, 40.0]
+    );
     // The head places a face anchor, so the rig's samples do not move what hangs from it.
     assert_eq!(
         transform_time_span(&stage, &sdf::Path::new("/Rig/Anchor/Mask").unwrap()).unwrap(),

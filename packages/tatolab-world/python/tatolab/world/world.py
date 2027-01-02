@@ -159,7 +159,7 @@ class StartedWorld:
             for each in self._on_wheels
             for wheel, stands in zip(each.wheels, self._bodies.wheels_between_steps(each.path, fraction))
         ]
-        drawn = self._objects.in_the_scene(scene, [*placed, *wheels])
+        drawn = self._objects.in_the_scene(scene, [*placed, *wheels], self.game.with_brake_lights_on())
         return self.with_its_cameras(drawn), BodiesInMotion({
             path: MovingBody(*at[path], self._bodies.velocity(path), self._bodies.felt_g(path)) for path in self._moving
         })
@@ -175,7 +175,7 @@ class StartedWorld:
         "`rules` is a Python file in the project, such as `rules/race.py`, with a "
         "`def start(world):` run as the world starts and a `def step(world):` run at each step. "
         "They read and change `world.bodies[\"Car\"]` (`position`, `velocity`, `push(...)`, `g_force`, and "
-        "`drive(force=..., steer=..., brake=...)` for one on wheels), "
+        "`drive(force=..., steer=..., brake=..., brake_lights=...)` for one on wheels), "
         "`world.action(\"jump\", player=1)` (`pressed`, `released`, `held`, `amount`), "
         "`world.clear_way(start, end, radius)` (how far a ball gets before a wall), "
         "`world.hits`, `world.score`, `world.time`, `world.dt`, `world.random` and "

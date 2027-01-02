@@ -114,6 +114,14 @@ pub enum TextureReadbackError {
         size: u64,
         cause: String,
     },
+    /// A readback of a block-compressed format, whose bytes are no pixels.
+    #[error(
+        "texture readback '{label}': {format:?} is block-compressed, so it holds no pixels to read back"
+    )]
+    BlockCompressedFormat {
+        label: String,
+        format: TextureFormat,
+    },
     /// Failed to create the command pool, command buffer, or fence/semaphore.
     #[error("texture readback '{label}': failed to create command resource ({what}): {cause}")]
     CommandResources {

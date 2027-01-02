@@ -65,6 +65,7 @@ def step(world: GameWorld) -> None:
         against = back if ahead > 0.5 else gas if ahead < -0.5 else 0.0
         brake = max(pushed(world, "brake", player), against)
         force = 0.0 if against else ENGINE * gas - REVERSE * back
+        slows_down = brake > 0.0
         if not (gas or back or brake):
             brake = 0.1
 
@@ -74,7 +75,9 @@ def step(world: GameWorld) -> None:
         steer = world.state["steer"][name]
         steer += min(max(wanted - steer, -turns_by), turns_by)
         world.state["steer"][name] = steer
-        car.drive(force=force - AIR * ahead * abs(ahead) if force else 0.0, steer=steer, brake=BRAKES * brake)
+        car.drive(
+            force=force - AIR * ahead * abs(ahead) if force else 0.0, steer=steer, brake=BRAKES * brake, brake_lights=slows_down
+        )
 
         # One on its roof or off the end of the street is set back on the road where it was.
         x, y, z, w = car.turn

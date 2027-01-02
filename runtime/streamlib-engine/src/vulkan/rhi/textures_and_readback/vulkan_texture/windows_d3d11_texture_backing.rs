@@ -29,7 +29,7 @@ impl HostVulkanTexture {
         desc: &TextureDescriptor,
     ) -> Result<Self> {
         desc.refuse_a_mip_level_count_or_shape_the_texture_cannot_have()?;
-        desc.refuse_a_mip_chain_or_cube_on_a_shared_texture("a Direct3D 11 texture")?;
+        desc.refuse_what_no_shared_texture_can_be("a Direct3D 11 texture")?;
         let usage_flags = texture_usages_to_vk(desc.usage);
         refuse_a_d3d11_texture_the_device_does_not_import(vulkan_device, desc.format, usage_flags)?;
         let d3d11_texture_handle = vulkan_device.new_d3d11_texture_another_program_opens(

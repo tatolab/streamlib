@@ -240,7 +240,12 @@ class PassList(Protocol):
         """Add a copy of `source`'s pixels into `destination` to this list, run after every pass
         added before it and before every pass added after: one format and extent, converting and
         scaling nothing, whose source may be a surface an earlier pass of the list writes. `name`
-        is what the copy reports its GPU time under."""
+        is what the copy reports its GPU time under.
+
+        A block-compressed texture is copied as a picture of its blocks, a pixel each in a
+        `rgba32_float` pixel buffer: the blocks of every mip level, each level's straight after the
+        one before's, in rows as wide as the first level has blocks across, the last row filled
+        out."""
         ...
 
     def fill_mip_chain(self, texture: GpuSurfaceHandle, name: str | None = None) -> None:

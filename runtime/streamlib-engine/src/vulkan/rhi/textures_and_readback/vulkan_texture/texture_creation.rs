@@ -46,7 +46,7 @@ impl HostVulkanTexture {
         admission: DeviceMemoryBudgetAdmission,
     ) -> Result<Self> {
         desc.refuse_a_mip_level_count_or_shape_the_texture_cannot_have()?;
-        desc.refuse_a_mip_chain_or_cube_on_a_shared_texture(
+        desc.refuse_what_no_shared_texture_can_be(
             "the default DMA-BUF exportable allocation; create it device-local instead",
         )?;
         let vk_format = texture_format_to_vk(desc.format);
@@ -161,6 +161,15 @@ impl HostVulkanTexture {
                 "texture {}: a volume's slices are drawn through 2D views of its 3D image, which \
                  this device ({}) does not serve (imageView2DOn3DImage)",
                 desc.label.unwrap_or("(unlabeled)"),
+                vulkan_device.name()
+            )));
+        }
+        if desc.format.is_block_compressed() && !vulkan_device.samples_block_compressed_textures() {
+            return Err(Error::GpuError(format!(
+                "texture {}: {} is block-compressed, which this device ({}) does not sample \
+                 (textureCompressionBC); upload the picture uncompressed instead",
+                desc.label.unwrap_or("(unlabeled)"),
+                desc.format.wire_name(),
                 vulkan_device.name()
             )));
         }

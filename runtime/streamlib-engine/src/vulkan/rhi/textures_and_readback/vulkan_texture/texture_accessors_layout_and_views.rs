@@ -111,10 +111,7 @@ impl HostVulkanTexture {
     /// The width and height of mip level `level`: each level halves the one
     /// before, rounding down, and never below 1.
     pub fn mip_level_extent(&self, level: u32) -> (u32, u32) {
-        (
-            (self.width >> level.min(31)).max(1),
-            (self.height >> level.min(31)).max(1),
-        )
+        crate::core::rhi::texture::mip_level_extent(self.width, self.height, level)
     }
 
     /// Lazy-cached image view for this texture, over every mip level and

@@ -218,6 +218,74 @@ def test_a_camera_is_the_same_once_it_has_traveled():
     assert ChaseCameraState.from_bytes(CHASE.to_bytes()) == CHASE
 
 
+def test_the_brake_lights_follow_the_brakes_and_not_the_animation_of_the_scene(tmp_path: Path):
+    lights = "".join(
+        f"""
+        def Xform "{name}"
+        {{
+            double3 xformOp:translate = ({x}, 0.1, 0.24)
+            float3 xformOp:scale.timeSamples = {{ 0: (0.02, 0.03, 0.02), 7: (0.02, 0.03, 0.02), 9: (2, 3, 2), 30: (2, 3, 2), 33: (0.02, 0.03, 0.02) }}
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+{a_box("Lens", (0.0, 0.0, 0.0), (0.01, 0.01, 0.01))}
+        }}
+"""
+        for name, x in (("BrakesLeft", -0.05), ("BrakesRight", 0.05))
+    )
+    rules = """
+def step(world):
+    car = world.bodies["Car"]
+    held = lambda action: world.action(action).held
+    if held("coast"):
+        car.drive(brake=500.0, brake_lights=False)
+    else:
+        car.drive(brake=9000.0 * held("brake"))
+"""
+    scene = a_scene_file(tmp_path, a_car("Car", 0.0).rstrip().removesuffix("}") + lights + "    }\n")
+    body = replace(CAR, brake_lights="Brakes*")
+    world = RunningWorld(tmp_path, scene, FLOOR, body, rules=rules, actions=("brake", "coast"))
+
+    def drawn_at(now_ns: int) -> "list[float]":
+        """How much of its full size each light is drawn at."""
+        drawn = world.look(now_ns)
+        each = [transform_of(drawn, f"/World/Car/{name}") for name in ("BrakesLeft", "BrakesRight")]
+        assert [tuple(light[:3, 3]) for light in each] == [pytest.approx((x, 0.1, 0.24)) for x in (-0.05, 0.05)]
+        sizes = [numpy.diag(light)[:3] / (2.0, 3.0, 2.0) for light in each]
+        assert all(size == pytest.approx(numpy.full(3, size[0])) for size in sizes)
+        return [float(size[0]) for size in sizes]
+
+    lit, out = pytest.approx([1.0, 1.0]), pytest.approx([0.01, 0.01])
+    assert drawn_at(0) == out
+    world.action("brake").pressed.fires_at(SECOND)
+    assert drawn_at(SECOND + SECOND // 10) == lit
+    world.action("brake").released.fires_at(2 * SECOND)
+    assert drawn_at(2 * SECOND + SECOND // 10) == out
+    world.action("coast").pressed.fires_at(3 * SECOND)
+    assert drawn_at(3 * SECOND + SECOND // 10) == out
+    world.action("coast").released.fires_at(4 * SECOND)
+    world.action("brake").pressed.fires_at(4 * SECOND)
+    assert drawn_at(4 * SECOND + SECOND // 10) == lit
+    world.reset.fires_at(5 * SECOND)
+    assert drawn_at(5 * SECOND) == out
+    assert world.ctx.not_ready is None
+
+
+def test_a_restored_world_has_its_brake_lights_as_they_were_saved(tmp_path: Path):
+    rules = """
+def step(world):
+    car = world.bodies["Car"]
+    if world.step == 1 and world.score == 0.0:
+        car.drive(brake=9000.0)
+        saved = world.save()
+        car.drive()
+        world.restore(saved)
+        world.score = 1.0 + car.brake_lights_on
+"""
+    world = RunningWorld(tmp_path, a_scene_file(tmp_path, a_car("Car", 0.0)), FLOOR, CAR, rules=rules)
+    world.run(1, 30)
+    assert world.ctx.not_ready is None
+    assert world.score == 2.0
+
+
 def test_a_mesh_is_collided_with_as_it_is_drawn(tmp_path: Path):
     """Two curbs with a road between them are one mesh, which as a box would fill the road."""
     curbs = """
@@ -243,6 +311,8 @@ def test_a_mesh_is_collided_with_as_it_is_drawn(tmp_path: Path):
     [
         (replace(CAR, wheels="Tire*"), "it draws no wheel Tire*"),
         (replace(CAR, moved_by="rules"), "only a body moved by physics rolls on wheels"),
+        (replace(CAR, brake_lights="Lamp*"), "it draws no brake light Lamp*"),
+        (replace(CAR, wheels="", brake_lights="Body"), "only a body on wheels brakes"),
         (replace(CAR, wheels="", shape="mesh"), "physics does not move"),
         (replace(CAR, wheels="", shape="mesh", size=(1.0, 1.0, 1.0)), "a mesh is as large as its object"),
     ],

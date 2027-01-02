@@ -165,7 +165,8 @@ pub(super) fn handle_acquire_texture(
             });
         }
     };
-    let kept_in_the_engine = mip_level_count > 1 || !shape.is_flat();
+    let kept_in_the_engine =
+        mip_level_count > 1 || !shape.is_flat() || parsed_format.is_block_compressed();
     if copied_into_by_a_frame_program && (node_output_pool.is_some() || kept_in_the_engine) {
         return EscalateResponse::Err(EscalateResponseErr {
             request_id: rid,
@@ -638,6 +639,13 @@ pub(super) fn texture_format_and_usage_of_the_wire(
     let format = parse_texture_format(format)?;
     let usage = parse_texture_usages(usage)?;
     refuse_a_depth_mismatch(format, usage, published)?;
+    if format.is_block_compressed() && published == PublishedThroughAPool::Published {
+        return Err(format!(
+            "a {} texture is block-compressed: it stays in the parent, where kernels sample it, \
+             and is never published, so it comes from acquire_texture, not a node output pool",
+            format.wire_name()
+        ));
+    }
     if usage.contains(TextureUsages::SHADING_RATE)
         && (format != TextureFormat::R8Unorm || published == PublishedThroughAPool::Published)
     {

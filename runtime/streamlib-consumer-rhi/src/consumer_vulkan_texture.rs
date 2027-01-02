@@ -36,6 +36,8 @@ pub fn texture_format_to_vk(format: TextureFormat) -> vk::Format {
         TextureFormat::Rg16Float => vk::Format::R16G16_SFLOAT,
         TextureFormat::Nv12 => vk::Format::G8_B8R8_2PLANE_420_UNORM,
         TextureFormat::Depth32Float => vk::Format::D32_SFLOAT,
+        TextureFormat::Bc7Unorm => vk::Format::BC7_UNORM_BLOCK,
+        TextureFormat::Bc5Unorm => vk::Format::BC5_UNORM_BLOCK,
     }
 }
 

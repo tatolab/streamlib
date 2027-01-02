@@ -9,7 +9,7 @@ from __future__ import annotations
 import itertools
 from dataclasses import dataclass, field, replace
 from fnmatch import fnmatchcase
-from typing import Any, Sequence
+from typing import Any, Collection, Sequence
 
 import numpy
 from tatolab.scene.scene_render_opened_stage import OpenedStage
@@ -27,6 +27,10 @@ DRAWN_THEMSELVES = frozenset(("Mesh", "Cube", "Sphere", "Cylinder", "Cone", "Cap
 
 #: How much of a wheel's radius the body on it stays clear of the ground by.
 CLEARANCE_PER_RADIUS = 0.4
+
+#: How large a brake light that is out is drawn beside a lit one. Hidden, it would have the whole scene
+#: laid out anew each time.
+OUT_PER_LIT = 0.01
 
 #: What a world takes up of a body as it runs, left out.
 NO_FEEL: "dict[str, Any]" = {"mass": 1.0, "friction": 0.0, "bounce": 0.0}
@@ -55,6 +59,18 @@ class FoundWheel:
 
 
 @dataclass(frozen=True)
+class FoundBrakeLight:
+    """An object under a body that is drawn only while it brakes: its path, and its transforms under
+    what it is in, 16 numbers row by row, while it is lit and while it is out."""
+
+    path: str
+    lit: "tuple[float, ...]"
+    out: "tuple[float, ...]"
+    #: As a body's.
+    placed_by: "tuple[str, str | None] | None"
+
+
+@dataclass(frozen=True)
 class FoundBody:
     """An object of the scene as it starts: its path, where its middle stands and how it is turned,
     and how large it is."""
@@ -73,6 +89,7 @@ class FoundBody:
     #: The way it faces, along the axes it is turned to.
     facing: "tuple[float, float, float]" = (0.0, 0.0, -1.0)
     wheels: "tuple[FoundWheel, ...]" = ()
+    brake_lights: "tuple[FoundBrakeLight, ...]" = ()
     #: The corners of the triangles of a mesh, from its middle along its own axes.
     triangles: bytes = field(default=b"", repr=False)
 
@@ -223,11 +240,11 @@ class BodiesOfTheScene:
             self._boxes[path] = self._opened.stage.own_box_of(path)
         return self._boxes[path]
 
-    def _world_transform_of(self, path: str) -> "numpy.ndarray[Any, Any]":
+    def _world_transform_of(self, path: str, time_code: float = 0.0) -> "numpy.ndarray[Any, Any]":
         assert self._opened is not None
         if not path:
             return numpy.eye(4)
-        return numpy.array(self._opened.stage.world_transform_at(path, 0.0)).reshape(4, 4)
+        return numpy.array(self._opened.stage.world_transform_at(path, time_code)).reshape(4, 4)
 
     def _measured(
         self, path: str, body: BodyState, prims: "list[str]", placed_by: "dict[str, tuple[str, str | None]]"
@@ -284,6 +301,7 @@ class BodiesOfTheScene:
             path, body, (x, y, z), _quaternion_of(turned), (wide, tall, deep),
             _numbers_of(moved_from(path.rsplit("/", 1)[0], numpy.eye(4))), _numbers_of(from_its_start @ placed),
             placed_by.get(path), facing, tuple(found_wheels),
+            tuple(self._brake_light_found(each, placed_by) for each in self._brake_lights_named(path, body, prims)),
             self._triangles_of(path, from_its_start @ placed) if body.shape == "mesh" else b"",
         )
 
@@ -293,10 +311,41 @@ class BodiesOfTheScene:
         corners = numpy.frombuffer(self._opened.stage.own_triangles_of(path), "<f4").reshape(-1, 3)
         return (corners @ placed[:3, :3].T + placed[:3, 3]).astype("<f4").tobytes()
 
+    def _brake_light_found(
+        self, path: str, placed_by: "dict[str, tuple[str, str | None]]"
+    ) -> FoundBrakeLight:
+        """The brake light at `path`, lit as it is where its animation has it largest: one that plays
+        its own braking may start the scene out."""
+        assert self._opened is not None
+        largest = max(
+            self._opened.stage.own_transform_sample_times_of(path) or [0.0],
+            key=lambda code: abs(float(numpy.linalg.det(self._world_transform_of(path, code)[:3, :3]))),
+        )
+        try:
+            lit = numpy.linalg.inv(self._world_transform_of(path.rsplit("/", 1)[0], largest)) @ self._world_transform_of(path, largest)
+        except numpy.linalg.LinAlgError:
+            raise ValueError("what its brake light is under is scaled to nothing") from None
+        out = lit @ numpy.diag([OUT_PER_LIT, OUT_PER_LIT, OUT_PER_LIT, 1.0])
+        return FoundBrakeLight(path, _numbers_of(lit), _numbers_of(out), placed_by.get(path))
+
+    def _brake_lights_named(self, path: str, body: BodyState, prims: "list[str]") -> "list[str]":
+        """The objects under `path` the body's `brake_lights` name, less those under another of them."""
+        named = self._objects_named(path, body.brake_lights, "brake light", "brake_lights", prims)
+        if named and not body.wheels:
+            raise ValueError("only a body on wheels brakes. To fix: name its `wheels`, or empty its `brake_lights`")
+        return named
+
     def _wheels_named(self, path: str, body: BodyState, prims: "list[str]") -> "list[str]":
         """The objects under `path` the body's `wheels` name, less those under another of them."""
+        named = self._objects_named(path, body.wheels, "wheel", "wheels", prims)
+        if named and body.moved_by != "physics":
+            raise ValueError("only a body moved by physics rolls on wheels")
+        return named
+
+    def _objects_named(self, path: str, names: str, what: str, input_name: str, prims: "list[str]") -> "list[str]":
+        """The objects under `path` that `names` names, less those under another of them."""
         named: "list[str]" = []
-        for name in (each.strip() for each in body.wheels.split(",")):
+        for name in (each.strip() for each in names.split(",")):
             if not name:
                 continue
             wanted = f"{path}/{name}"
@@ -306,12 +355,10 @@ class BodiesOfTheScene:
                 and self._own_box_of(prim) is not None
             ]
             if not fit:
-                raise ValueError(f"it draws no wheel {name}. To fix: set the Body's `wheels` to objects under it")
+                raise ValueError(f"it draws no {what} {name}. To fix: set the Body's `{input_name}` to objects under it")
             named += fit
-        if named and body.moved_by != "physics":
-            raise ValueError("only a body moved by physics rolls on wheels")
-        wheels = sorted(set(named))
-        return [each for each in wheels if not any(each.startswith(f"{other}/") for other in wheels)]
+        each_once = sorted(set(named))
+        return [each for each in each_once if not any(each.startswith(f"{other}/") for other in each_once)]
 
     def _wheel_measured(
         self, path: str, axle: "numpy.ndarray[Any, Any]"
@@ -363,33 +410,40 @@ def differ_in_more_than_their_feel(found: "Sequence[FoundBody]", other: "Sequenc
 
 
 class ObjectsMoved:
-    """The bodies a world moves and their wheels, as the scene it passes on places them."""
+    """The bodies a world moves, their wheels and their brake lights, as the scene it passes on
+    places them."""
 
     def __init__(self, found: "Sequence[FoundBody]", node_name: str, node_uuid: str) -> None:
         bodies = [each for each in found if each.body.moved_by != "nothing"]
         self._moving: "list[FoundBody | FoundWheel]" = [
             *bodies, *(wheel for each in bodies for wheel in each.wheels)
         ]
+        self._brake_lights = [(each.path, light) for each in bodies for light in each.brake_lights]
         self._node_name, self._node_uuid = node_name, node_uuid
         self._before = numpy.array([each.before for each in self._moving]).reshape(-1, 4, 4)
         self._after = numpy.array([each.after for each in self._moving]).reshape(-1, 4, 4)
 
-    def in_the_scene(self, scene: SceneState, placed: "Sequence[Placed]") -> SceneState:
+    def in_the_scene(
+        self, scene: SceneState, placed: "Sequence[Placed]", with_brake_lights_on: "Collection[str]"
+    ) -> SceneState:
         """`scene` with each moving object where `placed` has it, by its path: a body in the world,
-        a wheel on its body."""
+        a wheel on its body; and the brake lights lit of those bodies `with_brake_lights_on`."""
         if not self._moving:
             return scene
         by_path = {each[0]: each for each in placed}
         at = _transforms_of([by_path[each.path] for each in self._moving])
-        placements = (self._before @ at @ self._after).reshape(-1, 16).tolist()
+        placements: "list[tuple[FoundBody | FoundWheel | FoundBrakeLight, tuple[float, ...]]]" = [
+            *zip(self._moving, map(tuple, (self._before @ at @ self._after).reshape(-1, 16).tolist())),
+            *((light, light.lit if body in with_brake_lights_on else light.out) for body, light in self._brake_lights),
+        ]
         already_placed: "dict[tuple[str, str | None], tuple[float, ...]]" = {}
         parts: "list[AddedObject]" = []
-        for each, numbers in zip(self._moving, placements):
+        for each, numbers in placements:
             if each.placed_by is not None:
-                already_placed[each.placed_by] = tuple(numbers)
+                already_placed[each.placed_by] = numbers
             else:
                 name = f"{self._node_name} {each.path}"
-                parts.append(AddedObject(name, "", tuple(numbers), None, each.path, node=self._node_uuid))
+                parts.append(AddedObject(name, "", numbers, None, each.path, node=self._node_uuid))
         added = (
             replace(object_, placement=already_placed[key]) if (key := (object_.name, object_.part)) in already_placed
             else object_

@@ -175,7 +175,8 @@ fn every_side_is_a_texture(
 /// The levels and array layers of `resource`'s image that `access` reaches,
 /// whatever level a copy or a clear names. A clear, and a copy between two
 /// textures, reach every level and face; a copy with a buffer on a side
-/// reaches level 0 of layer 0 alone, all the pixels a buffer holds. A volume's
+/// reaches level 0 of layer 0 alone, all the pixels a buffer holds, and every
+/// level of a block-compressed texture, whose blocks the buffer holds. A volume's
 /// slices are drawn as layers though its image has one.
 fn the_subresources_reached(
     access: &ResourceAccess,
@@ -192,6 +193,9 @@ fn the_subresources_reached(
     match pass_kind {
         GraphPassKind::Clear => return (every_level, every_layer),
         GraphPassKind::Copy if copies_between_two_textures => return (every_level, every_layer),
+        GraphPassKind::Copy if registration.texture().format().is_block_compressed() => {
+            return (every_level, every_layer);
+        }
         GraphPassKind::Copy => return (0..1, 0..1),
         GraphPassKind::Raster { .. }
         | GraphPassKind::Compute

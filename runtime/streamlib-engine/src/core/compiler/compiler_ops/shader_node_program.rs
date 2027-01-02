@@ -39,7 +39,9 @@ pub(crate) fn output_format_of_a_shader_node_reading(
         | TextureFormat::R32Float
         | TextureFormat::Rg16Float
         | TextureFormat::Nv12
-        | TextureFormat::Depth32Float => TextureFormat::Rgba8Unorm,
+        | TextureFormat::Depth32Float
+        | TextureFormat::Bc7Unorm
+        | TextureFormat::Bc5Unorm => TextureFormat::Rgba8Unorm,
     }
 }
 
@@ -219,7 +221,9 @@ impl ShaderNodeImageInputBacking {
             TextureFormat::Bgra8Unorm
             | TextureFormat::Bgra8UnormSrgb
             | TextureFormat::Nv12
-            | TextureFormat::Depth32Float => None,
+            | TextureFormat::Depth32Float
+            | TextureFormat::Bc7Unorm
+            | TextureFormat::Bc5Unorm => None,
         }
     }
 
@@ -239,7 +243,9 @@ impl ShaderNodeImageInputBacking {
             TextureFormat::Bgra8Unorm
             | TextureFormat::Bgra8UnormSrgb
             | TextureFormat::Nv12
-            | TextureFormat::Depth32Float => None,
+            | TextureFormat::Depth32Float
+            | TextureFormat::Bc7Unorm
+            | TextureFormat::Bc5Unorm => None,
         }
     }
 
@@ -498,6 +504,8 @@ mod tests {
                     | TextureFormat::Bgra8UnormSrgb
                     | TextureFormat::Nv12
                     | TextureFormat::Depth32Float
+                    | TextureFormat::Bc7Unorm
+                    | TextureFormat::Bc5Unorm
             );
             assert_eq!(a_shader_node_takes_an_image_of(format), taken, "{format:?}");
             assert_eq!(

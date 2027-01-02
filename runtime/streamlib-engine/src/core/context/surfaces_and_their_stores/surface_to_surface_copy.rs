@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The engine's one surface-to-surface copy: any backing pair, same format
-//! and extent, no conversion.
+//! and extent, no conversion. A block-compressed texture counts as the picture
+//! of its blocks, as [`BlocksOfEveryMipLevel`] lays them out.
 
 use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
 use crate::core::context::{GpuContext, TextureRegistration};
 use crate::core::error::{Error, Result};
+use crate::core::rhi::{BlocksOfEveryMipLevel, Texture};
 use crate::vulkan::rhi::{ImageCopyRegion, RhiCommandRecorder};
 use streamlib_consumer_rhi::{PixelFormat, VulkanLayout};
 
@@ -52,6 +54,16 @@ impl SurfaceToSurfaceCopyEndpoint {
     /// `backing`, resolved for `surface_id`, with the pixels it holds
     /// measured, refused when it holds none a copy can read or write.
     fn measured(surface_id: &str, backing: ResolvedSurfaceBacking) -> Result<Self> {
+        if let ResolvedSurfaceBacking::RegisteredTexture(registration) = &backing
+            && let Some(blocks) = BlocksOfEveryMipLevel::of_the_texture(registration.texture())
+        {
+            return Ok(Self {
+                surface_id: surface_id.to_owned(),
+                pixel_format: BlocksOfEveryMipLevel::PIXEL_FORMAT,
+                pixel_extent: blocks.pixel_extent(),
+                backing,
+            });
+        }
         let (pixel_format, bytes_per_pixel) = backing
             .one_plane_pixel_format_and_bytes_per_pixel(surface_id)
             .map_err(|refusal| {
@@ -183,8 +195,13 @@ fn record_surface_to_surface_copy(
     source: &SurfaceToSurfaceCopyEndpoint,
     destination: &SurfaceToSurfaceCopyEndpoint,
 ) -> Result<()> {
-    let (pixel_width, pixel_height) = source.pixel_extent;
-    let whole_image = ImageCopyRegion::tightly_packed(pixel_width, pixel_height);
+    let regions_of = |texture: &Texture| match BlocksOfEveryMipLevel::of_the_texture(texture) {
+        Some(blocks) => blocks.region_of_each_level().collect(),
+        None => {
+            let (pixel_width, pixel_height) = source.pixel_extent;
+            vec![ImageCopyRegion::tightly_packed(pixel_width, pixel_height)]
+        }
+    };
     match (&source.backing, &destination.backing) {
         (
             ResolvedSurfaceBacking::PixelBuffer(source_buffer),
@@ -197,21 +214,35 @@ fn record_surface_to_surface_copy(
         (
             ResolvedSurfaceBacking::PixelBuffer(source_buffer),
             ResolvedSurfaceBacking::RegisteredTexture(destination_registration),
-        ) => recorder.record_copy_buffer_to_image(
-            source_buffer,
-            destination_registration.texture(),
-            VulkanLayout::TRANSFER_DST_OPTIMAL,
-            whole_image,
-        ),
+        ) => {
+            let destination_texture = destination_registration.texture();
+            regions_of(destination_texture)
+                .into_iter()
+                .try_for_each(|region| {
+                    recorder.record_copy_buffer_to_image(
+                        source_buffer,
+                        destination_texture,
+                        VulkanLayout::TRANSFER_DST_OPTIMAL,
+                        region,
+                    )
+                })
+        }
         (
             ResolvedSurfaceBacking::RegisteredTexture(source_registration),
             ResolvedSurfaceBacking::PixelBuffer(destination_buffer),
-        ) => recorder.record_copy_image_to_buffer(
-            source_registration.texture(),
-            VulkanLayout::TRANSFER_SRC_OPTIMAL,
-            destination_buffer,
-            whole_image,
-        ),
+        ) => {
+            let source_texture = source_registration.texture();
+            regions_of(source_texture)
+                .into_iter()
+                .try_for_each(|region| {
+                    recorder.record_copy_image_to_buffer(
+                        source_texture,
+                        VulkanLayout::TRANSFER_SRC_OPTIMAL,
+                        destination_buffer,
+                        region,
+                    )
+                })
+        }
         (
             ResolvedSurfaceBacking::RegisteredTexture(source_registration),
             ResolvedSurfaceBacking::RegisteredTexture(destination_registration),

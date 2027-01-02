@@ -34,7 +34,7 @@ impl HostVulkanTexture {
     ) -> Result<Self> {
         const OPERATION: &str = "HostVulkanTexture::new_iosurface_backed";
         desc.refuse_a_mip_level_count_or_shape_the_texture_cannot_have()?;
-        desc.refuse_a_mip_chain_or_cube_on_a_shared_texture("an IOSurface-backed image")?;
+        desc.refuse_what_no_shared_texture_can_be("an IOSurface-backed image")?;
         if desc.format.plane_count() != 1 {
             return Err(Error::NotSupported(format!(
                 "{OPERATION}: {:?} is planar; an IOSurface-backed image carries one plane",
