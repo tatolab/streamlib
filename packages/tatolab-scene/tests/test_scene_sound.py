@@ -215,6 +215,19 @@ def test_only_what_moves_is_looked_up_again_and_what_a_node_moved_once_more():
     assert looked_up == [("/Wall", 0.0)]
 
 
+def test_a_still_sound_that_was_moved_is_heard_from_where_it_is_now(tmp_path: Path):
+    a_wav(tmp_path / "tone.wav", a_tone(300))
+    source = str(a_scene(tmp_path, a_sound("Tone", "tone.wav", "xformOp:translate = (-2, 0, 0)")))
+    stage = _native.SceneStage(source, "", str(tmp_path / "added"))
+    heard = SceneSoundHeard(stage, "/Shot", echo=0.0)
+    left, right = loudness(blocks(heard, 0.5)[:, 9600:])
+    assert left > 1.1 * right
+    stage.replace_overrides('#usda 1.0\nover "Tone" {\n double3 xformOp:translate = (2, 0, 0)\n}\n')
+    heard.moved(["/Tone"])
+    moved = loudness(blocks(heard, 1.5, begins=0.5)[:, 48000:])
+    assert moved == pytest.approx([right, left], rel=0.02)
+
+
 def test_it_never_goes_past_full_scale(tmp_path: Path):
     a_wav(tmp_path / "loud.wav", 3.9 * a_tone(100))
     sounds = [a_sound(f"Loud{at}", "loud.wav") for at in range(6)]

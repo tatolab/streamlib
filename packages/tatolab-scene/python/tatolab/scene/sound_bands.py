@@ -15,7 +15,7 @@ import numpy
 from . import _native
 
 SAMPLE_RATE = 48_000
-"""The samples a second everything is mixed at."""
+"""The samples a second everything is mixed at, which `sounds_mixed` counts its fades in."""
 
 BANDS = 3
 """Below `LOW_BELOW_HZ`, up to `HIGH_ABOVE_HZ`, and above it."""
