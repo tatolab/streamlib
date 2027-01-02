@@ -29,6 +29,7 @@ pub(super) fn a_read_of(texture: usize, channel: TextureChannel) -> TextureRead 
 /// distant light turned to face down.
 pub(super) fn a_drawing() -> SceneDrawing {
     SceneDrawing {
+        units_per_centimeter: 1.0,
         meshes: vec![DrawnMesh {
             path: "/World/Shard".to_owned(),
             world: Mat4d::translation([2.0, 0.0, 0.0]),

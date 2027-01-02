@@ -281,6 +281,8 @@ pub struct DrawingTextures {
     /// Whether the stage holds a face anchor, which the first camera places.
     pub holds_a_face_anchor: bool,
     pub up_axis: UpAxis,
+    /// How many of the stage's units a centimeter is.
+    pub units_per_centimeter: f64,
     /// The prim path of every mesh by the index its corners name, as an editor names the one a
     /// pick pass drew; a camera card and its shadow name the card.
     pub mesh_paths: Arc<Vec<String>>,
@@ -940,6 +942,7 @@ impl DrawingTextures {
             cameras: drawing.cameras.clone(),
             holds_a_face_anchor: drawing.holds_a_face_anchor,
             up_axis: drawing.up_axis,
+            units_per_centimeter: drawing.units_per_centimeter,
             records_of_meshes: Arc::new(moved_meshes::records_by_path(&mesh_paths)),
             mesh_paths: Arc::new(mesh_paths),
             instance_of_mesh: Arc::new(drawing.instance_of_mesh.clone()),
