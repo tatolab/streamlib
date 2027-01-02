@@ -287,7 +287,7 @@ fn rays_meet_a_mesh_where_the_same_list_wrote_its_corners() {
         return;
     };
     let scene_id = handle_id_of(under_test.scene(&[0]));
-    for list in 0..70u8 {
+    for list in 0..520u16 {
         let across = f32::from(list % 5) * 0.25;
         under_test.write_build_and_trace(&scene_id, across);
         assert_eq!(
