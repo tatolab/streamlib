@@ -12,9 +12,20 @@ use crate::scene_stage_layers::{
     ADDED_CAMERAS_LAYER_FILE_NAME, ADDED_CAMERAS_PRIM_NAME, ADDED_LAYER_FILE_NAME,
     ADDED_LIGHTS_LAYER_FILE_NAME, ADDED_LIGHTS_PRIM_NAME, ADDED_MATERIALS_LAYER_FILE_NAME,
     AddedCamera, AddedLight, AddedMaterial, AddedObject, DRIVEN_LAYER_FILE_NAME, DrivenPart,
-    usda_of_the_added_cameras, usda_of_the_added_lights, usda_of_the_added_materials,
-    usda_of_the_added_objects, usda_of_the_driven_parts,
+    PLACEMENT_OPERATION, TRANSFORM_OPERATION, usda_of_the_added_cameras, usda_of_the_added_lights,
+    usda_of_the_added_materials, usda_of_the_added_objects, usda_of_the_driven_parts,
 };
+
+/// Whether `now` are those `before` but for where each is, which `unplace` takes out of one.
+fn only_moved<T: Clone + PartialEq>(before: &[T], now: &[T], unplace: impl Fn(&mut T)) -> bool {
+    let but_where_it_is = |each: &T| {
+        let mut each = each.clone();
+        unplace(&mut each);
+        each
+    };
+    before.len() == now.len()
+        && (before.iter().zip(now)).all(|(was, now)| but_where_it_is(was) == but_where_it_is(now))
+}
 
 impl SceneStage {
     /// Replace the objects nodes down the scene wire added with `objects`, each a prim under
@@ -25,7 +36,6 @@ impl SceneStage {
         objects: &[AddedObject],
         parts: &[DrivenPart],
     ) -> Result<Vec<String>, SceneRefusal> {
-        self.forget_the_moved_prims();
         let folder = self.scratch_folder();
         let added = {
             let mut converted = self.added_files.borrow_mut();
@@ -40,6 +50,26 @@ impl SceneStage {
             .replace(stage, folder, DRIVEN_LAYER_FILE_NAME, &driven)?;
         self.layers_in_memory
             .replace(stage, folder, ADDED_LAYER_FILE_NAME, &added.usda)?;
+        let before = self.added_last.replace((objects.to_vec(), parts.to_vec()));
+        if only_moved(&before.0, objects, |object| {
+            object.placement = Default::default();
+        }) && only_moved(&before.1, parts, |part| {
+            part.placement = part.placement.map(|_| Default::default());
+        }) {
+            let of_objects = before.0.iter().zip(objects).zip(&added.prims);
+            for ((was, now), (path, ..)) in of_objects {
+                if was.placement != now.placement {
+                    self.note_a_value_set(path, PLACEMENT_OPERATION);
+                }
+            }
+            for (was, now) in before.1.iter().zip(parts) {
+                if was.placement != now.placement {
+                    self.note_a_value_set(&now.path, TRANSFORM_OPERATION);
+                }
+            }
+        } else {
+            self.forget_the_moved_prims();
+        }
         // An object or part moved keeps the meshes drawn and their layout; one added, let go
         // of, given another file or material, hidden or shown changes them.
         let paths = added.prims.iter().map(|(path, ..)| path.clone()).collect();
@@ -93,7 +123,6 @@ impl SceneStage {
         &self,
         cameras: &[AddedCamera],
     ) -> Result<Vec<String>, SceneRefusal> {
-        self.forget_the_moved_prims();
         let folder = self.scratch_folder();
         let (usda, paths) = usda_of_the_added_cameras(cameras)?;
         let drawn: Vec<_> = paths.iter().map(|path| (path.as_str(), "Camera")).collect();
@@ -104,6 +133,18 @@ impl SceneStage {
             ADDED_CAMERAS_LAYER_FILE_NAME,
             &usda,
         )?;
+        let before = self.cameras_added_last.replace(cameras.to_vec());
+        if only_moved(&before, cameras, |camera| {
+            camera.placement = camera.placement.map(|_| Default::default());
+        }) {
+            for ((was, now), path) in before.iter().zip(cameras).zip(&paths) {
+                if was.placement != now.placement {
+                    self.note_a_value_set(path, TRANSFORM_OPERATION);
+                }
+            }
+        } else {
+            self.forget_the_moved_prims();
+        }
         Ok(paths)
     }
 
@@ -140,3 +181,6 @@ impl SceneStage {
         Ok(paths)
     }
 }
+
+#[cfg(test)]
+mod tests;

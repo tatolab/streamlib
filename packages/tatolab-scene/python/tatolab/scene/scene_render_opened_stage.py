@@ -18,6 +18,8 @@ from .scene_state import SceneState
 
 #: The transform operation that places a node's object.
 PLACE_OF_AN_OBJECT = "xformOp:transform:placement"
+#: The one that places a part of the scene a node drives.
+PLACE_OF_A_PART = "xformOp:transform"
 #: The attribute that places a light or a camera a node added.
 PLACE_OF_A_LIGHT_OR_CAMERA = "xformOp:transform"
 
@@ -117,7 +119,7 @@ class OpenedStage:
         for part in placed_before.keys() | placed_now.keys():
             before_it_moved, moved_to = placed_before.get(part), placed_now.get(part)
             if part is not None and moved_to != before_it_moved:
-                changed.add((part, PLACE_OF_AN_OBJECT))
+                changed.add((part, PLACE_OF_A_PART))
                 if moved_to is None or before_it_moved is None:
                     came_or_went.append(part)
                     changed.add((part, "xformOpOrder"))
@@ -129,7 +131,7 @@ class OpenedStage:
             if now.placement != was.placement:
                 if (now.placement is None) != (was.placement is None):
                     return None
-                changed.add((prim["path"], PLACE_OF_AN_OBJECT))
+                changed.add((prim["path"], PLACE_OF_AN_OBJECT if now.part is None else PLACE_OF_A_PART))
             before = {(under, attribute): value for under, attribute, value in was.drives}
             after = {(under, attribute): value for under, attribute, value in now.drives}
             if before.keys() != after.keys():
