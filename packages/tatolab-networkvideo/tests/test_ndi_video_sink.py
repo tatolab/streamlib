@@ -10,6 +10,7 @@ The pictures are proven on a runtime by the integration suite's
 import contextlib
 import ctypes
 import gc
+import random
 import weakref
 from types import SimpleNamespace
 from typing import Any
@@ -178,6 +179,15 @@ def test_the_library_is_looked_for_where_ndis_installer_says_first():
     ]
 
 
+def test_this_processs_library_directory_comes_before_the_machines():
+    machine = {"NDI_RUNTIME_DIR_V6": "/machine"}
+    assert places_the_ndi_library_may_be("linux", {"NDI_RUNTIME_DIR_V6": "/mine"}, machine)[:3] == [
+        "/mine/libndi.so.6",
+        "/mine/libndi.so.5",
+        "/machine/libndi.so.6",
+    ]
+
+
 def test_an_unnamed_source_is_named_for_tato_studio_the_project_and_the_node():
     assert source_name_for("  ", "/projects/neon-street", "ndi") == "Tato Studio neon-street ndi"
     assert source_name_for("Program", "/projects/neon-street", "ndi") == "Program"
@@ -230,13 +240,22 @@ def test_nothing_is_converted_while_nobody_receives(library):
     assert getattr(library, "pictures nobody watched") == 1
 
 
-def test_a_high_dynamic_range_picture_is_refused_before_anyone_receives(library):
+@pytest.mark.parametrize(
+    "color",
+    [
+        ColorInfo(transfer="smpte2084"),
+        ColorInfo(range="full", space="Rec.2100-HLG - Display"),
+        ColorInfo(range="full", space="ST2084-P3-D65 - Display"),
+        ColorInfo(range="full", space="Display P3 HDR - Display"),
+    ],
+)
+def test_a_high_dynamic_range_picture_is_refused_before_anyone_receives(library, color):
     library.receivers = 0
     with pytest.raises(ValueError, match="Output Transform"):
         NdiVideoSending("Program").send(
             None,  # type: ignore[arg-type]
             None,  # type: ignore[arg-type]
-            a_frame(color=ColorInfo(transfer="smpte2084")),
+            a_frame(color=color),
         )
 
 
@@ -256,15 +275,38 @@ def test_the_rate_follows_the_frames_stamps():
     assert stated[-1] == (25, 1)
 
 
-def test_a_pause_leaves_the_stated_rate_as_it_was():
-    frame_rate = DeclaredFrameRate()
-    for index in range(30):
-        frame_rate.after_a_frame_stamped(index * 40_000_000)
+def stated_over(frame_rate, stamps_ns):
+    return [frame_rate.after_a_frame_stamped(round(stamp)) for stamp in stamps_ns]
 
-    after_the_pause = [
-        frame_rate.after_a_frame_stamped(20_000_000_000 + index * 40_000_000) for index in range(30)
-    ]
-    assert set(after_the_pause) == {(25, 1)}
+
+@pytest.mark.parametrize("rate", [(60, 1), (60000, 1001), (30000, 1001), (24, 1)])
+def test_uneven_stamps_settle_on_one_rate(rate):
+    jitter = random.Random(1)
+    interval_ns = 1_000_000_000 * rate[1] / rate[0]
+    stated = stated_over(
+        DeclaredFrameRate(),
+        [index * interval_ns + jitter.gauss(0, 1_000_000) for index in range(1, 40 * 60)],
+    )
+
+    assert set(stated[len(stated) // 2 :]) == {rate}
+
+
+@pytest.mark.parametrize("stall_ns", [400_000_000, 20_000_000_000])
+def test_a_stall_leaves_the_stated_rate_as_it_was(stall_ns):
+    frame_rate = DeclaredFrameRate()
+    before = [index * 40_000_000 for index in range(60)]
+    stated_over(frame_rate, before)
+
+    after = [before[-1] + stall_ns + index * 40_000_000 for index in range(60)]
+    assert set(stated_over(frame_rate, after)) == {(25, 1)}
+
+
+def test_a_rate_that_changes_for_good_is_stated_anew():
+    frame_rate = DeclaredFrameRate()
+    stated_over(frame_rate, [index * 40_000_000 for index in range(60)])
+
+    slower = stated_over(frame_rate, [2_400_000_000 + index * 1_000_000_000 for index in range(6)])
+    assert slower[-1] == (1000, 1000)
 
 
 def test_the_metadata_names_the_pictures_primaries_and_the_one_matrix_it_is_sent_with():

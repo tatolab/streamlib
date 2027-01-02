@@ -76,10 +76,10 @@ class NdiVideoFrame(ctypes.Structure):
     ]
 
 
-def environment_an_installer_may_have_changed() -> "Mapping[str, str]":
-    """This process's environment, and on Windows the machine's as it is now, which a process
-    already running never receives."""
-    environment = dict(os.environ)
+def the_machines_environment_now() -> "Mapping[str, str]":
+    """Where Windows keeps the variables an installer sets, which a process already running
+    never receives; empty on other systems."""
+    variables: "dict[str, str]" = {}
     if sys.platform == "win32":
         import winreg
 
@@ -89,14 +89,15 @@ def environment_an_installer_may_have_changed() -> "Mapping[str, str]":
                     value, _ = winreg.QueryValueEx(key, variable)
                 except FileNotFoundError:
                     continue
-                environment[variable] = winreg.ExpandEnvironmentStrings(value)
-    return environment
+                variables[variable] = winreg.ExpandEnvironmentStrings(value)
+    return variables
 
 
 def places_the_ndi_library_may_be(
-    platform: str, environment: "Mapping[str, str]"
+    platform: str, *environments: "Mapping[str, str]"
 ) -> "list[str]":
-    """Each path or bare name to open the NDI library by, in the order to try them."""
+    """Each path or bare name to open the NDI library by, in the order to try them: the
+    directories the first of `environments` names come first."""
     if platform == "win32":
         names = ["Processing.NDI.Lib.x64.dll"]
     elif platform == "darwin":
@@ -105,6 +106,7 @@ def places_the_ndi_library_may_be(
         names = ["libndi.so.6", "libndi.so.5"]
     directories = [
         environment[variable]
+        for environment in environments
         for variable in NDI_RUNTIME_DIRECTORY_VARIABLES
         if environment.get(variable)
     ]
@@ -140,7 +142,7 @@ def open_ndi_library(places: "list[str] | None" = None) -> Any:
     failures: "list[str]" = []
     if places is None:
         places = places_the_ndi_library_may_be(
-            sys.platform, environment_an_installer_may_have_changed()
+            sys.platform, os.environ, the_machines_environment_now()
         )
     for place in places:
         try:

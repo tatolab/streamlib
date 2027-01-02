@@ -39,34 +39,70 @@ def frame_rate_stated_for(frames_per_second: float) -> "tuple[int, int]":
     return max(1, round(frames_per_second * 1000)), 1000
 
 
-LONGEST_TIME_BETWEEN_FRAMES_MEASURED_NS = NANOSECONDS_PER_SECOND // 2
+FARTHEST_A_SECOND_MAY_RUN_FROM_THE_STATED_RATE = 0.02
+TIME_THAT_TELLS_A_RATE_FROM_ITS_1000_OVER_1001_TWIN_NS = 10 * NANOSECONDS_PER_SECOND
 
 
 class DeclaredFrameRate:
-    """The rate the last whole second of frames ran at, a pause between frames left out."""
+    """The rate the frames run at, held steady for receivers that treat another as a new format.
+
+    The first second states it and the first ten even ones settle it. After that only two
+    seconds running that both stray from it change it, so a stall or a dropped frame does not.
+    """
 
     def __init__(self) -> None:
         self._stated = FRAME_RATE_BEFORE_ONE_IS_MEASURED
-        self._second_began_ns = 0
-        self._previous_ns: "int | None" = None
-        self._frames_since = 0
+        self._is_measured = False
+        self._is_settled = False
+        self._last_second_strayed = False
+        self._second_began_ns: "int | None" = None
+        self._frames_this_second = 0
+        self._even_seconds_began_ns = 0
+        self._frames_in_even_seconds = 0
 
     def after_a_frame_stamped(self, timestamp_ns: int) -> "tuple[int, int]":
         """Count the frame, and answer the rate to state for it."""
-        previous_ns, self._previous_ns = self._previous_ns, timestamp_ns
-        if (
-            previous_ns is None
-            or not 0 <= timestamp_ns - previous_ns <= LONGEST_TIME_BETWEEN_FRAMES_MEASURED_NS
-        ):
-            self._second_began_ns = timestamp_ns
-            self._frames_since = 0
+        if self._second_began_ns is None or timestamp_ns < self._second_began_ns:
+            self._begin_a_second(timestamp_ns)
+            self._begin_the_even_seconds(timestamp_ns)
             return self._stated
-        self._frames_since += 1
+        self._frames_this_second += 1
         elapsed_ns = timestamp_ns - self._second_began_ns
         if elapsed_ns >= NANOSECONDS_PER_SECOND:
-            self._stated = frame_rate_stated_for(
-                self._frames_since * NANOSECONDS_PER_SECOND / elapsed_ns
+            self._weigh_a_second(
+                self._frames_this_second * NANOSECONDS_PER_SECOND / elapsed_ns, timestamp_ns
             )
-            self._second_began_ns = timestamp_ns
-            self._frames_since = 0
+            self._begin_a_second(timestamp_ns)
         return self._stated
+
+    def _weigh_a_second(self, frames_per_second: float, ended_ns: int) -> None:
+        stated = self._stated[0] / self._stated[1]
+        strays = (
+            abs(frames_per_second - stated)
+            > FARTHEST_A_SECOND_MAY_RUN_FROM_THE_STATED_RATE * stated
+        )
+        if not self._is_measured or (strays and self._last_second_strayed):
+            self._stated = frame_rate_stated_for(frames_per_second)
+            self._is_measured, self._is_settled = True, False
+            self._last_second_strayed = False
+            self._begin_the_even_seconds(ended_ns)
+            return
+        self._last_second_strayed = strays
+        if strays:
+            self._begin_the_even_seconds(ended_ns)
+            return
+        self._frames_in_even_seconds += self._frames_this_second
+        even_ns = ended_ns - self._even_seconds_began_ns
+        if not self._is_settled and even_ns >= TIME_THAT_TELLS_A_RATE_FROM_ITS_1000_OVER_1001_TWIN_NS:
+            self._stated = frame_rate_stated_for(
+                self._frames_in_even_seconds * NANOSECONDS_PER_SECOND / even_ns
+            )
+            self._is_settled = True
+
+    def _begin_a_second(self, timestamp_ns: int) -> None:
+        self._second_began_ns = timestamp_ns
+        self._frames_this_second = 0
+
+    def _begin_the_even_seconds(self, timestamp_ns: int) -> None:
+        self._even_seconds_began_ns = timestamp_ns
+        self._frames_in_even_seconds = 0

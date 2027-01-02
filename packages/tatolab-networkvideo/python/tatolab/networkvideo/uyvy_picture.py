@@ -18,7 +18,9 @@ _WORKGROUP_SIZE = 8
 UYVY_KERNEL_SLANG = f"""\
 [[vk::binding(0, 0)]] Sampler2D picture;
 [[vk::binding(1, 0)]] [format("rgba8")] RWTexture2D<float4> uyvy_pairs;
-// NDI's library turns UYVY back into RGB by BT.709 at every extent, whatever the metadata names.
+// BT.709 at every extent: NDI 6.4's library turns UYVY into RGB by it from 640x360 to 3840x2160 and
+// ignores the matrix the metadata names, though NDI's manual lists BT.601 for standard definition
+// and BT.2020 above 1920x1080.
 static const float RED_WEIGHT = 0.2126;
 static const float BLUE_WEIGHT = 0.0722;
 
@@ -54,8 +56,19 @@ void main(uint3 invocation : SV_DispatchThreadID) {{
 
 
 HIGH_DYNAMIC_RANGE_TRANSFERS = ("smpte2084", "arib_std_b67")
+HIGH_DYNAMIC_RANGE_SPACE_MARKS = ("Rec.2100", "ST2084", "HDR")
+"""What the name of every high-dynamic-range display space holds one of, in OCIO's ACES configs."""
 
 _NDI_PRIMARIES = {"bt2020": "bt_2020", "smpte170m": "bt_601", "bt470_bg": "bt_601"}
+
+
+def is_high_dynamic_range(color: "ColorInfo | None") -> bool:
+    """Whether a picture's transfer, or the color space it names instead of one, is PQ or HLG."""
+    if color is None:
+        return False
+    return color.transfer in HIGH_DYNAMIC_RANGE_TRANSFERS or any(
+        mark in (color.space or "") for mark in HIGH_DYNAMIC_RANGE_SPACE_MARKS
+    )
 
 
 def color_metadata_of(color: "ColorInfo | None") -> bytes:

@@ -37,10 +37,10 @@ from .declared_frame_rate import DeclaredFrameRate
 from .ndi_runtime_library import open_ndi_library
 from .ndi_sender import NdiSender
 from .uyvy_picture import (
-    HIGH_DYNAMIC_RANGE_TRANSFERS,
     UYVY_KERNEL_SLANG,
     UyvyPictures,
     color_metadata_of,
+    is_high_dynamic_range,
 )
 
 __all__ = ["NdiVideoSink"]
@@ -74,10 +74,10 @@ class NdiVideoSending:
         self, gpu_limited_access: GpuContextLimitedAccess, kernel: ComputeKernel, frame: Texture
     ) -> None:
         """Send `frame` to whoever receives the source; with no receiver, convert nothing."""
-        if frame.color is not None and frame.color.transfer in HIGH_DYNAMIC_RANGE_TRANSFERS:
+        if is_high_dynamic_range(frame.color):
             raise ValueError(
                 "NdiVideoSink sends standard dynamic range only, and this picture is high "
-                "dynamic range: put an Output Transform before it"
+                "dynamic range: put an Output Transform for an sRGB display before it"
             )
         width = frame.width - frame.width % 2
         if width == 0:
@@ -161,8 +161,8 @@ def NdiVideoSink(
     """Each frame's picture, sent to every receiver of one named source.
 
     The source is a computed value: a change of name creates the new source while the project
-    plays, and the old one leaves the network at the next frame. Where NDI is not installed the node shows the device as
-    missing, and it starts by itself once it is.
+    plays, and the old one leaves the network at the next frame. Where NDI is not installed the
+    node shows the device as missing, and it starts by itself once it is.
     """
     project_directory = ctx.project_directory
     node_name = ctx.node_name or ""

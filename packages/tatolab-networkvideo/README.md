@@ -9,7 +9,9 @@ engine crate.
   - Config: `name`, the source's name, listed after this machine's. Unset, it is `Tato Studio`,
     the project's folder and the node's name.
   - The GPU converts each 8-bit RGBA frame to UYVY by BT.709, and labels primaries NDI has no name
-    for, such as P3, BT.709. Alpha is not sent, and a high-dynamic-range picture is refused.
+    for, such as P3, BT.709. Alpha is not sent, and a high-dynamic-range picture is refused. NDI's manual
+    names BT.601 for standard definition and BT.2020 above 1920×1080, but its library reads every
+    size by BT.709; a receiver that converts by the manual's table shows those sizes with shifted hues.
   - While nobody receives the source, no frame is converted.
 
 ## The NDI runtime
