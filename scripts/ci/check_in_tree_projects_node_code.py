@@ -287,21 +287,18 @@ def the_directory_to_check(project: InTreeProject, scratch_directory: Path) -> P
     """The project's own directory; for one naming workspace sources, a scratch copy that builds
     them from this checkout; and for a module without a project file a scratch project holding a copy
     of its package."""
-    if project.has_a_project_file:
-        workspace_sources = the_workspace_sources_of(project.directory)
-        if not workspace_sources:
-            return project.directory
-        scratch_copy = scratch_directory / project.name
-        shutil.copytree(
-            project.directory, scratch_copy, ignore=shutil.ignore_patterns(*DIRECTORY_NAMES_A_SCRATCH_COPY_LEAVES_OUT)
-        )
-        with (scratch_copy / "pyproject.toml").open("a", encoding="utf-8") as pyproject:
-            pyproject.write(the_uv_sources_table_of(workspace_sources, project.directory))
-        return scratch_copy
-    scratch_project = scratch_directory / project.directory.name
+    workspace_sources = the_workspace_sources_of(project.directory)
+    if project.has_a_project_file and not workspace_sources:
+        return project.directory
+    scratch_project = scratch_directory / project.name
     shutil.copytree(
         project.directory, scratch_project, ignore=shutil.ignore_patterns(*DIRECTORY_NAMES_A_SCRATCH_COPY_LEAVES_OUT)
     )
+    if workspace_sources:
+        with (scratch_project / "pyproject.toml").open("a", encoding="utf-8") as pyproject:
+            pyproject.write(the_uv_sources_table_of(workspace_sources, project.directory))
+    if project.has_a_project_file:
+        return scratch_project
     (scratch_project / PROJECT_FILE_NAME).write_text(
         json.dumps(
             {

@@ -112,12 +112,31 @@ class InTreeProjectsTest(unittest.TestCase):
                 InTreeProject("packages/tatolab-compositor", package, False), scratch_projects
             )
 
-            self.assertEqual(checked, scratch_projects / "tatolab-compositor")
+            self.assertEqual(checked, scratch_projects / "packages/tatolab-compositor")
             self.assertTrue((checked / "python/tatolab/compositor/node.py").is_file())
             self.assertTrue((checked / "comps/s/main.comp.json").is_file())
             self.assertFalse((checked / "tests").exists())
             self.assertEqual(json.loads((checked / "tatolab-project.json").read_text())["name"], "tatolab-compositor")
             self.assertFalse((package / "tatolab-project.json").exists())
+
+    def test_a_module_without_a_project_file_is_built_with_the_workspace_sources_it_names(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            package = Path(scratch) / "packages/tatolab-compositor"
+            write(
+                package / "pyproject.toml",
+                '[project]\nname = "tatolab-compositor"\n\n[tool.tatolab.workspace-sources]\n'
+                'tatolab-scene = { path = "../tatolab-scene" }\n',
+            )
+
+            checked = the_directory_to_check(
+                InTreeProject("packages/tatolab-compositor", package, False), Path(scratch) / "scratch"
+            )
+
+            pyproject = tomllib.loads((checked / "pyproject.toml").read_text(encoding="utf-8"))
+            self.assertEqual(
+                pyproject["tool"]["uv"]["sources"],
+                {"tatolab-scene": {"path": str((package.parent / "tatolab-scene").resolve())}},
+            )
 
     def test_an_example_naming_workspace_sources_is_checked_in_a_copy_that_builds_this_checkouts_packages(
         self,
