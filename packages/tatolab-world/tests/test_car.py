@@ -273,16 +273,16 @@ def test_a_restored_world_has_its_brake_lights_as_they_were_saved(tmp_path: Path
     rules = """
 def step(world):
     car = world.bodies["Car"]
-    if world.step == 1:
+    if world.step == 1 and world.score == 0.0:
         car.drive(brake=9000.0)
-        world.state["saved"] = world.save()
-    elif world.step == 2:
+        saved = world.save()
         car.drive()
-        world.restore(world.state["saved"])
+        world.restore(saved)
         world.score = 1.0 + car.brake_lights_on
 """
     world = RunningWorld(tmp_path, a_scene_file(tmp_path, a_car("Car", 0.0)), FLOOR, CAR, rules=rules)
     world.run(1, 30)
+    assert world.ctx.not_ready is None
     assert world.score == 2.0
 
 

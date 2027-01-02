@@ -50,8 +50,8 @@ def step(world):
     car.drive(force=6000.0 * gas, steer=0.4 * right, brake=9000.0 * brake)
 ```
 
-Name its `brake_lights`, objects under it such as `Body/Brakes*`, and they are drawn only while it
-brakes.
+Name its `brake_lights`, objects under it such as `Body/Brakes*`, and they are drawn while it
+brakes. While it does not, they shrink to a speck at their own origins, so keep those inside the car.
 
 A `ChaseCamera` node's `camera`, linked to one of the World's `cameras`, follows the car, and a
 `BodyMotion` node linked to the World's `motion` hands its speed and the force it feels, in g, to
