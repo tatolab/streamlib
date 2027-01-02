@@ -8,8 +8,8 @@ of the scene's lights reaching it, whose shadow a second ray finds."""
 from __future__ import annotations
 
 from .materialx_shaders import SCENE_LIGHT_SLANG
-from .scene_render_area_lights_reaching import AREA_LIGHTS_REACHING_SLANG
 from .scene_render_area_lights import AREA_LIGHT_FACES_SLANG
+from .scene_render_area_lights_reaching import AREA_LIGHTS_REACHING_SLANG
 from .scene_render_color_pass_bindings import (
     AREA_LIGHT_TABLE_BINDING_NUMBER,
     ENVIRONMENT_FIRST_BINDING,
@@ -20,6 +20,7 @@ from .scene_render_frame_passes import SURFACE_ALPHA_SLANG
 from .scene_render_lights_at_hand import LIGHT_RECORDS_SLANG
 from .scene_render_shaders import A_LIGHT_STANDS_ON_IT_SLANG, SCENE_RENDER_SHARED_SLANG
 from .scene_render_shadows import SHADOW_VIEWS_BINDING
+from .scene_render_strongest_lights import STRONGEST_LIGHTS_SLANG
 from .scene_render_traced_shadow_shaders import FIRST_BINDING_PAST_THE_SURFACES, PICKING_A_LIGHT_SLANG
 from .scene_render_traced_shadows_read import TRACED_SHADOWS_READ_SLANG
 
@@ -359,22 +360,7 @@ SurfaceMet surface_met(float4 met, float3 along, float slope) {{
     return surface;
 }}
 
-void meet_scattered<Records : LightRecords>(uint light, float3 p, float3 n, float3 t1, float3 t2, inout PickedLight picked) {{
-    float4 kind_intensity_cone_size = Records::texel(light, 0u);
-    if (shines_from_a_face(kind_intensity_cone_size)) {{
-        bool disk = kind_intensity_cone_size.x > 2.5;
-        if (face_cannot_land<Records>(light, disk, p, n)) return;
-        float3 radiance = radiance_of_a_face<Records>(light, kind_intensity_cone_size);
-        if (all(radiance <= 0.0)) return;
-        meet(picked, light, radiance * light_off(face_seen<Records>(light, disk, p, t1, t2, n), SCATTERED));
-        return;
-    }}
-    if (kind_intensity_cone_size.x > 1.5) return;
-    lightshader reaching;
-    scene_light<Records>(int(light), p, n, p + n, reaching);
-    meet(picked, light, reaching.intensity * saturate(dot(n, reaching.direction)) / PI);
-}}
-
+{STRONGEST_LIGHTS_SLANG}
 // The dome's light, among the lights picked from.
 static const uint THE_DOME = 0xffffffffu;
 // Longer than any scene, for a light that is nowhere in it.
@@ -393,12 +379,7 @@ PickedLight a_light_of(float3 p, float3 n, uint2 traced, out float3 way) {{
     picked.weight = 0.0;
     picked.number = numbers.x;
     picked.light = 0u;
-    for (uint light = 0u; light < min(view.light_count, MOST_LIGHTS_AT_HAND); light++) {{
-        meet_scattered<LightsAtHand>(light, p, n, t1, t2, picked);
-    }}
-    for (uint light = MOST_LIGHTS_AT_HAND; light < view.light_count; light++) {{
-        meet_scattered<LightsInTheTexture>(light, p, n, t1, t2, picked);
-    }}
+    meet_the_lights(p, n, numbers.y, picked);
     float3 dome = from_every_way.rgb + from_the_domes_images.rgb * {IRRADIANCE_BINDING}.SampleLevel(n, 0.0).rgb;
     meet(picked, THE_DOME, max(dome, 0.0));
     if (picked.weight <= 0.0) return picked;
