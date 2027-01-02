@@ -43,7 +43,7 @@ struct AudioSamplesAwaitingPlayback {
     /// device's periods rather than guessed at from the format.
     the_cushion_has_filled: bool,
     /// The least left after a period since this was last taken; less than nothing where one ran dry.
-    lowest_left_byte_count: Option<i64>,
+    lowest_left: Option<LeftAfterAPeriod>,
 }
 
 /// What handing samples over produced.
@@ -72,6 +72,15 @@ pub enum FilledDevicePeriod {
         silent_byte_count: usize,
         still_queued_byte_count: usize,
     },
+}
+
+/// What a period the device took left queued.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LeftAfterAPeriod {
+    /// Less than nothing, by the silence, where the period ran dry.
+    pub byte_count: i64,
+    /// What a full ring would have left.
+    pub most_byte_count: i64,
 }
 
 /// Device periods that must be queued before the first one is served.
@@ -115,7 +124,7 @@ impl AudioSamplesAwaitingPlaybackRing {
                 interleaved_sample_bytes: VecDeque::with_capacity(byte_capacity),
                 playback_has_ended: false,
                 the_cushion_has_filled: false,
-                lowest_left_byte_count: None,
+                lowest_left: None,
             }),
             room_was_made_or_playback_ended: Condvar::new(),
             byte_capacity,
@@ -234,12 +243,17 @@ impl AudioSamplesAwaitingPlaybackRing {
         let silent_byte_count = interleaved_sample_bytes_to_fill.len() - filled;
         // A period longer than the ring runs dry however much is sent, which says nothing of pace.
         if interleaved_sample_bytes_to_fill.len() <= self.byte_capacity {
-            let left = still_queued_byte_count as i64 - silent_byte_count as i64;
-            awaiting.lowest_left_byte_count = Some(
-                awaiting
-                    .lowest_left_byte_count
-                    .map_or(left, |lowest| lowest.min(left)),
-            );
+            let left = LeftAfterAPeriod {
+                byte_count: still_queued_byte_count as i64 - silent_byte_count as i64,
+                most_byte_count: (self.byte_capacity - interleaved_sample_bytes_to_fill.len())
+                    as i64,
+            };
+            if awaiting
+                .lowest_left
+                .is_none_or(|lowest| left.byte_count < lowest.byte_count)
+            {
+                awaiting.lowest_left = Some(left);
+            }
         }
         drop(awaiting);
         self.room_was_made_or_playback_ended.notify_one();
@@ -255,12 +269,9 @@ impl AudioSamplesAwaitingPlaybackRing {
         }
     }
 
-    /// The least that was left after any period played since this was last asked, less than nothing
-    /// by the silence of one that ran dry; `None` where none was played.
-    pub fn take_lowest_left_byte_count(&self) -> Option<i64> {
-        self.lock_samples_awaiting_playback()
-            .lowest_left_byte_count
-            .take()
+    /// The least that any period played since this was last asked left; `None` where none was played.
+    pub fn take_lowest_left(&self) -> Option<LeftAfterAPeriod> {
+        self.lock_samples_awaiting_playback().lowest_left.take()
     }
 
     /// Declare that nothing further will be played, releasing a caller waiting
@@ -635,26 +646,30 @@ mod tests {
     #[test]
     fn the_lowest_left_is_the_least_since_it_was_last_taken_and_below_nothing_once_dry() {
         let ring = AudioSamplesAwaitingPlaybackRing::with_byte_capacity(16);
+        let lowest = || {
+            ring.take_lowest_left()
+                .map(|left| (left.byte_count, left.most_byte_count))
+        };
         let queue = |bytes: &[u8]| {
             let handed = ring.hand_off_for_playback(bytes, Duration::ZERO, || false);
             assert_eq!(handed, AudioSamplesHandOffOutcome::Queued);
         };
         let _ = ring.fill_one_device_period(&mut [0; 4]);
-        assert_eq!(ring.take_lowest_left_byte_count(), None);
+        assert_eq!(lowest(), None);
 
         queue(&[1; 12]);
         let _ = ring.fill_one_device_period(&mut [0; 4]);
         let _ = ring.fill_one_device_period(&mut [0; 4]);
         queue(&[1; 8]);
         let _ = ring.fill_one_device_period(&mut [0; 4]);
-        assert_eq!(ring.take_lowest_left_byte_count(), Some(4));
-        assert_eq!(ring.take_lowest_left_byte_count(), None);
+        assert_eq!(lowest(), Some((4, 12)));
+        assert_eq!(lowest(), None);
 
         let _ = ring.fill_one_device_period(&mut [0; 11]);
-        assert_eq!(ring.take_lowest_left_byte_count(), Some(-3));
+        assert_eq!(lowest(), Some((-3, 5)));
 
         // Longer than the ring: dry however much is sent.
         let _ = ring.fill_one_device_period(&mut [0; 20]);
-        assert_eq!(ring.take_lowest_left_byte_count(), None);
+        assert_eq!(lowest(), None);
     }
 }

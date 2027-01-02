@@ -7,7 +7,7 @@ use tatolab_module_sdk::ModuleHostAudioSampleFormat;
 
 use super::*;
 use crate::audio_samples_awaiting_playback_ring::{
-    AudioSamplesAwaitingPlaybackRing, FilledDevicePeriod,
+    AudioSamplesAwaitingPlaybackRing, FilledDevicePeriod, LeftAfterAPeriod,
 };
 
 const RATE: f64 = 48_000.0;
@@ -35,6 +35,9 @@ struct Run {
     /// The source sends up to this late.
     late_by_seconds: f64,
     hours: f64,
+    ring_holds: usize,
+    /// How many seconds apart the source stops for one.
+    stops_each_seconds: f64,
     follows: bool,
 }
 
@@ -48,9 +51,11 @@ struct Fared {
 
 /// A run of playback in virtual time, through the ring and a port's queue ahead of it.
 fn played(run: Run) -> Fared {
-    let ring = AudioSamplesAwaitingPlaybackRing::with_byte_capacity(16 * BLOCK * 2);
+    let ring = AudioSamplesAwaitingPlaybackRing::with_byte_capacity(run.ring_holds * 2);
     let mut pace = PaceOfTheDevice::of(PLAYED);
     let device_period = run.period as f64 / RATE / (1.0 + run.device_faster_by * 1e-6);
+    let mut stopped = 0.0;
+    let mut stops_at = run.stops_each_seconds;
     let (mut sent_at, mut device_at, mut sent, mut owed) = (0.0, 0.0137, 0_u64, 0.0);
     let mut taken = vec![0_u8; run.period * 2];
     let silence = vec![0_u8; BLOCK * 4];
@@ -75,7 +80,12 @@ fn played(run: Run) -> Fared {
                 .wrapping_mul(6_364_136_223_846_793_005)
                 .wrapping_add(1_442_695_040_888_963_407);
             let late = (dice >> 40) as f64 / f64::from(1 << 24) * run.late_by_seconds;
-            sent_at = sent as f64 * run.sent_at_once as f64 / RATE + late;
+            sent_at = sent as f64 * run.sent_at_once as f64 / RATE + stopped + late;
+            if sent_at >= stops_at {
+                stopped += 1.0;
+                sent_at += 1.0;
+                stops_at += run.stops_each_seconds;
+            }
         } else {
             if let FilledDevicePeriod::Playing {
                 silent_byte_count,
@@ -97,7 +107,7 @@ fn played(run: Run) -> Fared {
         }
         // What the drain thread does: one window at a time, waiting for room in the ring.
         loop {
-            let now = handing_on.min(16 * BLOCK * 2 - queued);
+            let now = handing_on.min(run.ring_holds * 2 - queued);
             let _ =
                 ring.hand_off_for_playback(&silence[..now], std::time::Duration::ZERO, || false);
             queued += now;
@@ -105,7 +115,7 @@ fn played(run: Run) -> Fared {
             if handing_on > 0 || port.pop_front().is_none() {
                 break;
             }
-            let lowest = ring.take_lowest_left_byte_count();
+            let lowest = ring.take_lowest_left();
             let stretch = if run.follows {
                 pace.stretch_for(lowest, BLOCK)
             } else {
@@ -125,6 +135,8 @@ const AN_HOUR: Run = Run {
     sent_at_once: 480,
     late_by_seconds: 0.005,
     hours: 1.0,
+    ring_holds: 16 * BLOCK,
+    stops_each_seconds: f64::INFINITY,
     follows: true,
 };
 
@@ -186,6 +198,27 @@ fn a_device_that_takes_half_the_ring_at_once_loses_nothing() {
 }
 
 #[test]
+fn a_source_that_stops_often_is_not_played_later_and_later_from_a_small_ring() {
+    let fared = played(Run {
+        period: 64,
+        ring_holds: 1024,
+        stops_each_seconds: 60.0,
+        ..AN_HOUR
+    });
+    assert!(
+        fared.windows_lost == 0 && fared.most_waiting_seconds < 0.040,
+        "{fared:?}"
+    );
+}
+
+fn left_of(byte_count: i64) -> Option<LeftAfterAPeriod> {
+    Some(LeftAfterAPeriod {
+        byte_count,
+        most_byte_count: 100_000,
+    })
+}
+
+#[test]
 fn a_device_left_to_its_own_clock_plays_gaps_or_falls_behind() {
     let left = Run {
         hours: 2.0,
@@ -212,7 +245,7 @@ fn the_lowest_left_is_read_in_the_streams_own_format() {
         sample_format: ModuleHostAudioSampleFormat::F32,
     };
     // 15 ms left is 10 more than should be: 48 samples a millisecond, each of two channels of four bytes.
-    let stretch = PaceOfTheDevice::of(stereo_f32).stretch_for(Some(15 * 48 * 8), BLOCK * 2);
+    let stretch = PaceOfTheDevice::of(stereo_f32).stretch_for(left_of(15 * 48 * 8), BLOCK * 2);
     assert!(
         (stretch + 0.010 * MADE_UP_EACH_SECOND).abs() < 1e-6,
         "{stretch}"
@@ -225,7 +258,7 @@ fn a_stall_is_made_up_at_the_most_it_stretches_and_teaches_nothing_of_the_clock(
         let mut pace = PaceOfTheDevice::of(PLAYED);
         for _ in 0..1_000 {
             let left = (left_seconds * RATE * 2.0) as i64;
-            assert_eq!(pace.stretch_for(Some(left), BLOCK), most);
+            assert_eq!(pace.stretch_for(left_of(left), BLOCK), most);
         }
         assert_eq!(pace.learned_stretch, 0.0);
     }

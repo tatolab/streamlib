@@ -8,6 +8,8 @@ use std::f64::consts::PI;
 
 use tatolab_module_sdk::ModuleHostAudioStreamFormat;
 
+use crate::audio_samples_awaiting_playback_ring::LeftAfterAPeriod;
+
 /// The most a sound is stretched or squeezed: a thirtieth of a semitone, more than any two working
 /// clocks differ by.
 const MOST_STRETCH: f64 = 0.002;
@@ -64,10 +66,10 @@ impl PaceOfTheDevice {
     }
 
     /// How many times as long the next block, of `interleaved_sample_count`, should last, less one,
-    /// where `lowest_left_byte_count` is the ring's own since the block before.
+    /// where `lowest_left` is the ring's own since the block before.
     pub(crate) fn stretch_for(
         &mut self,
-        lowest_left_byte_count: Option<i64>,
+        lowest_left: Option<LeftAfterAPeriod>,
         interleaved_sample_count: usize,
     ) -> f64 {
         let block_seconds = interleaved_sample_count as f64 / self.samples_a_second;
@@ -76,18 +78,20 @@ impl PaceOfTheDevice {
             self.seconds_into_this_one = 0.0;
             self.lowest_seconds = [self.lowest_seconds[1], None];
         }
-        if let Some(left) = lowest_left_byte_count {
-            let left = left as f64 / self.bytes_a_second;
+        if let Some(left) = lowest_left {
+            // Half of what a full ring leaves, so that what should be left is always in reach.
+            let most_should_be_left = (left.most_byte_count as f64 / self.bytes_a_second / 2.0)
+                .min(MOST_LEFT_AT_THE_LOWEST_SECONDS);
+            let left = left.byte_count as f64 / self.bytes_a_second;
             // Once for the many periods in a row that one stall leaves dry.
             if left < 0.0
                 && self
                     .lowest_left_seconds()
                     .is_some_and(|lowest| lowest >= 0.0)
             {
-                self.should_be_left_seconds = (self.should_be_left_seconds
-                    + MORE_LEFT_ONCE_DRY_SECONDS)
-                    .min(MOST_LEFT_AT_THE_LOWEST_SECONDS);
+                self.should_be_left_seconds += MORE_LEFT_ONCE_DRY_SECONDS;
             }
+            self.should_be_left_seconds = self.should_be_left_seconds.min(most_should_be_left);
             self.lowest_seconds[1] =
                 Some(self.lowest_seconds[1].map_or(left, |lowest| lowest.min(left)));
         }

@@ -97,7 +97,7 @@ impl AudioBlockDraining {
                         Ok(interleaved_samples) => {
                             drop(message);
                             let stretch = pace.stretch_for(
-                                self.samples_awaiting_playback.take_lowest_left_byte_count(),
+                                self.samples_awaiting_playback.take_lowest_left(),
                                 interleaved_samples.len(),
                             );
                             let interleaved_sample_bytes = sample_bytes_in(
