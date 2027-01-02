@@ -6,6 +6,7 @@ mod escalate_transport;
 mod graphics_kernel_built_logged;
 mod host_wait_on_the_gpu_logged;
 mod lifecycle_commands_to_one_subprocess;
+mod requests_handled_recorded;
 mod subprocess_bridge_frame_program_worker;
 mod subprocess_bridge_link_delivery;
 mod subprocess_bridge_reader_and_escalate_workers;
@@ -42,6 +43,7 @@ use crate::core::logging::carrying_this_threads_project_log_route_entry_and_read
 use crate::core::nodes::{
     LinksAwaitingTheirOutOfProcessWireReply, OutOfProcessCommandId, OutOfProcessLinkWireOutcome,
 };
+use crate::core::performance_recording::PerformanceRecorderOfOneProject;
 use crate::vulkan::rhi::{
     naming_whose_work_this_thread_submits, timing_this_threads_host_waits_on_gpu_work,
 };
@@ -294,6 +296,7 @@ struct ParentSideOfOneSubprocessBridgeSharedByItsThreads {
     /// subprocess as those its node waits on, so the same set is never sent
     /// twice and the step ledger reads what the node was told.
     beat_inbound_link_ids_told: parking_lot::Mutex<Option<Arc<[String]>>>,
+    recorder_of_its_project: Option<Arc<PerformanceRecorderOfOneProject>>,
 }
 
 impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
@@ -334,6 +337,7 @@ impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
             next_out_of_process_command_id: AtomicU64::new(1),
             bytes_read_from_the_subprocess: Arc::default(),
             beat_inbound_link_ids_told: parking_lot::Mutex::new(None),
+            recorder_of_its_project: None,
         })
     }
 
@@ -344,6 +348,15 @@ impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
         bytes_read_from_the_subprocess: Arc<BytesReadFromAHelperProcess>,
     ) -> Self {
         self.bytes_read_from_the_subprocess = bytes_read_from_the_subprocess;
+        self
+    }
+
+    /// Have `recorder` record the engine handling what the subprocess asks for.
+    fn recording_what_it_handles_with(
+        mut self,
+        recorder: Option<&Arc<PerformanceRecorderOfOneProject>>,
+    ) -> Self {
+        self.recorder_of_its_project = recorder.cloned();
         self
     }
 
@@ -515,7 +528,8 @@ impl SubprocessBridge {
             ParentSideOfOneSubprocessBridgeSharedByItsThreads::over(stream, node_run_id)?
                 .counting_what_is_read_on(Arc::clone(
                     &what_the_node_reaches.bytes_read_from_the_helper,
-                )),
+                ))
+                .recording_what_it_handles_with(sandbox.host_inner().recorder_of_its_project()),
         );
         let registry = EscalateHandleRegistry::for_a_helper_whose_output_links_keep(
             Arc::clone(&what_the_node_reaches.output_frames_kept_by_its_output_links),

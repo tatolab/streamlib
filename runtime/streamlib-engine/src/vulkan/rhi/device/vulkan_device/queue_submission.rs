@@ -19,7 +19,9 @@ use crate::vulkan::rhi::device::device_loss;
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::{
     HostWaitsOnGpuWorkTimed, timed_as_a_host_wait,
 };
-use crate::vulkan::rhi::device::whose_work_a_queue_submission_carries::note_a_queue_submission;
+use crate::vulkan::rhi::device::whose_work_a_queue_submission_carries::{
+    locked_recording_the_wait, note_a_queue_submission,
+};
 
 use super::queue_submissions_timed_for_a_recording::has_work;
 use super::{HostVulkanDevice, HowARecordingTimesASubmission, WhatASubmissionUses};
@@ -166,14 +168,20 @@ impl HostVulkanDevice {
         } else {
             None
         };
-        let _lock = self
-            .mutex_for_queue(queue)
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let named = how_a_recording_times_it.named();
+        let _lock = locked_recording_the_wait(
+            match submission_queue {
+                HostVulkanSubmissionQueue::Graphics => "the graphics queue",
+                HostVulkanSubmissionQueue::Transfer => "the transfer queue",
+                HostVulkanSubmissionQueue::Compute => "the compute queue",
+            },
+            self.mutex_for_queue(queue),
+        );
         let _beside_each_other = self.compute_queue.map(|_| {
-            self.submissions_beside_each_other
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
+            locked_recording_the_wait(
+                "submissions on every queue",
+                &self.submissions_beside_each_other,
+            )
         });
         let waits =
             self.waits_on_the_other_queues(completion_timelines, submission_queue, what_it_uses);
@@ -238,7 +246,7 @@ impl HostVulkanDevice {
             );
         }
         let made_before = self.queue_submission_count.fetch_add(1, Ordering::Relaxed);
-        note_a_queue_submission(made_before + 1, submitted_at.elapsed());
+        note_a_queue_submission(made_before + 1, named, submitted_at.elapsed());
         Ok(this_submission)
     }
 

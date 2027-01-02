@@ -26,6 +26,8 @@ pub(super) const FIRST_TRACK_OF_A_FIGURE_OF_A_PROCESS: u64 = 0xB_0000_0000;
 pub(super) const TRACK_NAME_OF_WAITS: &str = "waits on the graphics card";
 pub(super) const TRACK_NAME_OF_SHADER_COMPILES: &str = "shader compiles";
 pub(super) const TRACK_NAME_OF_SUBMISSIONS: &str = "submissions";
+pub(super) const TRACK_NAME_OF_REQUESTS_HANDLED: &str = "requests handled";
+pub(super) const TRACK_NAME_OF_WAITS_FOR_LOCKS: &str = "waits for locks";
 pub(super) const TRACK_NAME_OF_FRAMES_IN_FLIGHT: &str = "frames in flight";
 pub(super) const TRACK_NAME_OF_THE_GRAPHICS_CARD: &str = "graphics card";
 pub(super) const TRACK_NAME_OF_THE_THREADS: &str = "this project's threads";
@@ -58,6 +60,8 @@ pub(in super::super) fn kind_of_the_track(
             TRACK_NAME_OF_WAITS => KindOfARecordedRow::Waits,
             TRACK_NAME_OF_SHADER_COMPILES => KindOfARecordedRow::ShaderCompiles,
             TRACK_NAME_OF_SUBMISSIONS => KindOfARecordedRow::Submissions,
+            TRACK_NAME_OF_REQUESTS_HANDLED => KindOfARecordedRow::RequestsHandled,
+            TRACK_NAME_OF_WAITS_FOR_LOCKS => KindOfARecordedRow::WaitsForLocks,
             TRACK_NAME_OF_FRAMES_IN_FLIGHT => KindOfARecordedRow::FramesInFlight,
             _ => return None,
         },

@@ -144,7 +144,9 @@ pub(crate) fn submit_each_recording_with_the_others(
         .iter()
         .any(|recording| recording.recorder.host_inner().wrote_marks_of_its_own());
     let how_a_recording_times_them = if any_wrote_marks {
-        HowARecordingTimesASubmission::ByTimestampsOfItsOwn
+        HowARecordingTimesASubmission::ByTimestampsOfItsOwn {
+            named: &first.label,
+        }
     } else {
         HowARecordingTimesASubmission::AsOneSlice {
             named: &first.label,

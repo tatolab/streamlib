@@ -8,6 +8,7 @@ use std::sync::Arc;
 use super::super::blocks_and_values_of_a_node::{
     BlockOrValue, HowABlockEnded, ProcessOfANodesBlocks,
 };
+use super::super::requests_to_the_engine::RequestToTheEngine;
 use super::*;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -64,6 +65,7 @@ impl PerfettoTraceEncoder {
                 thread_processor_time_ns,
                 ended,
                 lane,
+                request,
             } => {
                 let track = self.track_of_blocks_or_values(
                     TrackOfBlocksOrValues::Blocks(*row, *process, lane),
@@ -89,7 +91,12 @@ impl PerfettoTraceEncoder {
                     }
                     .map(|how_it_ended| (how_it_ended, FactValue::Unsigned(1))),
                 );
-                self.names.append_a_slice(
+                facts.extend(
+                    request.map(|request| {
+                        (FactName::Bytes, FactValue::Unsigned(request.bytes.into()))
+                    }),
+                );
+                self.names.append_a_slice_with_arrows(
                     file_bytes,
                     SliceOfARecording {
                         track,
@@ -98,6 +105,7 @@ impl PerfettoTraceEncoder {
                         lasts_ns: elapsed_ns,
                         facts: &facts,
                     },
+                    ArrowsOfAnEvent::from(&request.map(RequestToTheEngine::as_a_message)),
                 );
             }
             BlockOrValue::Value(value) => {

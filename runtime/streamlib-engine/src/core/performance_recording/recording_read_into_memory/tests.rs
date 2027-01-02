@@ -225,6 +225,7 @@ pub(in crate::core::performance_recording) fn lasting(
         thread_processor_time_ns: Some(1),
         ended,
         lane: 0,
+        request: None,
     }
 }
 
@@ -378,7 +379,14 @@ fn every_kind_of_event_is_read_back_on_a_row_of_its_kind() {
             a_pass(QueueARecordedPassRanOn::Transfer),
             engine_work(EngineWork::WaitOnTheGraphicsCard, 20, 5),
             engine_work(EngineWork::ShaderCompile("bloom.slang".to_owned()), 20, 5),
-            engine_work(EngineWork::Submission(9), 20, 0),
+            engine_work(
+                EngineWork::Submission {
+                    number: 9,
+                    named: "shadows".to_owned(),
+                },
+                20,
+                0,
+            ),
             engine_work(EngineWork::FramesInFlight(2), 20, 0),
             a_block_or_value("sort", beat(3), 11, lasting(9, HowABlockEnded::Raised)),
             a_block_or_value("blocks", beat(3), 11, BlockOrValue::Value(-1.5)),

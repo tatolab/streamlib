@@ -236,6 +236,8 @@ fn words_of_the_kind(kind: KindOfARecordedRow) -> &'static str {
         KindOfARecordedRow::TransferPasses => "transfer pass",
         KindOfARecordedRow::Waits => "wait",
         KindOfARecordedRow::ShaderCompiles => "shader compile",
+        KindOfARecordedRow::RequestsHandled => "request handled",
+        KindOfARecordedRow::WaitsForLocks => "wait for a lock",
         _ => "",
     }
 }

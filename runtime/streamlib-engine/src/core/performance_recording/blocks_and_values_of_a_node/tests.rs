@@ -423,12 +423,17 @@ fn a_block_or_value_a_helper_writes_reads_back_as_it_was() {
             thread_processor_time_ns: Some(0),
             ended: HowABlockEnded::Raised,
             lane: 3,
+            request: Some(RequestToTheEngine {
+                number: 77,
+                bytes: 512,
+            }),
         },
         BlockOrValue::Block {
             elapsed_ns: 7,
             thread_processor_time_ns: None,
             ended: HowABlockEnded::Finished,
             lane: 0,
+            request: None,
         },
     ] {
         for tick in [tick, None] {
