@@ -259,6 +259,12 @@ fn shifted_right(bits: u64, by: i64) -> u64 {
         .unwrap_or(0)
 }
 
+/// Whether the ticks set in `bits` follow one another, none between them left out.
+fn are_in_a_row(bits: u64) -> bool {
+    let from_the_lowest = bits.checked_shr(bits.trailing_zeros()).unwrap_or(0);
+    from_the_lowest & from_the_lowest.wrapping_add(1) == 0
+}
+
 /// What the live beat inbound links of a node brought: the ticks every one that
 /// keeps pace brought, up to the oldest of their newest ticks, or those any
 /// brought when none keeps pace, and the newest any brought.
@@ -285,7 +291,9 @@ pub(crate) struct BeatTicksALinkBroughtSinceItsFirst {
 impl BeatTicksALinkBroughtSinceItsFirst {
     /// Whether the link keeps pace with `links`, itself among them: of the ticks up to its
     /// newest that another brought, back to its first or as far as a link's are told apart, it
-    /// passed over no more than [`MOST_TICKS_PASSED_OVER_KEEPING_PACE`].
+    /// passed over no more than [`MOST_TICKS_PASSED_OVER_KEEPING_PACE`], or only ticks in a row, no
+    /// more than a silent link is waited for: an upstream held up once, as one is while its project
+    /// starts, and not a slower one, which passes ticks over again and again.
     fn keeps_pace_with(self, links: &[Self]) -> bool {
         let newest = self.brought.newest;
         let ticks_judged_by = newest.saturating_sub(self.first_brought).saturating_add(1);
@@ -297,7 +305,10 @@ impl BeatTicksALinkBroughtSinceItsFirst {
             & !shifted_left(u64::MAX, ticks_judged_by);
         let may_pass_over = (ticks_judged_by / TICKS_JUDGED_BY_FOR_EACH_PASSED_OVER)
             .clamp(1, MOST_TICKS_PASSED_OVER_KEEPING_PACE);
-        i64::from(passed_over.count_ones()) <= may_pass_over
+        let ticks_passed_over = i64::from(passed_over.count_ones());
+        ticks_passed_over <= may_pass_over
+            || ticks_passed_over <= TICKS_A_SILENT_BEAT_INBOUND_LINK_IS_WAITED_FOR
+                && are_in_a_row(passed_over)
     }
 }
 
