@@ -7,7 +7,7 @@ it (`scene_render_traced_reflections_shaders`). They go in between the march and
 
 A scene holding a mesh rays cannot be traced through as it is drawn (`scene_render_traced_scene`)
 keeps the march alone, as does a GPU that traces no rays. The rays go through camera cards, which only
-the march finds. A picture of more than `MOST_PIXELS_TRACED` is traced at half its size each way.
+the march finds. A picture of more than `MOST_PIXELS_TRACED_WHOLE` is traced at half its size each way.
 """
 
 from __future__ import annotations
@@ -44,14 +44,15 @@ from .scene_render_what_rays_meet import (
     RAYS_WAY_BINDING,
 )
 
-#: The most pixels a picture is traced at as it is: 2560x1440's.
+#: The most pixels a picture is traced at as it is, 1280x720's, and the most traced of a larger one, 2560x1440's.
+MOST_PIXELS_TRACED_WHOLE = 1280 * 720
 MOST_PIXELS_TRACED = 2560 * 1440
 _FLOATS_FORMAT = "rgba32_float"
 
 
 def halvings_to_reflect(extent: "tuple[int, int]") -> int:
     """How many times a picture of `extent` is halved each way for its reflections' rays."""
-    halvings = 0
+    halvings = int(extent[0] * extent[1] > MOST_PIXELS_TRACED_WHOLE)
     while (extent[0] >> halvings) * (extent[1] >> halvings) > MOST_PIXELS_TRACED:
         halvings += 1
     return halvings
