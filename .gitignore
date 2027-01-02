@@ -89,7 +89,15 @@ examples/camera-display/no_window_camera.log
 
 # What the runtime keeps in each example and sample project: its history and uploads.
 examples/*/.tatolab/
+examples/*/imports/**/.tatolab/
+packages/*/.tatolab/
+packages/*/imports/**/.tatolab/
+packages/*/examples/*/.tatolab/
 packages/*/comps/*/.tatolab/
+# The link the runtime makes in each project it opens, to the Core Nodes project it carries.
+examples/*/imports/**/core-nodes
+packages/*/imports/**/core-nodes
+packages/*/examples/*/imports/**/core-nodes
 
 # Example assets (user-specific) — README is tracked, the GLB / image
 # files referenced by the macOS path are not redistributable.

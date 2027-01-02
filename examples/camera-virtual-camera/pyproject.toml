@@ -2,7 +2,7 @@
 name = "camera-virtual-camera"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["tatolab-sdk>=0.54.3", "tatolab-camera", "tatolab-virtualcamera", "numpy>=2.1"]
+dependencies = ["tatolab-sdk>=0.54.3", "tatolab-camera", "tatolab-virtualcamera", "numpy>=2.1", "tatolab-compositor", "tatolab-testpattern", "tatolab-core-nodes"]
 
 # Each `tatolab-*` module comes from Tatolab's index, as it does for a person's project, so this
 # example opened with any installed Tato Studio runs the modules of that runtime's release. A unit
@@ -14,3 +14,11 @@ url = "https://get.tatolab.com/simple/"
 [tool.tatolab.workspace-sources]
 tatolab-camera = { path = "../../packages/tatolab-camera", editable = true }
 tatolab-virtualcamera = { path = "../../packages/tatolab-virtualcamera", editable = true }
+
+# Written by the runtime into each project it opens, the same for every version: the links it makes
+# to the packages it carries.
+[tool.uv]
+find-links = [".tatolab/first-party-imports", ".tatolab/carried-wheels"]
+
+[tool.uv.sources]
+tatolab-core-nodes = { path = "imports/core-nodes", package = false }

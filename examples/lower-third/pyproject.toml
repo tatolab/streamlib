@@ -8,6 +8,8 @@ dependencies = [
     "tatolab-browser",
     "tatolab-rive",
     "tatolab-compositor",
+    "tatolab-testpattern",
+    "tatolab-core-nodes",
 ]
 
 # The nodes live in an installable package, so `uv sync` installs it into the
@@ -40,3 +42,11 @@ tatolab-camera = { path = "../../packages/tatolab-camera", editable = false }
 tatolab-browser = { path = "../../packages/tatolab-browser", editable = false }
 tatolab-rive = { path = "../../packages/tatolab-rive", editable = false }
 tatolab-compositor = { path = "../../packages/tatolab-compositor", editable = false }
+
+# Written by the runtime into each project it opens, the same for every version: the links it makes
+# to the packages it carries.
+[tool.uv]
+find-links = [".tatolab/first-party-imports", ".tatolab/carried-wheels"]
+
+[tool.uv.sources]
+tatolab-core-nodes = { path = "imports/core-nodes", package = false }
