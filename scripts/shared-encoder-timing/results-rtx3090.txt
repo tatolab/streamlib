@@ -1,0 +1,10 @@
+RTX 3090, 2027-01-02, TensorRT 11.5.0.63, torch 2.16.0+cu132, 300 interleaved runs each, one pass
+p50 / p99 ms
+encoder                3.60 / 3.89
+encoder_depth          6.54 / 7.13
+encoder_depth_cutout   7.57 / 8.10
+today_depth            2.71 / 3.09
+today_parts            2.35 / 2.70
+today_both             5.06 / 5.48
+Half precision against full: depth off by 0.83%, cutout overlap 99.89%
+The decoder was not timed: box() left the picture in main memory, since fixed and not rerun.

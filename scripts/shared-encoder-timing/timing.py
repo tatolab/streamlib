@@ -148,7 +148,7 @@ def interleave(names=NAMES, rounds=300, warm=30):
         if v: summary(n, v, card_before=before, card_after=card())
 def box():
     cap = hub("radio_captioner", segmentation=True).cuda()
-    x = picture()[0]; import radio.caption.captioner as C; n = [0]; t = []; w = []; real = C.greedy_decode
+    x = picture()[0].cuda(); import radio.caption.captioner as C; n = [0]; t = []; w = []; real = C.greedy_decode
     def timed(*a, **k):
         torch.cuda.synchronize(); s = time.perf_counter(); o = real(*a, **k); torch.cuda.synchronize(); w.append((time.perf_counter() - s) * 1e3); n[0] = len(o); return o
     C.greedy_decode = timed
