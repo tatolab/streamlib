@@ -6,6 +6,7 @@
 fails a project, and so does a declaration in a retired form."""
 
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -24,6 +25,7 @@ from check_in_tree_projects_node_code import (
     the_exit_code_of,
     the_report,
     the_venv_sync_command,
+    the_workspace_sources_of,
     this_checkouts_tatolab_sdk_version,
 )
 
@@ -154,6 +156,32 @@ class InTreeProjectsTest(unittest.TestCase):
             write(example / "tatolab-project.json", "{}")
 
             self.assertEqual(the_directory_to_check(InTreeProject("examples/plain", example, True), Path(scratch)), example)
+
+
+class SourcesOfThisCheckoutsPackagesTest(unittest.TestCase):
+    def test_every_in_tree_project_names_a_source_for_each_package_of_the_checkout_it_depends_on(self) -> None:
+        repository = Path(__file__).resolve().parents[2]
+        packages_of_the_checkout = {
+            tomllib.loads(pyproject.read_text(encoding="utf-8")).get("project", {}).get("name")
+            for pyproject in repository.glob("packages/*/pyproject.toml")
+        }
+        self.assertIn("tatolab-scene", packages_of_the_checkout)
+        without_a_source: list[str] = []
+        for project in in_tree_projects(repository):
+            pyproject_file = project.directory / "pyproject.toml"
+            if not pyproject_file.is_file():
+                continue
+            pyproject = tomllib.loads(pyproject_file.read_text(encoding="utf-8"))
+            sourced = the_workspace_sources_of(project.directory).keys() | (
+                pyproject.get("tool", {}).get("uv", {}).get("sources", {}).keys()
+            )
+            for requirement in pyproject.get("project", {}).get("dependencies", []):
+                distribution = re.split(r"[^\w.-]", requirement, maxsplit=1)[0]
+                if distribution in packages_of_the_checkout and distribution not in sourced:
+                    without_a_source.append(f"{project.name}: {distribution}")
+        self.assertEqual(
+            without_a_source, [], "to fix: name each under [tool.tatolab.workspace-sources] in its pyproject.toml"
+        )
 
 
 class JudgeACheckAnswerTest(unittest.TestCase):

@@ -5,7 +5,7 @@
 
 Every project in `examples/` and `packages/` is checked: each directory holding a
 `tatolab-project.json`, and each first-party module that ships without one, checked in a
-scratch project holding a copy of its package. An example names its `tatolab-*` modules from
+scratch project holding a copy of its package. A project names its `tatolab-*` modules from
 Tatolab's index, as a person's project does, and this checkout's packages under
 `[tool.tatolab.workspace-sources]`: it is checked in a scratch copy that builds them from this
 checkout. A project whose own code holds no Python is listed and not checked. Each project's `.venv` is made with `uv sync`, as the runtime makes a
@@ -74,7 +74,7 @@ VENV_SYNC_TIMEOUT_SECONDS = 1800.0
 """The longest one project's `uv sync` may take, native builds and large wheels included."""
 
 WORKSPACE_SOURCES_TABLE_PATH = ("tool", "tatolab", "workspace-sources")
-"""Where an example's `pyproject.toml` names the checkout's packages it builds its modules from."""
+"""Where a project's `pyproject.toml` names the checkout's packages it builds its modules from."""
 
 TATOLAB_COMP_PYPROJECT = Path("sdk") / "tatolab-sdk" / "pyproject.toml"
 """Where, under the repository's root, this checkout's `tatolab-sdk` states its version."""
@@ -284,7 +284,7 @@ def the_uv_sources_table_of(workspace_sources: dict[str, dict[str, Any]], direct
 
 
 def the_directory_to_check(project: InTreeProject, scratch_directory: Path) -> Path:
-    """The project's own directory; for an example naming workspace sources, a scratch copy that builds
+    """The project's own directory; for one naming workspace sources, a scratch copy that builds
     them from this checkout; and for a module without a project file a scratch project holding a copy
     of its package."""
     if project.has_a_project_file:
