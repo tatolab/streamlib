@@ -26,10 +26,17 @@ pub struct DrivenPart {
     /// Where it is placed, as the rows of a USD `matrix4d`, which multiplies a row; for a face
     /// anchor, its head transform. With none, it keeps its own.
     pub placement: Option<[[f64; 4]; 4]>,
-    /// Whether it is drawn.
-    pub visible: bool,
+    /// Whether it is drawn. With none, it stays hidden or shown as it is.
+    pub visible: Option<bool>,
     /// The path of the material it is drawn with in place of its own.
     pub material: Option<String>,
+}
+
+impl DrivenPart {
+    /// Whether driving it does no more than place it.
+    pub(crate) fn is_only_placed(&self) -> bool {
+        self.visible.is_none() && self.material.is_none()
+    }
 }
 
 /// The `over`s, nested as their paths nest, that the driven layer holds.
@@ -98,12 +105,10 @@ pub(crate) fn usda_of_the_driven_parts(
             Some(placement) => write_transform_opinion(&mut over.opinions, "", placement),
             None => {}
         }
-        let visibility = if part.visible {
-            "inherited"
-        } else {
-            "invisible"
-        };
-        let _ = writeln!(over.opinions, "token visibility = \"{visibility}\"");
+        if let Some(visible) = part.visible {
+            let visibility = if visible { "inherited" } else { "invisible" };
+            let _ = writeln!(over.opinions, "token visibility = \"{visibility}\"");
+        }
         if let Some(material) = &part.material {
             write_material_opinions(&mut over.opinions, "", material);
         }
