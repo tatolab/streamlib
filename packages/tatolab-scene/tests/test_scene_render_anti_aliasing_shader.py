@@ -77,7 +77,7 @@ struct Picture {{
         at = clamp(at, int2(0, 0), int2(side(), side()) - 1);
         if (drawn == Drawn.History) return kept[at.y * SIDE + at.x];
         if (drawn == Drawn.NearnessBefore) return float4(kept_nearness[at.y * SIDE + at.x], 0.0, 0.0, 0.0);
-        if (drawn == Drawn.Nearness) 
+        if (drawn == Drawn.Nearness)
             return float4((1.0 / distance_at(at) - 1.0 / seen_to) / (1.0 / {NEAR} - 1.0 / seen_to), 0.0, 0.0, 0.0);
         if (drawn == Drawn.Motion) return float4(is_the_dot(at) ? dot_moved * float(DRAWN_SIDE) / float(SIDE) : float2(0.0, 0.0), 0.0, 0.0);
         if (drawn == Drawn.SurfaceMotion)
@@ -294,6 +294,21 @@ def test_a_dot_moving_over_a_checkered_wall_leaves_no_trail(
             brighter.append((shown[frame] - wall)[behind].mean())
     trail = numpy.mean(brighter)
     assert trail < most, f"the wall the dot has just left is {trail:.1f} of 255 brighter than the wall"
+
+
+@pytest.mark.parametrize("drawn_side", [SIDE, SIDE // 2])
+@pytest.mark.parametrize("speed", [0.02, 0.12])
+def test_the_wall_beside_a_dot_that_barely_moves_stays_steady(tmp_path: Path, drawn_side: int, speed: float):
+    # The dot sways to and fro, four frames each way.
+    by = [speed if frame // 4 % 2 == 0 else -speed for frame in range(FRAMES)]
+    across = 5.5 + numpy.cumsum(by)
+    dots = [(float(x), 5.5, one, 0.0) for x, one in zip(across, by)]
+    shown = anti_aliased(tmp_path, dots, checkered=True, drawn_side=drawn_side)
+    rows, columns = numpy.mgrid[0:SIDE, 0:SIDE]
+    apart = numpy.hypot(columns - 5.5, rows - 5.5)
+    beside = (apart > DOT_RADIUS + 1.0) & (apart < DOT_RADIUS + 3.0)
+    changed = numpy.abs(numpy.diff(shown[2 * JITTER_PHASES :], axis=0))[:, beside].mean()
+    assert changed < 3.0, f"the wall beside the dot changes by {changed:.1f} of 255 from one frame to the next"
 
 
 def test_what_moves_in_a_live_picture_on_a_still_surface_is_drawn_as_it_is_and_the_surfaces_edge_stays_steady(

@@ -91,6 +91,8 @@ STANDS_STILL_WITHIN = 1.0 / 64.0
 #: How much nearer the camera than a point, as a share of its distance, what was drawn there the frame
 #: before stood in front of it, and how near what is drawn now is to be the same thing.
 IN_FRONT_BY = 0.05
+#: The least, in one over the distance, that is in front: what a 16-bit float drops of the smallest.
+LEAST_IN_FRONT = 1e-7
 #: How far what stood in front moves off a point in a frame to have uncovered it, as a share of how far
 #: the point itself moves, and the most that is, in pixels. Where the camera moves, a floor's rows and
 #: edges a little apart in depth each move a little differently, and lose no frames kept to it.
@@ -180,6 +182,7 @@ struct AntiAliasing {{
 static const float STILL_WIDENING = {STILL_WIDENING};
 static const float STANDS_STILL_WITHIN = {STANDS_STILL_WITHIN};
 static const float IN_FRONT_BY = {IN_FRONT_BY};
+static const float LEAST_IN_FRONT = {LEAST_IN_FRONT};
 static const float UNCOVERS_FROM_A_SHARE_OF_THE_MOTION = {UNCOVERS_FROM_A_SHARE_OF_THE_MOTION};
 static const float UNCOVERS_FROM_AT_MOST = {UNCOVERS_FROM_AT_MOST};
 
@@ -342,21 +345,26 @@ bool uncovered_this_frame(int2 pixel, int2 nearest_at, bool any_drawn, float2 mo
     {FINISH_NEARNESS_BEFORE_BINDING}.GetDimensions(width, height);
     int2 before = clamp(int2(uv * float2(float(width), float(height))), int2(0, 0), int2(width, height) - 1);
     float stood_there = {FINISH_NEARNESS_BEFORE_BINDING}.Load(int3(before, 0)).r;
-    // The light of the pixels around is mixed into this one's, so what has just left one of them counts
-    // too, but where the camera moves: every railing's gaps would be drawn afresh each frame, and shimmer.
-    for (int corner = 0; corner < 4 && length(motion) < STANDS_STILL_WITHIN; corner++) {{
-        int2 beside = clamp(before + int2(corner % 2, corner / 2) * 2 - 1, int2(0, 0), int2(width, height) - 1);
-        stood_there = max(stood_there, {FINISH_NEARNESS_BEFORE_BINDING}.Load(int3(beside, 0)).r);
-    }}
     float it_stood = any_drawn ? {FINISH_SURFACE_MOTION_BINDING}.Load(int3(nearest_at, 0)).w : 0.0;
-    if (stood_there <= it_stood * (1.0 + IN_FRONT_BY)) return false;
+    float in_front_from = it_stood * (1.0 + IN_FRONT_BY) + LEAST_IN_FRONT;
+    bool only_beside = stood_there <= in_front_from;
+    if (only_beside) {{
+        // The light of the pixels around is mixed into this one's, so what has just left the last of them
+        // counts too, but where the camera moves: a railing's gaps would be drawn afresh each frame, and shimmer.
+        if (length(motion) >= STANDS_STILL_WITHIN) return false;
+        for (int corner = 0; corner < 4; corner++) {{
+            int2 beside = clamp(before + int2(corner % 2, corner / 2) * 2 - 1, int2(0, 0), int2(width, height) - 1);
+            stood_there = max(stood_there, {FINISH_NEARNESS_BEFORE_BINDING}.Load(int3(beside, 0)).r);
+        }}
+        if (stood_there <= in_front_from) return false;
+    }}
     float uncovers_from =
         clamp(length(motion) * UNCOVERS_FROM_A_SHARE_OF_THE_MOTION, STANDS_STILL_WITHIN, UNCOVERS_FROM_AT_MOST);
     for (int around = 0; around < 25; around++) {{
         int2 at = clamp(pixel + int2(around % 5 - 2, around / 5 - 2), int2(0, 0), size - 1);
         if ({FINISH_NEARNESS_BINDING}.Load(int3(at, 0)).r <= 0.0) continue;
         if ({FINISH_SURFACE_MOTION_BINDING}.Load(int3(at, 0)).w < stood_there * (1.0 - IN_FRONT_BY)) continue;
-        if (distance({FINISH_MOTION_BINDING}.Load(int3(at, 0)).xy, motion) < uncovers_from) return false;
+        if (only_beside || distance({FINISH_MOTION_BINDING}.Load(int3(at, 0)).xy, motion) < uncovers_from) return false;
     }}
     return true;
 }}
