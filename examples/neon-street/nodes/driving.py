@@ -15,6 +15,7 @@ class FilmOrDrive(NamedTuple):
 
     running: Annotated[bool, Description("On while someone drives, for the World's `running`")]
     camera: Annotated[str, Description("The camera to look through and hear the street from")]
+    shutter_angle: Annotated[float, Description("How long Motion Blur's shutter is open, in degrees of the time to the next picture")]
 
 
 @node.meta(
@@ -26,5 +27,12 @@ def TakeTheWheel(  # noqa: N802
     driving: bool = False,
     film_camera: str = "/Street/Shot",
     driving_camera: str = "/AddedCameras/main_chase",
+    film_shutter_angle: float = 180.0,
+    driving_shutter_angle: float = 60.0,
 ) -> FilmOrDrive:
-    return FilmOrDrive(running=driving, camera=driving_camera if driving else film_camera)
+    return FilmOrDrive(
+        running=driving,
+        camera=driving_camera if driving else film_camera,
+        # Blurred as long as the film is, the street smears through a whole swerve at a low picture rate.
+        shutter_angle=driving_shutter_angle if driving else film_shutter_angle,
+    )
