@@ -415,9 +415,10 @@ fn encoder_with_a_bitrate_applies_its_rate_control_from_the_first_frame(codec: C
 }
 
 /// Seconds of pictures that share nothing with the one before, and the bitrate
-/// they are coded to.
+/// they are coded to: half what the references take with bits to spare, so the
+/// rate control is what holds the stream to it.
 const SECONDS_OF_SCENE_CUTS: u32 = 4;
-const SCENE_CUT_BITRATE_BPS: u32 = 4_000_000;
+const SCENE_CUT_BITRATE_BPS: u32 = 500_000;
 
 #[test]
 #[cfg_attr(not(feature = "hardware-tests"), ignore)]
