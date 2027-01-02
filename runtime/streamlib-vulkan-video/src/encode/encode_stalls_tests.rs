@@ -413,7 +413,7 @@ fn a_live_stream_slower_than_its_encoder_was_told_opens_a_group_each_interval() 
             height: PICTURE_HEIGHT,
             fps: 60,
             codec: Codec::H264,
-            streaming: true,
+            encoder_use: EncoderUse::LiveStream,
             idr_interval_secs: 2,
             ..SimpleEncoderConfig::default()
         },

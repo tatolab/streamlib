@@ -114,7 +114,7 @@ impl EncoderUse {
     }
 
     /// Whether someone may join the stream at any time.
-    fn is_live(self) -> bool {
+    pub(crate) fn is_live(self) -> bool {
         matches!(self, Self::LiveStream | Self::LowestLatency)
     }
 }

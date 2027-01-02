@@ -694,10 +694,10 @@ fn any_other_video_session_refusal_names_the_encoder_session() {
 
 /// Which of 8 seconds of frames at `frames_per_second` are due an IDR by the clock, an IDR every
 /// two seconds asked for and the first frame one.
-fn frames_due_an_idr_by_the_clock(frames_per_second: i64, streaming: bool) -> Vec<i64> {
+fn frames_due_an_idr_by_the_clock(frames_per_second: i64, encoder_use: EncoderUse) -> Vec<i64> {
     let mut idrs_by_the_clock = IdrsByTheClock::of(&SimpleEncoderConfig {
         fps: 60,
-        streaming,
+        encoder_use,
         idr_interval_secs: 2,
         ..Default::default()
     });
@@ -717,19 +717,22 @@ fn frames_due_an_idr_by_the_clock(frames_per_second: i64, streaming: bool) -> Ve
 fn a_live_streams_idrs_are_two_seconds_apart_at_any_rate_at_or_below_the_one_told() {
     for frames_per_second in [24, 30, 60] {
         assert_eq!(
-            frames_due_an_idr_by_the_clock(frames_per_second, true),
+            frames_due_an_idr_by_the_clock(frames_per_second, EncoderUse::LiveStream),
             [0, 2, 4, 6].map(|seconds| seconds * frames_per_second),
             "at {frames_per_second} fps"
         );
     }
-    assert_eq!(frames_due_an_idr_by_the_clock(30, false), [0]);
+    assert_eq!(
+        frames_due_an_idr_by_the_clock(30, EncoderUse::Recording),
+        [0]
+    );
 }
 
 #[test]
 fn a_source_that_starts_over_is_due_its_next_idr_an_interval_later() {
     let second = 1_000_000_000;
     let mut idrs_by_the_clock = IdrsByTheClock::of(&SimpleEncoderConfig {
-        streaming: true,
+        encoder_use: EncoderUse::LiveStream,
         idr_interval_secs: 2,
         ..Default::default()
     });
