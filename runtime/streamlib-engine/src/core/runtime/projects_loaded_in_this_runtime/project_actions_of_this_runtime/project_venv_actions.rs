@@ -51,7 +51,7 @@ impl Runner {
     /// Make the `.venv` of the project in `project_directory` current with the
     /// uv this runtime was handed and the first-party modules beside its lend,
     /// its sync reported to `report_of_the_venv_sync` when one is given. What the runtime unit
-    /// carries is linked into the project before its first-party packages are moved to this
+    /// carries is declared in the project before its first-party packages are moved to this
     /// runtime's version, so the move locks against this runtime's wheels and never the last
     /// one's. Given `from_scratch`, the project is brought to this runtime from nothing: its
     /// unrecorded import folders are moved to the Trash when `from_scratch` says so, its first-party
@@ -81,7 +81,7 @@ impl Runner {
                 move_the_unrecorded_import_folders_of_the_project_to_the_trash(project_directory)?;
             }
         }
-        link_what_the_runtime_unit_carries_into_the_project(
+        declare_what_the_runtime_unit_carries_in_the_project(
             project_directory,
             &packages_this_runtime_unit_carries,
         )?;
@@ -102,7 +102,7 @@ impl Runner {
             )?;
         }
         match from_scratch {
-            None => make_the_linked_projects_venv_current_with_the_runtime_unit_uv(
+            None => make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
                 project_directory,
                 runtime_unit_uv,
                 &packages_this_runtime_unit_carries,
@@ -113,7 +113,7 @@ impl Runner {
                 if A_RUNNING_NODE_KEEPS_ITS_VENV_FROM_BEING_REMOVED {
                     self.unload_every_comp_running_from_the_venv_of(project_directory);
                 }
-                make_the_linked_projects_venv_from_scratch_with_the_runtime_unit_uv(
+                make_the_declared_projects_venv_from_scratch_with_the_runtime_unit_uv(
                     project_directory,
                     runtime_unit_uv,
                     &packages_this_runtime_unit_carries,

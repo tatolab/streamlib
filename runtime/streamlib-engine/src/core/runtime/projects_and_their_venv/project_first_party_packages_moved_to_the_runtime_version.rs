@@ -23,7 +23,7 @@ use crate::core::compiler::compiler_ops::node_interpreter_spawn_host::{
 use crate::core::error::Error;
 use crate::core::runtime::projects_and_their_venv::project_venv_made_with_the_runtime_unit_uv::{
     PackagesTheRuntimeUnitCarries, ProjectVenvNotMade, project_venv_uv_command,
-    the_arguments_that_resolve_beside_the_carried_packages,
+    the_arguments_holding_each_carried_module_at_its_version,
 };
 use crate::core::runtime::what_interrupted_a_load;
 
@@ -231,8 +231,8 @@ pub(crate) fn first_party_packages_locked_below(
 /// `uv.lock` as it was and is logged in uv's own words: the load goes on with the packages the
 /// project holds. A [`FirstPartyPackageMove::AgainFromScratch`] move is made whatever `history`
 /// holds, recorded under a key of its own, and one that fails leaves `uv.lock` as it was and
-/// fails in uv's own words. A package `packages_the_runtime_unit_carries` holds is not moved: its
-/// `.venv` takes the runtime's own wheel whatever the lock says. Refused when
+/// fails in uv's own words. A package `packages_the_runtime_unit_carries` holds is not moved: each
+/// lock takes the runtime's own wheel whatever the lock said. Refused when
 /// `is_interrupted_by_the_host` cut it short.
 pub(crate) fn move_the_projects_first_party_packages_to_the_runtime_version(
     project_directory: &Path,
@@ -301,7 +301,7 @@ pub(crate) fn move_the_projects_first_party_packages_to_the_runtime_version(
     let mut command = project_venv_uv_command(runtime_unit_uv, project_directory);
     command
         .arg("lock")
-        .args(the_arguments_that_resolve_beside_the_carried_packages(
+        .args(the_arguments_holding_each_carried_module_at_its_version(
             project_directory,
             packages_the_runtime_unit_carries,
         ));
@@ -824,8 +824,7 @@ mod tests {
 
         assert_eq!(
             project.uv_runs(),
-            "lock --find-links .tatolab/first-party-imports \
-             --upgrade-package tatolab-sdk==0.68.29 \
+            "lock --upgrade-package tatolab-sdk==0.68.29 \
              --upgrade-package tatolab-testpattern<=0.68.29\n"
         );
     }

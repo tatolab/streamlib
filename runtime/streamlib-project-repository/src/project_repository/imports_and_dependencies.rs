@@ -431,7 +431,7 @@ impl ProjectRepository {
         let pyproject = pyproject_with_each_import_as_a_uv_path_source(
             &pyproject_as_it_was,
             &self.project_directory,
-            &self.project_file.dependencies,
+            &self.every_import_the_project_resolves(),
         )?;
         if pyproject == pyproject_as_it_was {
             return Ok(None);

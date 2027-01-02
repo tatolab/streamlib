@@ -314,95 +314,111 @@ fn an_import_sourcing_a_distribution_outside_its_folder_leaves_the_projects_sour
     );
 }
 
-/// A project's manifest as a runtime before this one rewrote it on opening it.
-const A_PYPROJECT_AN_EARLIER_RUNTIME_DECLARED_ITS_PACKAGES_IN: &str = "[project]\nname = \"cell\"\n\
-    dependencies = [\"tatolab-sdk>=0.68\", \"numpy>=2.1\", \"tatolab-compositor\", \"tatolab-core-nodes\", \"robot-arm\"]\n\n\
-    [tool.uv]\nfind-links = [\".tatolab/carried-wheels\"]\n\n\
-    [[tool.uv.index]]\nname = \"tatolab\"\nurl = \"https://get.tatolab.com/simple/\"\n\n\
-    [tool.uv.sources]\n\
-    tatolab-sdk = { path = \".tatolab/first-party-imports/tatolab_sdk-0.73.228-py3-none-any.whl\" }\n\
-    tatolab-compositor = { path = \".tatolab/first-party-imports/tatolab_compositor-0.73.228-py3-none-any.whl\" }\n\
-    tatolab-core-nodes = { path = \"imports/core-nodes\", package = false }\n\
-    robot-arm = { path = \"imports/robot-arm\", package = false }\n";
+fn requiring(pyproject: &str, distribution_names: &[&str]) -> String {
+    pyproject_requiring_each_first_party_module(
+        pyproject,
+        Path::new("/project"),
+        &distribution_names
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect::<Vec<_>>(),
+    )
+    .unwrap()
+}
 
 #[test]
-fn what_an_earlier_runtime_declared_is_taken_out_and_what_the_project_declared_is_left() {
-    let without = pyproject_without_what_an_earlier_runtime_declared(
-        A_PYPROJECT_AN_EARLIER_RUNTIME_DECLARED_ITS_PACKAGES_IN,
-        Path::new("/cell"),
-    )
-    .unwrap();
+fn a_first_party_module_becomes_a_requirement_naming_no_version() {
+    let written = requiring(SCAFFOLDED_PYPROJECT, &["tatolab-sdk", "tatolab-compositor"]);
 
-    let pyproject: toml::Value = toml::from_str(&without).unwrap();
+    let pyproject: toml::Value = toml::from_str(&written).unwrap();
     assert_eq!(
         pyproject["project"]["dependencies"],
-        toml::Value::try_from(["tatolab-sdk>=0.68", "numpy>=2.1", "robot-arm"]).unwrap()
+        toml::Value::try_from(["tatolab-sdk>=0.68", "numpy>=2.1", "tatolab-compositor"]).unwrap()
     );
-    let uv = &pyproject["tool"]["uv"];
-    assert!(uv.get("find-links").is_none(), "{without}");
-    assert_eq!(uv["index"][0]["name"].as_str(), Some("tatolab"));
-    assert_eq!(
-        uv["sources"].as_table().unwrap().keys().collect::<Vec<_>>(),
-        ["robot-arm"]
+    assert!(
+        pyproject["tool"]["uv"].get("sources").is_none(),
+        "{written}"
     );
     assert_eq!(
-        pyproject_without_what_an_earlier_runtime_declared(&without, Path::new("/cell")).unwrap(),
-        without
+        requiring(&written, &["tatolab-sdk", "tatolab-compositor"]),
+        written,
+        "a project that requires it already is left as it is"
     );
 }
 
 #[test]
-fn a_projects_own_find_links_and_source_for_a_first_party_module_are_left() {
+fn what_an_earlier_runtime_wrote_for_its_own_version_is_taken_out_once() {
+    let pyproject = "[project]\nname = \"suite\"\n\
+        dependencies = [\"tatolab-sdk>=0.68\", \"tatolab-compositor\", \"tatolab-dropped\"]\n\n\
+        [tool.uv.sources]\n\
+        tatolab-sdk = { path = \".tatolab/first-party-imports/tatolab_sdk-0.68.50-py3-none-any.whl\" }\n\
+        tatolab-compositor = { path = \".tatolab/first-party-imports/tatolab_compositor-0.68.50-py3-none-any.whl\" }\n\
+        tatolab-dropped = { path = \".tatolab/first-party-imports/tatolab_dropped-0.68.50-py3-none-any.whl\" }\n";
+
+    let written = requiring(pyproject, &["tatolab-sdk", "tatolab-compositor"]);
+
+    assert_eq!(
+        written.parse::<toml::Table>().unwrap(),
+        "[project]\nname = \"suite\"\n\
+         dependencies = [\"tatolab-sdk>=0.68\", \"tatolab-compositor\"]\n"
+            .parse::<toml::Table>()
+            .unwrap()
+    );
+    assert_eq!(
+        requiring(&written, &["tatolab-sdk", "tatolab-compositor"]),
+        written
+    );
+}
+
+#[test]
+fn a_source_the_project_holds_for_a_first_party_module_is_kept_as_written() {
     let pyproject = "[project]\nname = \"suite\"\ndependencies = [\"tatolab-compositor\"]\n\n\
-        [tool.uv]\nfind-links = [\"../wheels\", \".tatolab/carried-wheels\"]\n\n\
         [tool.uv.sources]\ntatolab-compositor = { path = \"../../packages/tatolab-compositor\" }\n";
 
-    let without =
-        pyproject_without_what_an_earlier_runtime_declared(pyproject, Path::new("/suite")).unwrap();
-
-    let pyproject: toml::Value = toml::from_str(&without).unwrap();
-    assert_eq!(
-        pyproject["tool"]["uv"]["find-links"],
-        toml::Value::try_from(["../wheels"]).unwrap()
-    );
-    assert_eq!(
-        pyproject["project"]["dependencies"],
-        toml::Value::try_from(["tatolab-compositor"]).unwrap()
-    );
-    assert_eq!(
-        distributions_a_pyproject_sources(&without),
-        ["tatolab-compositor"]
-    );
+    assert_eq!(requiring(pyproject, &["tatolab-compositor"]), pyproject);
 }
 
 #[test]
-fn a_core_nodes_requirement_is_taken_out_unless_the_project_gives_it_a_source() {
-    let without_a_source = "[project]\nname = \"pulse\"\n\
-        dependencies = [\"numpy>=2.1\", \"tatolab-core-nodes\"]\n";
-    assert_eq!(
-        pyproject_without_what_an_earlier_runtime_declared(without_a_source, Path::new("/pulse"))
-            .unwrap(),
-        "[project]\nname = \"pulse\"\ndependencies = [\"numpy>=2.1\"]\n"
-    );
+fn a_folder_is_named_once_as_find_links_beside_the_projects_own() {
+    let project = Path::new("/project");
+    let with_a_find_links_of_its_own =
+        format!("{SCAFFOLDED_PYPROJECT}\n[tool.uv]\nfind-links = [\"../wheels\"]\n");
+    for (pyproject, find_links) in [
+        (
+            with_a_find_links_of_its_own.as_str(),
+            vec!["../wheels", PROJECT_CARRIED_WHEELS_LINK],
+        ),
+        (SCAFFOLDED_PYPROJECT, vec![PROJECT_CARRIED_WHEELS_LINK]),
+    ] {
+        assert!(!a_pyproject_names_a_uv_find_links_folder(
+            pyproject,
+            PROJECT_CARRIED_WHEELS_LINK
+        ));
 
-    let from_a_checkout = format!(
-        "{without_a_source}\n[tool.uv.sources]\n\
-         tatolab-core-nodes = {{ path = \"../../packages/tatolab-core-nodes\", package = false }}\n"
-    );
-    assert_eq!(
-        pyproject_without_what_an_earlier_runtime_declared(&from_a_checkout, Path::new("/pulse"))
-            .unwrap(),
-        from_a_checkout
-    );
-}
+        let named = pyproject_naming_a_uv_find_links_folder(
+            pyproject,
+            project,
+            PROJECT_CARRIED_WHEELS_LINK,
+        )
+        .unwrap();
 
-#[test]
-fn a_manifest_no_runtime_declared_anything_in_is_left_to_the_byte() {
-    for as_written in [SCAFFOLDED_PYPROJECT, "[tool.ruff]\nline-length=100", ""] {
+        let written: toml::Value = toml::from_str(&named).unwrap();
         assert_eq!(
-            pyproject_without_what_an_earlier_runtime_declared(as_written, Path::new("/cell"))
+            written["tool"]["uv"]["find-links"],
+            toml::Value::try_from(find_links).unwrap()
+        );
+        assert_eq!(
+            written["tool"]["uv"]["index"][0]["name"].as_str(),
+            Some("tatolab")
+        );
+        assert!(a_pyproject_names_a_uv_find_links_folder(
+            &named,
+            PROJECT_CARRIED_WHEELS_LINK
+        ));
+        assert_eq!(
+            pyproject_naming_a_uv_find_links_folder(&named, project, PROJECT_CARRIED_WHEELS_LINK)
                 .unwrap(),
-            as_written
+            named
         );
     }
 }
@@ -438,11 +454,33 @@ fn the_first_party_module_links_a_pyproject_names_are_each_one_file_in_the_links
 
 #[test]
 fn each_tatolab_module_required_from_an_index_is_found_but_the_sdk_and_sourced_ones() {
-    let pyproject = "[project]\nname = \"lower-third\"\ndependencies = [\n  \"tatolab-sdk>=0.72\",\n  \"tatolab_Camera==0.72.13; sys_platform == 'linux'\",\n  \"tatolab-rive\",\n  \"tatolab-compositor\",\n  \"numpy\",\n  \"tatolab-rive>=0.70\",\n  \"tatolab-opus @ https://example.com/tatolab_opus-0.72.14-py3-none-any.whl\",\n]\n\n[tool.uv.sources]\ntatolab-compositor = { path = \".tatolab/first-party-imports/tatolab_compositor-0.72.14-py3-none-any.whl\" }\n";
+    let pyproject = "[project]\nname = \"lower-third\"\ndependencies = [\n  \"tatolab-sdk>=0.72\",\n  \"tatolab_Camera==0.72.13; sys_platform == 'linux'\",\n  \"tatolab-rive\",\n  \"tatolab-compositor\",\n  \"numpy\",\n  \"tatolab-rive>=0.70\",\n  \"tatolab-testpattern\",\n  \"tatolab-opus @ https://example.com/tatolab_opus-0.72.14-py3-none-any.whl\",\n]\n\n[tool.uv.sources]\ntatolab-compositor = { path = \".tatolab/first-party-imports/tatolab_compositor-0.72.14-py3-none-any.whl\" }\n";
 
     assert_eq!(
         module_requirements_an_index_serves(pyproject),
         vec!["tatolab-camera".to_owned(), "tatolab-rive".to_owned()]
     );
     assert!(module_requirements_an_index_serves("not = [toml").is_empty());
+}
+
+/// A load declares the first-party modules and then the imports, each writing the file it changes,
+/// and `tatolab dev` loads the project again whenever the file is written.
+#[test]
+fn a_manifest_already_holding_the_modules_and_the_imports_is_left_as_it_is_by_each() {
+    let project = tempfile::tempdir().unwrap();
+    let imports = [an_import_named(
+        project.path(),
+        "tatolab-core-nodes",
+        "tatolab-core-nodes",
+    )];
+    let with_the_modules =
+        |pyproject: &str| requiring(pyproject, &["tatolab-audio", "tatolab-moq"]);
+    let with_the_imports = |pyproject: &str| {
+        pyproject_with_each_import_as_a_uv_path_source(pyproject, project.path(), &imports).unwrap()
+    };
+
+    let first_load = with_the_imports(&with_the_modules(SCAFFOLDED_PYPROJECT));
+
+    assert_eq!(with_the_modules(&first_load), first_load);
+    assert_eq!(with_the_imports(&first_load), first_load);
 }
