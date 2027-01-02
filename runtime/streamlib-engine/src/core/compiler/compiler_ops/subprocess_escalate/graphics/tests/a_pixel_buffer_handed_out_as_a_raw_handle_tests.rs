@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal;
+use super::a_picture_handed_off_at_its_submit_tests::{HELD_BACK_FOR, picture_whose_writes_signal};
 use super::a_pixel_buffer_written_once_the_gpu_read_it_tests::{
     APictureFilledFromAPixelBuffer, a_list_copying_out_of, answered_while_held_back_or_once_let_go,
 };
@@ -81,6 +81,7 @@ fn a_raw_handle_export_of_a_pixel_buffer_waits_for_the_copies_out_of_it_and_ever
     let (exported_while_held_back, exported_once_let_go) = answered_while_held_back_or_once_let_go(
         &host_device,
         &gate,
+        HELD_BACK_FOR,
         || {
             let filling = answered(
                 &sandbox,
