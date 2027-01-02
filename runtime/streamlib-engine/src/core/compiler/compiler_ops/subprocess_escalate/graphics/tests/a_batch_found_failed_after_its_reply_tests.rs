@@ -6,6 +6,7 @@
 //! helper's teardown when no batch comes after it. On the lost GPU the node is
 //! failed for that loss, whichever read of its work finds it.
 
+use super::a_frame_past_the_budget_tests::GpuHeldBackFromTheNextBatch;
 use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal;
 use super::batches_held_back_under_test::{drawing_into, kernels_drawing_frames};
 use super::*;
@@ -104,7 +105,8 @@ fn assert_the_node_is_failed_for_the_lost_gpu(
 }
 
 /// A frame drawn, then the GPU lost before the project's step coordinator
-/// reads the frames of its nodes.
+/// reads the frames of its nodes. The GPU is held back until then: the draw
+/// itself lets go of a frame it finds complete, which leaves none to read.
 ///
 /// Fail-without-fix: fail the node in the words of the read that failed, and
 /// the project shows a frame that did not complete, not the GPU it lost.
@@ -120,6 +122,8 @@ fn a_node_whose_frame_is_read_on_the_lost_gpu_is_failed_for_the_loss() {
     let mut frame =
         batch_of_one_under_test(drawing_into("frame", &kernels[0], "read-on-the-lost-gpu"));
     frame.frame_number = Some(0);
+    let held_back = GpuHeldBackFromTheNextBatch::holding(&sandbox);
+    let held_gpu = held_back.let_go_on_drop();
     let drawn = answered(&sandbox, &registry, frame_program_of(frame));
     assert!(matches!(drawn, EscalateResponse::Ok(_)), "{drawn:?}");
 
@@ -128,6 +132,8 @@ fn a_node_whose_frame_is_read_on_the_lost_gpu_is_failed_for_the_loss() {
         gpu.graphics_frames_in_flight_budget()
             .fail_each_node_with_a_frame_taken_for_hung(gpu);
     });
+    held_gpu.let_go();
+    held_gpu.drain();
 
     assert_the_node_is_failed_for_the_lost_gpu(&sandbox, &registry);
 }
