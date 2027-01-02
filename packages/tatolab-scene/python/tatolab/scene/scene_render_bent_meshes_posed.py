@@ -13,6 +13,7 @@ where its placing says.
 from __future__ import annotations
 
 import struct
+from operator import is_
 from typing import Any
 
 import numpy
@@ -28,6 +29,8 @@ BENT_MESHES_PASS = "bent meshes"
 _FLOATS_PER_CORNER = _native.DrawingTextures.FLOATS_PER_CORNER
 #: Of a corner's floats, those its pose is worked out from: its position, its mesh and its point.
 _READ_OF_A_CORNER = numpy.array([0, 1, 2, 3, 13])
+#: What the pass posing them reads of what the draws of the scene do.
+_READ_OF_THE_SCENE = ("records", "deformations")
 _POSITION_BYTES = 12
 _CORNERS_IN_A_GROUP = 64
 #: The most groups a row of a dispatch holds, inside what every GPU runs.
@@ -95,6 +98,8 @@ class BentMeshesPosed:
         # after the last one drawn.
         self._planned: "tuple[Any, ...] | None" = None
         self._drawn: "tuple[Any, ...] | None" = None
+        # The passes last handed on, and what they were made with.
+        self._passes: "tuple[tuple[Any, ...], list[FramePass]] | None" = None
 
     def follow(self, gpu: Any, textures: Any, casters: Casters, structure: Any) -> bool:
         """Have this frame pose the bent meshes of `casters`, those of `textures`, in the scene
@@ -120,7 +125,7 @@ class BentMeshesPosed:
     def let_go(self) -> None:
         """Pose nothing, and hold no corners."""
         self._laid_out = self._at_rest = self._posed = self._structure = self._planned = self._drawn = None
-        self._meshes, self._corner_count = [], 0
+        self._meshes, self._corner_count, self._passes = [], 0, None
 
     def corners(self, gpu: Any) -> Any:
         """The posed corners for a shader to bind, or ones nothing reads where no mesh is bent."""
@@ -137,9 +142,15 @@ class BentMeshesPosed:
 
     def passes(self, scene_bindings: "dict[str, Any]") -> "list[FramePass]":
         """The passes posing the bent meshes and building them again, from what the draws of the scene
-        read, `scene_bindings`."""
+        read, `scene_bindings`: the ones of the frame before while they are made with the same."""
         if self._planned is None:
             return []
+        made_with = (self._structure, self._posed, *(scene_bindings[name] for name in _READ_OF_THE_SCENE))
+        if self._passes is None or not all(map(is_, made_with, self._passes[0])):
+            self._passes = (made_with, self._passes_made(scene_bindings))
+        return [*self._passes[1]]
+
+    def _passes_made(self, scene_bindings: "dict[str, Any]") -> "list[FramePass]":
         groups = -(-self._corner_count // _CORNERS_IN_A_GROUP)
         return [
             FramePass(
@@ -147,7 +158,7 @@ class BentMeshesPosed:
                 self._kernel,
                 {
                     "bindings": {
-                        **{name: scene_bindings[name] for name in ("records", "deformations")},
+                        **{name: scene_bindings[name] for name in _READ_OF_THE_SCENE},
                         "corners_at_rest": self._at_rest,
                         "corners_posed": self._posed,
                     },

@@ -810,6 +810,16 @@
         "node": "a3ba7b01-8a85-53f3-8417-f836480a0a2b",
         "port": "camera"
       }
+    },
+    {
+      "source": {
+        "node": "9e3dc257-2c1f-55a9-8fe2-44c76685043a",
+        "port": "shutter_angle"
+      },
+      "target": {
+        "node": "4478f398-1c49-596f-9683-f2afa01f4f33",
+        "port": "shutter_angle"
+      }
     }
   ],
   "nodes": [
@@ -1327,9 +1337,6 @@
     },
     {
       "id": "4478f398-1c49-596f-9683-f2afa01f4f33",
-      "input_values": {
-        "shutter_angle": 180.0
-      },
       "name": "motion_blur",
       "studio": {
         "contract": 1,

@@ -602,6 +602,7 @@ class TheWorkspacesModuleProjects(unittest.TestCase):
                 "tatolab-microphone",
                 "tatolab-moq",
                 "tatolab-mp4",
+                "tatolab-networkvideo",
                 "tatolab-opus",
                 "tatolab-rive",
                 "tatolab-scene",

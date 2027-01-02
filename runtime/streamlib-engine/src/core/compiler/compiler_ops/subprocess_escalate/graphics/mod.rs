@@ -3,6 +3,7 @@
 
 //! Graphics kernels a helper process registers and draws with.
 
+mod bytes_read_from_mapped_memory;
 mod geometry_buffers;
 mod graphics_kernel_ops;
 mod helper_buffers_rewritten_once_unread;
