@@ -96,6 +96,10 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   export_recording(params: ControlOperations["export_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["export_recording"]["result"]>;
   /**
+   * Save a recording's file, which another runtime may have made, among the recordings.
+   */
+  import_recording(params: ControlOperations["import_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["import_recording"]["result"]>;
+  /**
    * Delete a recording.
    */
   delete_recording(params: ControlOperations["delete_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["delete_recording"]["result"]>;

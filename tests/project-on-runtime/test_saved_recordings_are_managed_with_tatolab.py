@@ -111,6 +111,16 @@ def test_recordings_are_listed_renamed_kept_exported_deleted_and_held_to_their_l
     assert "names" in recordings("export", exported, str(copy))
     assert runs_on_each_track(copy.read_bytes()).runs_on_a_tick["main-ticking"] > 0
     recordings("delete", exported)
+
+    assert exported not in listed()
+    recordings("import", str(copy), "--name", "From elsewhere")
+    imported = next(one for one in listed().values() if one["name"] == "From elsewhere")
+    assert imported["project_name"] == listed()[kept]["project_name"], imported
+    compared = recordings("compare", kept, imported["recording_id"])
+    print(compared)
+    row_of_the_node = next(line for line in compared.splitlines() if "main-ticking" in line)
+    assert row_of_the_node.count(" ms") == 6, compared
+    recordings("delete", imported["recording_id"])
     assert set(listed()) == {kept, oldest_not_kept}
 
     room_for_two = sum(recording["bytes"] for recording in listed().values()) * 1.2

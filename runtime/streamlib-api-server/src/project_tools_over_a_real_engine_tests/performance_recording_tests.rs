@@ -193,6 +193,10 @@ async fn a_saved_recording_is_managed_and_each_change_is_told() {
     .await;
     assert_eq!(exported["path"], json!(copy));
     assert!(copy.is_file());
+    let imported = call("import_recording", json!({ "from": copy })).await;
+    assert_eq!(imported["recording"]["name"], "copy");
+    let imported = imported["recording"]["recording_id"].clone();
+    call("delete_recording", json!({ "recording_id": imported })).await;
     let limited = call("change_recording_limits", json!({ "longest_seconds": 20 })).await;
     assert_eq!(
         limited["limits"],
@@ -205,8 +209,17 @@ async fn a_saved_recording_is_managed_and_each_change_is_told() {
         json!([])
     );
 
-    // It began, ended and was changed, then the limits were, then it was deleted.
-    for changed_recording in [&recording, &recording, &recording, &Value::Null, &recording] {
+    // It began, ended and was changed, its copy was imported and deleted, the limits were changed,
+    // then it was deleted.
+    for changed_recording in [
+        &recording,
+        &recording,
+        &recording,
+        &imported,
+        &imported,
+        &Value::Null,
+        &recording,
+    ] {
         let told = subscriber.next_message().await;
         assert_eq!(told["method"], "recordings_changed", "{told}");
         assert_eq!(told["params"]["change"], "changed");

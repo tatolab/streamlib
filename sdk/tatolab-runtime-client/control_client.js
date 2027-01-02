@@ -86,6 +86,10 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("export_recording", params, callOptions);
   }
 
+  import_recording(params, callOptions) {
+    return this.call("import_recording", params, callOptions);
+  }
+
   delete_recording(params, callOptions) {
     return this.call("delete_recording", params, callOptions);
   }
