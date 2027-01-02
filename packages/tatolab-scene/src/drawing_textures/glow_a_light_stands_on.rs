@@ -192,6 +192,32 @@ struct Ball {
     radius: f64,
 }
 
+/// How far a number of where a light lies beside a mesh may be from what it was, as a share of it or
+/// of 1, and lie as it did: what placing both anew rounds them by.
+const AS_BEFORE_WITHIN: f64 = 1e-9;
+
+/// Whether `light` lies beside `mesh` as the two did `before`, such as a lamp of a car that drives on.
+fn lies_beside_it_as_before(
+    before: (&PlacedLight, &PlacedRecord),
+    (light, mesh): (&PlacedLight, &PlacedRecord),
+) -> bool {
+    if before.0.is_hidden || before.1.is_hidden {
+        return false;
+    }
+    let beside = |light: &gf::Mat4d, mesh: &gf::Mat4d| {
+        mesh.inverse_above(0.0)
+            .map(|into_its_space| *light * into_its_space)
+    };
+    let (Some(was), Some(is)) = (
+        beside(&before.0.world, &before.1.world),
+        beside(&light.world, &mesh.world),
+    ) else {
+        return false;
+    };
+    (was.0.iter().zip(&is.0))
+        .all(|(was, is)| (was - is).abs() <= AS_BEFORE_WITHIN * was.abs().max(1.0))
+}
+
 impl Ball {
     /// Around the box `local_bounds` of the space `world` places.
     fn around(local_bounds: &gf::Range3d, world: &gf::Mat4d) -> Self {
@@ -278,9 +304,20 @@ impl LightsOnGlows {
                 let corners = || vertices.floats.get(floats).unwrap_or_default();
                 let may_stand_on_it = reached.touches(&held_in)
                     && may_stand_in_the_box(light, &grid.local_bounds, &mesh.world);
-                let how_far = may_stand_on_it
-                    .then(|| stands_off_the_grid(light, corners(), &mesh.world))
-                    .flatten()?;
+                if !may_stand_on_it {
+                    return None;
+                }
+                let told_before = kept.filter(|(_, lights, placed)| {
+                    lies_beside_it_as_before((&lights[*index], &placed[record]), (light, mesh))
+                });
+                let how_far = if told_before.is_some() {
+                    (before.iter())
+                        .take_while(|stood| stood.record == record)
+                        .find(|stood| stood.light == *index)?
+                        .how_far
+                } else {
+                    stands_off_the_grid(light, corners(), &mesh.world)?
+                };
                 Some(LightOnAGlow {
                     light: *index,
                     record,
