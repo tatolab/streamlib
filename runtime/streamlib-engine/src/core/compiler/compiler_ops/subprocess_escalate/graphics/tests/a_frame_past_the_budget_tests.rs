@@ -246,13 +246,13 @@ fn a_stepped_clock_whose_first_step_waits() -> Arc<ProjectClock> {
 
 /// The GPU a test held back from the next batch of graphics draws, let go of
 /// however the test ends.
-struct GpuHeldBackFromTheNextBatch {
+pub(super) struct GpuHeldBackFromTheNextBatch {
     host_device: Arc<crate::vulkan::rhi::HostVulkanDevice>,
     gate: Arc<HostVulkanTimelineSemaphore>,
 }
 
 impl GpuHeldBackFromTheNextBatch {
-    fn holding(sandbox: &GpuContextLimitedAccess) -> Self {
+    pub(super) fn holding(sandbox: &GpuContextLimitedAccess) -> Self {
         let host_device = Arc::clone(&sandbox.host_inner().device().inner);
         let gate = Arc::new(
             HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
@@ -263,7 +263,7 @@ impl GpuHeldBackFromTheNextBatch {
         Self { host_device, gate }
     }
 
-    fn let_go_on_drop(&self) -> GpuLetGoOnDrop<'_> {
+    pub(super) fn let_go_on_drop(&self) -> GpuLetGoOnDrop<'_> {
         GpuLetGoOnDrop::holding_back(&self.host_device, &self.gate)
     }
 }
