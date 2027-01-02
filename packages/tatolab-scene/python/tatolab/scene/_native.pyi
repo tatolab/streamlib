@@ -534,6 +534,16 @@ def meshes_tiles_see(tiles: bytes, least_across: "Sequence[float]", boxes: bytes
     half its widths, `float64`s, and `shown` where it is shown, as `meshes_shown` tells both. A mesh
     that reaches across less than `least_across` of how far ahead it is, each tile's own, is not seen."""
 
+def steps_simpler_in_tiles(
+    tiles: bytes, most_off: "Sequence[float]", boxes: bytes, shown: bytes, simpler_of: bytes, off: bytes, once_drawn: float
+) -> bytes:
+    """How many steps simpler each of `tiles`, its texels' `float32`s, may draw each mesh, a byte a mesh,
+    tile by tile: as many as leave it at most `most_off` off, a share of half the tile, each tile's own, and
+    sixteen times as many as leave it at most `once_drawn` times as far off, neither above fifteen.
+    `boxes` and `shown` are as `meshes_tiles_see` takes them, and one not shown in its box is drawn as it
+    is. `simpler_of` holds the first of each mesh's simpler ones and how many, `uint32`s, and `off` how far
+    off it each of them lies, a share of half the diagonal of its box, the finest first, `float64`s."""
+
 def sounds_of(stage: SceneStage) -> "list[dict[str, Any]]":
     """Each sound of `stage`, its `SpatialAudio` prims that name a file, in prim order: its `path`,
     `file`, whether it is `spatial`, `loops`, is played `from_the_stage_start` and
