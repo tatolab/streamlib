@@ -121,7 +121,7 @@ def two_slabs_lit_from_behind(comp_builder: CompBuilder) -> None:
     scene_render = comp_builder.add(
         SceneRender,
         name="scene_render",
-        input_values={"width": 320, "height": 180, "ambient_occlusion": False, "reflections": False, "bounced_light": False},
+        input_values={"width": 160, "height": 90, "ambient_occlusion": False, "reflections": False, "bounced_light": False},
     )
     reporter = comp_builder.add(ReportsTheColorOfEachHalf, name="reporter")
     comp_builder.connect(scene.output("stage"), scene_render.input("scene"))
