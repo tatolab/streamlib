@@ -60,9 +60,12 @@ impl ControlOperationDispatcher {
                     project_repository.accept_change(&author, idempotency_key.as_ref(), &change)?;
                 project_repositories
                     .announce_the_transaction_if_applied_now(project_repository, &outcome);
+                let applied = outcome.into_applied_transaction();
+                let undo_state_of_each_transaction =
+                    project_repository.the_undo_state_of_each_of(std::slice::from_ref(&applied))?;
                 Ok(project_transaction_on_the_wire(
-                    outcome.into_applied_transaction(),
-                    &project_repository.the_undo_state_of_each_transaction()?,
+                    applied,
+                    &undo_state_of_each_transaction,
                 ))
             },
         )

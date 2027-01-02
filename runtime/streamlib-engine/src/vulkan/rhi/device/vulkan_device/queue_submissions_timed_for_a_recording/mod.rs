@@ -440,6 +440,7 @@ impl HostVulkanDevice {
                     // nothing in one.
                     work_counted: work_said_of(completed.work_known).into_iter().collect(),
                     meshes_counted: Vec::new(),
+                    numbers_told: Vec::new(),
                 });
         }
         completed.timestamps

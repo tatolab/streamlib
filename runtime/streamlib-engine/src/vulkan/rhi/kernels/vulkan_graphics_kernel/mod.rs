@@ -57,6 +57,9 @@ pub(crate) struct VulkanGraphicsKernelInner {
     /// The pipeline, its layouts and samplers, shared with every kernel built
     /// over it with a descriptor ring of its own.
     shared_pipeline: Arc<KernelPipelineSharedByItsDescriptorRings>,
+    /// `None` for a kernel whose pixels print nothing.
+    adding_up_what_it_tells:
+        Option<Arc<pipeline_adding_up_what_it_tells::PipelineAddingUpWhatItTellsOnceBuilt>>,
     /// The pool this kernel's descriptor ring is allocated from, its own.
     descriptor_pool: vk::DescriptorPool,
     /// Ring of descriptor sets, one per `descriptor_sets_in_flight` slot.
@@ -239,6 +242,7 @@ mod descriptor_ring_of_its_own;
 mod kernel_construction;
 mod offscreen_attachment_entry;
 mod offscreen_drawing;
+mod pipeline_adding_up_what_it_tells;
 mod pipeline_creation;
 mod pipeline_state_conversions;
 mod spirv_validation;
@@ -548,9 +552,10 @@ impl Drop for VulkanGraphicsKernelInner {
             format_args!("Graphics kernel '{}'", self.label),
             std::mem::take(self.uniform_buffers_filled.get_mut()),
         ) else {
-            // Work that may still read the pipeline is pending, so the shared
-            // pipeline is leaked with this kernel's own objects.
+            // Work that may still read the pipeline is pending, so both its
+            // pipelines are leaked with this kernel's own objects.
             std::mem::forget(Arc::clone(&self.shared_pipeline));
+            std::mem::forget(self.adding_up_what_it_tells.clone());
             return;
         };
         unsafe {

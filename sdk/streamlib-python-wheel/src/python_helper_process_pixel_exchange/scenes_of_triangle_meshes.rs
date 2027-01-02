@@ -12,7 +12,8 @@ use super::{HelperProcessGpuExchangeClient, escalate_round_trip_to_parent, respo
 impl HelperProcessGpuExchangeClient {
     /// Build a scene over the meshes of the geometry buffer `surface_id`, whose
     /// corners are `stride` bytes with the position `position_offset` in, those
-    /// of its meshes `built_again_hex` names able to be built again, and take
+    /// of its meshes `built_again_hex` names able to be built again and each
+    /// lying in its box of `boxes_hex`, and take
     /// back the id it registered the result under.
     pub(crate) fn build_scene_of_triangle_meshes(
         &self,
@@ -20,7 +21,7 @@ impl HelperProcessGpuExchangeClient {
         label: &str,
         surface_id: &str,
         (stride, position_offset): (u32, u32),
-        (meshes_hex, built_again_hex): (&str, &str),
+        (meshes_hex, built_again_hex, boxes_hex): (&str, &str, &str),
         placed_hex: &str,
     ) -> PyResult<String> {
         let op = PyDict::new(python);
@@ -32,6 +33,9 @@ impl HelperProcessGpuExchangeClient {
         op.set_item("meshes_hex", meshes_hex)?;
         if !built_again_hex.is_empty() {
             op.set_item("built_again_hex", built_again_hex)?;
+        }
+        if !boxes_hex.is_empty() {
+            op.set_item("boxes_hex", boxes_hex)?;
         }
         op.set_item("placed_hex", placed_hex)?;
         let response =

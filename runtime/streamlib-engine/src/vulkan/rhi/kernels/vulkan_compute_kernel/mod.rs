@@ -29,6 +29,7 @@ use crate::core::rhi::{
 };
 use crate::core::{Error, Result};
 
+use crate::vulkan::rhi::PassCountingInItsShader;
 use crate::vulkan::rhi::{
     AccelerationStructureKind, HostVulkanDevice, HostVulkanQueueSubmissionsUsingAResource,
     SampledImageReadLayout, VulkanAccelerationStructure, VulkanBufferLike,
@@ -150,9 +151,6 @@ mod spirv_validation;
 
 use crate::vulkan::rhi::kernels::kernel_pipeline_shared_by_its_descriptor_rings::KernelPipelineSharedByItsDescriptorRings;
 pub use one_dispatch::ComputeKernelDispatch;
-pub(crate) use pipeline_counting_rays::{
-    PassCountingItsRays, create_the_set_layout_of_a_ray_count,
-};
 use pipeline_creation::{vk_image_view_for, vk_image_view_of_level_for};
 
 impl VulkanComputeKernelInner {
@@ -674,7 +672,7 @@ impl VulkanComputeKernel {
     pub(crate) fn record(
         &self,
         command_buffer: vk::CommandBuffer,
-        counting_its_rays: Option<PassCountingItsRays>,
+        counting_its_rays: Option<PassCountingInItsShader>,
         group_x: u32,
         group_y: u32,
         group_z: u32,

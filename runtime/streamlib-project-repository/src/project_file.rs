@@ -7,7 +7,7 @@ use streamlib_runtime_client_contract::once_no_program_holds_it::read_a_file_onc
 
 use serde::{Deserialize, Serialize};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    GraphicsFramesInFlight, ProjectClockSpec,
+    ExternalControlBinding, GraphicsFramesInFlight, ProjectClockSpec,
 };
 use uuid::Uuid;
 
@@ -56,6 +56,9 @@ pub struct TatolabProjectFile {
     /// none, 2. A comp's own document names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graphics_frames_in_flight: Option<GraphicsFramesInFlight>,
+    /// Each MIDI control or OSC address joined to an input of the project, in the order made.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub external_control_bindings: Vec<ExternalControlBinding>,
 }
 
 /// Another project copied whole into `imports/<folder>/` and referenced there.
@@ -119,7 +122,16 @@ impl TatolabProjectFile {
             ocio: None,
             clock: None,
             graphics_frames_in_flight: None,
+            external_control_bindings: Vec::new(),
         }
+    }
+
+    /// Where in the list the binding `binding` is, when the project holds it.
+    #[cfg(feature = "history")]
+    pub(crate) fn place_of_the_external_control_binding(&self, binding: Uuid) -> Option<usize> {
+        self.external_control_bindings
+            .iter()
+            .position(|held| held.binding == binding)
     }
 
     /// The import of `project`, when this project holds one.

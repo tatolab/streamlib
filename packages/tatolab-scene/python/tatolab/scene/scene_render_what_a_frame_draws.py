@@ -42,13 +42,13 @@ def draw_calls_and_triangles(plan: FramePlan, in_view: "Sequence[RangesInView | 
 
 
 def report_what_the_frame_drew(
-    plan: FramePlan,
+    plans: "Sequence[FramePlan]",
     lights: "Sequence[tuple[str, str]]",
     in_view: "Sequence[RangesInView | TilesInTurns]",
 ) -> None:
-    """Report what the frame `plan` laid out drew for the stage camera's pictures, the editor view's own
-    draws left out, lit by `lights`, each its path and its kind."""
-    draw_calls, triangles = draw_calls_and_triangles(plan, in_view)
+    """Report what the frame drew for the pictures of its cameras, each laid out in one of `plans`, the
+    editor view's own draws left out, lit by `lights`, each its path and its kind."""
+    draw_calls, triangles = map(sum, zip(*(draw_calls_and_triangles(plan, in_view) for plan in plans)))
     performance.report_value("triangles", triangles)
     performance.report_value("lights", len(lights))
     kinds = [kind for _, kind in lights]

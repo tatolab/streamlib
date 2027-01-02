@@ -1,0 +1,37 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+[package]
+name = "streamlib-external-control-devices"
+description = "engine-free: the MIDI devices of this machine, opened, heard, sent to and followed as they come and go, and the control messages an OSC packet holds"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[lib]
+name = "streamlib_external_control_devices"
+path = "src/lib.rs"
+
+[dependencies]
+# What a control is called, which a project saves and the local API carries.
+streamlib-runtime-client-contract = { path = "../streamlib-runtime-client-contract", version = "0.68.82" }
+thiserror.workspace = true
+tracing.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# ALSA's sequencer, opened at run time, so no program built with this crate links `libasound`.
+libloading = "0.8"
+libc.workspace = true
+
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+# CoreMIDI and WinMM. Never on Linux, where it links `libasound`.
+midir = "0.11.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# CoreMIDI tells of a device that comes or goes on the run loop of the thread that first asked.
+objc2-core-foundation.workspace = true
+
+[lints]
+workspace = true

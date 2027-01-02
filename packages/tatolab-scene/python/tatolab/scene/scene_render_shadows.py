@@ -25,6 +25,11 @@ The suns pulled out of the dome's image (`scene_render_dome_suns`) cast their sh
 lights do, from the tiles the lights leave; a sun left without one is dimmed by the ambient
 occlusion as the rest of the dome is.
 
+The views reach over the sphere around the scene's own bounds and, while copies of an instanced
+object stand past it, over a wider one around the same middle. It widens in steps, each with room
+to spare, as `RoomForTheCopies` says, so copies that move leave the scene's shadows as they are but
+in the frame they pass a step.
+
 The edges follow percentage-closer soft shadows (Fernando, "Percentage-Closer Soft Shadows",
 NVIDIA 2005), as Filament's and EEVEE's soft shadows do: a blocker search finds how far the
 caster is from the light, which sets the width of the filter over the atlas.
@@ -61,6 +66,7 @@ from .scene_render_texels_copied_in_on_the_gpu import (
     TexelsCopiedInOnTheGpu,
 )
 from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, FramePass
+from .scene_render_instances import box_around
 
 if TYPE_CHECKING:
     from .scene_render_shadow_tiles import TilesInTurns
@@ -306,6 +312,62 @@ def _on_a_grid(lowest: "numpy.ndarray", highest: "numpy.ndarray") -> "tuple[nump
     return numpy.floor(lowest / step - 0.25) * step, numpy.ceil(highest / step + 0.25) * step
 
 
+#: How much wider each step of `RoomForTheCopies` is than the one before.
+WIDER_EACH_STEP = math.sqrt(2.0)
+#: How many times as wide as a scene that has meshes of its own the copies may have the views reach:
+#: every step spreads the same texels over more of the scene, so a copy that falls without end must
+#: not blur the scene's shadows away. Where there is nothing but copies, how many times as far as
+#: half of them stand.
+FARTHEST_COPY_REACHED = 8.0
+
+
+class RoomForTheCopies:
+    """How far past the scene's own sphere the shadow views reach, for the copies that stand outside
+    it to cast a shadow and get one, in steps `WIDER_EACH_STEP` apart."""
+
+    def __init__(self) -> None:
+        #: How many steps the views are widened by.
+        self.steps = 0
+
+    @property
+    def widened(self) -> float:
+        """How many times as wide as the scene's own sphere the views reach."""
+        return WIDER_EACH_STEP**self.steps
+
+    def steps_for(
+        self, box_of_each: "numpy.ndarray", sphere: "tuple[numpy.ndarray, float]", beside_meshes: bool
+    ) -> int:
+        """The steps that take in every copy, each filling its row of `box_of_each`, around the
+        scene's `sphere`, but those past `FARTHEST_COPY_REACHED`, which are left out as if they were
+        not there. `beside_meshes` is whether the scene has meshes of its own. The steps held stay
+        until the copies fit two steps below, or pass the farthest by a step, so one that comes and
+        goes across a step does not have the scene's shadows drawn again each time."""
+        center, radius = sphere
+        apart = numpy.linalg.norm(numpy.abs(box_of_each - center).max(axis=1), axis=1) / radius
+        # A copy whose numbers are not finite is nowhere.
+        apart = apart[numpy.isfinite(apart)]
+        most = FARTHEST_COPY_REACHED
+        if len(apart) and not beside_meshes:
+            most *= max(float(numpy.median(apart)), 1.0)
+        counted_to = most * WIDER_EACH_STEP if self.widened >= most else most
+        farthest = min(float(apart[apart <= counted_to].max(initial=0.0)), most)
+        if WIDER_EACH_STEP ** (self.steps - 2) < farthest <= self.widened:
+            return self.steps
+        return math.ceil(math.log(max(farthest, 1.0), WIDER_EACH_STEP) - 1e-9)
+
+
+def _sphere_around(textures: Any, faces_are_traced: bool = False) -> "tuple[numpy.ndarray, float] | None":
+    """The middle and the radius of the sphere around what `textures` draws: around its bounds, or in
+    a scene with nothing but copies, around the objects they are copies of; `None` for neither."""
+    bounds = textures.bounds or box_around([box for box in textures.instanced_boxes if box is not None])
+    if bounds is None:
+        return None
+    lowest, highest = (numpy.array(corner, float) for corner in bounds)
+    if faces_are_traced:
+        lowest, highest = _on_a_grid(lowest, highest)
+    return (lowest + highest) / 2.0, max(float(numpy.linalg.norm(highest - lowest)) / 2.0, 1e-3)
+
+
 def shadow_views_of(
     textures: Any,
     suns: "Sequence[DomeSun]" = (),
@@ -313,29 +375,32 @@ def shadow_views_of(
     faces_are_traced: bool = False,
     held_before: "tuple[Any, ...]" = (),
     tiles_held: "TilesHeld | None" = None,
+    widened: float = 1.0,
 ) -> ShadowViews:
     """The views of `textures`' shadowed lights and of the suns of its dome, `suns`, which share
     the atlas's tiles by how much each counts for in the scene; with `casting` false, every light
     and sun without a shadow. While the shadows of the rect and disk lights, `faces_are_traced`, are
     found by rays, those of the others come first, each keeps the tiles it had in `held_before`, and the
     views reach over a little more than the scene.
-    `tiles_held` holds the views of the lights laid out before."""
+    `tiles_held` holds the views of the lights laid out before. The views reach over a sphere `widened`
+    times as wide as the scene's own."""
     entries = numpy.zeros((len(textures.lights), 4), numpy.float32)
     entries[:, 0] = -1.0
     sun_texels = numpy.zeros((FIRST_TILE_AFTER_THE_LIGHTS, 4), numpy.float32)
-    bounds = textures.bounds
-    sphere: Any = None
+    sphere: Any = _sphere_around(textures, faces_are_traced) if casting else None
     chosen_lights: "list[ShadowedLight]" = []
     chosen_suns: "list[int]" = []
     dome_softness = shadow_softness_of_the_dome(textures) if suns else 1.0
-    if casting and bounds is not None:
-        lowest, highest = (numpy.array(corner, float) for corner in bounds)
-        if faces_are_traced:
-            lowest, highest = _on_a_grid(lowest, highest)
-        sphere = ((lowest + highest) / 2.0, float(numpy.linalg.norm(highest - lowest)) / 2.0)
+    if sphere is not None:
+        center, radius = sphere
+        meshes = meshes_measured_at(textures)
+        if not len(meshes):
+            # Nothing but copies, which the lights are measured at as one mesh.
+            meshes = numpy.array([[*center, radius]])
+        sphere = (center, radius * widened)
         dome_radiance = textures.environment_radiance or (0.0, 0.0, 0.0)
         chosen_lights, chosen_suns = casting_shadows(
-            lights_of(textures), meshes_measured_at(textures), suns if dome_softness >= 0.0 else (), dome_radiance,
+            lights_of(textures), meshes, suns if dome_softness >= 0.0 else (), dome_radiance,
             faces_are_traced,
         )
     tiles_left = MOST_SHADOW_TILES - len(chosen_suns) - sum(light.tiles for light in chosen_lights)
@@ -397,6 +462,9 @@ class Shadows:
         self._views_filled_through = TexelsCopiedInOnTheGpu()
         self._views_hold: "bytes | None" = None
         self._tiles_held = TilesHeld()
+        self._room_for_the_copies = RoomForTheCopies()
+        # The bounds and the copies' boxes that room was found for last.
+        self._room_found_for: "tuple[Any, Any]" = (None, None)
         # The views of the drawing taken up last.
         self._laid_out = ShadowViews(numpy.zeros((0, 4), numpy.float32), 0, 0)
         self._atlas: Any = None
@@ -482,6 +550,30 @@ class Shadows:
             SHADOW_ATLAS_BINDING: self._read_by_the_surfaces if read_from_the_atlas else self._nothing_cast,
         }
 
+    def reach_over_the_copies(self, gpu: Any, textures: Any, box_of_each: "numpy.ndarray") -> None:
+        """Have the views of `textures`, the drawing taken up last, reach over its copies too, each
+        filling its row of `box_of_each`, and the atlas drawn again where that widens or narrows them."""
+        if self._views_hold is None and self.tiles and not self.draws_in_turns:
+            # The last fill of the views never reached the GPU.
+            self._fill_the_views(gpu, self._laid_out.texels)
+        bounds, room = textures.bounds, self._room_for_the_copies
+        if self._room_found_for[0] == bounds and self._room_found_for[1] is box_of_each:
+            return
+        sphere = _sphere_around(textures)
+        if sphere is not None:
+            held = room.steps
+            room.steps = room.steps_for(box_of_each, sphere, beside_meshes=bounds is not None)
+            if room.steps != held and self.tiles:
+                try:
+                    views = self._views_of(textures)
+                    self._fill_the_views(gpu, views.texels)
+                except BaseException:
+                    # Tried again next frame.
+                    room.steps = held
+                    raise
+                self._held_as_laid_out(views)
+        self._room_found_for = (bounds, box_of_each)
+
     def draw_in_turns(self, gpu: Any, textures: Any, meshes: Any, faces_are_traced: bool) -> None:
         """Draw this frame the tiles of `textures`, the drawing taken up last, whose turn it is, its
         `meshes` telling what each sees, while rays find the shadows of its rect and disk lights,
@@ -517,7 +609,7 @@ class Shadows:
     def _views_of(self, textures: Any) -> ShadowViews:
         suns = self._suns.in_the_stage(textures)
         if not self.draws_in_turns:
-            return shadow_views_of(textures, suns, casting=self.casting)
+            return shadow_views_of(textures, suns, casting=self.casting, widened=self._room_for_the_copies.widened)
         return shadow_views_of(textures, suns, self.casting, True, self._laid_out.held_by, self._tiles_held)
 
     def _held_as_laid_out(self, views: ShadowViews) -> None:

@@ -361,6 +361,19 @@ pub(crate) fn defined_prim(stage: &usd::Stage, prim_path: &str) -> Result<usd::P
         .ok_or_else(no_such_prim)
 }
 
+/// Whether the prim at `path` is one that the layers of what nodes add define, or under one.
+pub(crate) fn is_under_what_nodes_add(path: &str) -> bool {
+    let root = path.trim_start_matches('/').split('/').next();
+    [
+        ADDED_PRIM_NAME,
+        ADDED_LIGHTS_PRIM_NAME,
+        ADDED_CAMERAS_PRIM_NAME,
+        ADDED_MATERIALS_PRIM_NAME,
+    ]
+    .iter()
+    .any(|name| root == Some(name))
+}
+
 /// Write `rows`, a USD `matrix4d`'s rows, as USDA text into `text`.
 pub(crate) fn write_matrix4d(text: &mut String, rows: &[[f64; 4]; 4]) {
     text.push_str("( ");

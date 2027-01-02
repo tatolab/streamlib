@@ -62,6 +62,11 @@ SCENE_RENDER_COLOR = ColorInfo(primaries="bt709", transfer="srgb", range="full")
 #: backdrop and the light wrap laid in as the tone map lays them, but neither tone mapped nor
 #: encoded, for an output transform to take to a display.
 SCENE_LINEAR_FORMAT = "rgba16_float"
+SCENE_LINEAR_DESCRIPTION = (
+    "The same picture before it is tone mapped: the light reaching the camera, scaled "
+    "by `exposure`, in 16-bit float, named as Linear Rec.709. Link it to an Output "
+    "transform to take it to a display through an OCIO view"
+)
 #: Scene Render's working space: its textures, light colors and display colors are in the
 #: sRGB primaries, decoded to light.
 SCENE_LINEAR_COLOR = ColorInfo(primaries="bt709", transfer="linear", range="full", space="Linear Rec.709 (sRGB)")

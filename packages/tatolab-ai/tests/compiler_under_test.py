@@ -47,6 +47,8 @@ def build(
     with open(os.environ[BUILDS_FILE_VARIABLE], "a") as builds:
         builds.write(f"{os.getpid()}\n")
     how = os.environ[BUILD_VARIABLE]
+    if len({id(tensor) for tensor in example_inputs}) != len(example_inputs):
+        raise ValueError("an export takes one tensor given twice for a single input")
     print("a library's own words, not JSON", flush=True)
     tell_share_done(0.5)
     if how == "fail":

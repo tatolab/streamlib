@@ -22,6 +22,7 @@ mod pass_list_prepared;
 
 use super::*;
 
+use crate::core::performance_recording::GraphicsWorkToCount;
 use crate::core::performance_recording::RunGraphicsWorkIsFor;
 use crate::vulkan::rhi::the_one_run_this_thread_submits_for;
 
@@ -170,7 +171,8 @@ impl GpuContext {
                 answers,
                 made_for
                     .as_ref()
-                    .is_some_and(RunGraphicsWorkIsFor::counts_the_work_of_passes),
+                    .map(RunGraphicsWorkIsFor::graphics_work)
+                    .unwrap_or_default(),
             ) {
                 Ok(prepared) => prepared,
                 Err(refusal) => (
@@ -196,14 +198,14 @@ impl GpuContext {
     /// their images stand hold their slots, unrecorded, and keep that refusal
     /// where no slot comes free in time. Where `answers` is to run, the values
     /// are reserved under the lock the slots are, and it runs once that is let
-    /// go. The recording counts the work of each pass where `counts_their_work`.
+    /// go. The recording counts `graphics_work` of each pass.
     fn record_the_passes_outside_the_lock(
         &self,
         passes: &[LoweredPassNamed],
         compiles_kept: Option<&RenderGraphCompilesKept>,
         submits_its_compile: &Weak<dyn HasAReservedWriteSubmitted>,
         answers: Option<AnswersOnceItsValuesAreReserved<'_>>,
-        counts_their_work: bool,
+        graphics_work: GraphicsWorkToCount,
     ) -> Result<(HowAPassListWasPrepared, ValuesReservedByAPassList)> {
         Self::refuse_a_kernel_run_past_its_ring(passes)?;
         let plan = self.plan_the_passes_to_submit_with_others(passes, compiles_kept)?;
@@ -265,7 +267,7 @@ impl GpuContext {
             }
             None => ValuesReservedByAPassList::default(),
         };
-        let recorder = self.an_idle_pass_list_recorder_for(passes, counts_their_work);
+        let recorder = self.an_idle_pass_list_recorder_for(passes, graphics_work);
         #[cfg(all(test, target_os = "linux"))]
         let recorder = self.refused_where_a_test_refuses_the_recording(recorder);
         let prepared = recorder.and_then(|recorder| {

@@ -74,13 +74,14 @@ class OpenedStage:
         return [*self._prims_of_the_objects, *self._prims_of_the_lights, *self._prims_of_the_cameras]
 
     def values_alone_changed_by(self, state: SceneState) -> "list[tuple[str, str]] | None":
-        """Each `(prim, attribute)` `state` sets to another value, the place of an object or a camera and
-        what a file's animation moves among them, where that is all it changes of the state the stage follows; `None` where it
-        changes anything else, which only a drawing of the whole stage takes up."""
+        """Each `(prim, attribute)` `state` sets to another value, the place of an object or a camera,
+        what a file's animation moves and what the override layer places, hides or shows among them, where that is all
+        it changes of the state the stage follows; `None` where it changes anything else, which only a
+        drawing of the whole stage takes up."""
         held = self.state
-        if (state.source, state.overrides, state.lights, state.materials) != (
-            held.source, held.overrides, held.lights, held.materials
-        ) or (len(state.added), len(state.cameras)) != (len(held.added), len(held.cameras)):
+        if (state.source, state.lights, state.materials) != (held.source, held.lights, held.materials) or (
+            len(state.added), len(state.cameras)
+        ) != (len(held.added), len(held.cameras)):
             return None
         changed: "set[tuple[str, str]]" = set()
         times = [(THE_WHOLE_SCENE, held.animated_at, state.animated_at)]
@@ -112,6 +113,11 @@ class OpenedStage:
                 return None
             if before_it != now_it:
                 changed.update(self.stage.attributes_played_under(under))
+        if state.overrides != held.overrides:
+            moved = self.stage.prims_alone_moved_by_overrides(state.overrides)
+            if moved is None:
+                return None
+            changed.update(moved)
         return sorted(changed)
 
     def moves_cameras_alone(self, changed: "list[tuple[str, str]] | None") -> bool:
@@ -126,8 +132,8 @@ class OpenedStage:
         Each file's animation is played to where `state` has it.
         Raises `ValueError` for an override layer that does not open, keeping the one it had.
 
-        A new override layer lets go of every driven value first, so each is driven again over
-        what the new layer holds."""
+        A new override layer that does more than move prims no wire drives lets go of every driven
+        value first, so each is driven again over what the new layer holds."""
         if state.materials != self.state.materials:
             paths = self.stage.replace_added_materials(state.materials)
             self.prims_of_the_materials = {
@@ -175,7 +181,7 @@ class OpenedStage:
             for object_, prim in zip(state.added, self._prims_of_the_objects)
             for under, attribute, value in object_.drives
         }
-        if state.overrides != self.state.overrides:
+        if state.overrides != self.state.overrides and not self.stage.move_by_overrides(state.overrides):
             # Read again from its file, as an edit may hide what it animates or show it.
             self._stop_playing()
             self.stage.replace_overrides(state.overrides)

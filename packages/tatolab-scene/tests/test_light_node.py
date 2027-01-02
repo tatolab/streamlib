@@ -139,5 +139,22 @@ def test_the_editor_view_reports_each_light_where_the_open_stage_places_it(tmp_p
     assert list(lights_seen(lights[1])) == ["Sun"], "one taken away is reported no longer"
 
 
+def test_the_editor_view_reports_no_light_an_edit_hides(tmp_path: Path):
+    lamps = tmp_path / "lamps.usda"
+    lamp = '{\n float inputs:intensity = 2\n uniform token[] xformOpOrder = []\n}\n'
+    lamps.write_text(FLOOR + f'def SphereLight "One" {lamp}def SphereLight "Two" {lamp}')
+    editor = EditorViewInputs()
+    editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    seen = []
+    for overrides in ("", '#usda 1.0\nover "Two" {\n token visibility = "invisible"\n}\n', ""):
+        states.waiting.append(SceneState(str(lamps), overrides))
+        each_frame(ctx)
+        reported = ctx.contents_reports[-1][0]["properties"]["lights"]
+        seen.append([light["path"] for light in reported])
+
+    assert seen == [["/One", "/Two"], ["/One"], ["/One", "/Two"]]
+
+
 def test_a_color_is_read_as_srgb():
     assert linear_light_of(Color(0.0, 0.04, 1.0)) == pytest.approx((0.0, 0.04 / 12.92, 1.0))

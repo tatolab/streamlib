@@ -258,9 +258,13 @@ impl ProjectRepository {
         transactions: &[Uuid],
     ) -> Result<BTreeMap<String, Vec<u8>>, ProjectRepositoryRefusal> {
         let mut left_on_disk: BTreeMap<String, Option<Vec<u8>>> = BTreeMap::new();
+        let mut not_yet_read: BTreeSet<Uuid> = transactions.iter().copied().collect();
         for applied in self.each_applied_transaction_newest_first()? {
+            if not_yet_read.is_empty() {
+                break;
+            }
             let applied = applied?;
-            if !transactions.contains(&applied.transaction.transaction) {
+            if !not_yet_read.remove(&applied.transaction.transaction) {
                 continue;
             }
             for operation in &applied.transaction.operations {

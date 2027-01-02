@@ -148,6 +148,7 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
     results[0] = float4(diffuse * area_lights_reaching(n, n, -1.0)
                         + area_lights_reaching(n, v, 0.4) * 0.25 * mirrored
                         + area_lights_reaching(n, v, 0.4) * 0.75 * mirrored + 0.0 * others, 0.0);
+    results[2] = float4(area_lights_scattered, area_lights_mirrored, area_lights_to_choose_from, 0.0);
     float3 color = float3(0.0, 0.0, 0.0);
     for (uint light = 0u; light < view.light_count; light++) {
         float4 kind = light_texel(light, 0u);
@@ -172,12 +173,12 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
 CPP_MAIN = """
 #include <cstdio>
 int main() {
-    Vector<float, 4> written[2];
+    Vector<float, 4> written[3];
     GlobalParams_0 globals;
     globals.results_0.data = written;
-    globals.results_0.count = 2;
+    globals.results_0.count = 3;
     _evaluate(nullptr, nullptr, &globals);
-    for (int at = 0; at < 2; at++) std::printf("%.9g %.9g %.9g\\n", written[at].x, written[at].y, written[at].z);
+    for (int at = 0; at < 3; at++) std::printf("%.9g %.9g %.9g\\n", written[at].x, written[at].y, written[at].z);
     return 0;
 }
 """
@@ -193,6 +194,13 @@ def without_its_textures(area_lights: str) -> str:
 
 def lit_by(lights: "list[Any]", tmp_path: Path, most_at_hand: int = 64, traced: str = "NO_FACE_TRACED", reflections_found: float = 0.0) -> "tuple[list[float], list[float]]":
     """What `lights` light the material with, through `area_lights_reaching` and added up one by one."""
+    through_materialx, added_up, _ = evaluated(lights, tmp_path, most_at_hand, traced, reflections_found)
+    return through_materialx, added_up
+
+
+def evaluated(lights: "list[Any]", tmp_path: Path, most_at_hand: int = 64, traced: str = "NO_FACE_TRACED", reflections_found: float = 0.0) -> "list[list[float]]":
+    """What `lit_by` says, and the counts the material tells of its rect and disk lights: those it
+    scattered, those it mirrored and those it chose from."""
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
@@ -219,8 +227,7 @@ def lit_by(lights: "list[Any]", tmp_path: Path, most_at_hand: int = 64, traced: 
     built = subprocess.run([compiler, "-std=c++17", "-w", "-o", "faces", "faces.cpp"], cwd=tmp_path, capture_output=True, text=True)
     assert built.returncode == 0, built.stderr[-4000:]
     run = subprocess.run([str(tmp_path / "faces")], capture_output=True, text=True, check=True)
-    through_materialx, added_up = [[float(number) for number in line.split()] for line in run.stdout.splitlines()]
-    return through_materialx, added_up
+    return [[float(number) for number in line.split()] for line in run.stdout.splitlines()]
 
 
 @pytest.mark.parametrize("most_at_hand", [2, 64])
@@ -269,6 +276,20 @@ def test_a_light_that_is_not_mirrored_still_lights_what_a_surface_scatters(tmp_p
 
     assert all(0.0 < scattered < both for scattered, both in zip(none, whole))
     assert half == pytest.approx([(one + other) / 2.0 for one, other in zip(whole, none)], rel=1e-4)
+
+
+@pytest.mark.parametrize("traced", ["NO_FACE_TRACED", "EVERY_FACE_TRACED"])
+@pytest.mark.parametrize("most_at_hand", [2, 64])
+def test_a_surface_counts_the_lights_it_worked_out_once_for_each_closure_and_those_it_chose_from(
+    most_at_hand: int, traced: str, tmp_path: Path
+) -> None:
+    only_scattered = [*DISK[:5], (*DISK[5][:3], 0.0), *DISK[6:]]
+    lights = [A_SPHERE, OVERHEAD, UNDER_THE_FLOOR, DISK, only_scattered]
+
+    _, _, told = evaluated(lights, tmp_path, most_at_hand, traced)
+
+    # One closure scatters. Four mirror, the last as the one before it, which is not worked out again.
+    assert told == [3.0, 3.0 * 2.0, 4.0]
 
 
 def _dot(a, b) -> float:

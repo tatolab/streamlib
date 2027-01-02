@@ -22,6 +22,7 @@ from scene_render_stand_ins import (
     driving,
     A_ROOM_WITH_A_FLOOR_USDA,
     THE_FLOOR_RAISED,
+    THE_FLOOR_RAISED_AND_PAINTED,
     EditorViewInputs,
     ValueInput,
     a_camera_at,
@@ -517,7 +518,7 @@ def test_a_texture_the_gpu_refuses_leaves_the_last_drawing_drawn_from_textures_i
 
     monkeypatch.setattr(tatolab.scene.scene_render_opened_stage.OpenedStage, "follow", following_with_taller_records)
     ctx.gpu_limited_access.refusing = "rgba32_float"
-    states.waiting.append(SceneState(room, THE_FLOOR_RAISED))
+    states.waiting.append(SceneState(room, THE_FLOOR_RAISED_AND_PAINTED))
     each_frame(ctx)
 
     assert ctx.not_ready and "refused" in ctx.not_ready[-1]
@@ -626,6 +627,12 @@ class RecordingStage:
         self.calls.append(("replace_overrides",))
         self.stage.replace_overrides(overrides)
 
+    def move_by_overrides(self, overrides: str) -> bool:
+        moved = self.stage.move_by_overrides(overrides)
+        if moved:
+            self.calls.append(("move_by_overrides",))
+        return moved
+
     def drive(self, prim: str, attribute: str, value: float) -> None:
         self.calls.append(("drive", prim, attribute))
         self.stage.drive(prim, attribute, value)
@@ -635,22 +642,33 @@ class RecordingStage:
         self.stage.stop_driving(prim, attribute)
 
 
-def test_a_new_override_layer_lets_go_of_each_driven_value_and_drives_it_again(tmp_path: Path):
+@pytest.mark.parametrize(
+    ("overrides", "calls"),
+    [
+        pytest.param(
+            THE_FLOOR_RAISED_AND_PAINTED,
+            [("replace_overrides",), ("stop_driving", "/World/Floor", "glow"), ("drive", "/World/Floor", "glow")],
+            id="each driven again over a layer that does more than move prims",
+        ),
+        pytest.param(THE_FLOOR_RAISED, [("move_by_overrides",)], id="each left driven by one that only moves prims"),
+    ],
+)
+def test_a_new_override_layer_keeps_each_driven_value(
+    tmp_path: Path, overrides: str, calls: "list[tuple[str, ...]]"
+):
     room = str(the_room(tmp_path))
     driven = driving("/World/Floor", ("glow", 0.5))
     opened = tatolab.scene.scene_render_opened_stage.OpenedStage(SceneState(room, "", driven))
     opened.follow(SceneState(room, "", driven))
-    recording = RecordingStage(opened.stage)
+    stage = opened.stage
+    recording = RecordingStage(stage)
     opened.stage = recording
 
-    opened.follow(SceneState(room, THE_FLOOR_RAISED, driven))
+    opened.follow(SceneState(room, overrides, driven))
 
-    assert recording.calls == [
-        ("replace_overrides",),
-        ("stop_driving", "/World/Floor", "glow"),
-        ("drive", "/World/Floor", "glow"),
-    ]
-    assert opened.state == SceneState(room, THE_FLOOR_RAISED, driven)
+    assert recording.calls == calls
+    assert opened.state == SceneState(room, overrides, driven)
+    assert stage.driven_value_of("/World/Floor", "glow") == 0.5
 
 
 def pixel_through(row: "dict[str, Any]", point: "tuple[float, float, float]") -> "tuple[float, float]":

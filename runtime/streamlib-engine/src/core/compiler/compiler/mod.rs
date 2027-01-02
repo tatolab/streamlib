@@ -16,6 +16,8 @@ use crate::core::compiler::compiler_ops::function_node_island::{
     hand_each_reader_the_island_a_compile_changed, how_a_link_is_wired,
     note_where_each_function_node_runs, open_the_channels_each_island_newly_reads,
     refuse_an_edit_an_island_cannot_take, the_function_nodes_among,
+    the_sources_of_the_links_each_island_newly_reads,
+    the_sources_of_the_links_no_island_reads_any_more,
     unwire_a_link_from_a_function_node_island_into_its_reader,
     wire_a_call_inside_a_function_node_island,
     wire_a_link_from_a_function_node_island_into_its_reader,
@@ -31,10 +33,6 @@ use crate::core::compiler::compiler_ops::function_node_promotion::{
     plan_the_promotion_of_a_function_node_out_of_its_readers_islands,
     record_each_promotion_on_its_nodes_metrics,
 };
-use crate::core::compiler::compiler_ops::running_node_restart::{
-    RunningNodesALiveEditRestarts, forget_the_build_of_each_node_restarted,
-    hold_each_link_to_wire_again_as_pending, unwire_each_link_of_the_nodes_restarted,
-};
 use crate::core::compiler::compiler_ops::shader_node_island::{
     hand_each_running_host_the_island_placed_on_it, place_each_shader_node_island_on_its_host,
     the_shader_node_islands_a_live_edit_places_anew,
@@ -43,9 +41,8 @@ use crate::core::compiler::compiler_ops::unlinked_input_values_delivery::deliver
 use crate::core::compiler::compiler_transaction::CompilerTransactionHandle;
 use crate::core::compiler::node_thread_shutdown::{
     AbandonedNodeThreadStillRunning, DescriptionOfTheAbandonedNodeThreads, NodeDisplayNameAndId,
-    NodeThreadJoinBudgets, NodeThreadsAProjectAbandoned,
-    remove_nodes_signaling_every_thread_before_joining_any,
-    stop_node_threads_signaling_every_thread_before_joining_any,
+    NodeThreadJoinBudgets, NodeThreadsAProjectAbandoned, NodesSignaledToLeave,
+    join_and_drop_the_nodes_signaled, signal_nodes_to_leave,
     the_abandoned_node_threads_still_running,
 };
 use crate::core::context::RuntimeContext;
@@ -63,19 +60,24 @@ use crate::core::runtime::{
     tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock,
 };
 use crate::iceoryx2::Iceoryx2Node;
+use graph_written_between_the_runs_of_its_nodes::the_nodes_these_links_are_wired_at;
+use nodes_a_live_edit_restarts_stopped::stop_each_node_restarted;
 use nodes_set_up_after_the_sources_of_their_wired_settings::{
+    NodesWaitingForTheSourcesOfTheirWiredSettings,
     build_each_with_what_the_wires_into_its_settings_carried,
-    let_each_node_set_up_after_the_sources_of_the_wires_into_its_settings,
 };
 
 mod commit_of_the_logged_operations;
 mod failed_nodes_made_anew;
+mod graph_written_between_the_runs_of_its_nodes;
 mod links_a_plan_adds_wired;
 mod links_an_end_refused_wired_again;
 mod links_whose_pin_types_differ;
+mod nodes_a_live_edit_restarts_stopped;
 mod nodes_set_up_after_the_sources_of_their_wired_settings;
 mod transaction_held_for_one_commit;
 pub(crate) use commit_of_the_logged_operations::{ACommitFailed, WhatTheHeldCommitFound};
+pub(crate) use graph_written_between_the_runs_of_its_nodes::write_the_graph_between_the_runs_of;
 
 pub(crate) struct Compiler {
     // Graph ownership (moved from Runtime)
@@ -93,6 +95,7 @@ pub(crate) struct Compiler {
     /// The turn each telling of the graph's nodes their places on the beat
     /// takes, a compile's and the step coordinator's alike.
     the_turn_of_each_telling_of_the_places_on_the_beat: OneTellingOfThePlacesOnTheBeatAtATime,
+    nodes_waiting_for_their_sources: NodesWaitingForTheSourcesOfTheirWiredSettings,
 }
 
 impl Default for Compiler {
@@ -126,6 +129,7 @@ impl Compiler {
             abandoned_node_threads: NodeThreadsAProjectAbandoned::default(),
             transaction_held_for_one_commit: Mutex::new(None),
             the_turn_of_each_telling_of_the_places_on_the_beat: Default::default(),
+            nodes_waiting_for_their_sources: Default::default(),
         }
     }
 
@@ -166,7 +170,8 @@ impl Compiler {
     }
 
     /// The graph's lock, for a change that edits the graph under it and then hands nodes what
-    /// they read with it released, as a set of an input's value does; every other read or edit
+    /// they read with it released, as a set of an input's value does, and for one that wires a node
+    /// between its runs, through [`write_the_graph_between_the_runs_of`]; every other read or edit
     /// goes through [`Self::scope`] or [`Self::scope_reading`].
     pub(crate) fn graph_lock(&self) -> &RwLock<Graph> {
         &self.graph
@@ -205,6 +210,7 @@ impl Compiler {
         runtime_ctx: &Arc<RuntimeContext>,
         abandoned_node_threads: &Mutex<Vec<AbandonedNodeThreadStillRunning>>,
         turn_of_each_telling: &OneTellingOfThePlacesOnTheBeatAtATime,
+        nodes_waiting_for_their_sources: &NodesWaitingForTheSourcesOfTheirWiredSettings,
     ) -> std::result::Result<(), ACommitFailed> {
         let readers_awaiting_a_promotion: Vec<NodeRunId> = operations
             .iter()
@@ -217,14 +223,40 @@ impl Compiler {
             })
             .collect();
         let mut result = CompileResult::default();
+        let mut nodes_signaled_to_leave = NodesSignaledToLeave::default();
         let compiled = Self::compile_counting_into(
             Arc::clone(&graph_arc),
             operations,
             runtime_ctx,
             abandoned_node_threads,
             turn_of_each_telling,
+            nodes_waiting_for_their_sources,
             &mut result,
+            &mut nodes_signaled_to_leave,
         );
+        // Joined however the compile ended, so the nodes leaving never hold up those taking
+        // their place.
+        let left = join_and_drop_the_nodes_signaled(
+            &graph_arc,
+            runtime_ctx.loaded_project_identity(),
+            nodes_signaled_to_leave,
+            NodeThreadJoinBudgets::ENGINE_CHOSEN,
+            || runtime_ctx.this_projects_shutdown_escalation().is_forced(),
+            runtime_ctx.this_projects_teardown_progress_note(),
+            abandoned_node_threads,
+        );
+        if let (Err(_), Err(not_dropped)) = (&compiled, &left) {
+            tracing::error!("a node the failed compile removed stays: {not_dropped}");
+        }
+        let compiled = compiled.and_then(|abandoned_restarting| {
+            let abandoned = [left?, abandoned_restarting].concat();
+            if abandoned.is_empty() {
+                return Ok(());
+            }
+            Err(Error::Runtime(
+                DescriptionOfTheAbandonedNodeThreads(&abandoned).to_string(),
+            ))
+        });
         if !readers_awaiting_a_promotion.is_empty() {
             let outcome = compiled.as_ref().copied().map_err(ToString::to_string);
             let graph = graph_arc.read();
@@ -256,8 +288,10 @@ impl Compiler {
         runtime_ctx: &Arc<RuntimeContext>,
         abandoned_node_threads: &Mutex<Vec<AbandonedNodeThreadStillRunning>>,
         turn_of_each_telling: &OneTellingOfThePlacesOnTheBeatAtATime,
+        nodes_waiting_for_their_sources: &NodesWaitingForTheSourcesOfTheirWiredSettings,
         result: &mut CompileResult,
-    ) -> Result<()> {
+        nodes_signaled_to_leave: &mut NodesSignaledToLeave,
+    ) -> Result<Vec<NodeDisplayNameAndId>> {
         let the_project_the_compile_belongs_to = runtime_ctx.loaded_project_identity();
         // =====================================================================
         // 1. Validate and categorize operations
@@ -346,7 +380,7 @@ impl Compiler {
         // Early return if nothing to do
         if plan.is_empty() {
             tracing::debug!("No changes to compile");
-            return Ok(());
+            return Ok(Vec::new());
         }
 
         tracing::info!(
@@ -362,54 +396,49 @@ impl Compiler {
         the_project_the_compile_belongs_to
             .publish_on_this_projects_topic(RuntimeEvent::CompilerWillCompile);
         result.began_changing_what_runs = true;
+        for leaving in [&node_ids_to_remove, &nodes_restarted.nodes] {
+            nodes_waiting_for_their_sources.end_the_wait_of_each_leaving(leaving);
+        }
 
-        links_whose_pin_types_differ::hold_each_link_unwired(&mut graph_arc.write(), &plan)?;
+        links_whose_pin_types_differ::hold_each_link_unwired(
+            &mut write_the_graph_between_the_runs_of(&graph_arc, |graph| {
+                the_nodes_these_links_are_wired_at(graph, &plan.links_to_hold_unwired)
+            }),
+            &plan,
+        )?;
 
-        let abandoned_in_this_compile: Vec<NodeDisplayNameAndId> =
-            if !plan.links_to_remove.is_empty() || !plan.nodes_to_remove.is_empty() {
-                tracing::debug!(
-                    "[commit] Removing {} nodes, {} links",
-                    plan.nodes_to_remove.len(),
-                    plan.links_to_remove.len()
-                );
+        if !plan.links_to_remove.is_empty() || !plan.nodes_to_remove.is_empty() {
+            tracing::debug!(
+                "[commit] Removing {} nodes, {} links",
+                plan.nodes_to_remove.len(),
+                plan.links_to_remove.len()
+            );
 
-                for link_id in &plan.links_to_remove {
-                    if unwire_and_remove_a_link(
-                        &graph_arc,
-                        link_id,
-                        the_project_the_compile_belongs_to,
-                    )? {
-                        result.links_unwired += 1;
-                    }
-                }
-
-                let abandoned_by_this_removal =
-                    remove_nodes_signaling_every_thread_before_joining_any(
-                        &graph_arc,
-                        the_project_the_compile_belongs_to,
-                        &plan.nodes_to_remove,
-                        NodeThreadJoinBudgets::ENGINE_CHOSEN,
-                        || runtime_ctx.this_projects_shutdown_escalation().is_forced(),
-                        runtime_ctx.this_projects_teardown_progress_note(),
-                        abandoned_node_threads,
-                    )?;
-                result.nodes_removed += plan.nodes_to_remove.len();
-                abandoned_by_this_removal
-            } else {
-                Vec::new()
-            };
-
-        let abandoned_in_this_compile = [
-            abandoned_in_this_compile,
-            stop_each_node_restarted(
+            *nodes_signaled_to_leave = signal_nodes_to_leave(
                 &graph_arc,
-                runtime_ctx,
-                abandoned_node_threads,
-                &nodes_restarted,
-                &mut plan,
-            )?,
-        ]
-        .concat();
+                the_project_the_compile_belongs_to,
+                &plan.nodes_to_remove,
+            );
+            for link_id in &plan.links_to_remove {
+                if unwire_and_remove_a_link(
+                    &graph_arc,
+                    link_id,
+                    the_project_the_compile_belongs_to,
+                )? {
+                    result.links_unwired += 1;
+                }
+            }
+
+            result.nodes_removed += plan.nodes_to_remove.len();
+        }
+
+        let abandoned_in_this_compile = stop_each_node_restarted(
+            &graph_arc,
+            runtime_ctx,
+            abandoned_node_threads,
+            &nodes_restarted,
+            &mut plan,
+        )?;
 
         // =====================================================================
         // 3. Phase 1: PREPARE - Attach infrastructure components
@@ -485,6 +514,20 @@ impl Compiler {
             tracing::debug!("[{}] Completed", CompilePhase::Prepare);
         }
 
+        if !nodes_signaled_to_leave.is_empty() {
+            let graph = graph_arc.read();
+            for node in nodes_to_build
+                .iter()
+                .filter_map(|node_run_id| graph.traversal().v(node_run_id).first())
+            {
+                if let Some(state) = node.get::<StateComponent>() {
+                    state
+                        .clone_inner()
+                        .note_that_it_sets_up_beside_a_node_leaving();
+                }
+            }
+        }
+
         if !nodes_to_build.is_empty() {
             tracing::debug!("[{}] Starting", CompilePhase::Spawn);
             for proc_id in &nodes_to_build {
@@ -523,7 +566,9 @@ impl Compiler {
         // A link an end refused is closed only once the plan's links to add are final, so none
         // is closed that this compile then leaves unwired.
         links_an_end_refused_wired_again::unwire_each_link_an_end_refused_keeping_it(
-            &mut graph_arc.write(),
+            &mut write_the_graph_between_the_runs_of(&graph_arc, |graph| {
+                the_nodes_these_links_are_wired_at(graph, &plan.links_to_wire_again)
+            }),
             &plan,
             &nodes_restarted.links,
         )?;
@@ -543,11 +588,17 @@ impl Compiler {
             &shader_node_islands_placed_anew.hosts_handed_their_island_anew,
         );
         open_the_channels_each_island_newly_reads(
-            &mut graph_arc.write(),
+            &mut write_the_graph_between_the_runs_of(
+                &graph_arc,
+                the_sources_of_the_links_each_island_newly_reads,
+            ),
             runtime_ctx.iceoryx2_node(),
         )?;
         hand_each_reader_the_island_a_compile_changed(&mut graph_arc.write(), &plan.links_to_add)?;
-        close_the_channels_no_island_reads_any_more(&mut graph_arc.write())?;
+        close_the_channels_no_island_reads_any_more(&mut write_the_graph_between_the_runs_of(
+            &graph_arc,
+            the_sources_of_the_links_no_island_reads_any_more,
+        ))?;
         note_where_each_function_node_runs(&mut graph_arc.write());
         build_each_with_what_the_wires_into_its_settings_carried(&graph_arc, &plan.nodes_to_add);
         deliver_the_unlinked_input_values_of_each_node(&graph_arc, &plan.nodes_to_add)?;
@@ -576,10 +627,12 @@ impl Compiler {
             record_each_promotion_on_its_nodes_metrics(&mut graph_arc.write(), promotion_planned);
         }
 
-        let_each_node_set_up_after_the_sources_of_the_wires_into_its_settings(
-            &graph_arc,
-            barrier_handles,
-        )?;
+        nodes_waiting_for_their_sources
+            .let_each_node_set_up_after_the_sources_of_the_wires_into_its_settings(
+                &graph_arc,
+                runtime_ctx.this_projects_log_route(),
+                barrier_handles,
+            );
 
         // Mark the graph as compiled
         graph_arc.write().mark_compiled();
@@ -588,83 +641,8 @@ impl Compiler {
             .publish_on_this_projects_topic(RuntimeEvent::CompilerDidCompile);
         tracing::info!("Compile complete: {}", result);
 
-        if !abandoned_in_this_compile.is_empty() {
-            return Err(Error::Runtime(
-                DescriptionOfTheAbandonedNodeThreads(&abandoned_in_this_compile).to_string(),
-            ));
-        }
-        Ok(())
+        Ok(abandoned_in_this_compile)
     }
-}
-
-/// Unwire every link of the nodes a live edit restarts, stop their threads, and
-/// forget their builds, so the compile builds them again, a shader node in the
-/// place it takes in the islands now; the nodes an abandoned thread still runs. Such a
-/// node, abandoned by this stop or an earlier one, is left unbuilt, its links
-/// with it, since that thread still writes the node's state.
-fn stop_each_node_restarted(
-    graph_arc: &Arc<RwLock<Graph>>,
-    runtime_ctx: &Arc<RuntimeContext>,
-    abandoned_node_threads: &Mutex<Vec<AbandonedNodeThreadStillRunning>>,
-    nodes_restarted: &RunningNodesALiveEditRestarts,
-    plan: &mut CompilationPlan,
-) -> Result<Vec<NodeDisplayNameAndId>> {
-    if nodes_restarted.is_empty() {
-        return Ok(Vec::new());
-    }
-    if !nodes_restarted.nodes.is_empty() {
-        tracing::info!(
-            "Restarting {} running node(s) a live edit rebuilds",
-            nodes_restarted.nodes.len()
-        );
-    }
-    unwire_each_link_of_the_nodes_restarted(&mut graph_arc.write(), nodes_restarted)?;
-    stop_node_threads_signaling_every_thread_before_joining_any(
-        graph_arc,
-        runtime_ctx.loaded_project_identity(),
-        &nodes_restarted.nodes,
-        NodeThreadJoinBudgets::ENGINE_CHOSEN,
-        || runtime_ctx.this_projects_shutdown_escalation().is_forced(),
-        runtime_ctx.this_projects_teardown_progress_note(),
-        abandoned_node_threads,
-    );
-    let still_held_by_an_abandoned_thread = the_restarted_nodes_an_abandoned_thread_still_runs(
-        abandoned_node_threads,
-        &nodes_restarted.nodes,
-    );
-    let abandoned_node_ids: Vec<NodeRunId> = still_held_by_an_abandoned_thread
-        .iter()
-        .map(|node| node.node_run_id.clone())
-        .collect();
-    let mut graph = graph_arc.write();
-    plan.leave_unbuilt_each_node_and_unwired_each_of_its_links(&graph, &abandoned_node_ids);
-    let rebuilt_node_ids: Vec<NodeRunId> = nodes_restarted
-        .nodes
-        .iter()
-        .filter(|node_id| !abandoned_node_ids.contains(node_id))
-        .cloned()
-        .collect();
-    forget_the_build_of_each_node_restarted(&mut graph, &rebuilt_node_ids);
-    hold_each_link_to_wire_again_as_pending(&mut graph, nodes_restarted, &plan.links_to_add);
-    Ok(still_held_by_an_abandoned_thread)
-}
-
-/// Each of `node_ids` whose thread, abandoned by this compile or an earlier
-/// one, has not returned. Such a node keeps no thread handle, so a stop finds
-/// nothing to abandon, yet its old thread still writes its state.
-fn the_restarted_nodes_an_abandoned_thread_still_runs(
-    abandoned_node_threads: &Mutex<Vec<AbandonedNodeThreadStillRunning>>,
-    node_ids: &[NodeRunId],
-) -> Vec<NodeDisplayNameAndId> {
-    let mut abandoned = abandoned_node_threads.lock();
-    abandoned.retain(|thread| !thread.join_handle.is_finished());
-    let mut still_running: Vec<NodeDisplayNameAndId> = Vec::new();
-    for thread in abandoned.iter() {
-        if node_ids.contains(&thread.node.node_run_id) && !still_running.contains(&thread.node) {
-            still_running.push(thread.node.clone());
-        }
-    }
-    still_running
 }
 
 /// Unwire link `link_id` while the graph holds it, telling the comp's topic
@@ -676,7 +654,9 @@ pub(super) fn unwire_and_remove_a_link(
     link_id: &LinkUniqueId,
     the_project_the_compile_belongs_to: &LoadedProjectIdentity,
 ) -> Result<bool> {
-    let mut graph = graph_arc.write();
+    let mut graph = write_the_graph_between_the_runs_of(graph_arc, |graph| {
+        the_nodes_these_links_are_wired_at(graph, std::slice::from_ref(link_id))
+    });
     let unwired = if let Some(link) = graph
         .traversal()
         .e(())

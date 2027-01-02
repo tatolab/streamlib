@@ -679,3 +679,75 @@ fn a_destination_linked_after_a_kept_message_reads_it_once_the_link_opens() {
         "the destination reads the kept message"
     );
 }
+
+/// Each way a link is unwired takes nothing from an end told to leave, so none waits, holding the
+/// graph, for the long run or teardown that end is in.
+///
+/// Fail-without-fix: releasing an end takes its node's lock, which its thread holds all along.
+#[test]
+fn unwiring_a_link_of_a_node_told_to_leave_never_waits_for_the_run_it_is_in() {
+    use crate::core::test_support::{MockInputOnlyNode, MockOutputOnlyNode};
+
+    type Unwires = fn(&mut Graph, &LinkUniqueId, &OutputLinkPortRef, &InputLinkPortRef);
+    let ways: [(&str, Unwires); 3] = [
+        ("a link", |graph, link_id, _, _| {
+            close_iceoryx2_service(graph, link_id).expect("closed");
+        }),
+        (
+            "a link into a fused shader node",
+            |graph, link_id, _, to| {
+                close_iceoryx2_service_into_the_host_of_a_shader_node_island(graph, link_id, to)
+                    .expect("closed");
+            },
+        ),
+        ("a read of an island", |graph, link_id, from, to| {
+            release_both_sides_of_a_read_by_the_reader_of_an_island(graph, from, to, link_id);
+        }),
+    ];
+    for (way, unwires) in ways {
+        for the_source_leaves in [true, false] {
+            let mut graph = Graph::new();
+            let source_id = add_mock_output_only(&mut graph);
+            let (source, ..) =
+                attach_mock_instance::<MockOutputOnlyNode::Node>(&mut graph, &source_id);
+            let reader_id = add_mock_input_only(&mut graph);
+            let (reader, ..) =
+                attach_mock_instance::<MockInputOnlyNode::Node>(&mut graph, &reader_id);
+            let link_id = add_link_from_out1_to_in1(&mut graph, &source_id, &reader_id);
+            open_iceoryx2_service(&mut graph, &link_id, &Iceoryx2Node::for_this_test_process())
+                .expect("the link wires");
+            let (leaving_id, leaving) = if the_source_leaves {
+                (&source_id, source)
+            } else {
+                (&reader_id, reader)
+            };
+            let node = graph
+                .traversal_mut()
+                .v(leaving_id.as_str())
+                .first_mut()
+                .unwrap();
+            node.insert(PendingDeletionComponent);
+            node.insert(StateComponent::new(NodeState::Stopping));
+
+            let its_long_run = leaving.lock();
+            let (unwired, is_unwired) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let from = OutputLinkPortRef::new(source_id.as_str(), "out1");
+                let to = InputLinkPortRef::new(reader_id.as_str(), "in1");
+                unwires(&mut graph, &link_id, &from, &to);
+                unwired.send(()).ok();
+            });
+            let waited = is_unwired.recv_timeout(std::time::Duration::from_secs(5));
+            assert!(
+                waited.is_ok(),
+                "{way} waited for its {} to end its run",
+                if the_source_leaves {
+                    "source"
+                } else {
+                    "reader"
+                }
+            );
+            drop(its_long_run);
+        }
+    }
+}
