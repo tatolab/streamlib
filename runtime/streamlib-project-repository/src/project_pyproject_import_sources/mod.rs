@@ -6,6 +6,7 @@ use std::path::{Component, Path};
 
 use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, TableLike, Value};
 
+use crate::core_project_import::CORE_PROJECT_IMPORT_FOLDER;
 use crate::project_asset::PROJECT_IMPORTS_DIRECTORY;
 use crate::project_file::ProjectImport;
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
@@ -143,8 +144,8 @@ pub fn pyproject_with_each_import_as_a_uv_path_source(
 /// Where a project links each first-party module the runtime carries, relative to the project.
 pub const PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY: &str = ".tatolab/first-party-imports";
 
-/// A first-party module the runtime carries, as a project declares it: the distribution its
-/// wheel installs and the wheel file name its link has under
+/// A first-party module an import's `pyproject.toml` names: the distribution its wheel installs and
+/// the wheel file name its link has under
 /// [`PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FirstPartyModuleDeclaredByAProject {
@@ -155,17 +156,20 @@ pub struct FirstPartyModuleDeclaredByAProject {
     pub link_file_name: String,
 }
 
-/// `pyproject_text` with each of `first_party_modules` named as a requirement and as a uv path
-/// source through its link, `{ path = ".tatolab/first-party-imports/<wheel file name>" }`,
-/// which uv installs so `uv sync` keeps the module and its requirements. A requirement, or a
-/// source outside the links folder, the manifest already holds for one is kept as written; every
-/// source into the links folder is written again to the module's link now, since a wheel's file
-/// name changes with its version, and one no module of `first_party_modules` holds now is taken
-/// out with its requirement. A manifest with no `[project]` table is left as it is.
-pub fn pyproject_with_each_first_party_module_as_a_uv_path_source(
+/// The distribution the Core Nodes project's `pyproject.toml` names. No index serves it: it is
+/// linked into each project by the runtime that carries it.
+const CORE_NODES_DISTRIBUTION: &str = "tatolab-core-nodes";
+
+/// `pyproject_text` without what an earlier runtime declared in it: each uv source into the
+/// first-party module links or to the Core Nodes link, the requirement naming it alone that the
+/// runtime wrote beside it, and the carried wheels' find-links entry. So goes a requirement of
+/// the Core Nodes project with no source, which only that runtime's source let uv resolve. A
+/// requirement with a version of its own is the project's and stays. A manifest holding none of
+/// them is answered as it is, to the byte, so a project under version control is not changed by
+/// being opened.
+pub fn pyproject_without_what_an_earlier_runtime_declared(
     pyproject_text: &str,
     project_directory: &Path,
-    first_party_modules: &[FirstPartyModuleDeclaredByAProject],
 ) -> Result<String, ProjectRepositoryRefusal> {
     let mut pyproject: DocumentMut =
         pyproject_text
@@ -176,97 +180,114 @@ pub fn pyproject_with_each_first_party_module_as_a_uv_path_source(
                     why: not_toml.to_string(),
                 }
             })?;
-    if !pyproject.contains_table("project") {
+    let sources_declared = take_out_the_sources_a_runtime_declared(&mut pyproject);
+    let named_the_carried_wheels = take_the_carried_wheels_out_of_the_find_links(&mut pyproject);
+    let mut requirements_to_take_out = sources_declared.clone();
+    if !distributions_a_pyproject_sources(&pyproject.to_string())
+        .iter()
+        .any(|sourced| sourced == CORE_NODES_DISTRIBUTION)
+    {
+        requirements_to_take_out.push(CORE_NODES_DISTRIBUTION.to_owned());
+    }
+    let took_a_requirement_out =
+        take_out_the_bare_requirements_of(&mut pyproject, &requirements_to_take_out);
+    if sources_declared.is_empty() && !named_the_carried_wheels && !took_a_requirement_out {
         return Ok(pyproject_text.to_owned());
     }
-    let declared_names: Vec<String> = first_party_modules
-        .iter()
-        .map(|module| normalized_distribution_name(&module.distribution_name))
-        .collect();
-
-    let uv_sources = the_table_at(
-        &mut pyproject,
-        &["tool", "uv", "sources"],
-        project_directory,
-    )?;
-    let requirements_no_module_holds: Vec<String> = uv_sources
-        .iter()
-        .filter(|(name, source)| {
-            is_a_source_into_the_first_party_module_links_folder(source)
-                && !declared_names.contains(&normalized_distribution_name(name))
-        })
-        .map(|(name, _)| name.to_owned())
-        .collect();
-    let names_with_a_source: Vec<String> = uv_sources
-        .iter()
-        .filter(|(_, source)| !is_a_source_into_the_first_party_module_links_folder(source))
-        .map(|(name, _)| normalized_distribution_name(name))
-        .collect();
-    // One already under the name it is written by is written over where it stands, so a manifest
-    // that says it already keeps its lines in place.
-    let sources_into_the_links_folder_taken_out: Vec<String> = uv_sources
-        .iter()
-        .filter(|(name, source)| {
-            is_a_source_into_the_first_party_module_links_folder(source)
-                && (names_with_a_source.contains(&normalized_distribution_name(name))
-                    || !first_party_modules
-                        .iter()
-                        .any(|module| module.distribution_name == *name))
-        })
-        .map(|(name, _)| name.to_owned())
-        .collect();
-    for name in &sources_into_the_links_folder_taken_out {
-        uv_sources.remove(name);
-    }
-    for module in first_party_modules {
-        if names_with_a_source.contains(&normalized_distribution_name(&module.distribution_name)) {
-            continue;
-        }
-        let mut source = InlineTable::new();
-        source.insert(
-            "path",
-            Value::from(format!(
-                "{PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY}/{}",
-                module.link_file_name
-            )),
-        );
-        uv_sources.insert(
-            &module.distribution_name,
-            Item::Value(Value::InlineTable(source)),
-        );
-    }
-    if uv_sources.is_empty() {
-        remove_the_empty_tables_down_to(&mut pyproject, &["tool", "uv", "sources"]);
-    }
-
-    let requirements = the_project_requirements(&mut pyproject, project_directory)?;
-    let names_taken_out: Vec<String> = requirements_no_module_holds
-        .iter()
-        .map(|name| normalized_distribution_name(name))
-        .collect();
-    requirements.retain(|requirement| {
-        requirement
-            .as_str()
-            .map(|requirement| {
-                !names_taken_out.contains(&normalized_distribution_name(
-                    the_name_a_requirement_names(requirement),
-                ))
-            })
-            .unwrap_or(true)
-    });
-    let names_already_required: Vec<String> = requirements
-        .iter()
-        .filter_map(|requirement| requirement.as_str())
-        .map(|requirement| normalized_distribution_name(the_name_a_requirement_names(requirement)))
-        .collect();
-    for module in first_party_modules {
-        if !names_already_required
-            .contains(&normalized_distribution_name(&module.distribution_name))
-        {
-            requirements.push(module.distribution_name.as_str());
-        }
-    }
+    remove_the_empty_tables_down_to(&mut pyproject, &["tool", "uv", "sources"]);
+    remove_the_empty_tables_down_to(&mut pyproject, &["tool", "uv"]);
     Ok(pyproject.to_string())
+}
+
+/// `[tool.uv]` of `pyproject`, `None` when it holds none.
+fn the_uv_table_of(pyproject: &mut DocumentMut) -> Option<&mut dyn TableLike> {
+    pyproject
+        .get_mut("tool")?
+        .as_table_like_mut()?
+        .get_mut("uv")?
+        .as_table_like_mut()
+}
+
+/// Take each source an earlier runtime declared out of `pyproject`, answering the distributions.
+fn take_out_the_sources_a_runtime_declared(pyproject: &mut DocumentMut) -> Vec<String> {
+    let Some(sources) = the_uv_table_of(pyproject)
+        .and_then(|uv| uv.get_mut("sources"))
+        .and_then(Item::as_table_like_mut)
+    else {
+        return Vec::new();
+    };
+    let declared: Vec<String> = sources
+        .iter()
+        .filter(|(_, source)| is_a_source_a_runtime_declared(source))
+        .map(|(distribution_name, _)| distribution_name.to_owned())
+        .collect();
+    for distribution_name in &declared {
+        sources.remove(distribution_name);
+    }
+    declared
+}
+
+/// Take [`PROJECT_CARRIED_WHEELS_LINK`] out of `[tool.uv].find-links`, answering whether it was
+/// there.
+fn take_the_carried_wheels_out_of_the_find_links(pyproject: &mut DocumentMut) -> bool {
+    let Some(uv) = the_uv_table_of(pyproject) else {
+        return false;
+    };
+    let Some(find_links) = uv.get_mut("find-links").and_then(Item::as_array_mut) else {
+        return false;
+    };
+    let entries_before = find_links.len();
+    find_links.retain(|entry| entry.as_str() != Some(PROJECT_CARRIED_WHEELS_LINK));
+    let took_it_out = find_links.len() < entries_before;
+    if took_it_out && find_links.is_empty() {
+        uv.remove("find-links");
+    }
+    took_it_out
+}
+
+/// Take each requirement naming one of `distributions` and nothing more out of `pyproject`,
+/// answering whether one was there.
+fn take_out_the_bare_requirements_of(
+    pyproject: &mut DocumentMut,
+    distributions: &[String],
+) -> bool {
+    let Some(requirements) = pyproject
+        .get_mut("project")
+        .and_then(Item::as_table_like_mut)
+        .and_then(|project| project.get_mut("dependencies"))
+        .and_then(Item::as_array_mut)
+    else {
+        return false;
+    };
+    let requirements_before = requirements.len();
+    requirements.retain(|requirement| {
+        !requirement.as_str().is_some_and(|requirement| {
+            distributions
+                .iter()
+                .any(|distribution| distribution_names_are_one(distribution, requirement))
+        })
+    });
+    requirements.len() < requirements_before
+}
+
+/// The normalized name of each distribution the `pyproject.toml` in `pyproject_text` gives a uv
+/// source of its own; none when it does not parse.
+pub fn distributions_a_pyproject_sources(pyproject_text: &str) -> Vec<String> {
+    let Ok(pyproject) = pyproject_text.parse::<DocumentMut>() else {
+        return Vec::new();
+    };
+    pyproject
+        .get("tool")
+        .and_then(|tool| tool.get("uv"))
+        .and_then(|uv| uv.get("sources"))
+        .and_then(Item::as_table_like)
+        .map(|sources| {
+            sources
+                .iter()
+                .map(|(name, _)| normalized_distribution_name(name))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Each first-party module link the `pyproject.toml` in `pyproject_text` names as a uv path source,
@@ -322,69 +343,15 @@ pub fn distribution_names_are_one(first: &str, second: &str) -> bool {
 /// Where a project links the third-party wheels the runtime carries, relative to the project.
 pub const PROJECT_CARRIED_WHEELS_LINK: &str = ".tatolab/carried-wheels";
 
-/// `pyproject_text` with [`PROJECT_CARRIED_WHEELS_LINK`] named once in `[tool.uv].find-links`
-/// when `the_runtime_carries_wheels`, so any `uv sync` of the project, the runtime's or a
-/// person's, finds the wheels the runtime carries beside its indexes, and with it taken out
-/// otherwise. Every other find-links entry is kept as written, and a manifest with no
-/// `[project]` table is left as it is.
-pub fn pyproject_with_the_carried_wheels_as_a_uv_find_links_source(
-    pyproject_text: &str,
-    project_directory: &Path,
-    the_runtime_carries_wheels: bool,
-) -> Result<String, ProjectRepositoryRefusal> {
-    let mut pyproject: DocumentMut =
-        pyproject_text
-            .parse()
-            .map_err(|not_toml: toml_edit::TomlError| {
-                ProjectRepositoryRefusal::PyprojectUnreadable {
-                    path: project_directory.join(PYPROJECT_FILE_NAME),
-                    why: not_toml.to_string(),
-                }
-            })?;
-    if !pyproject.contains_table("project") {
-        return Ok(pyproject_text.to_owned());
-    }
-    let names_the_link = |find_links: &Array| {
-        find_links
-            .iter()
-            .any(|entry| entry.as_str() == Some(PROJECT_CARRIED_WHEELS_LINK))
-    };
-    let already_named = pyproject
-        .get("tool")
-        .and_then(|tool| tool.get("uv"))
-        .and_then(|uv| uv.get("find-links"))
-        .and_then(Item::as_array)
-        .is_some_and(names_the_link);
-    if already_named == the_runtime_carries_wheels {
-        return Ok(pyproject_text.to_owned());
-    }
-    let uv = the_table_at(&mut pyproject, &["tool", "uv"], project_directory)?;
-    let find_links = uv
-        .entry("find-links")
-        .or_insert_with(|| Item::Value(Value::Array(Array::new())))
-        .as_array_mut()
-        .ok_or_else(|| ProjectRepositoryRefusal::PyprojectUnreadable {
-            path: project_directory.join(PYPROJECT_FILE_NAME),
-            why: "its `[tool.uv].find-links` is not an array".to_owned(),
-        })?;
-    if the_runtime_carries_wheels {
-        find_links.push(PROJECT_CARRIED_WHEELS_LINK);
-    } else {
-        find_links.retain(|entry| entry.as_str() != Some(PROJECT_CARRIED_WHEELS_LINK));
-        if find_links.is_empty() {
-            uv.remove("find-links");
-        }
-        remove_the_empty_tables_down_to(&mut pyproject, &["tool", "uv"]);
-    }
-    Ok(pyproject.to_string())
-}
-
-fn is_a_source_into_the_first_party_module_links_folder(source: &Item) -> bool {
+/// Whether `source` is one an earlier runtime wrote: into the first-party module links, or to the
+/// Core Nodes link.
+fn is_a_source_a_runtime_declared(source: &Item) -> bool {
     source
         .get("path")
         .and_then(Item::as_str)
         .is_some_and(|path| {
             path.starts_with(&format!("{PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY}/"))
+                || path == format!("{PROJECT_IMPORTS_DIRECTORY}/{CORE_PROJECT_IMPORT_FOLDER}")
         })
 }
 
@@ -510,24 +477,13 @@ const TATOLAB_SDK_DISTRIBUTION: &str = "tatolab-sdk";
 /// its normalized distribution name, in the order it lists them: a requirement of a project made
 /// before a module import was the one way a project gets a Tatolab module. `tatolab-sdk`, the
 /// SDK, is none, nor is a requirement naming its own URL, `tatolab-camera @ https://…`, or one the
-/// manifest gives a uv source of its own, such as a module the runtime carries or one an import
-/// brings. None when the manifest does not parse.
+/// manifest gives a uv source of its own, such as one an import brings. None when the manifest does
+/// not parse.
 pub fn module_requirements_an_index_serves(pyproject_text: &str) -> Vec<String> {
     let Ok(pyproject) = pyproject_text.parse::<DocumentMut>() else {
         return Vec::new();
     };
-    let names_given_a_source: Vec<String> = pyproject
-        .get("tool")
-        .and_then(|tool| tool.get("uv"))
-        .and_then(|uv| uv.get("sources"))
-        .and_then(Item::as_table_like)
-        .map(|sources| {
-            sources
-                .iter()
-                .map(|(name, _)| normalized_distribution_name(name))
-                .collect()
-        })
-        .unwrap_or_default();
+    let names_given_a_source = distributions_a_pyproject_sources(pyproject_text);
     let mut module_requirements = Vec::new();
     for requirement in pyproject
         .get("project")

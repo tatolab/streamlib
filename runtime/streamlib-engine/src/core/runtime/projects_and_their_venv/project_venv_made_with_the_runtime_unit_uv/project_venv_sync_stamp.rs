@@ -198,6 +198,18 @@ pub(super) fn the_distribution_name_of_the_module_wheel(module_wheel: &Path) -> 
     Some(the_escaped_distribution_name_of_the_module_wheel(module_wheel)?.replace('_', "-"))
 }
 
+/// The version `module_wheel` installs, the second segment of its file name.
+pub(super) fn the_version_of_the_module_wheel(module_wheel: &Path) -> Option<String> {
+    Some(
+        module_wheel
+            .file_name()?
+            .to_str()?
+            .split('-')
+            .nth(1)?
+            .to_owned(),
+    )
+}
+
 /// The distribution segment of `module_wheel`'s file name, before its first `-`.
 fn the_escaped_distribution_name_of_the_module_wheel(module_wheel: &Path) -> Option<String> {
     let wheel_file_name = module_wheel.file_name()?.to_str()?;

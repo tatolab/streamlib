@@ -1,18 +1,14 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Declaring the packages the runtime unit carries in a project: each first-party module, the core nodes project and the carried wheels, linked into the project and named in its `pyproject.toml`.
+//! Linking the packages the runtime unit carries into a project: each first-party module, the core nodes project and the carried wheels. None is named in the project's `pyproject.toml`, which is the person's own file, often under version control: what an earlier runtime named there is taken out.
 
 use std::path::{Path, PathBuf};
 
 use streamlib_project_repository::{
-    FirstPartyModuleDeclaredByAProject, PROJECT_CARRIED_WHEELS_LINK,
-    PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY, ProjectRepositoryRefusal, TatolabProjectFile,
-    every_import_a_project_resolves, link_a_directory, link_the_core_project_into,
-    link_the_core_project_into_each_import_of,
-    pyproject_with_each_first_party_module_as_a_uv_path_source,
-    pyproject_with_each_import_as_a_uv_path_source,
-    pyproject_with_the_carried_wheels_as_a_uv_find_links_source,
+    PROJECT_CARRIED_WHEELS_LINK, PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY,
+    ProjectRepositoryRefusal, TatolabProjectFile, link_a_directory, link_the_core_project_into,
+    link_the_core_project_into_each_import_of, pyproject_without_what_an_earlier_runtime_declared,
 };
 
 use super::link_to_a_carried_wheel::{
@@ -23,43 +19,31 @@ use super::{ProjectVenvNotMade, remove_what_stands_at};
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// Link each wheel of `first_party_module_wheels` into the project's
-/// [`PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY`], take out each link to a module
-/// the runtime no longer carries, and declare each module in the project's
-/// `pyproject.toml` as a uv path source through its link. Nothing is written
-/// when the runtime carries no first-party module or the project holds no
-/// `pyproject.toml`.
-pub(super) fn declare_each_first_party_module_in_the_project(
+/// [`PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY`] and take out each link to a module the runtime
+/// no longer carries. Nothing is linked when the runtime carries no first-party module or the
+/// project holds no `pyproject.toml`.
+pub(super) fn link_each_first_party_module_into_the_project(
     project_directory: &Path,
     first_party_module_wheels: &[PathBuf],
 ) -> Result<(), ProjectVenvNotMade> {
-    let pyproject_path = project_directory.join("pyproject.toml");
-    if first_party_module_wheels.is_empty() || !pyproject_path.is_file() {
+    if first_party_module_wheels.is_empty() || !project_directory.join("pyproject.toml").is_file() {
         return Ok(());
     }
-    let not_declared_because = |why: String| ProjectVenvNotMade::Failed {
+    let not_linked_because = |why: String| ProjectVenvNotMade::Failed {
         failed_because: format!(
-            "the first-party modules the runtime carries could not be declared in {}: {why}",
-            pyproject_path.display()
+            "the first-party modules the runtime carries could not be linked into {}: {why}",
+            project_directory.display()
         ),
     };
     let links_directory = project_directory.join(PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY);
     create_directory_and_its_missing_parents_at_the_process_umask(&links_directory).map_err(
         |not_made| {
-            not_declared_because(format!(
+            not_linked_because(format!(
                 "{} was not made: {not_made}",
                 links_directory.display()
             ))
         },
     )?;
-    let declared_modules: Vec<FirstPartyModuleDeclaredByAProject> = first_party_module_wheels
-        .iter()
-        .filter_map(|module_wheel| {
-            Some(FirstPartyModuleDeclaredByAProject {
-                distribution_name: the_distribution_name_of_the_module_wheel(module_wheel)?,
-                link_file_name: module_wheel.file_name()?.to_str()?.to_owned(),
-            })
-        })
-        .collect();
     for module_wheel in first_party_module_wheels {
         let Some(link_file_name) = module_wheel.file_name() else {
             continue;
@@ -70,7 +54,7 @@ pub(super) fn declare_each_first_party_module_in_the_project(
         }
         remove_what_stands_at(&link)?;
         link_a_wheel(module_wheel, &link).map_err(|not_linked| {
-            not_declared_because(format!(
+            not_linked_because(format!(
                 "{} was not linked to {}: {not_linked}",
                 link.display(),
                 module_wheel.display()
@@ -79,34 +63,21 @@ pub(super) fn declare_each_first_party_module_in_the_project(
     }
     let links_the_runtime_no_longer_carries: Vec<PathBuf> = std::fs::read_dir(&links_directory)
         .map_err(|not_read| {
-            not_declared_because(format!(
+            not_linked_because(format!(
                 "{} was not read: {not_read}",
                 links_directory.display()
             ))
         })?
         .filter_map(|entry| entry.ok())
         .filter(|entry| {
-            !declared_modules
+            !first_party_module_wheels
                 .iter()
-                .any(|module| entry.file_name() == module.link_file_name.as_str())
+                .any(|module_wheel| module_wheel.file_name() == Some(entry.file_name().as_os_str()))
         })
         .map(|entry| entry.path())
         .collect();
     for link in links_the_runtime_no_longer_carries {
         remove_what_stands_at(&link)?;
-    }
-    let pyproject_as_it_was = std::fs::read_to_string(&pyproject_path)
-        .map_err(|not_read| not_declared_because(format!("it was not read: {not_read}")))?;
-    let pyproject = pyproject_with_each_first_party_module_as_a_uv_path_source(
-        &pyproject_as_it_was,
-        project_directory,
-        &declared_modules,
-    )
-    .map_err(|refusal| not_declared_because(refusal.to_string()))?;
-    if pyproject != pyproject_as_it_was {
-        std::fs::write(&pyproject_path, pyproject).map_err(|not_written| {
-            not_declared_because(format!("it was not written: {not_written}"))
-        })?;
     }
     for import_folder in each_import_folder_below(project_directory) {
         link_each_first_party_module_the_import_names(
@@ -118,59 +89,32 @@ pub(super) fn declare_each_first_party_module_in_the_project(
     Ok(())
 }
 
-/// Link the Core Nodes project the runtime unit carries into the project as its import, and
-/// declare it in the project's `pyproject.toml` as a uv path source through that link, so any
-/// `uv sync` keeps its requirements. Nothing is linked when the unit carries no Core Nodes
-/// project, and the Core Nodes project opened as a project itself takes no link.
-pub(super) fn declare_the_core_nodes_project_in_the_project(
+/// Link the Core Nodes project the runtime unit carries into the project, and into each of its
+/// imports, as an import. Nothing is linked when the unit carries no Core Nodes project, and the
+/// Core Nodes project opened as a project itself takes no link.
+pub(super) fn link_the_core_nodes_project_into_the_project(
     project_directory: &Path,
     core_nodes_project_directory: Option<&Path>,
 ) -> Result<(), ProjectVenvNotMade> {
     let Some(core_nodes_project_directory) = core_nodes_project_directory else {
         return Ok(());
     };
-    let pyproject_path = project_directory.join("pyproject.toml");
-    let not_declared_because = |why: String| ProjectVenvNotMade::Failed {
+    let not_linked_because = |why: String| ProjectVenvNotMade::Failed {
         failed_because: format!(
-            "the Core Nodes project the runtime carries at {} could not be declared in {}: {why}",
+            "the Core Nodes project the runtime carries at {} could not be linked into {}: {why}",
             core_nodes_project_directory.display(),
             project_directory.display()
         ),
     };
-    let project_file = match TatolabProjectFile::read_from_project_directory(project_directory) {
-        Ok(project_file) => project_file,
+    match TatolabProjectFile::read_from_project_directory(project_directory) {
+        Ok(_) => {}
         Err(ProjectRepositoryRefusal::NotAProject { .. }) => return Ok(()),
-        Err(refusal) => return Err(not_declared_because(refusal.to_string())),
-    };
-    link_the_core_project_into(project_directory, core_nodes_project_directory)
-        .map_err(|refusal| not_declared_because(refusal.to_string()))?;
-    link_the_core_project_into_each_import_of(project_directory, core_nodes_project_directory)
-        .map_err(|refusal| not_declared_because(refusal.to_string()))?;
-    let pyproject_as_it_was = match std::fs::read_to_string(&pyproject_path) {
-        Ok(pyproject_as_it_was) => pyproject_as_it_was,
-        Err(not_read) if not_read.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(not_read) => {
-            return Err(not_declared_because(format!(
-                "{} was not read: {not_read}",
-                pyproject_path.display()
-            )));
-        }
-    };
-    let pyproject = pyproject_with_each_import_as_a_uv_path_source(
-        &pyproject_as_it_was,
-        project_directory,
-        &every_import_a_project_resolves(project_directory, &project_file),
-    )
-    .map_err(|refusal| not_declared_because(refusal.to_string()))?;
-    if pyproject != pyproject_as_it_was {
-        std::fs::write(&pyproject_path, pyproject).map_err(|not_written| {
-            not_declared_because(format!(
-                "{} was not written: {not_written}",
-                pyproject_path.display()
-            ))
-        })?;
+        Err(refusal) => return Err(not_linked_because(refusal.to_string())),
     }
-    Ok(())
+    link_the_core_project_into(project_directory, core_nodes_project_directory)
+        .map_err(|refusal| not_linked_because(refusal.to_string()))?;
+    link_the_core_project_into_each_import_of(project_directory, core_nodes_project_directory)
+        .map_err(|refusal| not_linked_because(refusal.to_string()))
 }
 
 /// Every folder of the project's `imports/`, and of each import's own `imports/` below it, in
@@ -281,21 +225,20 @@ fn link_each_first_party_module_the_import_names(
     Ok(())
 }
 
-/// Link the project's [`PROJECT_CARRIED_WHEELS_LINK`] to `carried_wheels_directory` and name
-/// it in the project's `pyproject.toml` as a uv find-links source, or take both out when the
-/// unit carries no wheels. Nothing is written when the project holds no `pyproject.toml`.
-pub(super) fn declare_the_carried_wheels_in_the_project(
+/// Link the project's [`PROJECT_CARRIED_WHEELS_LINK`] to `carried_wheels_directory`, or take the
+/// link out when the unit carries no wheels. Nothing is linked when the project holds no
+/// `pyproject.toml`.
+pub(super) fn link_the_carried_wheels_into_the_project(
     project_directory: &Path,
     carried_wheels_directory: Option<&Path>,
 ) -> Result<(), ProjectVenvNotMade> {
-    let pyproject_path = project_directory.join("pyproject.toml");
-    if !pyproject_path.is_file() {
+    if !project_directory.join("pyproject.toml").is_file() {
         return Ok(());
     }
-    let not_declared_because = |why: String| ProjectVenvNotMade::Failed {
+    let not_linked_because = |why: String| ProjectVenvNotMade::Failed {
         failed_because: format!(
-            "the wheels the runtime carries could not be declared in {}: {why}",
-            pyproject_path.display()
+            "the wheels the runtime carries could not be linked into {}: {why}",
+            project_directory.display()
         ),
     };
     let link = project_directory.join(PROJECT_CARRIED_WHEELS_LINK);
@@ -306,14 +249,14 @@ pub(super) fn declare_the_carried_wheels_in_the_project(
                 if let Some(links_parent) = link.parent() {
                     create_directory_and_its_missing_parents_at_the_process_umask(links_parent)
                         .map_err(|not_made| {
-                            not_declared_because(format!(
+                            not_linked_because(format!(
                                 "{} was not made: {not_made}",
                                 links_parent.display()
                             ))
                         })?;
                 }
                 link_a_directory(carried_wheels_directory, &link).map_err(|not_linked| {
-                    not_declared_because(format!(
+                    not_linked_because(format!(
                         "{} was not linked to {}: {not_linked}",
                         link.display(),
                         carried_wheels_directory.display()
@@ -323,18 +266,37 @@ pub(super) fn declare_the_carried_wheels_in_the_project(
         }
         None => remove_what_stands_at(&link)?,
     }
-    let pyproject_as_it_was = std::fs::read_to_string(&pyproject_path)
-        .map_err(|not_read| not_declared_because(format!("it was not read: {not_read}")))?;
-    let pyproject = pyproject_with_the_carried_wheels_as_a_uv_find_links_source(
-        &pyproject_as_it_was,
-        project_directory,
-        carried_wheels_directory.is_some(),
-    )
-    .map_err(|refusal| not_declared_because(refusal.to_string()))?;
-    if pyproject != pyproject_as_it_was {
-        std::fs::write(&pyproject_path, pyproject).map_err(|not_written| {
-            not_declared_because(format!("it was not written: {not_written}"))
-        })?;
-    }
     Ok(())
+}
+
+/// Take what an earlier runtime declared in the project's `pyproject.toml` out of it, as
+/// [`pyproject_without_what_an_earlier_runtime_declared`] does. A manifest holding none of it is
+/// never written.
+pub(super) fn take_what_an_earlier_runtime_declared_out_of_the_project(
+    project_directory: &Path,
+) -> Result<(), ProjectVenvNotMade> {
+    let pyproject_path = project_directory.join("pyproject.toml");
+    let not_taken_out_because = |why: String| ProjectVenvNotMade::Failed {
+        failed_because: format!(
+            "what an earlier runtime declared in {} could not be taken out: {why}",
+            pyproject_path.display()
+        ),
+    };
+    let pyproject_as_it_was = match std::fs::read_to_string(&pyproject_path) {
+        Ok(pyproject_as_it_was) => pyproject_as_it_was,
+        Err(not_read) if not_read.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(not_read) => {
+            return Err(not_taken_out_because(format!(
+                "it was not read: {not_read}"
+            )));
+        }
+    };
+    let pyproject =
+        pyproject_without_what_an_earlier_runtime_declared(&pyproject_as_it_was, project_directory)
+            .map_err(|refusal| not_taken_out_because(refusal.to_string()))?;
+    if pyproject == pyproject_as_it_was {
+        return Ok(());
+    }
+    std::fs::write(&pyproject_path, pyproject)
+        .map_err(|not_written| not_taken_out_because(format!("it was not written: {not_written}")))
 }

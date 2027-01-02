@@ -41,11 +41,11 @@ use crate::core::runtime::projects_loaded_in_this_runtime::each_projects_action_
 };
 use crate::core::runtime::projects_and_their_venv::project_venv_made_with_the_runtime_unit_uv::{
     PackagesTheRuntimeUnitCarries, ProjectVenvNotMade,
-    declare_what_the_runtime_unit_carries_in_the_project,
+    link_what_the_runtime_unit_carries_into_the_project,
     lock_the_projects_python_requirements_with_the_runtime_unit_uv,
     fail_a_from_scratch_making_by_a_runtime_given_no_uv,
-    make_the_declared_projects_venv_current_with_the_runtime_unit_uv,
-    make_the_declared_projects_venv_from_scratch_with_the_runtime_unit_uv,
+    make_the_linked_projects_venv_current_with_the_runtime_unit_uv,
+    make_the_linked_projects_venv_from_scratch_with_the_runtime_unit_uv,
     refuse_a_project_directory_no_venv_is_made_in, the_projects_venv_interpreter,
 };
 use crate::core::runtime::runtime::{

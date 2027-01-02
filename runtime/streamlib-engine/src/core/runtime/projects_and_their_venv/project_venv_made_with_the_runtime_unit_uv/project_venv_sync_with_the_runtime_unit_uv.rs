@@ -1,12 +1,18 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Syncing a project's `.venv` with the runtime unit's uv: installing the carried Python first, then the offline and index runs tried in turn.
+//! Syncing a project's `.venv` with the runtime unit's uv: installing the carried Python first, then the offline and index runs tried in turn, then the packages the runtime unit carries.
 
+use std::ffi::OsString;
 use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use streamlib_project_repository::{
+    CORE_PROJECT_IMPORT_FOLDER, PROJECT_CARRIED_WHEELS_LINK,
+    PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY, PROJECT_IMPORTS_DIRECTORY,
+    distribution_names_are_one, distributions_a_pyproject_sources,
+};
 use streamlib_runtime_client_contract::once_no_program_holds_it::remove_a_file_once_no_program_holds_it;
 
 use crate::core::compiler::compiler_ops::node_interpreter_spawn_host::{
@@ -19,7 +25,8 @@ use crate::core::runtime::what_interrupted_a_load;
 use streamlib_consumer_rhi::runtime_unit_layout::carried_python_downloads_metadata_file_in;
 
 use super::project_venv_sync_stamp::{
-    ProjectLockFileInTheVenvSyncStamp, the_venv_sync_stamp_with_the_lock_file,
+    ProjectLockFileInTheVenvSyncStamp, the_distribution_name_of_the_module_wheel,
+    the_venv_sync_stamp_with_the_lock_file, the_version_of_the_module_wheel,
 };
 use super::pytorch_build_for_the_machines_gpu::{
     PyTorchBuildForTheMachinesGpu, PyTorchInTheProjectsLock, pytorch_in_the_lock_of,
@@ -29,7 +36,7 @@ use super::pytorch_build_for_the_machines_gpu::{
 use super::{
     PROJECT_VENV_SYNC_STAMP_FILE_NAME, PROJECT_VENV_SYNC_STANDARD_ERROR_LOG_LABEL,
     PackagesTheRuntimeUnitCarries, ProjectVenvNotMade, project_venv_uv_command,
-    remove_what_stands_at, the_venv_sync_stamp_of,
+    remove_what_stands_at, the_projects_venv_interpreter, the_venv_sync_stamp_of,
 };
 
 /// What a sync that fails leaves of the project's `.venv`.
@@ -41,28 +48,178 @@ pub(super) enum WhatAFailedSyncLeaves {
     TheVenvForTheNextSync,
 }
 
-/// The uv runs a sync or a lock tries in turn, each a step name and its command: offline first,
-/// against the carried wheels and uv's cache, when the unit carries wheels, and then the same
-/// run reaching the project's indexes.
+/// `uv <uv_subcommand> <arguments>` as the runs tried in turn, each a step name and its command:
+/// offline first, against the carried wheels and uv's cache, when the unit carries wheels, and
+/// then the same run reaching the project's indexes.
 pub(super) fn the_uv_runs_tried_in_turn(
     runtime_unit_uv: &Path,
     project_directory: &Path,
     uv_subcommand: &str,
+    arguments: &[OsString],
     packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
 ) -> Vec<(String, Command)> {
+    let the_run = |step: String, offline: Option<&str>| {
+        let mut command = project_venv_uv_command(runtime_unit_uv, project_directory);
+        command
+            .args(uv_subcommand.split(' '))
+            .args(offline)
+            .args(arguments);
+        (step, command)
+    };
     let mut runs = Vec::new();
     if packages_the_runtime_unit_carries
         .carried_wheels_directory
         .is_some()
     {
-        let mut offline = project_venv_uv_command(runtime_unit_uv, project_directory);
-        offline.args([uv_subcommand, "--offline"]);
-        runs.push((format!("uv {uv_subcommand} --offline"), offline));
+        runs.push(the_run(
+            format!("uv {uv_subcommand} --offline"),
+            Some("--offline"),
+        ));
     }
-    let mut reaching_the_indexes = project_venv_uv_command(runtime_unit_uv, project_directory);
-    reaching_the_indexes.arg(uv_subcommand);
-    runs.push((format!("uv {uv_subcommand}"), reaching_the_indexes));
+    runs.push(the_run(format!("uv {uv_subcommand}"), None));
     runs
+}
+
+/// A first-party module the unit carries that the runtime installs in a project's `.venv`.
+struct ModuleTheRuntimeInstalls {
+    distribution_name: String,
+    version: String,
+    wheel_file_name: OsString,
+}
+
+/// Each first-party module the unit carries that the project's `pyproject.toml` gives no source
+/// of its own, as one sourced from a checkout has.
+fn the_modules_the_runtime_installs_in(
+    project_directory: &Path,
+    packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
+) -> Vec<ModuleTheRuntimeInstalls> {
+    let distributions_the_project_sources = distributions_a_pyproject_sources(
+        &std::fs::read_to_string(project_directory.join("pyproject.toml")).unwrap_or_default(),
+    );
+    packages_the_runtime_unit_carries
+        .first_party_module_wheels
+        .iter()
+        .filter_map(|module_wheel| {
+            Some(ModuleTheRuntimeInstalls {
+                distribution_name: the_distribution_name_of_the_module_wheel(module_wheel)?,
+                version: the_version_of_the_module_wheel(module_wheel)?,
+                wheel_file_name: module_wheel.file_name()?.to_owned(),
+            })
+        })
+        .filter(|module| {
+            !distributions_the_project_sources
+                .iter()
+                .any(|sourced| distribution_names_are_one(sourced, &module.distribution_name))
+        })
+        .collect()
+}
+
+/// The arguments that have a uv run in a project find what the unit carries through the
+/// project's links: relative, so a `uv.lock` names no path of the machine.
+fn the_find_links_arguments_of(
+    packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
+) -> Vec<OsString> {
+    let mut arguments = Vec::new();
+    if !packages_the_runtime_unit_carries
+        .first_party_module_wheels
+        .is_empty()
+    {
+        arguments.extend(["--find-links", PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY]);
+    }
+    if packages_the_runtime_unit_carries
+        .carried_wheels_directory
+        .is_some()
+    {
+        arguments.extend(["--find-links", PROJECT_CARRIED_WHEELS_LINK]);
+    }
+    arguments.into_iter().map(OsString::from).collect()
+}
+
+/// The arguments that have uv resolve a project's requirements beside what the unit carries: its
+/// links, and each first-party module the runtime installs held at the carried version, so uv
+/// never picks another module's release that needs a newer one.
+pub(crate) fn the_arguments_that_resolve_beside_the_carried_packages(
+    project_directory: &Path,
+    packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
+) -> Vec<OsString> {
+    let mut arguments = the_find_links_arguments_of(packages_the_runtime_unit_carries);
+    for module in
+        the_modules_the_runtime_installs_in(project_directory, packages_the_runtime_unit_carries)
+    {
+        arguments.push("--upgrade-package".into());
+        arguments.push(format!("{}=={}", module.distribution_name, module.version).into());
+    }
+    arguments
+}
+
+/// The `uv sync` runs tried in turn. Each first-party module the runtime installs is left out,
+/// since [`the_uv_runs_that_install_the_carried_packages`] installs it.
+fn the_sync_runs_tried_in_turn(
+    runtime_unit_uv: &Path,
+    project_directory: &Path,
+    packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
+) -> Vec<(String, Command)> {
+    let mut arguments = the_arguments_that_resolve_beside_the_carried_packages(
+        project_directory,
+        packages_the_runtime_unit_carries,
+    );
+    for module in
+        the_modules_the_runtime_installs_in(project_directory, packages_the_runtime_unit_carries)
+    {
+        arguments.push("--no-install-package".into());
+        arguments.push(module.distribution_name.into());
+    }
+    the_uv_runs_tried_in_turn(
+        runtime_unit_uv,
+        project_directory,
+        "sync",
+        &arguments,
+        packages_the_runtime_unit_carries,
+    )
+}
+
+/// The uv runs, tried in turn, that install what the unit carries beside what the project's own
+/// sync installed: each first-party module from its link, and what the Core Nodes project linked
+/// into the project requires. uv keeps each version already installed that they allow. `None` when
+/// the unit carries neither.
+fn the_uv_runs_that_install_the_carried_packages(
+    runtime_unit_uv: &Path,
+    project_directory: &Path,
+    packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
+) -> Option<Vec<(String, Command)>> {
+    let mut packages: Vec<OsString> =
+        the_modules_the_runtime_installs_in(project_directory, packages_the_runtime_unit_carries)
+            .into_iter()
+            .map(|module| {
+                let mut link =
+                    OsString::from(format!("{PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY}/"));
+                link.push(module.wheel_file_name);
+                link
+            })
+            .collect();
+    let core_nodes_pyproject =
+        format!("{PROJECT_IMPORTS_DIRECTORY}/{CORE_PROJECT_IMPORT_FOLDER}/pyproject.toml");
+    if packages_the_runtime_unit_carries
+        .core_nodes_project_directory
+        .is_some()
+        && project_directory.join(&core_nodes_pyproject).is_file()
+    {
+        packages.extend([OsString::from("-r"), OsString::from(core_nodes_pyproject)]);
+    }
+    if packages.is_empty() {
+        return None;
+    }
+    let mut arguments = the_find_links_arguments_of(packages_the_runtime_unit_carries);
+    arguments.push("--python".into());
+    arguments.push(the_projects_venv_interpreter(project_directory).into());
+    arguments.extend(packages);
+    Some(the_uv_runs_tried_in_turn(
+        runtime_unit_uv,
+        project_directory,
+        "pip install",
+        &arguments,
+        packages_the_runtime_unit_carries,
+    ))
 }
 
 /// Install the CPython build the unit carries for the project's `.python-version` from the
@@ -224,10 +381,9 @@ fn sync_the_venv_with_the_pytorch_build(
     run_until_one_succeeds: &dyn Fn(Vec<(String, Command)>) -> Result<(), ProjectVenvNotMade>,
 ) -> Result<(), ProjectVenvNotMade> {
     let the_sync_runs = || {
-        the_uv_runs_tried_in_turn(
+        the_sync_runs_tried_in_turn(
             runtime_unit_uv,
             project_directory,
-            "sync",
             packages_the_runtime_unit_carries,
         )
     };
@@ -280,7 +436,9 @@ fn sync_the_venv_with_the_pytorch_build(
 /// uv reads are compared with what they held as it began, and left unwritten
 /// when one changed, so the next load syncs again;
 /// refused in uv's own words. When the unit carries a Python it is installed first, and when it carries wheels
-/// the sync runs offline first and reaches an index only when that fails.
+/// the sync runs offline first and reaches an index only when that fails. The packages the unit
+/// carries are installed once the project's own are, and the sync takes them out, so the stamp
+/// goes first: a venv left without them by a failed install is synced again.
 pub(super) fn sync_the_venv_with_the_runtime_unit_uv(
     project_directory: &Path,
     runtime_unit_uv: &Path,
@@ -325,11 +483,18 @@ pub(super) fn sync_the_venv_with_the_runtime_unit_uv(
             report_of_the_venv_sync_shared_by_each_run.as_ref(),
         )
     };
+    let carried_packages_installs = the_uv_runs_that_install_the_carried_packages(
+        runtime_unit_uv,
+        project_directory,
+        packages_the_runtime_unit_carries,
+    );
+    if carried_packages_installs.is_some() {
+        remove_what_stands_at(&venv.join(PROJECT_VENV_SYNC_STAMP_FILE_NAME))?;
+    }
     let synced = match packages_the_runtime_unit_carries.pytorch_build_for_the_machines_gpu {
-        None => run_until_one_succeeds(the_uv_runs_tried_in_turn(
+        None => run_until_one_succeeds(the_sync_runs_tried_in_turn(
             runtime_unit_uv,
             project_directory,
-            "sync",
             packages_the_runtime_unit_carries,
         )),
         Some(build) => sync_the_venv_with_the_pytorch_build(
@@ -339,7 +504,8 @@ pub(super) fn sync_the_venv_with_the_runtime_unit_uv(
             packages_the_runtime_unit_carries,
             &run_until_one_succeeds,
         ),
-    };
+    }
+    .and_then(|()| carried_packages_installs.map_or(Ok(()), &run_until_one_succeeds));
     if let Err(not_synced) = synced {
         leave_what_a_failed_sync_leaves()?;
         return Err(not_synced);

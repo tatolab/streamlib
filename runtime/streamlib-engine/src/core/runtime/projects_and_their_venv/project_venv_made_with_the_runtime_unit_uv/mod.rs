@@ -6,17 +6,20 @@
 //! `uv sync`, which takes the Python the project's `.python-version` pins from
 //! the machine or fetches it; one whose interpreter runs is synced again only
 //! when what it was synced from changed. Each first-party module the runtime
-//! unit carries is linked into the project's `.tatolab/first-party-imports/`
-//! and declared in its `pyproject.toml` as a uv path source through that link,
-//! so any `uv sync`, the runtime's or a person's, keeps it and its requirements.
+//! unit carries is linked into the project's `.tatolab/first-party-imports/`,
+//! and installed in the `.venv` once the project's own requirements are synced,
+//! with what the Core Nodes project requires. The project's `pyproject.toml`
+//! never names them, so opening a project leaves the file as the person wrote
+//! it; a `uv sync` a person runs takes them out, and the next load puts them back.
 //! When the unit carries third-party wheels and a Python, the project links the
-//! wheels into `.tatolab/carried-wheels` and names that link as a uv find-links
-//! source, and each sync installs the carried Python unless the machine has one
-//! and syncs offline first, reaching an index only when the offline sync fails.
+//! wheels into `.tatolab/carried-wheels`, which each uv run of the runtime is
+//! given as a find-links source, and each sync installs the carried Python
+//! unless the machine has one and syncs offline first, reaching an index only
+//! when the offline sync fails.
 //! On Windows a project that locks PyTorch gets the build of it the machine's GPU runs.
 
 mod link_to_a_carried_wheel;
-mod packages_declared_in_the_projects_pyproject;
+mod packages_linked_into_the_project;
 mod project_venv_sync_stamp;
 mod project_venv_sync_with_the_runtime_unit_uv;
 mod pytorch_build_for_the_machines_gpu;
@@ -24,6 +27,7 @@ mod pytorch_build_for_the_machines_gpu;
 pub(crate) use project_venv_sync_stamp::every_first_party_module_wheel_in;
 #[cfg(test)]
 pub(crate) use project_venv_sync_stamp::record_the_venv_synced_with_what_the_project_holds_now;
+pub(crate) use project_venv_sync_with_the_runtime_unit_uv::the_arguments_that_resolve_beside_the_carried_packages;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -44,13 +48,14 @@ use crate::core::compiler::compiler_ops::node_interpreter_spawn_host::{
 use crate::core::error::Error;
 use crate::core::runtime::projects_loaded_in_this_runtime::each_projects_action_queue::ProjectActionVenvSyncReport;
 use crate::core::runtime::what_interrupted_a_load;
-use packages_declared_in_the_projects_pyproject::{
-    declare_each_first_party_module_in_the_project, declare_the_carried_wheels_in_the_project,
-    declare_the_core_nodes_project_in_the_project,
+use packages_linked_into_the_project::{
+    link_each_first_party_module_into_the_project, link_the_carried_wheels_into_the_project,
+    link_the_core_nodes_project_into_the_project,
+    take_what_an_earlier_runtime_declared_out_of_the_project,
 };
 use project_venv_sync_stamp::{
     PROJECT_VENV_SYNC_STAMP_FILE_NAME, every_first_party_module_is_installed_in,
-    the_venv_sync_stamp_of,
+    the_distribution_name_of_the_module_wheel, the_venv_sync_stamp_of,
 };
 use project_venv_sync_with_the_runtime_unit_uv::{
     WhatAFailedSyncLeaves, sync_the_venv_with_the_runtime_unit_uv, the_uv_runs_tried_in_turn,
@@ -82,6 +87,14 @@ pub(crate) struct PackagesTheRuntimeUnitCarries {
 }
 
 impl PackagesTheRuntimeUnitCarries {
+    /// The name of each distribution a first-party module wheel installs.
+    pub(crate) fn first_party_distribution_names(&self) -> Vec<String> {
+        self.first_party_module_wheels
+            .iter()
+            .filter_map(|module_wheel| the_distribution_name_of_the_module_wheel(module_wheel))
+            .collect()
+    }
+
     /// What the unit whose lend is at `lend_directory` carries beside it.
     pub(crate) fn beside_the_lend(lend_directory: &Path) -> Self {
         let a_directory_that_is_there =
@@ -204,8 +217,8 @@ impl From<ProjectVenvNotMade> for Error {
 /// again by `uv sync`, one whose interpreter runs is synced again when the
 /// project's `pyproject.toml` or `uv.lock`, the runtime's version or the
 /// first-party modules it carries changed since its last sync. Each wheel of
-/// `first_party_module_wheels` is declared in the project first, so the sync
-/// installs it.
+/// `first_party_module_wheels` is linked into the project first, and installed
+/// from its link after the sync.
 /// A sync is unbounded — uv's own network timeouts end a stalled download —
 /// cut short whenever `is_interrupted_by_the_host` reports true, and reported
 /// line by line to `report_of_the_venv_sync` when one is given. A load makes these three
@@ -220,11 +233,11 @@ pub(crate) fn make_the_projects_venv_current_with_the_runtime_unit_uv(
     report_of_the_venv_sync: Option<ProjectActionVenvSyncReport>,
 ) -> Result<(), ProjectVenvNotMade> {
     refuse_a_project_directory_no_venv_is_made_in(project_directory)?;
-    declare_what_the_runtime_unit_carries_in_the_project(
+    link_what_the_runtime_unit_carries_into_the_project(
         project_directory,
         packages_the_runtime_unit_carries,
     )?;
-    make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
+    make_the_linked_projects_venv_current_with_the_runtime_unit_uv(
         project_directory,
         runtime_unit_uv,
         packages_the_runtime_unit_carries,
@@ -234,10 +247,10 @@ pub(crate) fn make_the_projects_venv_current_with_the_runtime_unit_uv(
 }
 
 /// [`make_the_projects_venv_current_with_the_runtime_unit_uv`] for a project directory its
-/// caller has refused as [`refuse_a_project_directory_no_venv_is_made_in`] does and declared
-/// what the runtime unit carries in, as
-/// [`declare_what_the_runtime_unit_carries_in_the_project`] does.
-pub(crate) fn make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
+/// caller has refused as [`refuse_a_project_directory_no_venv_is_made_in`] does and linked
+/// what the runtime unit carries into, as
+/// [`link_what_the_runtime_unit_carries_into_the_project`] does.
+pub(crate) fn make_the_linked_projects_venv_current_with_the_runtime_unit_uv(
     project_directory: &Path,
     runtime_unit_uv: Option<&Path>,
     packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
@@ -348,29 +361,37 @@ fn the_venv_holds_the_pytorch_build_the_machines_gpu_runs(
         || !a_pytorch_distribution_is_pypis_build(&project_directory.join(".venv"))
 }
 
-/// Declare each package of `packages_the_runtime_unit_carries` in the project at
-/// `project_directory`: its first-party modules, the Core Nodes project and its carried wheels,
-/// each linked into the project and named in its `pyproject.toml`.
-pub(crate) fn declare_what_the_runtime_unit_carries_in_the_project(
+/// Link each package of `packages_the_runtime_unit_carries` into the project at
+/// `project_directory`: its first-party modules, the Core Nodes project and its carried wheels.
+/// The project's `pyproject.toml` names none of them, and a runtime that carries first-party
+/// modules takes out what an earlier one declared there.
+pub(crate) fn link_what_the_runtime_unit_carries_into_the_project(
     project_directory: &Path,
     packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
 ) -> Result<(), ProjectVenvNotMade> {
-    declare_each_first_party_module_in_the_project(
+    link_each_first_party_module_into_the_project(
         project_directory,
         &packages_the_runtime_unit_carries.first_party_module_wheels,
     )?;
-    declare_the_core_nodes_project_in_the_project(
+    link_the_core_nodes_project_into_the_project(
         project_directory,
         packages_the_runtime_unit_carries
             .core_nodes_project_directory
             .as_deref(),
     )?;
-    declare_the_carried_wheels_in_the_project(
+    link_the_carried_wheels_into_the_project(
         project_directory,
         packages_the_runtime_unit_carries
             .carried_wheels_directory
             .as_deref(),
-    )
+    )?;
+    if packages_the_runtime_unit_carries
+        .first_party_module_wheels
+        .is_empty()
+    {
+        return Ok(());
+    }
+    take_what_an_earlier_runtime_declared_out_of_the_project(project_directory)
 }
 
 /// Fail a from-scratch making of the `.venv` of the project in `project_directory` by a
@@ -392,10 +413,10 @@ pub(crate) fn fail_a_from_scratch_making_by_a_runtime_given_no_uv(
 
 /// Make the `.venv` of the project in `project_directory` again from nothing with
 /// `runtime_unit_uv`: what stands at `.venv` is removed, whether or not its interpreter runs,
-/// and [`make_the_declared_projects_venv_current_with_the_runtime_unit_uv`] makes it, so its
-/// caller has refused and declared as that function asks, and failed a runtime given no uv as
+/// and [`make_the_linked_projects_venv_current_with_the_runtime_unit_uv`] makes it, so its
+/// caller has refused and linked as that function asks, and failed a runtime given no uv as
 /// [`fail_a_from_scratch_making_by_a_runtime_given_no_uv`] does.
-pub(crate) fn make_the_declared_projects_venv_from_scratch_with_the_runtime_unit_uv(
+pub(crate) fn make_the_linked_projects_venv_from_scratch_with_the_runtime_unit_uv(
     project_directory: &Path,
     runtime_unit_uv: Option<&Path>,
     packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
@@ -403,7 +424,7 @@ pub(crate) fn make_the_declared_projects_venv_from_scratch_with_the_runtime_unit
     report_of_the_venv_sync: Option<ProjectActionVenvSyncReport>,
 ) -> Result<(), ProjectVenvNotMade> {
     remove_the_venv_that_stands_at(&project_directory.join(".venv"))?;
-    make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
+    make_the_linked_projects_venv_current_with_the_runtime_unit_uv(
         project_directory,
         runtime_unit_uv,
         packages_the_runtime_unit_carries,
@@ -412,23 +433,27 @@ pub(crate) fn make_the_declared_projects_venv_from_scratch_with_the_runtime_unit
     )
 }
 
-/// `<runtime_unit_uv> lock` in `project_directory`, each package the unit carries declared in
-/// the project first, offline first when the unit carries wheels; refused in uv's own words
+/// `<runtime_unit_uv> lock` in `project_directory`, each package the unit carries linked
+/// into the project first, offline first when the unit carries wheels; refused in uv's own words
 /// when the requirements its `pyproject.toml` declares cannot be resolved.
 pub(crate) fn lock_the_projects_python_requirements_with_the_runtime_unit_uv(
     project_directory: &Path,
     runtime_unit_uv: &Path,
     packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
 ) -> Result<(), String> {
-    declare_what_the_runtime_unit_carries_in_the_project(
+    link_what_the_runtime_unit_carries_into_the_project(
         project_directory,
         packages_the_runtime_unit_carries,
     )
-    .map_err(|not_declared| Error::from(not_declared).to_string())?;
+    .map_err(|not_linked| Error::from(not_linked).to_string())?;
     let runs = the_uv_runs_tried_in_turn(
         runtime_unit_uv,
         project_directory,
         "lock",
+        &the_arguments_that_resolve_beside_the_carried_packages(
+            project_directory,
+            packages_the_runtime_unit_carries,
+        ),
         packages_the_runtime_unit_carries,
     );
     let last_run = runs.len() - 1;

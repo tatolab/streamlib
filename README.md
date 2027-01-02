@@ -123,8 +123,10 @@ url = "https://get.tatolab.com/simple/"
 The runtime carries a wheel of `tatolab-sdk`
 and of its core modules — `tatolab-testpattern` and `tatolab-compositor` — built at
 its own commit, and each time it makes a project's `.venv` it links them into
-`.tatolab/first-party-imports/` and declares each as a uv path source, so they always match the
-runtime and a project never waits on PyPI for them.
+`.tatolab/first-party-imports/` and installs them from there, so they always match the runtime and
+a project never waits on PyPI for them. It never writes them into `pyproject.toml`, so opening a
+project leaves its files as they are; a `uv sync` you run yourself takes them out of the `.venv`,
+and the runtime puts them back when it next opens the project.
 The runtime carries its own uv and makes a project's `.venv` with it whenever `.venv/bin/python`
 does not run, so there is no setup step. It also carries the wheels its core modules need (numba,
 llvmlite, numpy and pillow) and the CPython 3.12 build the scaffold's `.python-version` names, so
