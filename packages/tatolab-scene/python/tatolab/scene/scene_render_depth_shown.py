@@ -147,6 +147,16 @@ def depth_shown_numbers(view: Any) -> bytes:
     )
 
 
+class _MadeOnce:
+    """What every camera of a node finds it with: its kernels, as the engine builds them, and what
+    stands in for what neither the march nor a ray met."""
+
+    def __init__(self) -> None:
+        self.requests: "list[Any] | None" = None
+        self.nothing_met: "tuple[Any, Any] | None" = None
+        self.cannot_be_built = False
+
+
 class DepthShown:
     """The pass finding how near what each pixel shows is, its kernel and the march's asked for by the
     first frame that needs them, and what the frame program holds and hands on for it."""
@@ -154,15 +164,14 @@ class DepthShown:
     #: The part of the frame its textures belong to, which a refusal names.
     PART = "depth shown"
 
-    def __init__(self, ring: Any) -> None:
+    def __init__(self, ring: Any, beside: "DepthShown | None" = None) -> None:
+        """It is handed on through `ring`. `beside` is another camera's, whose kernels find this one's too."""
         self.ring = ring
+        self._made = _MadeOnce() if beside is None else beside._made
         self._export = ProgramExport(ring)
         self._how_far = ProgramTexture("reflections how far", HOW_FAR_FORMAT, tuple(DRAWN_AND_READ_USAGE))
         self._found = ProgramTexture(self.PART, DEPTH_TEXTURE_FORMAT, tuple(DEPTH_DRAWN_USAGE), of_the_picture=True)
-        self._requests: "list[Any] | None" = None
-        self._nothing_met: "tuple[Any, Any] | None" = None
         self._refused_at: "tuple[int, int] | None" = None
-        self._cannot_be_built = False
         #: Whether the last frame drawn handed it on, which the picture's own depth stands for otherwise.
         self.handed_on = False
 
@@ -173,10 +182,10 @@ class DepthShown:
     def kept_by_the_march(self, gpu: Any) -> "HowFarTheMarchMet | None":
         """What this frame's march keeps how far away what it met is with, or `None` until the kernels
         are built, and where one cannot be, warned about once."""
-        if self._cannot_be_built:
+        if self._made.cannot_be_built:
             return None
-        if self._requests is None:
-            self._requests = [
+        if self._made.requests is None:
+            self._made.requests = [
                 gpu.request_graphics_kernel(
                     color_attachment_formats=formats,
                     vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
@@ -190,13 +199,13 @@ class DepthShown:
                     ([DEPTH_TEXTURE_FORMAT], DEPTH_SHOWN_FRAGMENT_SLANG, "scene-render-depth-shown", struct.calcsize(DEPTH_SHOWN_PUSH_CONSTANT_FORMAT)),
                 )
             ]
-        for request in self._requests:
+        for request in self._made.requests:
             if request.state == "refused":
-                self._cannot_be_built = True
+                self._made.cannot_be_built = True
                 log.warning(f"Scene Render hands on its depth without what mirrors show: {request.refusal}")
-        if any(request.state != "ready" for request in self._requests):
+        if any(request.state != "ready" for request in self._made.requests):
             return None
-        return HowFarTheMarchMet(self._how_far, self._requests[0].kernel(), self._requests[1].kernel())
+        return HowFarTheMarchMet(self._how_far, self._made.requests[0].kernel(), self._made.requests[1].kernel())
 
     def passes(
         self, gpu: Any, drawn: ProgramTargets, view: Any, handed_on: Any, rays_met: Any, traced: bool
@@ -204,19 +213,19 @@ class DepthShown:
         """The pass finding it from the nearness `handed_on` as `depth`, what `drawn` holds of the scene
         drawn through `view`, and how far this frame's march and its rays went to what they met,
         `rays_met` or `None`, where its reflections are `traced`; and the copy handing it on."""
-        assert self._requests is not None
-        if self._nothing_met is None:
+        assert self._made.requests is not None
+        if self._made.nothing_met is None:
             march, rays = (
                 gpu.acquire_texture(1, 1, texture_format, DRAWN_AND_READ_USAGE, stays_in_the_node=True)
                 for texture_format in (HOW_FAR_FORMAT, _RAYS_MET_FORMAT)
             )
-            self._nothing_met = march, rays
-        march, rays = self._nothing_met
+            self._made.nothing_met = march, rays
+        march, rays = self._made.nothing_met
         found = 0 if traced else 1
         return [
             FramePass(
                 self.PART,
-                self._requests[2].kernel(),
+                self._made.requests[2].kernel(),
                 {
                     "bindings": {
                         HANDED_ON_NEARNESS_BINDING: handed_on,
