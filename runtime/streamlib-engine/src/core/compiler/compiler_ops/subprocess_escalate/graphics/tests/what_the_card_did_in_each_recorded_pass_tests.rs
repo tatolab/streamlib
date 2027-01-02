@@ -184,10 +184,11 @@ fn a_pass_says_what_it_was_given_and_what_the_card_counted_in_it() {
             ("vertices", 3 * instances),
         ]
     );
-    // It runs the shader for each vertex of each instance, and may for one more than once.
+    // The shader reads no instance, so an NVIDIA card runs it once for each of the three corners,
+    // for every instance at once. Others run it for each instance, and may for one more than once.
     assert_eq!(drawn[5].0, "vertex_shader_runs");
     assert!(
-        (3 * instances..=6 * instances).contains(&drawn[5].1),
+        (3..=6 * instances).contains(&drawn[5].1),
         "{drawn:?}"
     );
     assert_eq!(drawn[6], ("triangles", instances));
