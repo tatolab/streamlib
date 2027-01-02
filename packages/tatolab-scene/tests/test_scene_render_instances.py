@@ -15,7 +15,7 @@ import numpy
 import pytest
 from scene_render_frame_program_stand_in import FrameDroppedStandIn
 from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render, kernel_labeled, the_room
-from tatolab.scene import scene_render, scene_render_cameras_drawn, scene_render_instances
+from tatolab.scene import scene_render_cameras_drawn, scene_render_editor_view, scene_render_instances
 from tatolab.scene.instances import copies_numbers, scene_with_the_copies
 from tatolab.scene.scene_render_instances import FLOATS_PER_ROW, MOST_INSTANCED_OBJECTS, instance_rows
 from tatolab.scene.scene_render_push_constants import push_constants
@@ -235,7 +235,7 @@ def test_copies_nearer_and_farther_than_the_scene_are_within_the_depths_both_vie
         depths.append((view[3], view[4]))
         return push_constants(textures, view, *rest, **named)
 
-    monkeypatch.setattr(scene_render, "push_constants", noting_the_depths)
+    monkeypatch.setattr(scene_render_editor_view, "push_constants", noting_the_depths)
     monkeypatch.setattr(scene_render_cameras_drawn, "push_constants", noting_the_depths)
     states.waiting.append(with_dots(str(room), tmp_path, [[0, 0, 120], [0, 0, -240]]))
     each_frame(ctx)

@@ -517,8 +517,9 @@ class SceneLabels:
             for kernel, targets in ((self._picture, [render]), (self._linear, [scene_linear, video_mask]))
         ]
 
-    def editor_view_passes(self, gpu: Any, view: Any, extent: "tuple[int, int]", picture: Any, depth: Any) -> "list[FramePass]":
-        """The pass laying the labels over the editor's `picture`, whose scene drew `depth`."""
+    def editor_view_passes(self, gpu: Any, view: Any, extent: "tuple[int, int]", picture: Any, depth: Any, render_area: Any) -> "list[FramePass]":
+        """The pass laying the labels over the editor's `picture` of `extent`, each frame's `render_area`,
+        whose scene drew `depth`."""
         drawn = self._drawn(gpu, self.EDITOR_VIEW, view)
         if drawn is None:
             return []
@@ -529,8 +530,8 @@ class SceneLabels:
                 {
                     **drawn,
                     "draw_counts": self._counts(self.EDITOR_VIEW),
-                    "extent": extent,
-                    "push_constants": label_push_constants(view, extent),
+                    "extent": render_area,
+                    "push_constants": PerFrame(label_push_constants(view, extent)),
                     "color_targets": [picture],
                     "depth_target": depth,
                     "keep": [picture, depth],
