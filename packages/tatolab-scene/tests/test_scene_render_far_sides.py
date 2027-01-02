@@ -53,10 +53,7 @@ def test_only_the_faces_turned_away_are_drawn(tmp_path: Path):
     textures, _passes, (far_sides,), _glass = the_far_sides(tmp_path)
     ((first_corner, count, _middle),) = textures.see_through
 
-    first, drawn = corners_drawn(far_sides)
-
-    corners = far_sides.arguments["index_buffer"].indices(first, drawn)
-    assert corners == tuple(range(first_corner, first_corner + count // 2))
+    assert corners_drawn(far_sides) == [*range(first_corner, first_corner + count // 2)]
 
 
 def test_the_editor_view_s_glass_shows_no_far_side(tmp_path: Path):

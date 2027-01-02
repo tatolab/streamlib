@@ -14,4 +14,11 @@ url = "https://get.tatolab.com/simple/"
 [tool.tatolab.workspace-sources]
 tatolab-compositor = { path = "../../packages/tatolab-compositor", editable = true }
 tatolab-testpattern = { path = "../../packages/tatolab-testpattern", editable = true }
-tatolab-core-nodes = { path = "../../packages/tatolab-core-nodes", package = false }
+
+# Written by the runtime into each project it opens, the same for every version: the links it makes
+# to the packages it carries.
+[tool.uv]
+find-links = [".tatolab/first-party-imports", ".tatolab/carried-wheels"]
+
+[tool.uv.sources]
+tatolab-core-nodes = { path = "imports/core-nodes", package = false }

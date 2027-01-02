@@ -5,18 +5,24 @@
 
 What lies before what changes with every step of a camera, and the frame program is declared again
 for another order of its passes. So the passes stay as they are, a round of one place for each group
-of surfaces a draw takes, as many rounds as the order needs, and each frame says which corners each
+of surfaces a draw takes, as many rounds as the order needs, and each frame says which meshes each
 place draws, or that it draws none. Glass shows what is behind it from a copy of the light, taken in
-places of its own between the rounds."""
+places of its own between the rounds.
+
+The index buffer holds the meshes as they are laid out, and each is drawn by a range of it, so another
+order writes those ranges, a few bytes a mesh, and none of the indices, of which a scene has millions."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
-from typing import NamedTuple
+from typing import Any, NamedTuple
+
+import numpy
 
 from .scene_render_frame_program import Counts
 from .scene_render_glass import MOST_COPIES_BEHIND_THE_GLASS, copies_before
+from .scene_render_in_view import draws_and_indices_of
 
 #: The most places surfaces are laid over in: past it, those of a group in each part of the order
 #: are drawn together.
@@ -42,9 +48,8 @@ class Place:
     group: "int | None"
     flag: "str | None"
     corners: "list[tuple[int, int]]" = field(default_factory=list)
-    # Any corners do for a place that draws nothing. They name no range, as its draw reads none,
-    # which the engine asks of every draw a program declares.
-    counts: Counts = field(default_factory=lambda: Counts({"first_index": 0, "index_count": 3}))
+    # Which of the `RangesLaidOver` draw them, and the indices those are among.
+    counts: Counts = field(default_factory=lambda: Counts({"first_range": 0, "range_count": 0}))
     used: bool = False
 
 
@@ -160,3 +165,58 @@ def _doubled_up_to(needed: int) -> int:
     """The least power of two that is `needed` or more, so an order needing a little more seldom
     declares the program again."""
     return 1 << max(needed - 1, 0).bit_length()
+
+
+class RangesLaidOver:
+    """The ranges of one view's index buffer that draw its see-through meshes, which the buffer holds
+    as they are laid out: those of the far sides, farthest first, then those each place draws."""
+
+    def __init__(self) -> None:
+        #: The buffer holding the ranges, `None` until any are written.
+        self.buffer: Any = None
+        self._written: "bytes | None" = None
+        self._ranges = numpy.zeros((0, 2), dtype="<u4")
+        #: The indices of every see-through mesh, as a draw names them to draw all as they are laid out.
+        self.every_mesh = {"first_index": 0, "index_count": 0}
+        self._far_sides = 0
+
+    def take_up(
+        self, gpu: Any, corners: "list[tuple[int, int]]", starts_at: int, places: "list[Place]", far_sides: "list[tuple[int, int]]"
+    ) -> None:
+        """Have the ranges draw the `far_sides` and what each of `places` holds, each as its `(first
+        corner, corner count)`, from an index buffer that holds from `starts_at` each of `corners`,
+        which name every see-through mesh so by its first corner."""
+        firsts, counts = numpy.array(corners, dtype=numpy.int64).reshape(-1, 2).T
+        first_indices = starts_at + numpy.cumsum(counts) - counts
+        self.every_mesh = {"first_index": starts_at, "index_count": int(counts.sum())}
+        self._far_sides = first_range = len(far_sides)
+
+        in_places = [mesh for place in places for mesh in place.corners]
+        ranges = numpy.array([*far_sides, *in_places], dtype=numpy.int64).reshape(-1, 2)
+        ranges[:, 0] = first_indices[numpy.searchsorted(firsts, ranges[:, 0])]
+        for place in places:
+            range_count = len(place.corners)
+            place.counts.counts = {**self.every_mesh, "first_range": first_range if range_count else 0, "range_count": range_count}
+            first_range += range_count
+        self._write(gpu, ranges.astype("<u4"))
+
+    def _write(self, gpu: Any, ranges: "numpy.ndarray") -> None:
+        written = ranges.tobytes()
+        if written == self._written or not written:
+            return
+        # Not known until the write lands, so one that fails is written again.
+        self._written = None
+        if self.buffer is None or self.buffer.byte_size < len(written):
+            self.buffer = gpu.create_geometry_buffer(written.ljust(2 * len(written), b"\0"), ["index"])
+        else:
+            self.buffer.write(written)
+        self._ranges, self._written = ranges, written
+
+    def far_sides(self) -> "dict[str, Any]":
+        """What a draw takes beside the index buffer to draw the far sides, the farthest first."""
+        return {**self.every_mesh, "index_ranges": self.buffer, "first_range": 0, "range_count": self._far_sides}
+
+    def draws_and_indices(self, first_range: int, range_count: int) -> "tuple[int, int]":
+        """How many draws the engine makes of `range_count` of the ranges from `first_range`, and of
+        how many indices."""
+        return draws_and_indices_of(self._ranges[first_range : first_range + range_count])

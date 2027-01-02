@@ -51,7 +51,10 @@ fn each_first_party_module_is_linked_and_declared_so_one_uv_sync_installs_it() {
         .make_the_venv_with_the_first_party_modules(std::slice::from_ref(&compositor))
         .expect("the venv is made");
 
-    assert_eq!(project.uv_runs(), project.one_sync_in_the_project());
+    assert_eq!(
+        project.uv_runs(),
+        project.one_sync_installing_the_compositor()
+    );
     assert!(link_to_a_carried_wheel::a_link_stands_for_the_wheel(
         &project
             .project_directory
@@ -64,10 +67,11 @@ fn each_first_party_module_is_linked_and_declared_so_one_uv_sync_installs_it() {
         toml::Value::try_from(["tatolab-compositor"]).unwrap()
     );
     assert_eq!(
-        pyproject["tool"]["uv"]["sources"]["tatolab-compositor"]["path"].as_str(),
-        Some(".tatolab/first-party-imports/tatolab_compositor-0.68.51-py3-none-any.whl"),
-        "a path source through the project's own link keeps uv.lock free of the runtime's path"
+        pyproject["tool"]["uv"]["find-links"],
+        toml::Value::try_from([".tatolab/first-party-imports"]).unwrap(),
+        "a find-links source through the project's own link keeps uv.lock free of the runtime's path"
     );
+    assert!(pyproject["tool"]["uv"].get("sources").is_none());
 }
 
 #[cfg(unix)]
@@ -100,20 +104,91 @@ fn a_link_to_another_runtimes_module_is_relinked_and_a_module_the_runtime_droppe
             .join(".tatolab/first-party-imports/tatolab_dropped-0.68.51-py3-none-any.whl")
             .exists()
     );
-    let pyproject = the_projects_pyproject(&project);
-    assert_eq!(
-        pyproject["project"]["dependencies"],
-        toml::Value::try_from(["tatolab-compositor"]).unwrap()
-    );
-    assert_eq!(
-        pyproject["tool"]["uv"]["sources"]
-            .as_table()
-            .unwrap()
-            .keys()
-            .collect::<Vec<_>>(),
-        ["tatolab-compositor"]
-    );
     assert_eq!(project.uv_runs().len(), 2, "{:?}", project.uv_runs());
+}
+
+#[test]
+fn a_links_folder_that_is_itself_a_link_is_replaced_and_what_it_stood_for_is_kept() {
+    let project = ProjectAndAStubUv::whose_uv_runs(MAKES_A_VENV_WHOSE_INTERPRETER_RUNS);
+    let compositor = a_first_party_module_beside(&project, "tatolab-compositor");
+    let only_in_the_other_unit = a_first_party_module_beside(&project, "tatolab-dropped");
+    let links_directory = project
+        .project_directory
+        .join(".tatolab/first-party-imports");
+    create_directory_and_its_missing_parents_at_the_process_umask(
+        links_directory.parent().unwrap(),
+    )
+    .unwrap();
+    streamlib_project_repository::link_a_directory(compositor.parent().unwrap(), &links_directory)
+        .unwrap();
+
+    project
+        .make_the_venv_with_the_first_party_modules(std::slice::from_ref(&compositor))
+        .expect("the venv is made");
+
+    assert_eq!(std::fs::read_to_string(&compositor).unwrap(), "a wheel");
+    assert!(only_in_the_other_unit.is_file());
+    assert!(!stands_for_a_directory(
+        &links_directory.symlink_metadata().unwrap()
+    ));
+    assert!(link_to_a_carried_wheel::a_link_stands_for_the_wheel(
+        &links_directory.join(compositor.file_name().unwrap()),
+        &compositor
+    ));
+}
+
+#[test]
+fn a_project_opened_by_a_newer_runtime_keeps_its_pyproject_to_the_byte() {
+    let project = ProjectAndAStubUv::whose_uv_runs("exit 0");
+    let of_this_runtime = PackagesTheRuntimeUnitCarries {
+        first_party_module_wheels: vec![a_first_party_module_beside(
+            &project,
+            "tatolab-compositor",
+        )],
+        ..carried_packages_beside(&project)
+    };
+    let newer_wheel = of_this_runtime.first_party_module_wheels[0]
+        .with_file_name("tatolab_compositor-0.68.52-py3-none-any.whl");
+    std::fs::write(&newer_wheel, "a newer wheel").unwrap();
+    let of_a_newer_runtime = PackagesTheRuntimeUnitCarries {
+        first_party_module_wheels: vec![newer_wheel],
+        ..of_this_runtime.clone()
+    };
+    let pyproject_once_declared_by = |carried: &PackagesTheRuntimeUnitCarries| {
+        declare_what_the_runtime_unit_carries_in_the_project(&project.project_directory, carried)
+            .unwrap();
+        std::fs::read_to_string(project.project_directory.join("pyproject.toml")).unwrap()
+    };
+
+    let as_committed = pyproject_once_declared_by(&of_this_runtime);
+
+    assert_eq!(
+        pyproject_once_declared_by(&of_a_newer_runtime),
+        as_committed
+    );
+    assert_eq!(
+        pyproject_once_declared_by(&PackagesTheRuntimeUnitCarries::default()),
+        as_committed,
+        "nor does a runtime that carries nothing take a line out"
+    );
+}
+
+#[test]
+fn a_module_the_project_takes_from_a_checkout_is_left_to_its_source() {
+    let project = ProjectAndAStubUv::whose_uv_runs(MAKES_A_VENV_WHOSE_INTERPRETER_RUNS);
+    std::fs::write(
+        project.project_directory.join("pyproject.toml"),
+        "[project]\nname = \"p\"\n\n[tool.uv.sources]\n\
+         tatolab_compositor = { path = \"/checkout/tatolab-compositor\" }\n",
+    )
+    .unwrap();
+    let compositor = a_first_party_module_beside(&project, "tatolab-compositor");
+
+    project
+        .make_the_venv_with_the_first_party_modules(&[compositor])
+        .expect("the venv is made");
+
+    assert_eq!(project.uv_runs(), project.one_sync_in_the_project());
 }
 
 /// Give the project an import at `imports_path` whose `pyproject.toml` names each wheel file
@@ -306,7 +381,10 @@ fn a_running_venv_is_synced_again_once_a_first_party_module_changes() {
         .make_the_venv_with_the_first_party_modules(&[compositor])
         .expect("the venv is synced again");
 
-    assert_eq!(project.uv_runs(), project.one_sync_in_the_project());
+    assert_eq!(
+        project.uv_runs(),
+        project.one_sync_installing_the_compositor()
+    );
 }
 
 #[test]
@@ -343,7 +421,10 @@ fn a_running_venv_a_command_outside_the_runtime_took_a_first_party_module_out_of
     project
         .make_the_venv_with_the_first_party_modules(&[compositor])
         .expect("the venv is synced again");
-    assert_eq!(project.uv_runs(), project.one_sync_in_the_project());
+    assert_eq!(
+        project.uv_runs(),
+        project.one_sync_installing_the_compositor()
+    );
 }
 
 #[test]
@@ -609,7 +690,7 @@ fn a_running_venv_is_synced_again_once_the_carried_wheels_change() {
 }
 
 #[test]
-fn a_unit_that_stops_carrying_wheels_takes_the_link_and_the_find_links_source_out() {
+fn a_unit_that_stops_carrying_wheels_leaves_the_find_links_source_an_empty_folder() {
     let project = ProjectAndAStubUv::whose_uv_runs(&a_uv_finding_no_python_and_syncing_with(
         MAKES_A_VENV_WHOSE_INTERPRETER_RUNS,
     ));
@@ -627,19 +708,12 @@ fn a_unit_that_stops_carrying_wheels_takes_the_link_and_the_find_links_source_ou
         .make_the_venv()
         .expect("the venv is synced again with nothing carried");
 
-    assert!(
-        project
-            .project_directory
-            .join(".tatolab/carried-wheels")
-            .symlink_metadata()
-            .is_err()
-    );
-    assert!(
-        the_projects_pyproject(&project)
-            .get("tool")
-            .and_then(|tool| tool.get("uv"))
-            .and_then(|uv| uv.get("find-links"))
-            .is_none()
+    let carried_wheels = project.project_directory.join(".tatolab/carried-wheels");
+    assert!(std::fs::read_link(&carried_wheels).is_err());
+    assert_eq!(std::fs::read_dir(&carried_wheels).unwrap().count(), 0);
+    assert_eq!(
+        the_projects_pyproject(&project)["tool"]["uv"]["find-links"],
+        toml::Value::try_from([".tatolab/carried-wheels"]).unwrap()
     );
 }
 
@@ -698,11 +772,16 @@ fn a_lock_declares_each_first_party_module_before_uv_locks() {
     .unwrap();
 
     assert_eq!(
-        the_projects_pyproject(&project)["tool"]["uv"]["sources"]["tatolab-compositor"]["path"]
-            .as_str(),
-        Some(".tatolab/first-party-imports/tatolab_compositor-0.68.51-py3-none-any.whl")
+        the_projects_pyproject(&project)["project"]["dependencies"],
+        toml::Value::try_from(["tatolab-compositor"]).unwrap()
     );
-    assert_eq!(project.uv_runs().len(), 1, "{:?}", project.uv_runs());
+    assert_eq!(
+        project.uv_runs(),
+        [format!(
+            "lock --upgrade-package tatolab-compositor==0.68.51 in {}",
+            project.the_project_directory_resolved()
+        )]
+    );
 }
 
 #[test]

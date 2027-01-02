@@ -16,6 +16,7 @@ use crate::build_runtime::{
     sample_projects_directory_beside_the_lend,
 };
 use crate::check_workspace_version_pins::read_workspace_package_version;
+use crate::stage_core_projects::pyproject_without_what_a_runtime_wrote_into_it;
 
 /// The examples every sample is staged from, relative to the workspace.
 const EXAMPLES_RELATIVE_TO_WORKSPACE: &str = "examples";
@@ -191,7 +192,8 @@ fn every_file_a_sample_carries_from(example: &Path) -> Result<Vec<PathBuf>> {
 }
 
 /// `pyproject_text`, read from the folder `example`, as a sample carries it: every `tatolab-*`
-/// requirement floored at `runtime_version`, and Tatolab's index named, so the sample resolves
+/// requirement floored at `runtime_version`, without the lines the runtime writes into the
+/// project it makes from the sample, and Tatolab's index named, so the sample resolves
 /// anywhere as a project the runtime created would. Every uv path source into the workspace, in
 /// `[tool.uv.sources]` or the example's `[tool.tatolab.workspace-sources]`, is taken out when
 /// `modules_from` is Tatolab's index, and otherwise kept with its path made
@@ -203,7 +205,9 @@ pub fn pyproject_of_a_sample_standing_on_its_own(
     example: &Path,
 ) -> Result<String> {
     let mut pyproject: toml_edit::DocumentMut =
-        pyproject_text.parse().context("parsing pyproject.toml")?;
+        pyproject_without_what_a_runtime_wrote_into_it(pyproject_text)?
+            .parse()
+            .context("parsing pyproject.toml")?;
     let dependencies = pyproject
         .get_mut("project")
         .and_then(|project| project.get_mut("dependencies"))
@@ -378,6 +382,12 @@ fn the_distribution_name_a_requirement_names(requirement_text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage_core_projects::is_the_core_nodes_link_of_a_project;
+    use streamlib_project_repository::{
+        DISTRIBUTIONS_EVERY_RUNTIME_CARRIES, PROJECT_CARRIED_WHEELS_LINK,
+        PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY, pyproject_naming_a_uv_find_links_folder,
+        pyproject_requiring_each_first_party_module,
+    };
 
     fn the_workspace_root() -> &'static Path {
         Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()
@@ -427,8 +437,12 @@ mod tests {
     fn a_sample_of_a_unit_proven_under_a_test_root_keeps_its_workspace_path_sources_absolute() {
         let staged = pyproject_of_a_sample_standing_on_its_own(
             "[project]\nname = \"lens\"\ndependencies = [\"tatolab-sdk>=0.54.3\", \
-             \"tatolab-camera\"]\n\n\
-             [tool.uv.sources]\ntorch = { index = \"pytorch\" }\n\n\
+             \"tatolab-camera\", \"tatolab-compositor\", \"tatolab-testpattern\", \
+             \"tatolab-core-nodes\"]\n\n\
+             [tool.uv]\nfind-links = [\".tatolab/first-party-imports\", \
+             \".tatolab/carried-wheels\"]\n\n\
+             [tool.uv.sources]\ntorch = { index = \"pytorch\" }\n\
+             tatolab-core-nodes = { path = \"imports/core-nodes\", package = false }\n\n\
              [tool.tatolab.workspace-sources]\ntatolab-camera = { path = \
              \"../../packages/tatolab-camera\", editable = true }\n",
             "0.70.1",
@@ -450,6 +464,11 @@ mod tests {
         );
         assert_eq!(sources["tatolab-camera"]["editable"].as_bool(), Some(true));
         assert_eq!(sources["torch"]["index"].as_str(), Some("pytorch"));
+        assert!(sources.get("tatolab-core-nodes").is_none(), "{staged}");
+        assert!(
+            staged_pyproject["tool"]["uv"].get("find-links").is_none(),
+            "{staged}"
+        );
         assert_eq!(
             staged_pyproject["tool"]["uv"]["reinstall-package"],
             toml::Value::try_from(["tatolab-camera"]).unwrap(),
@@ -505,7 +524,12 @@ mod tests {
                 .map(|sources| {
                     sources
                         .iter()
-                        .filter(|(_, source)| source.get("path").is_some())
+                        .filter(|(_, source)| {
+                            source
+                                .get("path")
+                                .and_then(toml::Value::as_str)
+                                .is_some_and(|path| !is_the_core_nodes_link_of_a_project(path))
+                        })
                         .map(|(name, _)| name)
                         .collect()
                 })
@@ -534,6 +558,61 @@ mod tests {
             assert!(
                 !requires_a_module || names_the_tatolab_index,
                 "{example_name} requires a tatolab module but names no {TATOLAB_PACKAGE_INDEX_URL}"
+            );
+        }
+    }
+
+    /// The runtime writes what it carries into a project's `pyproject.toml` the first time it opens
+    /// it, and an example git tracks would then hold a change nobody made.
+    #[test]
+    fn every_example_already_holds_what_the_runtime_writes_into_a_project_it_opens() {
+        let carried_distributions = DISTRIBUTIONS_EVERY_RUNTIME_CARRIES.map(str::to_owned);
+        let workspace = the_workspace_root();
+        let mut examples = every_converted_example_in_the_workspace(workspace).unwrap();
+        for package in std::fs::read_dir(workspace.join("packages")).unwrap() {
+            let Ok(package_examples) =
+                std::fs::read_dir(package.unwrap().path().join(EXAMPLES_RELATIVE_TO_WORKSPACE))
+            else {
+                continue;
+            };
+            examples.extend(
+                package_examples
+                    .map(|example| example.unwrap().path())
+                    .filter(|example| example.join(PROJECT_FILE_NAME).is_file()),
+            );
+        }
+        for example in examples {
+            let as_committed = std::fs::read_to_string(example.join("pyproject.toml")).unwrap();
+            let mut once_opened = pyproject_requiring_each_first_party_module(
+                &as_committed,
+                &example,
+                &carried_distributions,
+            )
+            .unwrap();
+            for folder in [
+                PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY,
+                PROJECT_CARRIED_WHEELS_LINK,
+            ] {
+                once_opened =
+                    pyproject_naming_a_uv_find_links_folder(&once_opened, &example, folder)
+                        .unwrap();
+            }
+            assert_eq!(once_opened, as_committed, "{}", example.display());
+            let pyproject: toml::Table = as_committed.parse().unwrap();
+            assert_eq!(
+                pyproject["tool"]["uv"]["sources"]["tatolab-core-nodes"],
+                toml::from_str::<toml::Value>("path = \"imports/core-nodes\"\npackage = false")
+                    .unwrap(),
+                "{}",
+                example.display()
+            );
+            assert!(
+                pyproject["project"]["dependencies"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&toml::Value::from("tatolab-core-nodes")),
+                "{}",
+                example.display()
             );
         }
     }

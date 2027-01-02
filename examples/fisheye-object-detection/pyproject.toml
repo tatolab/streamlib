@@ -13,6 +13,9 @@ dependencies = [
     # — a detector is not a small dependency, and this project is about what one
     # costs to wire up, not about avoiding it.
     "ultralytics>=8.3",
+    "tatolab-compositor",
+    "tatolab-testpattern",
+    "tatolab-core-nodes",
 ]
 
 # Each `tatolab-*` module comes from Tatolab's index, as it does for a person's project, so this
@@ -24,3 +27,11 @@ url = "https://get.tatolab.com/simple/"
 
 [tool.tatolab.workspace-sources]
 tatolab-camera = { path = "../../packages/tatolab-camera", editable = true }
+
+# Written by the runtime into each project it opens, the same for every version: the links it makes
+# to the packages it carries.
+[tool.uv]
+find-links = [".tatolab/first-party-imports", ".tatolab/carried-wheels"]
+
+[tool.uv.sources]
+tatolab-core-nodes = { path = "imports/core-nodes", package = false }

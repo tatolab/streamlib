@@ -129,3 +129,27 @@ def test_its_field_of_view_is_what_the_picture_s_shorter_side_shows(tmp_path: Pa
     assert wide == pytest.approx([2.0, 1.0]) and tall == pytest.approx([1.0, 2.0])
     with pytest.raises(ValueError, match="the camera Square.*not between 0 and 180"):
         opened.follow(replace(scene, cameras=(AddedCamera("Square", None, 180.0),)))
+
+
+@pytest.mark.parametrize(("meters_per_unit", "a_centimeter"), [(1, 0.01), (0.01, 1.0)])
+def test_a_camera_in_a_room_under_a_big_sky_draws_what_stands_a_centimeter_ahead(
+    tmp_path: Path, meters_per_unit: float, a_centimeter: float
+):
+    under_a_sky = tmp_path / "sky.usda"
+    under_a_sky.write_text(
+        f"""#usda 1.0
+( metersPerUnit = {meters_per_unit} )
+def Mesh "Sky" {{
+    int[] faceVertexCounts = [4]
+    int[] faceVertexIndices = [0, 1, 2, 3]
+    point3f[] points = [(-7e5, -1, -7e5), (-7e5, -1, 7e5), (7e5, -1, 7e5), (7e5, -1, -7e5)]
+}}
+"""
+    )
+    scene = SceneState(str(under_a_sky), cameras=(SIDE,))
+    opened = OpenedStage(scene)
+    opened.follow(scene)
+
+    _, _, _, near, _, _ = opened.stage.drawing_textures().view(640, 360)
+
+    assert near == pytest.approx(a_centimeter)

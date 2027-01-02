@@ -527,10 +527,11 @@ def contents_editor_on_runtime_context(
     `edit_contents_with`; `None` for a node that edits no contents."""
 
 def contents_report_on_runtime_context(
-    full_access_context: _project_protocols.RuntimeContextFullAccess,
-) -> tuple[int, str | None]:
-    """What the node last reported holding inside it: `(reports made, the rows as JSON)`, the
-    rows `None` before its first report and after one that took them away."""
+    full_access_context: _project_protocols.RuntimeContextFullAccess, reports_taken: int
+) -> tuple[int, str | None] | None:
+    """What the node last reported holding inside it, `None` where it has reported nothing since
+    its `reports_taken`th: `(reports made, the rows as JSON)`, the rows `None` after a report that
+    took them away."""
 
 def not_ready_report_on_runtime_context(
     full_access_context: _project_protocols.RuntimeContextFullAccess,

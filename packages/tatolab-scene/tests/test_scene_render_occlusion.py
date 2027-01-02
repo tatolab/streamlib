@@ -88,6 +88,18 @@ def test_a_pixels_ray_at_its_depth_finds_the_point_drawn_there(view_of):
         assert numpy.allclose(origin + depth * direction, point, atol=1e-9)
 
 
+def test_the_rays_of_a_view_drawing_from_a_centimeter_on_hold_hundreds_of_kilometers_from_the_origin():
+    clip_columns, eye, forward, _, far, _ = a_perspective_view(numpy.array([1.5e5, 1.6, 1e5]))
+    clip = numpy.array(clip_columns).reshape(4, 4)
+    # What is left of the near depth in a clip z held as a 32-bit float: nothing.
+    clip[2] = clip[3]
+
+    origins, directions = rays_of((list(clip.reshape(-1)), eye, forward, 0.01, far, False))
+
+    assert numpy.allclose(origins, [eye, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)])
+    assert numpy.allclose(directions[0], forward)
+
+
 def test_the_rays_of_a_view_the_drawing_hands_back_start_at_its_eye_and_run_along_its_forward(tmp_path: Path):
     scratch = tmp_path / "scratch"
     scratch.mkdir()
