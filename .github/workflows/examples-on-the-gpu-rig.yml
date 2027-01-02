@@ -183,6 +183,7 @@ jobs:
 
       # With the machine directories under a test root, which the project suite requires.
       - name: Build the runtime unit
+        id: runtime-unit
         if: env.PICTURE_ORDER_TESTS == 'true' || env.EXAMPLES != ''
         run: cargo xtask build-runtime --machine-directories-under-a-test-root 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
@@ -241,9 +242,12 @@ jobs:
           target/nextest/ci-the-validation-layer-reports-an-error/junit.xml
           2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
+      # From here on a step runs when what it needs was built, even after an engine test failed, so
+      # one failed test never hides how the examples play. Any failed step still fails the job.
       # The runtime syncs each sample's venv, which requires this checkout's `tatolab-sdk`.
       - name: Build this checkout's tatolab-sdk
-        if: env.PICTURE_ORDER_TESTS == 'true' || env.EXAMPLES != ''
+        id: tatolab-sdk
+        if: ${{ !cancelled() && steps.runtime-unit.outcome == 'success' }}
         run: |
           rm -rf "$RUNNER_TEMP/tatolab-sdk-dist"
           uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-sdk-dist" sdk/tatolab-sdk 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
@@ -251,7 +255,8 @@ jobs:
       # The venv is kept between runs, and uv takes a package in this checkout whose version has
       # not changed as installed already, so the one a test below draws with is built again.
       - name: The suite's venv, from its lockfile
-        if: env.PICTURE_ORDER_TESTS == 'true' || env.EXAMPLES != ''
+        id: suite-venv
+        if: ${{ !cancelled() && steps.tatolab-sdk.outcome == 'success' }}
         working-directory: tests/project-on-runtime
         run: >-
           uv sync --frozen --reinstall-package tatolab-scene 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
@@ -260,7 +265,7 @@ jobs:
       # test: the frame-ordering test end to end, each reader in a process of its own, and the card
       # that keeps a frame the GPU still draws, which needs a GPU exporting timeline semaphores.
       - name: Every reader sees each picture fully drawn, under synchronization validation
-        if: env.PICTURE_ORDER_TESTS == 'true'
+        if: ${{ !cancelled() && steps.suite-venv.outcome == 'success' && env.PICTURE_ORDER_TESTS == 'true' }}
         working-directory: tests/project-on-runtime
         env:
           UV_FIND_LINKS: ${{ runner.temp }}/tatolab-sdk-dist
@@ -277,7 +282,8 @@ jobs:
       # itself when a reboot has unloaded it; where that is refused, the check below names the
       # command.
       - name: The rig's virtual camera and audio device are there
-        if: env.EXAMPLES != ''
+        id: virtual-devices
+        if: ${{ !cancelled() && steps.suite-venv.outcome == 'success' && env.EXAMPLES != '' }}
         working-directory: tests/project-on-runtime
         run: |
           if ! grep -qs '^vivid-.*-vid-cap$' /sys/class/video4linux/*/name; then
@@ -309,7 +315,7 @@ jobs:
       # The runner is a service, so it is handed the owner's desktop session: PipeWire for the
       # audio examples' null sink and the display for the examples that open a window.
       - name: Each example asked for plays, shows in each view and stops
-        if: env.EXAMPLES != ''
+        if: ${{ !cancelled() && steps.virtual-devices.outcome == 'success' }}
         working-directory: tests/project-on-runtime
         env:
           UV_FIND_LINKS: ${{ runner.temp }}/tatolab-sdk-dist
@@ -345,7 +351,7 @@ jobs:
 
       # What the run ended with, as an annotation, which the checks API serves to anyone reading
       # the commit without the run's log: each test's outcome and the summary on a pass, the
-      # test summary or else the end of the failed step's output on a failure.
+      # failed engine tests and the test summary, or else the end of the output, on a failure.
       - name: Annotate the run with how it ended
         if: always()
         env:
@@ -356,22 +362,24 @@ jobs:
           import re
           import sys
 
-          log = open(sys.argv[1], errors="replace").read()
+          log = re.sub(r"\x1b\[[0-9;]*m", "", open(sys.argv[1], errors="replace").read())
           if os.environ["JOB_STATUS"] == "success":
               level, title = "notice", "Each test's outcome"
               outcomes = re.findall(r"^(test_\S+::\S+) (PASSED|FAILED|SKIPPED|ERROR)", log, re.M)
               lines = [f"{outcome} {test.split('::', 1)[1]}" for test, outcome in outcomes]
               text = "\n".join(lines + log.strip().splitlines()[-1:])
           else:
-              level, title = "error", "End of the failed step"
+              level, title = "error", "What failed"
               summary_starts = log.rfind("short test summary info")
               text = log[summary_starts:] if summary_starts >= 0 else "\n".join(log.splitlines()[-60:])
+              failed_engine_tests = re.findall(r"^ +((?:FAIL|TIMEOUT|SIG[A-Z]+) \[.*)$", log, re.M)
+              text = "\n".join([*dict.fromkeys(failed_engine_tests), text])
           text = text[-60000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
           print(f"::{level} title={title}::{text}")
           EOF
 
   # The stress projects (tests/project-on-runtime/stress-projects) on a release unit, after the job
-  # above, so the GPU is the stress benchmark's alone. Each Scene Render's frame
+  # above, so the GPU is the stress benchmark's alone, and whether or not a test failed there. Each Scene Render's frame
   # period, CPU wait on the GPU and GPU time go to the job's summary and, for a branch with an
   # open pull request, to one comment the job keeps up to date there. A branch slower than a
   # baseline fails; main only reports.
@@ -382,7 +390,8 @@ jobs:
       !cancelled()
       && needs.what-was-asked-for.result == 'success'
       && needs.what-was-asked-for.outputs.stress_projects != ''
-      && (needs.every-example-plays.result == 'success' || needs.every-example-plays.result == 'skipped')
+      && (needs.every-example-plays.result == 'success' || needs.every-example-plays.result == 'skipped'
+      || needs.every-example-plays.result == 'failure')
     runs-on: [self-hosted, linux, x64, tatolab-gpu-rig]
     # The build and the stress projects each have a step timeout below this one. A step that
     # times out fails rather than cancels the job, so the summary and comment steps, which skip
