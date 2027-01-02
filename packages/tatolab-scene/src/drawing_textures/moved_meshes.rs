@@ -128,6 +128,15 @@ impl PlacedRecord {
     }
 }
 
+/// The index of each record of each mesh of `mesh_paths`, in order, by its path.
+pub(super) fn records_by_path(mesh_paths: &[String]) -> HashMap<String, Vec<usize>> {
+    let mut records: HashMap<String, Vec<usize>> = HashMap::with_capacity(mesh_paths.len());
+    for (record, path) in mesh_paths.iter().enumerate() {
+        records.entry(path.clone()).or_default().push(record);
+    }
+    records
+}
+
 impl DrawingTextures {
     /// Each instanced object's prim, its meshes' first corner and how many they have, in
     /// `instanced`'s order.
@@ -253,12 +262,18 @@ impl DrawingTextures {
                 written.copy_from_slice(&placed_light_texels(placed, beside));
             }
         }
-        for (record, (path, placed)) in self
-            .mesh_paths
-            .iter()
-            .zip(moved.placed_records.iter_mut())
-            .enumerate()
-        {
+        // Found by the prims that move: a large scene has thousands of records and few of them move.
+        let paths = (worlds.keys())
+            .chain(joints.keys().filter(|path| !worlds.contains_key(*path)))
+            .chain(
+                (weights.keys())
+                    .filter(|path| !worlds.contains_key(*path) && !joints.contains_key(*path)),
+            );
+        let records_moved = paths
+            .filter_map(|path| Some((path, self.records_of_meshes.get(path)?)))
+            .flat_map(|(path, of_the_mesh)| of_the_mesh.iter().map(move |record| (path, *record)));
+        for (path, record) in records_moved {
+            let placed = moved.placed_records.get_mut(record)?;
             if let Some(world) = worlds.get(path) {
                 let is_divided_as_it_was = !placed.has_heights || is_as_large(&placed.world, world);
                 if !placed.moves_with_its_prim || !is_divided_as_it_was {
@@ -281,11 +296,13 @@ impl DrawingTextures {
                 placed.local_bounds = posed.bounds(&grid.local_bounds, &held);
                 placed.pose = held.number();
             }
-            bounds = bounds.union(placed.framed_bounds());
             if let Some(index) = placed.see_through {
                 moved.see_through.get_mut(index)?.middle = placed.middle();
             }
         }
+        bounds = (moved.placed_records.iter()).fold(bounds, |bounds, placed| {
+            bounds.union(placed.framed_bounds())
+        });
         // A material's see-through meshes are copies of the drawing's, each found by its
         // first corner, so they stand where the drawing's do.
         let middles: HashMap<usize, [f64; 3]> = moved

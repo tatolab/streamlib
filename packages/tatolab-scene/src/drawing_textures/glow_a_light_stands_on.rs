@@ -86,33 +86,54 @@ impl FaceOfALight {
         }
     }
 
-    /// How far it lies off the triangle whose middle is `middle` and whose front faces `normal`, or
-    /// `None` where it does not lie over it, by what `a_light_stands_on` in the shaders tells a
-    /// glowing pixel by.
-    fn stands_off(&self, middle: gf::Vec3d, normal: gf::Vec3d) -> Option<f64> {
-        let off = middle - self.middle;
+    /// What tells where the points of a mesh `world` places lie beside it, read once for them all.
+    fn beside_the_points_of(&self, world: &gf::Mat4d) -> BesideThePointsOfAMesh {
+        let axes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+            .map(|axis| world.transform_dir(axis.into()));
+        let off = world.transform([0.0; 3].into()) - self.middle;
         let reach = self.sides[0] + self.sides[1];
-        let how_far = off.dot(self.facing).abs();
-        let stands_on_it = reach > 0.0
-            && how_far < 0.1 * reach
-            && normal.dot(self.facing) > 0.5
-            && off.dot(self.across).abs() / self.sides[0].max(1e-6) < self.sides[0] + 0.02 * reach
-            && off.dot(self.up).abs() / self.sides[1].max(1e-6) < self.sides[1] + 0.02 * reach;
-        stands_on_it.then_some(how_far)
+        let along = |way: gf::Vec3d, most: f64| {
+            let [x, y, z] = axes.map(|axis| axis.dot(way));
+            (([x, y, z], off.dot(way)), most)
+        };
+        let side =
+            |way: gf::Vec3d, long: f64| along(way * (1.0 / long.max(1e-6)), long + 0.02 * reach);
+        BesideThePointsOfAMesh([
+            along(self.facing, 0.1 * reach),
+            side(self.across, self.sides[0]),
+            side(self.up, self.sides[1]),
+        ])
     }
 }
 
-/// The middle of the triangle of `corners` that `world` places and the way its front faces, or
-/// `None` for one with no area.
-fn face_of(world: &gf::Mat4d, corners: [[f32; 3]; 3]) -> Option<(gf::Vec3d, gf::Vec3d)> {
-    let [a, b, c]: [gf::Vec3d; 3] =
-        corners.map(|corner| world.transform(corner.map(f64::from).into()));
+/// How far a point of a mesh is from the middle of a light's face along each of three ways, the one
+/// it faces first: what the point's own numbers count for along the way and where the mesh's own
+/// origin is, and how far off the face still lies over the point.
+struct BesideThePointsOfAMesh([(([f64; 3], f64), f64); 3]);
+
+impl BesideThePointsOfAMesh {
+    /// How far the face lies off a triangle whose middle is at `point`, or `None` where it does not lie
+    /// over that, by what `a_light_stands_on` in the shaders tells a glowing pixel by, beside the
+    /// way the triangle's front faces.
+    fn lies_off(&self, [x, y, z]: [f64; 3]) -> Option<f64> {
+        let [how_far, across, up] = self.0.map(|(([of_x, of_y, of_z], origin), most)| {
+            ((x * of_x + y * of_y + z * of_z + origin).abs(), most)
+        });
+        let lies_over = [how_far, across, up].iter().all(|(far, most)| far < most);
+        lies_over.then_some(how_far.0)
+    }
+}
+
+/// The way the front of the triangle of `corners` that `world` places faces, or `None` for one with no
+/// area.
+fn facing_of(world: &gf::Mat4d, corners: [gf::Vec3d; 3]) -> Option<gf::Vec3d> {
+    let [a, b, c] = corners.map(|corner| world.transform(corner));
     let normal = (b - a).cross(c - a);
-    (normal.length() > 0.0).then(|| ((a + b + c) * (1.0 / 3.0), normal.normalize()))
+    (normal.length() > 0.0).then(|| normal.normalize())
 }
 
 /// Whether `light`'s face may lie over anything in the box `local_bounds` of the space `world`
-/// places: within what `stands_off` takes along the way it faces and along each of its sides.
+/// places: within what `lies_off` takes along the way it faces and along each of its sides.
 fn may_stand_in_the_box(
     light: &PlacedLight,
     local_bounds: &gf::Range3d,
@@ -149,12 +170,19 @@ fn may_stand_in_the_box(
 /// `corners`, which `world` places, or `None` where it stands on none.
 fn stands_off_the_grid(light: &PlacedLight, corners: &[f32], world: &gf::Mat4d) -> Option<f64> {
     let face = FaceOfALight::of(light);
+    let beside = face.beside_the_points_of(world);
     let (corners, _) = corners.as_chunks::<FLOATS_PER_CORNER>();
     let (triangles, _) = corners.as_chunks::<3>();
     triangles
         .iter()
-        .filter_map(|corners| face_of(world, corners.map(|[x, y, z, ..]| [x, y, z])))
-        .filter_map(|(middle, normal)| face.stands_off(middle, normal))
+        .filter_map(|corners| {
+            let corners = corners.map(|[x, y, z, ..]| gf::Vec3d::from([x, y, z].map(f64::from)));
+            let [a, b, c] = corners;
+            // Most lie elsewhere, which their middles tell alone.
+            let how_far = beside.lies_off(((a + b + c) * (1.0 / 3.0)).into())?;
+            let normal = facing_of(world, corners)?;
+            (normal.dot(face.facing) > 0.5).then_some(how_far)
+        })
         .min_by(f64::total_cmp)
 }
 
@@ -180,7 +208,7 @@ impl Ball {
         }
     }
 
-    /// Around all that `light` may stand on, by what `stands_off` takes.
+    /// Around all that `light` may stand on, by what `lies_off` takes.
     fn a_light_stands_in(light: &PlacedLight) -> Self {
         let [across, up] = light.half_sides.map(f64::from);
         let long = |side: [f64; 3]| light.world.transform_dir(side.into()).length();

@@ -52,6 +52,7 @@ use glowing_objects::glowing_parts_of;
 pub use light_records::PlacedLight;
 pub use materialx_corners::MaterialXCorners;
 use materialx_corners::note_the_materialx_corners;
+use moved_meshes::records_by_path;
 pub use moved_meshes::{PlacedRecord, PrimsMoved, ShownWhere};
 use posed_meshes::{PoseHeld, joint_texels, weight_texels};
 pub use preview_surface_corners::PreviewSurfaceCorners;
@@ -284,6 +285,8 @@ pub struct DrawingTextures {
     /// The prim path of every mesh by the index its corners name, as an editor names the one a
     /// pick pass drew; a camera card and its shadow name the card.
     pub mesh_paths: Arc<Vec<String>>,
+    /// Each mesh's records by its path, as a move of its prim places them.
+    pub(crate) records_of_meshes: Arc<HashMap<String, Vec<usize>>>,
     /// The instance each mesh inside one is placed by, by the mesh's path.
     pub instance_of_mesh: Arc<HashMap<String, String>>,
     /// The prim path of every camera card, then every camera background, by its number less one,
@@ -935,6 +938,7 @@ impl DrawingTextures {
             cameras: drawing.cameras.clone(),
             holds_a_face_anchor: drawing.holds_a_face_anchor,
             up_axis: drawing.up_axis,
+            records_of_meshes: Arc::new(records_by_path(&mesh_paths)),
             mesh_paths: Arc::new(mesh_paths),
             instance_of_mesh: Arc::new(drawing.instance_of_mesh.clone()),
             card_paths: drawing
