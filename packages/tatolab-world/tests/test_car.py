@@ -15,7 +15,7 @@ import pytest
 from tatolab.scene import SceneState
 
 from tatolab.world import BodiesInMotion, BodyMotion, BodyState, ChaseCameraState
-from tatolab.world.world import WiredBody
+from tatolab.world.world import WiredBody, WiredCamera
 from world_stand_ins import (
     FLOOR,
     SECOND,
@@ -394,3 +394,5 @@ def test_a_camera_stands_by_while_its_world_is_off(tmp_path: Path):
     assert world.look(SECOND).cameras == off.cameras, "it starts from where it stood"
     world.pins["running"].value = False
     assert world.look(2 * SECOND) == off
+    world.pins["cameras"].value = (WiredCamera(CHASE), WiredCamera(replace(CHASE, node="another", name="another")))
+    assert len(world.look(3 * SECOND).cameras) == 2, "one linked while it is off stands by too"

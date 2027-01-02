@@ -470,3 +470,36 @@ def test_a_state_changing_anything_but_places_and_driven_values_names_none(tmp_p
     opened = an_opened_room(tmp_path)
 
     assert opened.values_alone_changed_by(replace(opened.state, **changed)) is None
+
+
+A_CAR_AND_ITS_COPY_USDA = """#usda 1.0
+def Xform "World"
+{
+    def Xform "Car"
+    {
+        def Mesh "Body"
+        {
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [0, 1, 2]
+            point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        }
+    }
+    def Xform "Copy" (references = </World/Car>) {}
+}
+"""
+
+
+def test_a_part_placed_that_another_object_is_a_copy_of_lays_the_stage_out_again(tmp_path: Path):
+    street = tmp_path / "street.usda"
+    street.write_text(A_CAR_AND_ITS_COPY_USDA)
+    unplaced = SceneState(str(street))
+    opened = OpenedStage(unplaced)
+    opened.follow(unplaced)
+
+    def placing(part: str) -> SceneState:
+        return replace(unplaced, added=(AddedObject("World", "", PLACED, None, part),))
+
+    assert opened.values_alone_changed_by(placing("/World/Car")) is None
+    assert opened.values_alone_changed_by(placing("/World/Copy")) == [
+        ("/World/Copy", "xformOp:transform:placement"), ("/World/Copy", "xformOpOrder")
+    ]

@@ -34,8 +34,8 @@ def step(world):
 ```
 
 A World takes the same number of steps for each second at any frame rate, so the same presses at
-the same times end the same way, and `reset` starts it over exactly. With `running` off the scene goes on as it came, its cameras standing by, and turning it
-on starts the world at once.
+the same times end the same way, and `reset` starts it over exactly. With `running` off the scene goes on as it came, its cameras
+standing by to be looked through, and turning it on starts the world at once.
 
 ## A car to drive
 

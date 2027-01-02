@@ -364,6 +364,12 @@ impl PySceneStage {
         Ok(self.stage.prims_alone_moved_by_overrides(overrides_usda)?)
     }
 
+    /// See [`scene_stage::SceneStage::is_composed_by_others`]. Raises `ValueError` for a prim the
+    /// stage does not define.
+    fn is_composed_by_others(&self, prim_path: &str) -> PyResult<bool> {
+        Ok(self.stage.is_composed_by_others(prim_path)?)
+    }
+
     /// Replace the objects nodes down the scene wire added with `objects`, each `(name, shape
     /// file, placement as a `Transform`'s 16 numbers or `None`, visible, part or `None`,
     /// instanced)`, an instanced one drawn as copies in draws of their own: each

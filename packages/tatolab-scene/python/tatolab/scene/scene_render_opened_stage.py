@@ -94,11 +94,13 @@ class OpenedStage:
         return [*self._prims_of_the_objects, *self._prims_of_the_lights, *self._prims_of_the_cameras]
 
     def values_alone_changed_by(self, state: SceneState) -> "list[tuple[str, str]] | None":
-        """Each `(prim, attribute)` `state` sets to another value, the place of an object or a camera, a
-        part nodes start or stop placing,
-        what a Light node sets of its light, what a file's animation moves and what the override layer places, hides or shows among them, where that is all
-        it changes of the state the stage follows; `None` where it changes anything else, which only a
-        drawing of the whole stage takes up."""
+        """Each `(prim, attribute)` `state` sets to another value, where that is all it changes of the
+        state the stage follows; `None` where it changes anything else, which only a drawing of the
+        whole stage takes up.
+
+        Among them are the place of an object, a camera or a part nodes start or stop placing, what
+        a Light node sets of its light, what a file's animation moves, and what the override layer
+        places, hides or shows."""
         held = self.state
         were = [(each, prim) for each, prim in zip(held.added, self._prims_of_the_objects) if not each.is_a_part_only_placed]
         are = [each for each in state.added if not each.is_a_part_only_placed]
@@ -111,11 +113,13 @@ class OpenedStage:
         placed_now = {each.part: each.placement for each in state.added if each.is_a_part_only_placed}
         if (placed_before.keys() ^ placed_now.keys()) & {each.part for each in are}:
             return None
+        came_or_went: "list[str]" = []
         for part in placed_before.keys() | placed_now.keys():
             before_it_moved, moved_to = placed_before.get(part), placed_now.get(part)
             if part is not None and moved_to != before_it_moved:
                 changed.add((part, PLACE_OF_AN_OBJECT))
                 if moved_to is None or before_it_moved is None:
+                    came_or_went.append(part)
                     changed.add((part, "xformOpOrder"))
         times = [(THE_WHOLE_SCENE, held.animated_at, state.animated_at)]
         for (was, prim), now in zip(were, are):
@@ -162,7 +166,15 @@ class OpenedStage:
             if moved is None:
                 return None
             changed.update(moved)
+        if any(self._moves_others_too(part) for part in came_or_went):
+            return None
         return sorted(changed)
+
+    def _moves_others_too(self, part: str) -> bool:
+        try:
+            return self.stage.is_composed_by_others(part)
+        except ValueError:
+            return True  # No object of the scene, which following the state says.
 
     def moves_cameras_alone(self, changed: "list[tuple[str, str]] | None") -> bool:
         """Whether the attributes `changed`, as `values_alone_changed_by` lists them, only place

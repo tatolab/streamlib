@@ -10,7 +10,7 @@ import os
 from dataclasses import dataclass, replace
 from typing import Annotated, Any, Callable
 
-from tatolab.scene.scene_state import SceneState
+from tatolab.scene.scene_state import AddedCamera, SceneState
 from tatolab.sdk import (
     Description,
     Input,
@@ -255,6 +255,8 @@ def World(
     players = ActionsOfThePlayers()
     not_ready: "str | None" = None
     ran = False
+    # Those of the scene passed on last while the world did not run.
+    cameras_passed_on: "tuple[AddedCamera, ...]" = ()
 
     def find_the_bodies(arrived: SceneState, *, as_it_starts: bool) -> None:
         """Find the bodies where the scene or the Body nodes changed, or, for a world about to
@@ -297,7 +299,7 @@ def World(
         return f"World runs without part of it: {'; '.join(wrong)}" if wrong else None
 
     def each_look(ctx: RuntimeContextLimitedAccess) -> None:
-        nonlocal newest, world, rules_file, ran
+        nonlocal newest, world, rules_file, ran, cameras_passed_on
         arrived = scene.read()
         if isinstance(arrived, SceneState):
             newest = arrived
@@ -340,8 +342,10 @@ def World(
         world.pulled_by(pulled_by)
         world.cameras.follow_as([each.camera for each in cameras.get() if each.camera is not None], world.game)
         if not runs:
-            if isinstance(arrived, SceneState) or changed_over:
-                stage.write(world.with_its_cameras(newest))
+            standing_by = world.with_its_cameras(newest)
+            if isinstance(arrived, SceneState) or changed_over or standing_by.cameras != cameras_passed_on:
+                cameras_passed_on = standing_by.cameras
+                stage.write(standing_by)
             if starts_at_ns is not None:
                 motion.write(world.drawn_in(newest)[1])
                 score.write(world.game.score, now_ns)
