@@ -406,6 +406,37 @@ fn backed_off_four_crates(height: f64, turn: [f64; 4]) -> f64 {
 }
 
 #[test]
+fn a_car_lying_on_scenery_claws_itself_off_it_however_little_its_wheels_touch() {
+    // Two triangles facing up under the frame, and a box as high, from where the springs still
+    // reach the ground but press on it with next to nothing to where they do not.
+    for height in [0.275_f32, 0.28, 0.4] {
+        let [a, b, c, d] =
+            [[-0.5, -1.0], [-0.5, 1.0], [0.5, 1.0], [0.5, -1.0]].map(|[x, z]| [x, 0.0, z]);
+        let tall = f64::from(height);
+        for (shape, middle) in [
+            (BodyShape::Triangles(vec![[a, b, c], [a, c, d]]), tall),
+            (BodyShape::Box([1.0, tall, 2.0]), tall / 2.0),
+        ] {
+            let mut world = a_car();
+            let mut slab = body("slab", MovedBy::Nothing, [1.0; 3], [0.0, middle, 0.0], 1.0);
+            slab.shape = shape;
+            world.add(&slab).unwrap();
+            let over_it = PlacedAt {
+                position: [0.0, tall + 0.51, 0.0],
+                turn: UPRIGHT,
+            };
+            world.place("car", &over_it).unwrap();
+            run(&mut world, 1);
+            let hung_at = position(&world)[2];
+            world.drive("car", -4000.0, 0.0, 0.0).unwrap();
+            run(&mut world, 3);
+            let backed_off = position(&world)[2] - hung_at;
+            assert!(backed_off > 2.0, "{height} up, it went {backed_off} back");
+        }
+    }
+}
+
+#[test]
 fn a_car_lying_on_crates_with_every_wheel_off_the_ground_claws_itself_off_them() {
     let backed_off = backed_off_four_crates(1.01, UPRIGHT);
     assert!(backed_off > 2.0, "it went {backed_off} back");

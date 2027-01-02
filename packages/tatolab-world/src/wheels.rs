@@ -3,7 +3,7 @@
 
 //! The wheels a body rolls on, each on a spring of its own that finds the ground beneath it.
 
-use rapier3d::control::{DynamicRayCastVehicleController, WheelTuning};
+use rapier3d::control::{DynamicRayCastVehicleController, Wheel, WheelTuning};
 use rapier3d::prelude::{
     BroadPhaseBvh, Collider, MassProperties, PhysicsWorld, QueryFilter, Real, RigidBodyHandle,
     Rotation, Shape, Vector,
@@ -22,8 +22,8 @@ const TIRE_GRIP_PER_FRICTION: Real = 2.4;
 /// off what it drove onto rather than hanging there with its wheels in the air.
 pub(crate) const FRAME_RUB_PER_FRICTION: Real = 0.2;
 
-/// How much of its share of the driving force a wheel off the ground still pushes with while the
-/// frame lies on something, as though it clawed at that: enough to slide the body off.
+/// How much of the driving force its tires do not pass on a body still pushes with while its frame
+/// lies on something, as though it clawed at that: enough to slide it off.
 const CLAWS_OFF_THE_GROUND: Real = 0.5;
 
 /// How much of a contact pushes up, 1 for all of it, where a body lies on what it touches.
@@ -219,7 +219,7 @@ impl Wheels {
                     not_itself,
                 ),
         );
-        self.claw_off_what_the_frame_lies_on(physics, force * each * step);
+        self.claw_off_what_the_frame_lies_on(physics, force * each);
         self.a_step_ago.clone_from(&self.now);
         for (index, wheel) in self.vehicle.wheels_mut().iter_mut().enumerate() {
             // Whole turns are taken off, so a wheel that has rolled far still turns smoothly.
@@ -234,20 +234,26 @@ impl Wheels {
         }
     }
 
-    /// Push the body on by `each_wheels`, an impulse, for each wheel off the ground, where its frame
+    /// Push the body on with what its tires do not pass on of `each_wheels_force`, where its frame
     /// lies on something rather than in the air or on its roof.
-    fn claw_off_what_the_frame_lies_on(&self, physics: &mut PhysicsWorld, each_wheels: Real) {
-        let wheels = self.vehicle.wheels();
-        let off_the_ground = wheels
+    fn claw_off_what_the_frame_lies_on(&self, physics: &mut PhysicsWorld, each_wheels_force: Real) {
+        let not_passed_on = |wheel: &Wheel| {
+            // The spring of a wheel off the ground presses with nothing.
+            let grip = wheel.wheel_suspension_force * wheel.friction_slip;
+            (each_wheels_force.abs() - grip).max(0.0)
+        };
+        let clawing = self
+            .vehicle
+            .wheels()
             .iter()
-            .filter(|wheel| !wheel.raycast_info().is_in_contact);
-        let clawing = off_the_ground.count() as Real;
+            .map(not_passed_on)
+            .sum::<Real>();
         let up = -physics.gravity.normalize_or_zero();
         let Some(frame) = physics.bodies.get(self.vehicle.chassis) else {
             return;
         };
         let stands = frame.position().rotation * Vector::Y;
-        if each_wheels == 0.0 || clawing == 0.0 || stands.dot(up) < HOLDS_UP {
+        if clawing == 0.0 || stands.dot(up) < HOLDS_UP {
             return;
         }
         let ahead = frame.position().rotation * self.facing;
@@ -258,14 +264,16 @@ impl Wheels {
                 .any(|pair| {
                     // A contact's normal points away from the pair's first collider.
                     let towards_it = if pair.collider1 == its_own { -1.0 } else { 1.0 };
-                    pair.manifolds().iter().any(|manifold| {
+                    pair.solver_manifolds().iter().any(|manifold| {
                         !manifold.data.solver_contacts.is_empty()
                             && towards_it * manifold.data.normal.dot(up) > HOLDS_UP
                     })
                 })
         });
+        let step = physics.integration_parameters.dt;
+        let push = clawing.copysign(each_wheels_force) * CLAWS_OFF_THE_GROUND * step;
         if lies_on_something && let Some(frame) = physics.bodies.get_mut(self.vehicle.chassis) {
-            frame.apply_impulse(ahead * each_wheels * clawing * CLAWS_OFF_THE_GROUND, true);
+            frame.apply_impulse(ahead * push, true);
         }
     }
 
