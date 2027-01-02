@@ -51,6 +51,9 @@ def Xform "World"
 """
 
 
+THERE = (1.0, 0.0, 0.0, 3.0, 0.0, 1.0, 0.0, 4.0, 0.0, 0.0, 1.0, 5.0, 0.0, 0.0, 0.0, 1.0)
+
+
 @pytest.fixture
 def tile(tmp_path: Path) -> Path:
     file = tmp_path / "tile.usda"
@@ -199,12 +202,19 @@ def test_what_an_animation_only_moves_is_placed_again_without_laying_the_scene_o
 
 
 @pytest.mark.parametrize("starts_placed", [False, True])
+@pytest.mark.parametrize("moved_by", ["translation", "matrix"])
 def test_a_part_only_placed_comes_and_goes_without_laying_out_the_scene_that_plays_around_it(
-    tile: Path, starts_placed: bool
+    tile: Path, starts_placed: bool, moved_by: str
 ):
+    if moved_by == "matrix":
+        tile.write_text(tile.read_text().replace(
+            "double3 xformOp:translate.timeSamples = { 10: (0, 0, 0), 30: (20, 0, 0) }",
+            "matrix4d xformOp:transform.timeSamples = {"
+            " 10: ((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)),"
+            " 30: ((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (20, 0, 0, 1)) }",
+        ).replace('["xformOp:translate"]', '["xformOp:transform"]'))
     film = SceneState(str(tile), animated_at=2.0)
-    there = (1.0, 0.0, 0.0, 3.0, 0.0, 1.0, 0.0, 4.0, 0.0, 0.0, 1.0, 5.0, 0.0, 0.0, 0.0, 1.0)
-    part = AddedObject("World", "", there, None, "/World/Slider")
+    part = AddedObject("World", "", THERE, None, "/World/Slider")
 
     def at(seconds: float, placed: bool) -> SceneState:
         return replace(film, animated_at=seconds, added=(part,) if placed else ())
@@ -224,3 +234,17 @@ def test_a_part_only_placed_comes_and_goes_without_laying_out_the_scene_that_pla
         anew.follow(state)
         assert bytes(again.records) == bytes(anew.stage.drawing_textures().records)
         drawing = again
+
+
+
+def test_of_two_nodes_that_place_one_part_the_later_does_in_the_picture_too(tile: Path):
+    def placed(x: float) -> AddedObject:
+        return AddedObject(f"World {x}", "", (*THERE[:3], x, *THERE[4:]), None, "/World/Slider")
+
+    first, second = placed(1.0), replace(placed(2.0), visible=True)
+    scene = SceneState(str(tile), added=(first, second))
+    opened = OpenedStage(scene)
+    opened.follow(scene)
+    swapped = replace(scene, added=(second, first))
+
+    assert opened.values_alone_changed_by(swapped) is None

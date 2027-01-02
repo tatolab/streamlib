@@ -44,7 +44,10 @@ impl SceneStage {
         objects: &[AddedObject],
         parts: &[DrivenPart],
     ) -> Result<bool, SceneRefusal> {
-        let added = self.added_last.borrow();
+        let last = self.added_last.borrow();
+        let Some(added) = &*last else {
+            return Ok(false);
+        };
         let only_move = only_moved(&added.0, objects, |object| {
             object.placement = Default::default();
         }) && only_moved(&added.1, parts, |part| {
@@ -67,13 +70,15 @@ impl SceneStage {
         for (path, ..) in &parts_moved {
             self.take_in_what_places(path)?;
         }
-        if !self.place_in_the_layer(ADDED_LAYER_FILE_NAME, &objects_moved)?
+        let mut placed = objects_moved.iter().chain(&parts_moved);
+        if !placed.all(|(_, _, rows)| is_finite(rows))
+            || !self.place_in_the_layer(ADDED_LAYER_FILE_NAME, &objects_moved)?
             || !self.place_in_the_layer(DRIVEN_LAYER_FILE_NAME, &parts_moved)?
         {
             return Ok(false);
         }
-        drop(added);
-        (self.added_last).replace((objects.to_vec(), parts.to_vec()));
+        drop(last);
+        (self.added_last).replace(Some((objects.to_vec(), parts.to_vec())));
         Ok(true)
     }
 
@@ -81,7 +86,9 @@ impl SceneStage {
     /// all it changes.
     fn place_the_cameras_again(&self, cameras: &[AddedCamera]) -> Result<bool, SceneRefusal> {
         let mut last = self.cameras_added_last.borrow_mut();
-        let (added, paths) = &mut *last;
+        let Some((added, paths)) = &mut *last else {
+            return Ok(false);
+        };
         if !only_moved(added, cameras, |camera| {
             camera.placement = camera.placement.map(|_| Default::default());
         }) {
@@ -93,7 +100,9 @@ impl SceneStage {
                 Some((&**path, TRANSFORM_OPERATION, rows_of(now.placement?)))
             })
             .collect();
-        if !self.place_in_the_layer(ADDED_CAMERAS_LAYER_FILE_NAME, &moved)? {
+        if !moved.iter().all(|(_, _, rows)| is_finite(rows))
+            || !self.place_in_the_layer(ADDED_CAMERAS_LAYER_FILE_NAME, &moved)?
+        {
             return Ok(false);
         }
         *added = cameras.to_vec();
@@ -105,9 +114,6 @@ impl SceneStage {
     fn place_in_the_layer(&self, file_name: &str, placed: &[Placed]) -> Result<bool, SceneRefusal> {
         if placed.is_empty() {
             return Ok(true);
-        }
-        if !placed.iter().all(|(_, _, rows)| is_finite(rows)) {
-            return Ok(false);
         }
         let file = self.scratch_folder().join(file_name);
         let mut are_all_placed = true;
@@ -144,6 +150,8 @@ impl SceneStage {
                 .map(|(path, ..)| path.clone())
                 .collect());
         }
+        // A refusal halfway leaves layers that hold something else than they did.
+        self.added_last.replace(None);
         self.forget_the_moved_prims();
         let folder = self.scratch_folder();
         let added = {
@@ -164,11 +172,7 @@ impl SceneStage {
         for part in parts {
             placed_alone &= !is_face_anchor(&defined_prim(stage, &part.path)?)?;
         }
-        (self.added_last).replace(if placed_alone {
-            (objects.to_vec(), parts.to_vec())
-        } else {
-            Default::default()
-        });
+        (self.added_last).replace(placed_alone.then(|| (objects.to_vec(), parts.to_vec())));
         // An object or part moved keeps the meshes drawn and their layout; one added, let go
         // of, given another file or material, hidden or shown changes them.
         let paths = added.prims.iter().map(|(path, ..)| path.clone()).collect();
@@ -223,8 +227,11 @@ impl SceneStage {
         cameras: &[AddedCamera],
     ) -> Result<Vec<String>, SceneRefusal> {
         if self.place_the_cameras_again(cameras)? {
-            return Ok(self.cameras_added_last.borrow().1.clone());
+            let last = self.cameras_added_last.borrow();
+            return Ok((last.iter().flat_map(|(_, paths)| paths.clone())).collect());
         }
+        // A refusal halfway leaves layers that hold something else than they did.
+        self.cameras_added_last.replace(None);
         self.forget_the_moved_prims();
         let folder = self.scratch_folder();
         let (usda, paths) = usda_of_the_added_cameras(cameras)?;
@@ -236,7 +243,7 @@ impl SceneStage {
             ADDED_CAMERAS_LAYER_FILE_NAME,
             &usda,
         )?;
-        (self.cameras_added_last).replace((cameras.to_vec(), paths.clone()));
+        (self.cameras_added_last).replace(Some((cameras.to_vec(), paths.clone())));
         Ok(paths)
     }
 

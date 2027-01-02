@@ -115,6 +115,11 @@ class OpenedStage:
         placed_now = {each.part: each.placement for each in state.added if each.is_a_part_only_placed}
         if (placed_before.keys() ^ placed_now.keys()) & {each.part for each in are}:
             return None
+        # Of two nodes that place one part the later does.
+        for added in (held.added, state.added):
+            placing = [each.part for each in added if each.part is not None and each.placement is not None]
+            if len(set(placing)) != len(placing):
+                return None
         came_or_went: "list[str]" = []
         for part in placed_before.keys() | placed_now.keys():
             before_it_moved, moved_to = placed_before.get(part), placed_now.get(part)
@@ -211,6 +216,11 @@ class OpenedStage:
             ]
             # What an animation moves is found again where one placed by a node as it was is let go of.
             let_go_of = self._placed_as_it_began_to_play - {each.part for each in state.added}
+            # A file that animates a part's own matrix holds it over the node's until it is found again.
+            placed = {(each.part, PLACE_OF_A_PART) for each in state.added} - {
+                (each.part, PLACE_OF_A_PART) for each in self.state.added
+            }
+            let_go_of = let_go_of or placed.intersection(self.stage.attributes_played_under(THE_WHOLE_SCENE))
             if let_go_of or but_where_they_are != self._objects_but_where_they_are:
                 self._stop_playing()
             paths = iter(self.stage.replace_added(objects))
