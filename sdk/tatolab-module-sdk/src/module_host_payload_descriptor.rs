@@ -204,6 +204,8 @@ const IMAGE_FRAME_TEXTURE_FORMATS: &[(&str, u32, bool)] = &[
     ("r32_float", 9, false),
     ("rg16_float", 10, false),
     ("depth32_float", 11, false),
+    ("bc7_unorm", 12, false),
+    ("bc5_unorm", 13, false),
 ];
 
 impl ModuleHostImageFrame {

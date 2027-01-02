@@ -20,6 +20,7 @@ __all__ = [
     "DrawingTextures",
     "SceneStage",
     "boxes_laid_out",
+    "compressed_images",
     "default_prim_of",
     "editable_material_inputs",
     "first_visible_camera",
@@ -512,9 +513,20 @@ class DrawingTextures:
         `None` for an index no mesh has."""
 
 
+def compressed_images(
+    textures: DrawingTextures, indices: "list[int]", kept_in: str | PathLike[str]
+) -> "list[tuple[int, int, bytes] | None]":
+    """Each image of `textures` that `indices` name, compressed for a graphics card that samples
+    BC7: `(blocks_across, rows_of_blocks, blocks)`, 16 bytes a block, every mip level's after the
+    level before's; `None` for an image better uploaded as its texels. Compressed over every core
+    of the machine and kept in the folder `kept_in`, which an image compressed before is read from.
+    Raises `IndexError` for an index past the images."""
+
+
 def boxes_laid_out(textures: DrawingTextures) -> bytes:
     """The box each mesh `textures` lays out fills in its own space, in order, as its pose holds it: 24
     bytes each, the lowest and then the highest corner, three `float32`s each."""
+
 
 def meshes_laid_out(
     textures: DrawingTextures, named_before: "DrawingTextures | None" = None

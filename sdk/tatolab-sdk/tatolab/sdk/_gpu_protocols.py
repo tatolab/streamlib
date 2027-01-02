@@ -74,14 +74,14 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         on Linux and Windows, through its own IOSurface on macOS — without the caller
         spelling a transfer usage.
 
-        Held until the handle closes. A node holds at most 16
-        one-off textures of one width, height, format and usage at once: the
-        17th raises, naming the shape, before anything is allocated. A texture
-        with a mip chain or a cube's faces is not capped, as it is never
-        published: a node holds one for each image it reads. Past the
-        device's memory budget the call raises, naming the heap (on macOS,
-        Metal's working set). Neither refusal waits on another holder; the node
-        drops that frame. A texture published every frame comes from
+        Held until the handle closes. A node holds at most 16 one-off textures
+        of one width, height, format and usage at once: the 17th raises, naming
+        the shape, before anything is allocated. A texture with a mip chain, a
+        cube's faces or a block-compressed format is not capped, as it is never
+        published: a node holds one for each image it reads. Past the device's
+        memory budget the call raises, naming the heap (on macOS, Metal's
+        working set). Neither refusal waits on another holder; the node drops
+        that frame. A texture published every frame comes from
         `acquire_texture_from_node_output_pool`.
 
         `mip_level_count` above 1 gives the texture a mip chain, up to the
@@ -90,6 +90,13 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         `fill_mip_chain` fills the levels below 0 from level 0, and a kernel
         samples it through a sampler `samplers` chooses, but it has no pixels
         the CPU doors reach and is never published.
+
+        `bc7_unorm` and `bc5_unorm` are block-compressed: each 4x4 pixels in 16
+        bytes, a quarter of `rgba8_unorm`. Such a texture takes
+        `texture_binding` and the copy usages alone, stays in the engine as a
+        chained one does, and is refused on a card that samples no such
+        blocks. A pass list's `copy` fills it from a pixel buffer, as that
+        door says.
 
         `cube` makes the texture the six square faces of a cube, in the order
         +X, -X, +Y, -Y, +Z, -Z, each with the texture's levels; `width` and

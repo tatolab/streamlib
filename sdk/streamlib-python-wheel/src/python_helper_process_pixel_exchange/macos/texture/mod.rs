@@ -369,11 +369,14 @@ impl HelperProcessGpuExchangeClient {
         } = answered;
         self.note_the_pooled_frame_an_acquire_answered(&handle_id, gpu_pool_slot_frame.as_ref())?;
         let release_to_parent = self.release_debt_unless_pooled(node_output_pool, &handle_id);
-        // A depth texture, a mip chain, a cube and a volume never cross: the
-        // engine allocates none of them over an IOSurface, so there is nothing
-        // to check out.
+        // A depth or block-compressed texture, a mip chain, a cube and a volume
+        // never cross: the engine allocates none of them over an IOSurface, so
+        // there is nothing to check out.
         if let Some(format) = TextureFormat::from_wire_name(wire_format_name).filter(|format| {
-            format.is_depth() || mip_level_count > 1 || shape != AcquiredTextureShape::Flat
+            format.is_depth()
+                || format.is_block_compressed()
+                || mip_level_count > 1
+                || shape != AcquiredTextureShape::Flat
         }) {
             return Ok(HelperCheckedOutSurface::ParentOnlyTexture(
                 HelperParentOnlyTexture {

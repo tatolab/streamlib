@@ -365,8 +365,8 @@ fn its_image_output_states_each_format_one_tensor_holds() {
 }
 
 /// A pin states exactly the texture formats the runtime allocates for a port, each by the same
-/// wire name, so a port can declare every format a node writes and no other. A depth texture never
-/// leaves the node that acquired it, so no port carries one.
+/// wire name, so a port can declare every format a node writes and no other. A depth or
+/// block-compressed texture never leaves the node that acquired it, so no port carries one.
 ///
 /// Mental-revert: a format added to the runtime and not to the pin schema cannot be declared on a
 /// port, and a link from a node writing it is judged as a Texture of no format.
@@ -375,7 +375,7 @@ fn a_pin_states_each_texture_format_the_runtime_allocates() {
     use streamlib::sdk::descriptors::TexturePixelFormat;
     let runtime_wire_names: Vec<&str> = TextureFormat::EVERY_FORMAT
         .into_iter()
-        .filter(|format| !format.is_depth())
+        .filter(|format| !format.is_depth() && !format.is_block_compressed())
         .map(|format| format.wire_name())
         .collect();
     let pin_wire_names: Vec<&str> = TexturePixelFormat::EVERY_FORMAT

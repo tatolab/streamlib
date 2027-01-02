@@ -104,6 +104,12 @@ impl VulkanTextureReadback {
         descriptor: &TextureReadbackDescriptor<'_>,
     ) -> std::result::Result<Self, TextureReadbackError> {
         let label = descriptor.label.to_string();
+        if descriptor.format.is_block_compressed() {
+            return Err(TextureReadbackError::BlockCompressedFormat {
+                label,
+                format: descriptor.format,
+            });
+        }
         let bytes = descriptor.staging_size();
         let queue = vulkan_device.queue();
         let queue_family_index = vulkan_device.queue_family_index();

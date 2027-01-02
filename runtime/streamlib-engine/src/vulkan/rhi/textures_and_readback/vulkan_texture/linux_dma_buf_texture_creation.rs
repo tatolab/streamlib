@@ -58,7 +58,7 @@ impl HostVulkanTexture {
         admission: DeviceMemoryBudgetAdmission,
     ) -> Result<Self> {
         desc.refuse_a_mip_level_count_or_shape_the_texture_cannot_have()?;
-        desc.refuse_a_mip_chain_or_cube_on_a_shared_texture("a DMA-BUF render target")?;
+        desc.refuse_what_no_shared_texture_can_be("a DMA-BUF render target")?;
         if modifier_candidates.is_empty() {
             return Err(Error::GpuError(
                 "new_render_target_dma_buf: empty modifier list — EGL did not advertise an external_only=FALSE modifier for this format. Linear DMA-BUF is sampler-only on NVIDIA; refusing to allocate.".into(),

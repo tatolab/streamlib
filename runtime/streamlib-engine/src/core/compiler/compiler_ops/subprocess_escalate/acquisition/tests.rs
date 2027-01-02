@@ -8,6 +8,7 @@ use super::linux_and_windows::{
 use super::{
     PublishedThroughAPool, parse_texture_format, parse_texture_usages, refuse_a_depth_mismatch,
     refuse_a_texture_kept_in_the_engine_the_acquire_cannot_take,
+    texture_format_and_usage_of_the_wire,
 };
 use crate::core::context::TextureCrossProcessImportability;
 use crate::core::rhi::{
@@ -517,6 +518,20 @@ fn a_texture_whose_format_and_usage_disagree_about_depth_is_refused() {
         Ok(()),
         "a color texture is not the depth rule's business"
     );
+}
+
+#[test]
+fn a_block_compressed_texture_comes_from_no_node_output_pool() {
+    let asked = |published| {
+        texture_format_and_usage_of_the_wire(
+            "bc7_unorm",
+            &["texture_binding".to_string()],
+            published,
+        )
+    };
+    let message = asked(PublishedThroughAPool::Published).expect_err("a published texture");
+    assert!(message.contains("not a node output pool"), "{message}");
+    assert!(asked(PublishedThroughAPool::NeverPublished).is_ok());
 }
 
 /// A depth texture never crosses to another process, so it is device-local

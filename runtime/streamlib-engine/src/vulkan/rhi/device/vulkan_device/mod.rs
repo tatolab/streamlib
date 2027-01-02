@@ -177,6 +177,8 @@ pub struct HostVulkanDevice {
     /// Whether a draw shades each tile of its picture at a rate read from a
     /// texture.
     shades_tiles_at_rates_of_their_own: bool,
+    /// Whether the device samples block-compressed (BC) textures.
+    samples_block_compressed_textures: bool,
     queue_submissions_timed_for_a_recording:
         queue_submissions_timed_for_a_recording::QueueSubmissionsTimedForARecording,
     /// The device itself, once it is made.
