@@ -375,3 +375,11 @@ def step(world):
     world.action("out").pressed.fires_at(SECOND + 1)
     assert 3.0 < behind_the_car(SECOND + SECOND // 4) < 5.5
     assert behind_the_car(3 * SECOND) == pytest.approx(6.0, abs=0.1)
+
+
+def test_a_camera_stands_all_the_way_behind_a_small_body_on_the_floor(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_box("Box", (0.0, 0.15, 0.0), (0.3, 0.3, 0.3)))
+    chase = replace(CHASE, body="Box", looks_above=0.0)
+    world = RunningWorld(tmp_path, scene, FLOOR, BodyState("/World/Box"), cameras=(chase,))
+    (camera,) = world.look(SECOND).cameras
+    assert numpy.array(camera.placement).reshape(4, 4)[:3, 3] == pytest.approx((10.0, 2.15, 6.0), abs=0.05)

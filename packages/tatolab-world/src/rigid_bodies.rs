@@ -342,14 +342,13 @@ impl RigidBodies {
                 wheels.grip_as(friction);
                 let weight = wheels.weight_of(collider.shape(), mass);
                 collider.set_mass_properties(weight);
+                collider.set_friction(friction * FRAME_RUB_PER_FRICTION);
             }
-            None => collider.set_mass(mass_as_moved(moved_by_physics, mass)),
+            None => {
+                collider.set_mass(mass_as_moved(moved_by_physics, mass));
+                collider.set_friction(friction);
+            }
         }
-        collider.set_friction(if named.wheels.is_some() {
-            friction * FRAME_RUB_PER_FRICTION
-        } else {
-            friction
-        });
         collider.set_restitution(bounce);
         Ok(())
     }
@@ -501,7 +500,12 @@ impl RigidBodies {
             &Pose::from_translation(from),
             to - from,
             &ball,
-            ShapeCastOptions::with_max_time_of_impact(1.0),
+            ShapeCastOptions {
+                max_time_of_impact: 1.0,
+                // What the ball touches as it starts stops it only where it heads into it.
+                stop_at_penetration: false,
+                ..Default::default()
+            },
         );
         Ok(met.map_or(1.0, |(_, met)| f64::from(met.time_of_impact)))
     }

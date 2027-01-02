@@ -391,6 +391,11 @@ fn the_way_to_a_point_is_clear_as_far_as_a_body_nothing_moves() {
         assert!((clear - 0.475).abs() < 1e-3, "{clear}");
         world.step();
     }
+    // A ball that starts on the floor is free to leave it, and not to go through it.
+    let off_the_floor = world.clear_way([5.0, 0.1, 0.0], [5.0, 2.0, 0.0], 0.5);
+    assert_eq!(off_the_floor.unwrap(), 1.0);
+    let into_the_floor = world.clear_way([5.0, 0.1, 0.0], [5.0, -2.0, 0.0], 0.5);
+    assert_eq!(into_the_floor.unwrap(), 0.0);
     // A car is a body physics moves, which is in no camera's way.
     let through_the_car = world.clear_way([0.0, 0.8, -5.0], [0.0, 0.8, 5.0], 0.1);
     assert_eq!(through_the_car.unwrap(), 1.0);
