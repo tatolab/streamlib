@@ -330,7 +330,8 @@ class _MotionBlurProgram:
     ) -> "Any | None":
         """Blur `brought["picture"]` by `share_smeared` of its `motion`, with its `depth` and `mask`
         where it has them, and answer the texture drawn into; with no `motion` it is drawn as it is.
-        `None` where the GPU still wrote one of them, and the frame read the one before it."""
+        `None` where the node that made one of them had let go of it, or an older runtime read the one
+        before it as the GPU still wrote it."""
         if self._program is None:
             self._program = frame_ctx.gpu_limited_access.frame_program("motion blur")
         picture = brought["picture"]
@@ -346,8 +347,10 @@ class _MotionBlurProgram:
         try:
             with self._program.frame() as this_frame:
                 this_frame.set_extent(picture.width, picture.height)
+                # Another picture's are of no use, and a runtime older than this node has one way alone.
+                read = getattr(this_frame, "import_frame_waiting_for_it", this_frame.import_frame)
                 for name, imported in declared.imports.items():
-                    this_frame.import_frame(imported, brought[name].surface_id)
+                    read(imported, brought[name].surface_id)
                 motion = brought.get("motion")
                 if motion is not None:
                     # The motion is in its own pixels, half of it each way from where a pixel is.
@@ -551,7 +554,7 @@ def MotionBlur[Picture: Texture](
             pictures.cannot_be_drawn(frame)
             raise
         if texture is None:
-            # The GPU had yet to finish one of them: they are named again in the next run.
+            # The frame read an earlier one of them: they are named again in the next run.
             return
         pictures.drawn(frame)
         blurred.write(TextureToWrite.of_texture(texture, frame.color), timestamp_ns=frame.timestamp_ns)

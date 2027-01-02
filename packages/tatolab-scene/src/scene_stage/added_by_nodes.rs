@@ -9,10 +9,11 @@ use std::path::PathBuf;
 use super::{SceneStage, a_new_geometry_generation};
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{
-    ADDED_CAMERAS_LAYER_FILE_NAME, ADDED_LAYER_FILE_NAME, ADDED_LIGHTS_LAYER_FILE_NAME,
-    ADDED_MATERIALS_LAYER_FILE_NAME, AddedCamera, AddedLight, AddedMaterial, AddedObject,
-    DRIVEN_LAYER_FILE_NAME, DrivenPart, usda_of_the_added_cameras, usda_of_the_added_lights,
-    usda_of_the_added_materials, usda_of_the_added_objects, usda_of_the_driven_parts,
+    ADDED_CAMERAS_LAYER_FILE_NAME, ADDED_CAMERAS_PRIM_NAME, ADDED_LAYER_FILE_NAME,
+    ADDED_LIGHTS_LAYER_FILE_NAME, ADDED_LIGHTS_PRIM_NAME, ADDED_MATERIALS_LAYER_FILE_NAME,
+    AddedCamera, AddedLight, AddedMaterial, AddedObject, DRIVEN_LAYER_FILE_NAME, DrivenPart,
+    usda_of_the_added_cameras, usda_of_the_added_lights, usda_of_the_added_materials,
+    usda_of_the_added_objects, usda_of_the_driven_parts,
 };
 
 impl SceneStage {
@@ -69,8 +70,12 @@ impl SceneStage {
     pub fn replace_added_lights(&self, lights: &[AddedLight]) -> Result<Vec<String>, SceneRefusal> {
         self.forget_the_moved_prims();
         let folder = self.scratch_folder();
-        self.forget_the_drawn_prims();
         let (usda, paths) = usda_of_the_added_lights(lights)?;
+        let mut drawn = Vec::with_capacity(lights.len());
+        for (path, light) in paths.iter().zip(lights).filter(|(_, light)| light.visible) {
+            drawn.push((path.as_str(), light.type_name()?));
+        }
+        self.forget_the_drawn_prims_unless_they_add(ADDED_LIGHTS_PRIM_NAME, &drawn);
         self.layers_in_memory.replace(
             self.stage_but_for_places_waiting()?,
             folder,
@@ -90,7 +95,8 @@ impl SceneStage {
         self.forget_the_moved_prims();
         let folder = self.scratch_folder();
         let (usda, paths) = usda_of_the_added_cameras(cameras)?;
-        self.forget_the_drawn_prims_unless_they_add(&paths);
+        let drawn: Vec<_> = paths.iter().map(|path| (path.as_str(), "Camera")).collect();
+        self.forget_the_drawn_prims_unless_they_add(ADDED_CAMERAS_PRIM_NAME, &drawn);
         self.layers_in_memory.replace(
             self.stage_but_for_places_waiting()?,
             folder,

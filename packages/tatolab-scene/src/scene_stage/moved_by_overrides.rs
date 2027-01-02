@@ -150,8 +150,8 @@ impl SceneStage {
         Ok(())
     }
 
-    /// Each `(prim, attribute)` that places, hides or shows a prim `overrides_usda` has otherwise than the override
-    /// layer the stage holds, where that is all it changes of the stage; `None` where it changes
+    /// Each `(prim, attribute)` that places, hides or shows a prim, or says how a light shines, `overrides_usda`
+    /// has otherwise than the override layer the stage holds, where that is all it changes of the stage; `None` where it changes
     /// anything else, moves a prim the stage does not define, one that an animation plays or one
     /// that others compose too, or does not open.
     pub fn prims_alone_moved_by_overrides(
@@ -170,7 +170,7 @@ impl SceneStage {
         }
     }
 
-    /// Each `(prim, attribute)` that places, hides or shows a prim an override layer saying `wanted` has otherwise
+    /// Each `(prim, attribute)` that places, hides or shows a prim, or says how a light shines, an override layer saying `wanted` has otherwise
     /// than one saying `other`; `None` where anything else differs, or one of those prims does not
     /// stand alone.
     pub(super) fn places_alone_differing(
@@ -237,7 +237,7 @@ impl SceneStage {
     }
 
     /// Whether another prim of the stage composes the one at `path`.
-    fn is_shared(&self, path: &sdf::Path) -> Result<bool, SceneRefusal> {
+    pub(super) fn is_shared(&self, path: &sdf::Path) -> Result<bool, SceneRefusal> {
         self.find_the_shared_prims()?;
         let found = self.shared_prims.borrow();
         Ok(found.as_ref().is_none_or(|shared| shared.holds(path)))

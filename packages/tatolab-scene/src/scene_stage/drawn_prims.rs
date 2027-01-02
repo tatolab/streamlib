@@ -12,7 +12,6 @@ use openusd::usd;
 use super::SceneStage;
 use crate::scene_drawing::{PrimDrawn, is_at_or_under, prims_drawn};
 use crate::scene_refusal::SceneRefusal;
-use crate::scene_stage_layers::ADDED_CAMERAS_PRIM_NAME;
 
 /// The prims drawn, by their paths.
 pub(super) struct DrawnPrims(Vec<PrimDrawn>);
@@ -30,13 +29,13 @@ impl DrawnPrims {
         (self.0[first..].iter()).take_while(move |drawn| is_at_or_under(drawn.path.as_str(), path))
     }
 
-    /// Whether the cameras nodes added that are drawn are those at `paths`.
-    fn add_the_cameras_at(&self, paths: &[String]) -> bool {
-        let added = format!("/{ADDED_CAMERAS_PRIM_NAME}");
-        let drawn: HashSet<&str> = (self.at_or_under(&added))
-            .map(|drawn| drawn.path.as_str())
+    /// Whether those drawn under the prim `added_under` at the root are `prims`, each a path and its type.
+    fn are_under(&self, added_under: &str, prims: &[(&str, &str)]) -> bool {
+        let added = format!("/{added_under}");
+        let drawn: HashSet<(&str, &str)> = (self.at_or_under(&added))
+            .map(|drawn| (drawn.path.as_str(), drawn.type_name.as_str()))
             .collect();
-        drawn == paths.iter().map(String::as_str).collect()
+        drawn == prims.iter().copied().collect()
     }
 }
 
@@ -59,9 +58,14 @@ impl SceneStage {
         self.drawn_prims.replace(None);
     }
 
-    /// Find the prims drawn again where the cameras nodes add are others than those at `paths`.
-    pub(super) fn forget_the_drawn_prims_unless_they_add(&self, paths: &[String]) {
-        let add_them = |drawn: &Rc<DrawnPrims>| drawn.add_the_cameras_at(paths);
+    /// Find the prims drawn again where those nodes add under the prim `added_under` at the root are others than
+    /// `prims`, each a path and its type.
+    pub(super) fn forget_the_drawn_prims_unless_they_add(
+        &self,
+        added_under: &str,
+        prims: &[(&str, &str)],
+    ) {
+        let add_them = |drawn: &Rc<DrawnPrims>| drawn.are_under(added_under, prims);
         if !self.drawn_prims.borrow().as_ref().is_some_and(add_them) {
             self.forget_the_drawn_prims();
         }

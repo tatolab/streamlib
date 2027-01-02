@@ -37,6 +37,7 @@ LINUX_ONLY_CAPABILITY_CLOSED_LIST_REASONS = {
     "the boot session is a Linux kernel file",
     "only Linux resolves the runtime directory from XDG_RUNTIME_DIR",
     "only Linux owns SIGHUP",
+    "only the freedesktop Trash is moved by a variable, and a test never fills the person's",
     "only Linux hands SIGINT back when a run ends",
 }
 
