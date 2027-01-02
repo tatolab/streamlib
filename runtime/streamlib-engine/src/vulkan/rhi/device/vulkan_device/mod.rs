@@ -12,6 +12,7 @@ use vulkanalia::vk;
 
 use crate::core::{Error, Result};
 
+use crate::vulkan::rhi::command_recording_and_sync::vulkan_command_recorder::RecorderObjectsUsedAgain;
 use crate::vulkan::rhi::command_recording_and_sync::vulkan_queue_submission_completion::{
     HostVulkanQueueSubmissionCompletionTimelines, HostVulkanSubmissionQueue,
 };
@@ -280,6 +281,8 @@ pub struct HostVulkanDevice {
     /// What owes a timeline signal the queue refused, kept until
     /// [`Self::signal_every_timeline_value_owed`] finds it signaled.
     timeline_signals_owed: Mutex<Vec<Arc<dyn OwesATimelineSignal>>>,
+    /// The command pools, command buffers and fences no command recorder uses.
+    pub(crate) recorder_objects_used_again: RecorderObjectsUsedAgain,
     /// Per-queue mutex for thread-safe queue submission (Vulkan spec requirement).
     graphics_queue_mutex: Mutex<()>,
     /// Per-queue mutex for the dedicated transfer queue.
@@ -642,6 +645,8 @@ impl Drop for HostVulkanDevice {
         let _ = self.wait_idle();
         self.queue_submissions_timed_for_a_recording
             .destroy(&self.device);
+        self.recorder_objects_used_again
+            .destroy_every_one(&self.device);
         drop(self.queue_submission_completion_timelines.take());
         // Each holds a semaphore of the device.
         self.timeline_signals_owed

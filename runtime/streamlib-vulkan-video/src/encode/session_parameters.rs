@@ -351,8 +351,11 @@ impl SimpleEncoder {
                 sps_flags.set_sps_sub_layer_ordering_info_present_flag(1); // C++ line 663
                 sps_flags.set_amp_enabled_flag(1); // C++ line 666
                 sps_flags.set_sample_adaptive_offset_enabled_flag(1); // C++ line 667
-                // strong_intra_smoothing_enabled_flag = 0 (C++ line 672) — already 0
-                // sps_temporal_mvp_enabled_flag = 0 (C++ line 671) — already 0
+                // No capability flag covers strong intra smoothing, so every driver takes it.
+                sps_flags.set_strong_intra_smoothing_enabled_flag(1);
+                sps_flags.set_sps_temporal_mvp_enabled_flag(u32::from(
+                    config.h265_coding_tools.temporal_motion_vector_prediction,
+                ));
                 if h265_sps_vui.is_some() {
                     sps_flags.set_vui_parameters_present_flag(1);
                 }
@@ -408,9 +411,15 @@ impl SimpleEncoder {
                 pps_flags.set_transform_skip_enabled_flag(1); // C++ reference line 780
                 // cu_qp_delta_enabled_flag: disable for CQP mode so the driver uses
                 // a uniform QP across all CUs.
-                if config.rate_control_mode != RateControlMode::Cqp {
+                if config.rate_control.mode != RateControlMode::Cqp {
                     pps_flags.set_cu_qp_delta_enabled_flag(1);
                 }
+                pps_flags.set_sign_data_hiding_enabled_flag(u32::from(
+                    config.h265_coding_tools.sign_data_hiding,
+                ));
+                pps_flags.set_entropy_coding_sync_enabled_flag(u32::from(
+                    config.h265_coding_tools.wavefront_parallel_processing,
+                ));
                 pps_flags.set_pps_loop_filter_across_slices_enabled_flag(1);
                 pps_flags.set_deblocking_filter_control_present_flag(1);
 
