@@ -18,7 +18,7 @@ from tatolab.scene import _native, scene_sound
 from tatolab.scene.scene_sound import BLOCK, SceneSound
 from tatolab.scene.scene_sound_clock import SceneSoundClock
 from tatolab.scene.scene_sound_heard import SceneSoundHeard, _Changing, _ChangingTogether
-from tatolab.scene.scene_state import AddedCamera, SceneState
+from tatolab.scene.scene_state import AddedCamera, SceneState, SoundPlayed
 from tatolab.scene.sound_bands import SAMPLE_RATE
 from test_model_node import NamedProjectContext
 
@@ -183,6 +183,52 @@ def test_a_sound_no_longer_heard_from_a_place_is_heard_as_it_was_recorded(tmp_pa
     after = blocks(heard_in(tmp_path, flat, files=placed.files), 0.5)
     assert numpy.array_equal(after, blocks(heard_in(tmp_path, flat), 0.5))
     assert [round(pitch(ear[4800:])) for ear in after] == [300, 600]
+
+
+def test_a_sound_a_node_plays_goes_as_fast_and_as_loud_as_it_says_and_back_without_a_click(tmp_path: Path):
+    a_wav(tmp_path / "tone.wav", a_tone(440))
+    heard = heard_in(tmp_path, a_sound("Engine", "tone.wav"))
+    as_it_is = blocks(heard, 0.5)[0]
+
+    heard.play((SoundPlayed("/Engine", gain=0.5, pace=1.5), SoundPlayed("/Gone", gain=0.5)))
+    faster = blocks(heard, 1.0, 0.5)[0]
+    heard.play((SoundPlayed("/Engine", gain=1.0, pace=1.0),))
+    slower = blocks(heard, 1.0, 1.5)[0]
+    heard.play(())
+    back = blocks(heard, 0.5, 2.5)[0]
+
+    assert [pitch(each[-12000:]) for each in (as_it_is, faster, slower, back)] == pytest.approx([440, 660, 440, 440], abs=2)
+    full = loudness(as_it_is[-12000:])
+    assert [loudness(each[-12000:]) / full for each in (faster, slower, back)] == pytest.approx([0.5, 1.0, 1.0], rel=0.03)
+    # No sample is further from the one before than the fastest tone goes at its loudest.
+    steepest = numpy.abs(numpy.diff(numpy.concatenate([as_it_is[4800:], faster, slower, back]))).max()
+    assert steepest < 1.6 * numpy.abs(numpy.diff(as_it_is[4800:])).max()
+
+
+def test_a_far_sound_that_slows_down_only_falls_in_pitch(tmp_path: Path):
+    a_wav(tmp_path / "tone.wav", a_tone(440))
+    heard = heard_in(tmp_path, a_sound("Engine", "tone.wav", "xformOp:translate = (0, 0, -60)"))
+    heard.play((SoundPlayed("/Engine", gain=20.0, pace=3.0),))
+    blocks(heard, 0.5)
+    heard.play((SoundPlayed("/Engine", gain=20.0, pace=2.0),))
+    slows = blocks(heard, 0.5, 0.5)[0]
+    pitches = [pitch(slows[at : at + 1920]) for at in range(0, len(slows) - 1920, 960)]
+    assert max(pitches) < 3.05 * 440
+    assert pitches[-1] == pytest.approx(880, abs=5)
+
+
+def test_a_sound_a_node_plays_goes_on_while_the_scene_stands_still(tmp_path: Path):
+    a_wav(tmp_path / "tone.wav", a_tone(440))
+    heard = heard_in(tmp_path, a_sound("Engine", "tone.wav"))
+    heard.play((SoundPlayed("/Engine", pace=2.0),))
+    still = numpy.concatenate([heard.block(3.0, BLOCK, held=True) for _ in range(50)], axis=1)[0]
+    assert pitch(still[-12000:]) == pytest.approx(880, abs=2)
+
+
+def test_how_sounds_are_played_travels_with_the_scene_and_makes_no_other_scene_of_it():
+    state = SceneState("street.usda", sounds=(SoundPlayed("/Car/Engine", 0.4, 1.7), SoundPlayed("/Car/Tires", 0.0)))
+    assert SceneState.from_bytes(state.to_bytes()).sounds == state.sounds
+    assert state == SceneState("street.usda")
 
 
 def test_the_echo_goes_on_after_the_sound(tmp_path: Path):

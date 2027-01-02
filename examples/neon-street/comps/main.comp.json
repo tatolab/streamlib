@@ -1472,7 +1472,8 @@
         "mass": 1300.0,
         "friction": 0.5,
         "wheels": "Wheel*",
-        "brake_lights": "Body/Brakes*"
+        "brake_lights": "Body/Brakes*",
+        "held_still": "Body"
       },
       "name": "first_car",
       "studio": {
@@ -1491,7 +1492,8 @@
         "mass": 1500.0,
         "friction": 0.5,
         "wheels": "Wheel*",
-        "brake_lights": "Body/Brakes*"
+        "brake_lights": "Body/Brakes*",
+        "held_still": "Body"
       },
       "name": "second_car",
       "studio": {
@@ -1525,7 +1527,8 @@
       "input_values": {
         "object": "/Street/Moving/CarFarther",
         "mass": 1300.0,
-        "friction": 0.7
+        "friction": 0.7,
+        "held_still": "Body, Body/Brakes*, Wheel*"
       },
       "name": "car_farther",
       "studio": {
@@ -1542,7 +1545,8 @@
       "input_values": {
         "object": "/Street/Moving/CarComingLater",
         "mass": 1300.0,
-        "friction": 0.7
+        "friction": 0.7,
+        "held_still": "Body, Body/Brakes*, Wheel*"
       },
       "name": "car_coming_later",
       "studio": {

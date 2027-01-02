@@ -38,6 +38,8 @@ from .body_state import BodyState
         "the World's rules drive it: `world.bodies[\"Car\"].drive(force=6000, steer=0.3)`. "
         "Its `brake_lights`, such as `Body/Brakes*`, are drawn while it brakes "
         "and shrink to a speck at their own origins while it does not, so keep those inside the body.\n\n"
+        "Name the objects under it that the scene's own animation moves, such as a car's rocking `Body`, in "
+        "`held_still`, and they stay on it as the scene rests while the World moves it.\n\n"
         "It collides as a `shape` as large as the object, or of `size`. A `mesh` is the object's own "
         "triangles, such as a road with its curbs. Its `mass`, `friction` and "
         "`bounce` change as the World runs; any other change starts the World over."
@@ -109,6 +111,15 @@ def Body(
             ),
         ]
     ] = Input(""),
+    held_still: Input[
+        Annotated[
+            str,
+            Description(
+                "The objects under it that keep still on it while the World runs, whatever the scene's animation "
+                "does, by their paths from it with commas between, such as `Body`; empty for none"
+            ),
+        ]
+    ] = Input(""),
     body: OutputPin[Annotated[BodyState, Description("The body, for a World node's `bodies`")]],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Sends the body its inputs describe, at every look."""
@@ -128,6 +139,7 @@ def Body(
                 wheels.get().strip(),
                 faces.get(),
                 brake_lights.get().strip(),
+                held_still.get().strip(),
             )
         )
 

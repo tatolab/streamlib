@@ -35329,6 +35329,28 @@ def Xform "Street"
                     double3 xformOp:translate = (0, 0.3, -0.6)
                     uniform token[] xformOpOrder = ["xformOp:translate"]
                 }
+
+                def SpatialAudio "carahead_driven_engine"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/carahead_driven_engine.mp3@
+                    double gain = 0
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1.5
+                    double3 xformOp:translate = (0, 0.6, -1.4)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "carahead_driven_tires"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/carahead_driven_tires.mp3@
+                    double gain = 0
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1.5
+                    double3 xformOp:translate = (0, 0.1, 0.4)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
             }
         }
 
@@ -40747,6 +40769,28 @@ def Xform "Street"
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1.5
                     double3 xformOp:translate = (0, 0.3, -0.6)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "carcoming_driven_engine"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/carcoming_driven_engine.mp3@
+                    double gain = 0
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1.5
+                    double3 xformOp:translate = (0, 0.6, -1.4)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "carcoming_driven_tires"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/carcoming_driven_tires.mp3@
+                    double gain = 0
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1.5
+                    double3 xformOp:translate = (0, 0.1, 0.4)
                     uniform token[] xformOpOrder = ["xformOp:translate"]
                 }
             }

@@ -7,6 +7,7 @@ what they read and change."""
 from __future__ import annotations
 
 import copy
+import math
 import random
 import traceback
 from collections.abc import Callable, Collection, Mapping
@@ -14,6 +15,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import CodeType
 from typing import Any
+
+from tatolab.scene.scene_state import SoundPlayed
 
 from . import _world_native
 
@@ -25,8 +28,11 @@ class WorldBody:
     """A body of the world, as the rules read and move it. Lengths are the scene's units, and a
     turn is a quaternion's x, y, z and w."""
 
-    def __init__(self, bodies: _world_native.RigidBodies, path: str) -> None:
+    def __init__(self, bodies: _world_native.RigidBodies, path: str, sounds: "Collection[str]" = ()) -> None:
         self._bodies = bodies
+        self._sounds = sounds
+        #: How each of its sounds the rules play is played, by its path in the scene.
+        self.sounds_played: "dict[str, SoundPlayed]" = {}
         #: Its object's path in the scene.
         self.path = path
         #: The last part of its path.
@@ -88,6 +94,19 @@ class WorldBody:
         in meters and kilograms."""
         self._bodies.drive(self.path, force=force, steer=steer, brake=brake)
         self.brake_lights_on = brake > 0.0 if brake_lights is None else brake_lights
+
+    def play(self, sound: str, gain: float = 1.0, pace: "float | None" = None) -> None:
+        """Play one of its sounds, a `SpatialAudio` under it named by its path from it, `gain` loud
+        in place of its own gain, 0 for silent, and where it loops `pace` times as fast as its file,
+        its pitch as much higher. With no `pace` it goes with the scene's time. It lasts until the
+        next `play` of that sound. Raises `KeyError` for a sound it does not have, and `ValueError`
+        for a gain or a pace that is not finite."""
+        if sound not in self._sounds:
+            raise KeyError(f"{self.name} has no sound {sound}; it has {', '.join(self._sounds) or 'none'}")
+        if not math.isfinite(gain) or (pace is not None and not math.isfinite(pace)):
+            raise ValueError(f"the gain {gain} or the pace {pace} of {sound} is not finite")
+        path = f"{self.path}/{sound}"
+        self.sounds_played[path] = SoundPlayed(path, float(gain), None if pace is None else float(pace))
 
     @property
     def g_force(self) -> float:
@@ -172,6 +191,7 @@ class SavedWorld:
     world: "GameWorld" = field(repr=False)
     bodies: bytes = field(repr=False)
     with_brake_lights_on: "frozenset[str]"
+    sounds_played: "dict[str, dict[str, SoundPlayed]]" = field(repr=False)
     state: "dict[str, Any]" = field(repr=False)
     score: float
     randomness: Any = field(repr=False)
@@ -180,11 +200,13 @@ class SavedWorld:
 class GameWorld:
     """What the rules of a world read and change, one step at a time."""
 
-    def __init__(self, bodies: _world_native.RigidBodies, paths: "list[str]", steps_per_second: int) -> None:
+    def __init__(
+        self, bodies: _world_native.RigidBodies, sounds_by_path: "Mapping[str, Collection[str]]", steps_per_second: int
+    ) -> None:
         self._bodies = bodies
         self._actions: "dict[tuple[str, int], PlayerAction]" = {}
         #: Each body, by its name or its path.
-        self.bodies = BodiesByName([WorldBody(bodies, path) for path in paths])
+        self.bodies = BodiesByName([WorldBody(bodies, path, sounds) for path, sounds in sounds_by_path.items()])
         #: How long one step is, in seconds.
         self.dt = 1.0 / steps_per_second
         #: Whatever the rules keep from step to step; a reset empties it.
@@ -229,7 +251,11 @@ class GameWorld:
 
     def save(self) -> SavedWorld:
         """The world as it is now, such as at a checkpoint."""
-        return SavedWorld(self, self._bodies.save(), self.with_brake_lights_on(), copy.deepcopy(self.state), self.score, self.random.getstate())
+        sounds_played = {path: dict(body.sounds_played) for path, body in self.bodies.items()}
+        return SavedWorld(
+            self, self._bodies.save(), self.with_brake_lights_on(), sounds_played, copy.deepcopy(self.state), self.score,
+            self.random.getstate(),
+        )
 
     def restore(self, saved: SavedWorld) -> None:
         """Go back to what `save` answered since this world started. Raises `ValueError` for a
@@ -239,6 +265,7 @@ class GameWorld:
         self._bodies.restore(saved.bodies)
         for path, body in self.bodies.items():
             body.brake_lights_on = path in saved.with_brake_lights_on
+            body.sounds_played = dict(saved.sounds_played[path])
         self.state, self.score = copy.deepcopy(saved.state), saved.score
         self.random.setstate(saved.randomness)
         self.hits = self._hits_of_the_last_step()
