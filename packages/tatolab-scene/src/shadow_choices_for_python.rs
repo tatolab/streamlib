@@ -177,6 +177,18 @@ impl TileView {
         let is_too_small = across < self.least_across * self.far.of_the_middle(a_box);
         [!lies_beside && !is_too_small, !is_too_small]
     }
+
+    /// How much of half the tile a length is seen across at the nearest corner of `a_box`, the way it is seen
+    /// longest: infinitely much where the box reaches the light.
+    fn of_a_length_in(&self, a_box: &[f64; 6]) -> f64 {
+        let nearest = self.far.of_the_middle(a_box) - self.far.widened_by(a_box);
+        let longest = |plane: &Plane| plane.normal.iter().map(|of| of * of).sum::<f64>();
+        if nearest > 0.0 {
+            longest(&self.across).max(longest(&self.up)).sqrt() / nearest
+        } else {
+            f64::INFINITY
+        }
+    }
 }
 
 /// Whether the view of each of `tiles`, its texels' `float32`s, sees each mesh, and whether it would
@@ -222,9 +234,82 @@ fn meshes_tiles_see<'py>(
     })
 }
 
+/// How many steps simpler each of `tiles`, its texels' `float32`s, may draw each mesh, a byte a mesh, tile by
+/// tile: as many as leave it at most `most_off` off, a share of half the tile, each tile's own, and sixteen
+/// times as many as leave it at most `once_drawn` times as far off, neither above fifteen. `boxes` and
+/// `shown` are as `meshes_tiles_see` takes them, and one not shown in its box is drawn as it is. `simpler_of`
+/// holds the first of each mesh's simpler ones and how many, `uint32`s, and `off` how far off it each of
+/// them lies, a share of half the diagonal of its box, the finest first, `float64`s.
+#[pyfunction]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Python hands each over by itself"
+)]
+fn steps_simpler_in_tiles<'py>(
+    python: Python<'py>,
+    tiles: &[u8],
+    most_off: Vec<f64>,
+    boxes: &[u8],
+    shown: &[u8],
+    simpler_of: &[u8],
+    off: &[u8],
+    once_drawn: f64,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let boxes = rows_of::<6>(boxes, "the boxes")?;
+    let off = rows_of::<1>(off, "how far off the simpler meshes lie")?;
+    let (simpler_of, _) = simpler_of.as_chunks::<8>();
+    let (tiles, _) = tiles.as_chunks::<BYTES_PER_TILE>();
+    if tiles.len() != most_off.len() || [shown.len(), simpler_of.len()] != [boxes.len(); 2] {
+        return Err(PyValueError::new_err(format!(
+            "{} tiles take {} limits, and {} boxes are shown {} ways and have {} runs of simpler ones",
+            tiles.len(),
+            most_off.len(),
+            boxes.len(),
+            shown.len(),
+            simpler_of.len()
+        )));
+    }
+    let of_each: Vec<&[[f64; 1]]> = (simpler_of.iter().zip(shown))
+        .map(|([a, b, c, d, e, f, g, h], shown)| {
+            let first = u32::from_le_bytes([*a, *b, *c, *d]) as usize;
+            let count = u32::from_le_bytes([*e, *f, *g, *h]) as usize;
+            match off.get(first..first + count) {
+                None => Err(PyValueError::new_err(format!(
+                    "{count} simpler meshes from {first} of {}",
+                    off.len()
+                ))),
+                Some(of_it) if *shown == 0 => Ok(of_it),
+                Some(_) => Ok(&[][..]),
+            }
+        })
+        .collect::<PyResult<_>>()?;
+    PyBytes::new_with(python, tiles.len() * boxes.len(), |steps| {
+        let of_each_tile = steps.chunks_exact_mut(boxes.len().max(1));
+        for ((steps, texels), most_off) in of_each_tile.zip(tiles).zip(&most_off) {
+            let view = TileView::of(texels, 0.0);
+            for ((steps, a_box), simpler) in steps.iter_mut().zip(&boxes).zip(&of_each) {
+                if simpler.is_empty() {
+                    continue;
+                }
+                let [.., wide, high, deep] = a_box;
+                let half_the_diagonal = (wide * wide + high * high + deep * deep).sqrt();
+                let of_the_tile = half_the_diagonal * view.of_a_length_in(a_box);
+                let as_many_as = |most_off: f64| {
+                    (simpler.iter().take(15))
+                        .take_while(|[off]| off * of_the_tile <= most_off)
+                        .count() as u8
+                };
+                *steps = as_many_as(*most_off) | as_many_as(most_off * once_drawn) << 4;
+            }
+        }
+        Ok(())
+    })
+}
+
 /// Adds what this module hands Python to `module`.
 pub fn add_to(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(mesh_spheres, module)?)?;
     module.add_function(wrap_pyfunction!(shares_of_the_brightest, module)?)?;
-    module.add_function(wrap_pyfunction!(meshes_tiles_see, module)?)
+    module.add_function(wrap_pyfunction!(meshes_tiles_see, module)?)?;
+    module.add_function(wrap_pyfunction!(steps_simpler_in_tiles, module)?)
 }

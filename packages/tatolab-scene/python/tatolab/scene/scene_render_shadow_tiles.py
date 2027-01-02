@@ -23,7 +23,7 @@ import numpy
 from . import _native
 from .scene_render_frame_passes import FramePass
 from .scene_render_copies_shadows import NEAREST_CASTER_BLEND, TILE_FRAGMENT_SLANG, TILE_VERTEX_SLANG, VERTICES_PER_TILE
-from .scene_render_in_view import MeshesShown
+from .scene_render_in_view import MeshesShown, Pieces
 from .scene_render_passes_handed_on import PassesHandedOn
 from .scene_render_shadows import (
     SHADOW_ATLAS_BINDING,
@@ -43,12 +43,19 @@ _LEFT_OUT_FROM = 1.0 / 8.0
 #: How many texels of a tile that takes turns a mesh reaches across for it to be drawn there. Rays find
 #: the shadow a smaller one casts on every surface, and in haze or rain it is too small to be told.
 TEXELS_ACROSS_FROM = 4
+#: How many texels of a tile that takes turns a simpler mesh may lie off the mesh it is drawn for, and of
+#: one the surfaces read: less than the one a surface is read nearer the light by, so none shadows itself.
+TEXELS_OFF, TEXELS_OFF_WHERE_SURFACES_READ = 1.0, 0.5
+#: How many times as far off one may come to lie, as the light nears it, before a finer one is drawn.
+_FARTHER_OFF_ONCE_DRAWN = 1.5
 #: How many frames a mesh or a tile's view stays as it is before it is taken to stand still.
 STILL_AFTER = 30
 #: The texels of a tile's view that say what it sees: all but how near and far it draws.
 _TEXELS_BOUNDING_A_VIEW = [0, 1, 3, 4]
 #: The bytes a range takes: its first index and how many, each a `uint32`.
 _RANGE_BYTES = 8
+#: The run of corners a range draws that draws none: the last.
+_NOTHING = -1
 
 #: Empties the tile an instance is, for it to be drawn anew: 0 is as far as can be.
 EMPTIED_TILE_FRAGMENT_SLANG = "float main(float4 at : SV_Position) : SV_Target0 { return 0.0; }"
@@ -107,21 +114,32 @@ class TilesInTurns:
         # would have were its view a little wider.
         self._stood: "tuple[numpy.ndarray, ...] | None" = None
         self._saw = self._saw_beside = numpy.zeros((0, 0), bool)
+        # How many steps simpler each tile draws each of them, with sixteen times as many as it may have been
+        # drawn by before, and the simpler ones that was told of.
+        self._steps = numpy.zeros((0, 0), numpy.uint8)
+        self._steps_among: "Pieces | None" = None
+        # The first of each mesh's simpler ones and how many, and how far off it each of them lies.
+        self._simpler_of, self._off = numpy.zeros((0, 2), "<u4"), b""
         # What bounds the views they were looked at through.
         self._looked_through = numpy.zeros((0, len(_TEXELS_BOUNDING_A_VIEW), 4), numpy.float32)
-        # The ranges: where they start, how many indices each draws, and which each tile's draw.
+        # Each range's mesh, and the runs of corners a range may draw: every mesh whole, in the order of the
+        # ranges, then the simpler ones, each after the finer of its mesh, and last one of none, which is
+        # `_NOTHING`. Then which run each tile's ranges draw.
         self._ranges_of: "tuple[Any, tuple[int, int], int] | None" = None
-        self._firsts = self._counts = numpy.zeros(0, numpy.int64)
+        self._pieces: "Pieces | None" = None
         self._meshes = numpy.zeros(0, numpy.int64)
-        self._held = numpy.zeros((0, 0), bool)
-        # Which of them the buffer holds, of what stands still and of what moves in each tile.
-        self._written = numpy.zeros((2, 0, 0), bool)
+        self._firsts = self._counts = numpy.zeros(1, numpy.int64)
+        self._held = numpy.zeros((0, 0), numpy.int32)
+        # The run before that of the first simpler mesh of each range's.
+        self._simpler_after = self._as_they_are = numpy.zeros(0, numpy.int32)
+        # Which runs the buffer draws, of what stands still and of what moves in each tile.
+        self._written = numpy.zeros((2, 0, 0), numpy.int32)
         # For how many frames each mesh and each tile's view has stayed as it is.
         self._mesh_rests = self._view_rests = numpy.zeros(0, numpy.int64)
         self._views_before = self._laid_out
-        # What the still atlas holds of each tile: which ranges, whether something among them moved
+        # What the still atlas holds of each tile: which runs, whether something among them moved
         # since, and through which view; and the tiles of it this frame draws.
-        self._kept = numpy.zeros((0, 0), bool)
+        self._kept = numpy.zeros((0, 0), numpy.int32)
         self._kept_moved = numpy.zeros(0, bool)
         self._kept_through = self._laid_out
         self.stilled: "list[int]" = []
@@ -213,7 +231,7 @@ class TilesInTurns:
         """The passes drawing each tile, those `chosen` run: two drawing what stands still into the still
         atlas through `kernel` with `arguments`, where that changed, then one laying it in, and one
         drawing what moves over it."""
-        ranges = self.buffer, self.tiles, len(self._counts)
+        ranges = self.buffer, self.tiles, len(self._meshes)
         return self._passes.of((kernel, dict(arguments), self.still, ranges), self._made_anew)
 
     def _made_anew(self, drawn_with: Any) -> "list[FramePass]":
@@ -237,14 +255,15 @@ class TilesInTurns:
 
     def _drawn_from(self, moves: int, tile: int) -> "dict[str, Any]":
         """What a draw of what stands still in `tile`, or `moves` in it, takes to draw that alone."""
-        count = len(self._counts)
+        count = len(self._meshes)
         return {"index_ranges": self.buffer, "first_range": (moves * self.tiles + tile) * count, "range_count": count}
 
     def draws_and_indices(self, first_range: int, range_count: int) -> "tuple[int, int]":
         """How many draws the engine makes of a tile's ranges, and of how many indices, as
         `RangesInView` tells them."""
-        held = self._written.reshape(-1, len(self._counts))[first_range // range_count]
-        firsts, counts = self._firsts[held], self._counts[held]
+        drawn = self._written.reshape(-1, len(self._meshes))[first_range // range_count]
+        drawn = drawn[drawn != _NOTHING]
+        firsts, counts = self._firsts[drawn], self._counts[drawn]
         return 1 + int(numpy.count_nonzero(firsts[1:] != (firsts + counts)[:-1])), int(counts.sum())
 
     def _rest(self, moved: "numpy.ndarray | None", meshes: int) -> None:
@@ -265,84 +284,126 @@ class TilesInTurns:
         if moved is None:
             self._kept_moved[:] = True
         elif moved.any():
-            self._kept_moved |= (self._kept & numpy.append(moved, False)[self._meshes]).any(axis=1)
+            self._kept_moved |= ((self._kept != _NOTHING) & numpy.append(moved, False)[self._meshes]).any(axis=1)
 
     def _sees(self, meshes: MeshesShown, moved: "numpy.ndarray | None") -> "tuple[numpy.ndarray, numpy.ndarray]":
         """Whether each tile sees each mesh, and whether it would were its view a little wider; after
         the meshes, whether it draws the see-through ones, which it always does. Those `moved` since the
         last look, and the tiles whose view did, are looked at again, and with `None` all are."""
         views = self._laid_out[:, _TEXELS_BOUNDING_A_VIEW]
-        if moved is None or self._looked_through.shape != views.shape:
-            self._saw, self._saw_beside = self._seen_by(meshes, slice(None))
+        told_of_others = self._steps_among is not meshes.pieces
+        if told_of_others:
+            stands_for = meshes.pieces.stands_for
+            how_many = numpy.bincount(stands_for, minlength=len(meshes.shown))
+            self._simpler_of = numpy.stack([numpy.cumsum(how_many) - how_many, how_many], axis=1).astype("<u4")
+            self._off, self._steps_among = meshes.pieces.simpler[:, 3].astype("<f8").tobytes(), meshes.pieces
+        if moved is None or self._looked_through.shape != views.shape or told_of_others:
+            self._saw, self._saw_beside, self._steps = self._seen_by(meshes, slice(None))
         else:
             turned = (self._looked_through != views).any(axis=(1, 2))
             # Written into copies: what was seen before is still read.
-            self._saw, self._saw_beside = self._saw.copy(), self._saw_beside.copy()
+            self._saw, self._saw_beside, self._steps = self._saw.copy(), self._saw_beside.copy(), self._steps.copy()
             if moved.any():
                 which = numpy.append(moved, False)
-                for held, now in zip((self._saw, self._saw_beside), self._seen_by(meshes, moved)):
+                for held, now in zip((self._saw, self._saw_beside, self._steps), self._seen_by(meshes, moved)):
                     held[:, which] = now[:, :-1]
             if turned.any():
-                self._saw[turned], self._saw_beside[turned] = self._seen_by(meshes, slice(None), turned)
+                self._saw[turned], self._saw_beside[turned], self._steps[turned] = self._seen_by(meshes, slice(None), turned)
         self._looked_through = views
         return self._saw, self._saw_beside
 
-    def _seen_by(self, meshes: MeshesShown, which: Any, tiles: Any = slice(None)) -> "tuple[numpy.ndarray, numpy.ndarray]":
-        """What `_sees` says of the meshes `which` picks and the `tiles`."""
+    def _seen_by(self, meshes: MeshesShown, which: Any, tiles: Any = slice(None)) -> "tuple[numpy.ndarray, ...]":
+        """What `_sees` says of the meshes `which` picks and the `tiles`, and how many steps simpler each is drawn."""
         # A tile is two wide where what is seen is one far ahead.
         least_across = self._takes_turns[tiles] * (TEXELS_ACROSS_FROM / SHADOW_TILE_SIZE)
         boxes, shown = numpy.hstack((meshes.middles[which], meshes.halves[which])), meshes.shown[which]
-        seen = _native.meshes_tiles_see(
-            self._laid_out[tiles].tobytes(), least_across.tolist(), boxes.tobytes(), shown.tobytes(), _WIDER_ONCE_WRITTEN
-        )
+        views, looked_at = self._laid_out[tiles].tobytes(), (boxes.tobytes(), shown.tobytes())
+        seen = _native.meshes_tiles_see(views, least_across.tolist(), *looked_at, _WIDER_ONCE_WRITTEN)
+        most_off = numpy.where(self._takes_turns[tiles], TEXELS_OFF, TEXELS_OFF_WHERE_SURFACES_READ) * (2.0 / SHADOW_TILE_SIZE)
+        simpler = self._simpler_of[which].tobytes(), self._off
+        steps = numpy.zeros((len(least_across), len(shown) + 1), numpy.uint8)
+        steps[:, :-1] = numpy.frombuffer(
+            _native.steps_simpler_in_tiles(views, most_off.tolist(), *looked_at, *simpler, _FARTHER_OFF_ONCE_DRAWN), numpy.uint8
+        ).reshape(len(least_across), len(shown))
         told = numpy.full((len(least_across), len(shown) + 1), 3, numpy.uint8)
         told[:, :-1] = numpy.frombuffer(seen, numpy.uint8).reshape(len(least_across), len(shown))
-        return (told & 1).astype(bool), (told & 2).astype(bool)
+        return (told & 1).astype(bool), (told & 2).astype(bool), steps
 
     def _write_the_ranges(
         self, gpu: Any, meshes: MeshesShown, whole: "tuple[int, int]", corners: int, sees: Any, beside: Any
     ) -> None:
-        laid_out_from = (meshes.first_corners, whole, corners)
-        held = self._ranges_of
-        if held is None or held[0] is not laid_out_from[0] or held[1:] != laid_out_from[1:] or len(self._held) != self.tiles:
-            firsts = meshes.first_corners
-            counts = numpy.append(firsts[1:], corners) - firsts
-            opaque = numpy.flatnonzero((firsts < whole[0]) | (firsts >= sum(whole)))
-            # The opaque meshes, each up to the next, or the see-through ones, and then those.
-            ends = numpy.where(firsts < whole[0], numpy.minimum(firsts + counts, whole[0]), firsts + counts)
-            order = numpy.searchsorted(firsts[opaque], whole[0])
-            self._firsts = numpy.insert(firsts[opaque], order, whole[0])
-            self._counts = numpy.insert((ends - firsts)[opaque], order, whole[1])
-            self._meshes = numpy.insert(opaque, order, len(firsts))
-            shape = self.tiles, len(self._counts)
-            self._ranges_of, self._held, self._written = laid_out_from, numpy.zeros(shape, bool), numpy.zeros((2, *shape), bool)
-            self._kept, self._kept_moved = numpy.zeros(shape, bool), numpy.ones(self.tiles, bool)
-            self._kept_through = self._laid_out.copy()
-            self.buffer = None
-        seen, wider = sees[:, self._meshes], beside[:, self._meshes]
+        self._lay_out_the_ranges(meshes, whole, corners)
         # The see-through meshes are drawn in another order for each view.
         moves = numpy.append(self._mesh_rests < STILL_AFTER, True)[self._meshes]
-        split = self._written.copy()
-        for tile in range(self.tiles) if self.buffer is None else self.chosen:
-            if (seen[tile] & ~self._held[tile]).any() or (
-                self._counts @ wider[tile] < self._counts @ self._held[tile] * (1.0 - _LEFT_OUT_FROM)
-            ):
-                self._held[tile] = wider[tile]
+        chosen = list(range(self.tiles)) if self.buffer is None else self.chosen
+        split = numpy.full((len(chosen), 2, len(moves)), _NOTHING, numpy.int32)
+        for (still, moving), tile in zip(split, chosen):
+            held = self._held_by_the_ranges_of(tile, sees[tile, self._meshes], beside[tile, self._meshes])
             over = moves | (self._view_rests[tile] < STILL_AFTER)
-            split[:, tile] = self._held[tile] & ~over, self._held[tile] & over
+            numpy.copyto(still, held, where=~over)
+            numpy.copyto(moving, held, where=over)
         if self.buffer is None:
-            self.buffer = gpu.create_geometry_buffer(b"".join(self._ranges(drawn) for drawn in split.reshape(-1, len(moves))), ["index"])
-            self._written = split
-        for part, tile in zip(*numpy.nonzero((split != self._written).any(axis=2))):
-            # Not known until the write lands, so one that fails is written again.
-            self._written[part, tile] = False
-            self.buffer.write(self._ranges(split[part, tile]), offset=(part * self.tiles + tile) * len(moves) * _RANGE_BYTES)
-            self._written[part, tile] = split[part, tile]
+            self._written = split.swapaxes(0, 1).copy()
+            self.buffer = gpu.create_geometry_buffer(b"".join(map(self._ranges, self._written.reshape(-1, len(moves)))), ["index"])
+        for parts, tile in zip(split, chosen):
+            for part, drawn in enumerate(parts):
+                if numpy.array_equal(drawn, self._written[part, tile]):
+                    continue
+                # Not known until the write lands, so one that fails is written again.
+                self._written[part, tile] = _NOTHING
+                self.buffer.write(self._ranges(drawn), offset=(part * self.tiles + tile) * len(moves) * _RANGE_BYTES)
+                self._written[part, tile] = drawn
+        self.stilled = [tile for (still, _), tile in zip(split, chosen) if tile in self.chosen and self._must_be_stilled(tile, still)]
+
+    def _must_be_stilled(self, tile: int, still: "numpy.ndarray") -> bool:
+        """Whether the still atlas holds something else of `tile` than the runs `still` as they stand."""
+        kept = self._kept[tile]
+        if self._kept_moved[tile] or not numpy.array_equal(still, kept):
+            return True
         # An empty tile looks the same through every view.
-        changed = self._kept_moved | (self._kept_through != self._laid_out).any(axis=(1, 2)) & self._kept.any(axis=1)
-        self.stilled = [tile for tile in self.chosen if changed[tile] or (split[0, tile] != self._kept[tile]).any()]
+        return bool((self._kept_through[tile] != self._laid_out[tile]).any() and (kept != _NOTHING).any())
+
+    def _held_by_the_ranges_of(self, tile: int, seen: "numpy.ndarray", wider: "numpy.ndarray") -> "numpy.ndarray":
+        """The run each range of `tile` draws: those it did, unless one `seen` is missing or too simple among
+        them, or many draw what is not even seen by the `wider` view."""
+        steps, held = self._steps[tile, self._meshes], self._held[tile]
+        simplest = numpy.where(steps > 0xF, self._simpler_after + (steps >> 4), self._as_they_are)
+        drawn = numpy.where(steps & 0xF, self._simpler_after + (steps & 0xF), self._as_they_are)
+        drawn[~wider] = _NOTHING
+        missing = (held == _NOTHING) | (held > simplest)
+        if (missing & seen).any() or self._counts[drawn].sum() < self._counts[held].sum() * (1.0 - _LEFT_OUT_FROM):
+            self._held[tile] = held = drawn
+        return held
+
+    def _lay_out_the_ranges(self, meshes: MeshesShown, whole: "tuple[int, int]", corners: int) -> None:
+        """Have a range for each opaque mesh and one for the see-through ones, unless they are held."""
+        held, laid_out_from = self._ranges_of, (meshes.first_corners, whole, corners)
+        if (
+            held is not None
+            and held[0] is laid_out_from[0]
+            and held[1:] == laid_out_from[1:]
+            and len(self._held) == self.tiles
+            and self._pieces is not None
+            and (self._pieces is meshes.pieces or numpy.array_equal(self._pieces.simpler, meshes.pieces.simpler))
+        ):
+            return
+        firsts, pieces = meshes.first_corners, meshes.pieces
+        counts = numpy.append(firsts[1:], corners) - firsts
+        opaque = numpy.flatnonzero((firsts < whole[0]) | (firsts >= sum(whole)))
+        # The opaque meshes, each up to the next, or the see-through ones, and then those.
+        ends = numpy.where(firsts < whole[0], numpy.minimum(firsts + counts, whole[0]), firsts + counts)
+        order = numpy.searchsorted(firsts[opaque], whole[0])
+        self._meshes = numpy.insert(opaque, order, len(firsts))
+        self._as_they_are = numpy.arange(len(self._meshes), dtype=numpy.int32)
+        self._simpler_after = (len(self._meshes) - 1 + numpy.searchsorted(pieces.stands_for, self._meshes)).astype(numpy.int32)
+        simpler = pieces.simpler[:, 1:3].astype(numpy.int64)
+        self._firsts = numpy.concatenate([numpy.insert(firsts[opaque], order, whole[0]), simpler[:, 0], [0]])
+        self._counts = numpy.concatenate([numpy.insert((ends - firsts)[opaque], order, whole[1]), simpler[:, 1], [0]])
+        shape = self.tiles, len(self._meshes)
+        self._ranges_of, self._pieces, self.buffer = laid_out_from, pieces, None
+        self._held, self._written = (numpy.full(each, _NOTHING, numpy.int32) for each in (shape, (2, *shape)))
+        self._kept, self._kept_moved = numpy.full(shape, _NOTHING, numpy.int32), numpy.ones(self.tiles, bool)
+        self._kept_through = self._laid_out.copy()
 
     def _ranges(self, drawn: "numpy.ndarray") -> bytes:
-        ranges = numpy.empty((len(drawn), 2), dtype="<u4")
-        ranges[:, 0], ranges[:, 1] = self._firsts, self._counts * drawn
-        return ranges.tobytes()
+        return numpy.stack([self._firsts[drawn], self._counts[drawn]], axis=1).astype("<u4").tobytes()

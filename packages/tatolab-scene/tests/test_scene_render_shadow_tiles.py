@@ -248,6 +248,48 @@ def test_a_tile_holds_what_moves_over_what_stands_still_however_either_changes()
     assert drawn_again > 200
 
 
+def the_simpler_drawn(tiles: TilesInTurns, meshes: Any, whole: "tuple[int, int]" = (0, 0)) -> "list[int]":
+    """The corners the first tile draws of `meshes`, two balls of twelve corners and the simpler ones of the first."""
+    tiles.choose(AGpu(), meshes, whole, 24)
+    passes = tiles.passes("scene", {"color_targets": ["atlas"], "extent": (4, 4)})
+    return sorted(corner for each in passes[1:4:2] for corner in corners_drawn(tiles.buffer, [(0, 33)], each.arguments))
+
+
+def two_balls(half: float, x: float = 0.0) -> Any:
+    balls = [(first, IN_ITS_BOX, (x, 0.0, 0.0, half, half, half)) for first in (0, 12)]
+    # Half a texel of a tile two wide and 1024 texels across, and five of them, for a ball half as wide as 1.
+    return meshes_of(*balls, simpler=((0.0, 24.0, 6.0, 5e-4), (0.0, 30.0, 3.0, 5e-3)))
+
+
+def test_a_tile_draws_a_mesh_as_simple_as_its_texels_tell_no_difference_finer_where_surfaces_read_it():
+    the_other = list(range(12, 24))
+    for half, taking_turns, drawn in (
+        (1.0, True, [*the_other, *range(24, 30)]),
+        (0.1, True, [*the_other, 30, 31, 32]),
+        (10.0, True, [*range(12), *the_other]),
+        (1.0, False, [*the_other, *range(24, 30)]),
+        (0.15, True, [*the_other, 30, 31, 32]),
+        (0.15, False, [*the_other, *range(24, 30)]),
+    ):
+        tiles = tiles_over(AGpu(), 0.0, taking_turns=taking_turns)
+        assert the_simpler_drawn(tiles, two_balls(half)) == drawn, (half, taking_turns)
+
+
+def test_the_see_through_meshes_are_drawn_as_they_are():
+    assert the_simpler_drawn(tiles_over(AGpu(), 0.0), two_balls(0.1), (0, 12)) == list(range(24))
+
+
+def test_a_mesh_that_grows_is_drawn_finer_at_once_and_one_that_shrinks_stays_as_it_was_drawn():
+    tiles, the_other = tiles_over(AGpu(), 0.0), list(range(12, 24))
+    meshes = two_balls(0.1)
+    for half, drawn in ((0.1, [30, 31, 32]), (1.0, [*range(24, 30)]), (0.9, [*range(24, 30)])):
+        grown = two_balls(half)
+        meshes.middles, meshes.halves = grown.middles, grown.halves
+        assert the_simpler_drawn(tiles, meshes) == sorted([*drawn, *the_other])
+        assert tiles.draws_and_indices(len(tiles._meshes), len(tiles._meshes))[1] in (0, len(drawn) + 12)
+        tiles.drawn()
+
+
 def test_only_what_moves_is_drawn_again_once_the_rest_has_stood_still():
     places = [0.0, 0.2, 0.4]
     tiles = tiles_over(AGpu(), 0.0, taking_turns=False)
@@ -296,11 +338,11 @@ def test_what_reaches_across_few_texels_is_drawn_only_where_no_ray_finds_its_sha
     )
     gpu, tiles = AGpu(), tiles_over(AGpu(), 0.0)
     assert chosen(tiles, gpu, meshes, 6) == [0]
-    assert tiles.draws_and_indices(0, len(tiles._counts))[1] == 3
+    assert tiles.draws_and_indices(0, len(tiles._meshes))[1] == 3
     # Its rays let go of, every surface reads the tile, which draws both.
     tiles.lay_out(numpy.stack([looking_down_at(0.0)]), ("light 0",), numpy.array([False]))
     assert chosen(tiles, gpu, meshes, 6) == [0]
-    assert tiles.draws_and_indices(0, len(tiles._counts))[1] == 6
+    assert tiles.draws_and_indices(0, len(tiles._meshes))[1] == 6
 
 
 def test_the_passes_are_made_again_only_where_they_are_drawn_with_something_else():
