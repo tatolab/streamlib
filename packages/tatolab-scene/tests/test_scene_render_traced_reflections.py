@@ -6,6 +6,7 @@ are, in what order, and what keeps the march alone."""
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -14,6 +15,7 @@ from typing import Any
 import pytest
 from scene_render_stand_ins import ValueInput, a_scene_render, kernel_labeled
 from tatolab.scene import SceneState, scene_render_traced_light
+from tatolab.scene.scene_render_frame_passes import SURFACE_ALPHA_SLANG
 from tatolab.scene.scene_render_images import IMAGE_SAMPLERS
 from tatolab.scene.scene_render_traced_reflections import halvings_to_reflect, rays_apart
 from tatolab.scene.scene_render_traced_reflections_shaders import (
@@ -109,3 +111,64 @@ def test_an_image_repeats_where_a_ray_reads_it(tmp_path: Path, label: str):
     states.waiting.append(SceneState(str(a_room(tmp_path))))
     each_frame(ctx)
     assert kernel_labeled(ctx, label).arguments["samplers"] == IMAGE_SAMPLERS
+
+
+#: A wet floor of roughness 0.17, and the picture's textures as functions of the pixel read.
+SHARED_RAYS_HARNESS = """
+static const float2 picture_size = float2(16.0, 16.0);
+static const float rays_apart = 2.0;
+struct Nearness { float4 Load(int3 at) { return float4(0.5, 0.0, 0.0, 0.0); } };
+struct Normals { float4 Load(int3 at) { return float4(0.0, 1.0, 0.0, 0.17); } };
+struct Marched { float4 Load(int3 at) { return float4(0.0, 0.0, 0.0, 0.0); } };
+struct BroughtBack { float4 Load(int3 at) { float light = THE_LIGHT; return float4(light, light, light, 1.0); } };
+static Nearness rays_nearness;
+static Normals rays_normals;
+static Marched reflections_marched;
+static BroughtBack rays_brought_back;
+THE_ROUGHNESS
+THE_SHARING
+RWStructuredBuffer<float4> results;
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) { results[0] = shared_by(int2(7, 7), float3(0.0, 1.0, 0.0)); }
+"""
+SHARED_RAYS_MAIN = """
+#include <cstdio>
+int main() {
+    Vector<float, 4> written[1];
+    GlobalParams_0 globals;
+    globals.results_0.data = written;
+    globals.results_0.count = 1;
+    _evaluate(nullptr, nullptr, &globals);
+    std::printf("%.9g %.9g", written[0].x, written[0].w);
+}
+"""
+
+
+@pytest.mark.parametrize(
+    ("light", "least", "most"),
+    [
+        ("0.4", 0.3999, 0.4001),
+        # One ray of them all met a lamp, and then all those on one side of a lamp's edge.
+        ("all(at.xy == int2(8, 8)) ? 100.0 : 0.1", 0.1, 0.2),
+        ("at.x >= 8 ? 100.0 : 0.0", 50.0, 90.0),
+    ],
+    ids=["as much as every ray brings", "no speck of one ray alone", "the light of many that meet a lamp"],
+)
+def test_pixels_that_share_rays_show_what_those_around_them_brought(light: str, least: float, most: float, tmp_path: Path):
+    slangc, compiler = shutil.which("slangc"), shutil.which("c++") or shutil.which("clang++")
+    if slangc is None or compiler is None:
+        pytest.skip("slangc and a C++ compiler evaluate the sharing on the CPU")
+    sharing = re.search(r"float4 shared_by\(.*?\n\}", REFLECTIONS_FILLED_FRAGMENT_SLANG, re.S)
+    assert sharing is not None
+    source = SHARED_RAYS_HARNESS.replace("THE_LIGHT", light).replace("THE_ROUGHNESS", SURFACE_ALPHA_SLANG)
+    (tmp_path / "shared.slang").write_text(source.replace("THE_SHARING", sharing[0]))
+    translate = [slangc, "shared.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "shared.cpp"]
+    translated = subprocess.run(translate, cwd=tmp_path, capture_output=True, text=True)
+    assert translated.returncode == 0, translated.stderr
+    with (tmp_path / "shared.cpp").open("a") as cpp:
+        cpp.write(SHARED_RAYS_MAIN)
+    subprocess.run([compiler, "-std=c++17", "-w", "-o", "shared", "shared.cpp"], cwd=tmp_path, check=True, capture_output=True)
+    run = subprocess.run([str(tmp_path / "shared")], capture_output=True, text=True, check=True)
+    brought, share = map(float, run.stdout.split())
+    assert least <= brought <= most
+    assert share == pytest.approx(1.0)
