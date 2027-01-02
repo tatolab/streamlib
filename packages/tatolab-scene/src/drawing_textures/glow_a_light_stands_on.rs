@@ -292,11 +292,7 @@ impl LightsOnGlows {
             .map(|(index, light)| (index, light, Ball::a_light_stands_in(light)))
             .collect();
         let stood_as_now: Vec<bool> = (lights.iter().enumerate())
-            .map(|(index, light)| {
-                kept.is_some_and(|(_, before, _)| {
-                    (before[index].world, before[index].is_hidden) == (light.world, light.is_hidden)
-                })
-            })
+            .map(|(index, light)| kept.is_some_and(|(_, before, _)| before[index].stands_as(light)))
             .collect();
         let moved: Vec<_> = (with_a_face.iter())
             .filter(|(index, ..)| !stood_as_now[*index])
@@ -406,7 +402,9 @@ impl DrawingTextures {
             &self.vertices,
             Some(kept),
         );
-        if found != self.lights_on_glows {
+        let shines_as_before = (self.placed_lights.iter().zip(&before.placed_lights))
+            .all(|(now, before)| now.radiance_like_a_glow == before.radiance_like_a_glow);
+        if found != self.lights_on_glows || !shines_as_before {
             found.write_into(
                 self.records.texels.as_chunks_mut::<4>().0,
                 &self.placed_records,

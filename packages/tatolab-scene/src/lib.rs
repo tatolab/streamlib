@@ -452,8 +452,8 @@ impl PySceneStage {
 
     /// `earlier`, this stage's last drawing, with each mesh, light and camera at or under a prim
     /// whose transform operation `driven` names, as `(prim, attribute)`, placed where it stands
-    /// now, and each mesh posed and weighed by the joints, the skeletons' animations and the blend
-    /// shapes it names, without laying the stage out again. `None` where one of those attributes
+    /// now, each mesh posed by the joints, skeleton animations and blend shapes it names, and each
+    /// light it changes shining as it does now, without laying the stage out again. `None` where one of those attributes
     /// does something else, or one of those prims holds something else a drawing reads or a mesh a
     /// move does not place alone, which only `drawing_textures` draws.
     fn drawing_textures_with_moved_prims(
