@@ -7,7 +7,7 @@ Hand-written and gated against the compiled module by stubtest. The engine
 never calls anything here.
 """
 
-from collections.abc import Sequence
+from collections.abc import Buffer, Sequence
 from os import PathLike
 from typing import Any, ClassVar, final
 
@@ -26,6 +26,7 @@ __all__ = [
     "gain_of_the_sound_at",
     "gltf_animation_length",
     "meshes_laid_out",
+    "mixed_sounds",
     "sound_samples",
     "sounds_of",
     "time_and_length_units",
@@ -449,10 +450,6 @@ class DrawingTextures:
     ) -> tuple[tuple[float, float, float], tuple[float, float, float]] | None:
         """The box the stage's meshes fill, as `(lowest, highest)`, or `None` for a stage with
         nothing to draw."""
-    @property
-    def mesh_spheres(self) -> bytes:
-        """Where each mesh the bounds take in stands, as four little-endian float32s: the middle
-        of its box in the stage's space, and half the box's diagonal."""
     def view(
         self,
         width: int,
@@ -516,6 +513,24 @@ def meshes_laid_out(
     """The first corner of each mesh `textures` lays out, in order, and the mesh's prim path: `None`
     where `named_before`, the drawing those were last asked of, holds the same."""
 
+def mesh_spheres(textures: DrawingTextures, most: int) -> bytes:
+    """Where each mesh the bounds of `textures` take in stands, at most `most` of them, picked evenly
+    from more, as four little-endian `float32`s: the middle of its box in the stage's space, and half
+    the box's diagonal."""
+
+def shares_of_the_brightest(lights: bytes, suns: "Sequence[float]", meshes: bytes) -> tuple[list[float], list[float]]:
+    """The light each of `lights`, a place and a power of four `float64`s, and then each of `suns`,
+    which reach every mesh alike, sends each of `meshes`, a middle and half a size of four `float64`s,
+    as a share of what the brightest there sends it: its mean over the meshes, and its most. A light
+    sends its power over its distance squared, no nearer than half a mesh's own size."""
+
+def meshes_tiles_see(tiles: bytes, least_across: "Sequence[float]", boxes: bytes, shown: bytes, wider: float) -> bytes:
+    """Whether the view of each of `tiles`, its texels' `float32`s, sees each mesh, and whether it
+    would were it `wider`, a share of how far ahead of the light the mesh is: a byte a mesh, tile by
+    tile, 1 for the one and 2 for the other added up. `boxes` holds the middle of each mesh's box and
+    half its widths, `float64`s, and `shown` where it is shown, as `meshes_shown` tells both. A mesh
+    that reaches across less than `least_across` of how far ahead it is, each tile's own, is not seen."""
+
 def sounds_of(stage: SceneStage) -> "list[dict[str, Any]]":
     """Each sound of `stage`, its `SpatialAudio` prims that name a file, in prim order: its `path`,
     `file`, whether it is `spatial`, `loops`, is played `from_the_stage_start` and
@@ -537,6 +552,27 @@ def sound_samples(path: str) -> tuple[int, int, bytes]:
     """The MP3 or WAV file at `path` as `(samples a second, channels, samples)`: the samples are
     little-endian 32-bit floats, one of each channel after another. Raises `ValueError` for a file
     that does not decode."""
+
+def mixed_sounds(
+    bands: Sequence[Buffer],
+    channels: Buffer,
+    samples: Buffer,
+    loudness: Buffer,
+    echoed: Buffer,
+    count: int,
+) -> bytes:
+    """The next `count` samples of some sounds as `float32`s: all of the left ear's, then the
+    right's, then what goes to the echo. `bands` are three arrays of `int16`s that hold every file's
+    channels end to end, each followed by its first sample again, the two lower bands at half the
+    rate.
+
+    The other arrays have two rows a sound, its left ear's and then its right's. `channels` holds
+    `int64`s: where the file's channel begins in the lower bands and in the highest, how many samples
+    long it is there, whether it loops, and whether it starts mid-file. `samples` holds `float64`s:
+    the sample of the file it is read from and the one it is read towards, and those it sounds from
+    and until. `loudness` holds `float32`s: how loud each band is at the block's start, then at its
+    end; `echoed`, with one row a sound, the same of what the left ear hears for the echo. Raises
+    `ValueError` for a channel past what `bands` hold."""
 
 def gltf_animation_length(path: str) -> "float | None":
     """How long the first animation of the glTF or GLB file at `path` is, in seconds, or `None`

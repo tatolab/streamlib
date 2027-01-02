@@ -1,0 +1,6 @@
+{
+  "dependencies": [],
+  "description": "Sends a stream's video to other machines on the local network as an NDI® source.",
+  "name": "Network video",
+  "project": "1ab4d7c9-bcf6-411f-808e-0956f48856ac"
+}

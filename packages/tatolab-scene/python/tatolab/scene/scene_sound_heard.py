@@ -5,7 +5,7 @@
 
 Each ear reads a sound's file as late as the sound takes to reach it. So it comes to the near ear first, and its
 pitch rises as it nears and falls as it leaves. The head, what is behind it and the air dull it by a gain on each of
-three bands. Numpy alone does it, a block at a time."""
+three bands. Compiled code reads and adds them up, a block at a time."""
 
 from __future__ import annotations
 
@@ -43,9 +43,6 @@ EASED_SECONDS = 0.1
 
 #: How many meters a node may move a sound or the camera at once before it is faded over to instead.
 EASED_WITHIN_METERS = 5.0
-
-#: How long a sound cut off takes to fall silent.
-CUT_SECONDS = 0.004
 
 #: What is quieter than this is not mixed.
 SILENCE = 3e-5
@@ -143,7 +140,8 @@ class _Changing:
         self.kept.clear()
         self.is_still = self.still()
 
-    def _at(self, step: int) -> Samples:
+    def at_look(self, step: int) -> Samples:
+        """What it is at the look numbered `step`, of which each second has `LOOKS_A_SECOND`."""
         found = self.kept.get(step)
         if found is None:
             found = self.kept[step] = self.look(step / LOOKS_A_SECOND)
@@ -151,11 +149,41 @@ class _Changing:
 
     def at(self, seconds: float) -> Samples:
         if self.is_still:
-            return self._at(0)
+            return self.at_look(0)
         before = math.floor(seconds * LOOKS_A_SECOND)
         share = seconds * LOOKS_A_SECOND - before
-        here = self._at(before)
-        return here + (self._at(before + 1) - here) * share if share else here
+        here = self.at_look(before)
+        return here + (self.at_look(before + 1) - here) * share if share else here
+
+
+class _ChangingTogether:
+    """What `take` takes of each of many that change, in one array: only those that do not stay as they are are looked
+    up, and only once for each look."""
+
+    def __init__(self, changing: "list[_Changing]", take: "Callable[[Samples], Samples]", shape: "tuple[int, ...]") -> None:
+        self._changing, self._take = changing, take
+        self._before = numpy.zeros((len(changing), *shape))
+        self._after = self._before.copy()
+        self._step: "int | None" = None
+        self._not_still: "list[int]" = []
+
+    def look_again(self) -> None:
+        self._step = None
+
+    def at(self, seconds: float) -> Samples:
+        step = math.floor(seconds * LOOKS_A_SECOND)
+        if self._step is None:
+            self._not_still = [number for number, each in enumerate(self._changing) if not each.is_still]
+            for number, each in enumerate(self._changing):
+                if each.is_still:
+                    self._before[number] = self._after[number] = self._take(each.at_look(0))
+        if step != self._step:
+            for number in self._not_still:
+                each = self._changing[number]
+                self._before[number] = self._take(each.at_look(step))
+                self._after[number] = self._take(each.at_look(step + 1))
+            self._step = step
+        return self._before + (self._after - self._before) * (seconds * LOOKS_A_SECOND - step)
 
 
 def _is_under(prim: str, others: "set[str]") -> bool:
@@ -224,8 +252,10 @@ class SceneSoundHeard:
         self._loudest = numpy.array([max(file.peaks) for _, file in sounds])
         self._own_reach = [sound.full_volume_within for sound in self.sounds]
         self._camera = self._placed(camera_path) if camera_path is not None else None
-        self._where = [self._placed(sound.path) if sound.spatial else None for sound in self.sounds]
+        self._where = [self._placed(sound.path) for sound in self.sounds if sound.spatial]
         self._gains = [self._gain_of(sound) for sound in self.sounds]
+        self._places_together = _ChangingTogether(self._where, lambda world: world[:3, 3], (3,))
+        self._gains_together = _ChangingTogether(self._gains, lambda gain: gain, ())
         self._echo = StreetEcho()
         self._playing: "list[_Playing]" = []
         #: How many samples it still fades in over, from its first.
@@ -272,6 +302,9 @@ class SceneSoundHeard:
             if changing is not None and (under is None or _is_under(changing.prim, under)):
                 changing.look_again()
                 looked_again = True
+        if looked_again:
+            self._places_together.look_again()
+            self._gains_together.look_again()
         if self._heard_at is None or not looked_again:
             return
         seconds, before = self._heard_at
@@ -317,9 +350,9 @@ class SceneSoundHeard:
     def _places(self, seconds: float) -> "tuple[Samples, Samples]":
         """Where the camera, first, and each sound are at the scene's `seconds`, and the camera's world transform."""
         world = numpy.eye(4) if self._camera is None else self._camera.at(seconds)
-        middle = world[:3, 3]
-        at = [middle, *(middle if where is None else where.at(seconds)[:3, 3] for where in self._where)]
-        return numpy.array(at), world
+        places = numpy.tile(world[:3, 3], (len(self.sounds) + 1, 1))
+        places[1:][self._spatial] = self._places_together.at(seconds)
+        return places, world
 
     def _ears_and_gains(self, seconds: float) -> "tuple[Samples, Samples, Samples]":
         """For each sound, how many seconds it takes to each ear, how loud each band of it is there, and how loud it
@@ -344,7 +377,7 @@ class SceneSoundHeard:
         turned = across[..., None]
         decibels = numpy.where(turned > 0, _TOWARDS_THE_EAR_DB * turned, _BEHIND_THE_HEAD_DB * turned)
         decibels = decibels - _FROM_BEHIND_DB * behind[:, None, None] - _AIR_DB * distance[:, None, None]
-        loudness = numpy.array([gain.at(seconds) for gain in self._gains]).reshape(-1)
+        loudness = self._gains_together.at(seconds)
         gains = 10.0 ** (decibels / 20.0) * (loudness[:, None] * reach[:, None] / numpy.maximum(away, reach[:, None]))[..., None]
         echoed = _TO_THE_ECHO * loudness * numpy.sqrt(reach / numpy.maximum(distance, reach))
         flat = ~self._spatial
@@ -390,43 +423,22 @@ class SceneSoundHeard:
         if not len(shown):
             return numpy.zeros((2, count)), numpy.zeros(count)
 
-        ramp = numpy.arange(count) / count
-        rows = (shown[:, None] * 2 + numpy.arange(2)).reshape(-1)
-        first, last = before[shown].reshape(-1), sent[shown].reshape(-1)
-        sound_of = numpy.repeat(shown, 2)
-        gently = ramp.astype(numpy.float32)
-        into_its_file = self._offsets[sound_of] - self._starts[sound_of]
-        bands = self._held.read(
-            rows, self._loops[sound_of], (first + into_its_file) * SAMPLE_RATE, (last + into_its_file) * SAMPLE_RATE, gently
+        ears = numpy.repeat(shown, 2)
+        into_its_file = self._offsets - self._starts
+        seconds = numpy.column_stack(
+            [
+                before[shown].reshape(-1),
+                sent[shown].reshape(-1),
+                self._sounds_from[ears],
+                self._ends[ears],
+            ]
         )
-        self._cut(bands, first, last, ramp, sound_of)
-        out, to_echo = numpy.zeros((2, count)), numpy.zeros(count)
-        for band, read in enumerate(bands):
-            scale = self._held.scales[rows, band]
-            for ear in (0, 1):
-                heard = read[ear::2]
-                mine = scale[ear::2]
-                here = (gains_before[shown, ear, band] * mine).astype(numpy.float32)
-                there = (gains[shown, ear, band] * mine).astype(numpy.float32)
-                out[ear] += here @ heard + ((there - here) @ heard) * gently
-            mine = scale[::2] * _ECHO_BANDS[band]
-            here, there = (echoed_before[shown] * mine).astype(numpy.float32), (echoed[shown] * mine).astype(numpy.float32)
-            to_echo += here @ read[::2] + ((there - here) @ read[::2]) * gently
-        return out, to_echo
-
-    def _cut(self, bands: "list[Samples]", first: Samples, last: Samples, ramp: Samples, sound_of: Samples) -> None:
-        """Silence `bands`, heard from `first` towards `last` by `ramp`, before each sound's start and after its end,
-        gently where its file goes on."""
-        starts, ends = self._sounds_from[sound_of], self._ends[sound_of]
-        cut = numpy.flatnonzero(
-            (numpy.minimum(first, last) < starts + CUT_SECONDS) | (numpy.maximum(first, last) > ends - CUT_SECONDS)
+        return self._held.mixed(
+            shown,
+            self._loops[ears],
+            self._offsets[ears] > 0.0,
+            (seconds + into_its_file[ears, None]) * SAMPLE_RATE,
+            numpy.stack([gains_before[shown], gains[shown]], 2).reshape(-1, 2, BANDS),
+            numpy.stack([echoed_before[shown], echoed[shown]], 1)[..., None] * _ECHO_BANDS,
+            count,
         )
-        if not len(cut):
-            return
-        times = first[cut, None] + (last - first)[cut, None] * ramp
-        starts, ends = starts[cut, None], ends[cut, None]
-        mid_file = (self._offsets[sound_of[cut]] > 0.0)[:, None]
-        comes = numpy.where(mid_file, numpy.clip((times - starts) / CUT_SECONDS, 0.0, 1.0), times >= starts)
-        shares = (comes * numpy.clip((ends - times) / CUT_SECONDS, 0.0, 1.0)).astype(numpy.float32)
-        for band in bands:
-            band[cut] *= shares

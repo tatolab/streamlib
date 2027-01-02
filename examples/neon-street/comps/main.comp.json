@@ -7,7 +7,7 @@
         "port": "audio"
       },
       "target": {
-        "node": "dd7c68e8-4c08-5a13-ab89-3f22978f4ba0",
+        "node": "b82c36b5-b114-5166-aa91-849421d9c3cd",
         "port": "audio"
       }
     },
@@ -1312,18 +1312,6 @@
         ]
       },
       "type": "tatolab.scene.scene_sound:SceneSound"
-    },
-    {
-      "id": "dd7c68e8-4c08-5a13-ab89-3f22978f4ba0",
-      "name": "speaker",
-      "studio": {
-        "contract": 1,
-        "position": [
-          920,
-          -300
-        ]
-      },
-      "type": "tatolab.speaker:SpeakerSink"
     },
     {
       "id": "56f5cfd4-c0e3-57db-a55a-33086708a347",

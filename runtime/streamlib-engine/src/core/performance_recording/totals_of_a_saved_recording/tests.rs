@@ -117,6 +117,7 @@ fn on_a_lane(lane: u32, name: &str, from_ns: u64, elapsed_ns: u64) -> FinishedEv
         thread_processor_time_ns: None,
         ended: HowABlockEnded::Finished,
         lane,
+        request: None,
     };
     a_block_or_value(name, beat(3), from_ns, block)
 }

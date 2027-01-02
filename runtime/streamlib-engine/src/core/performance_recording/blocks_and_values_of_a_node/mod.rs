@@ -26,6 +26,7 @@ use super::finished_engine_work::ThreadOfThisProcess;
 use super::finished_node_run::{TickOfARecordedRun, WhatARecordedTickCounts};
 use super::machine_clocks_a_recording_reads::processor_time_of_this_thread_ns;
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
+use super::requests_to_the_engine::RequestToTheEngine;
 use crate::core::error::{Error, Result};
 use crate::core::execution::continuous_schedule::tick_of_the_run_in_progress;
 use crate::core::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
@@ -117,6 +118,8 @@ pub enum WhoseBlockItIs {
     AFunctionNodeItCalls,
     /// One of the interpreter running the node, such as a garbage collection.
     ItsInterpreter,
+    /// A wait for the engine to answer a request.
+    ARequestToTheEngine,
 }
 
 /// A block of a node's as a recording holds it, or a value.
@@ -129,6 +132,8 @@ pub(crate) enum BlockOrValue {
         thread_processor_time_ns: Option<u64>,
         ended: HowABlockEnded,
         lane: u32,
+        /// The request to the engine it waited on, for one that did.
+        request: Option<RequestToTheEngine>,
     },
     Value(f64),
 }
@@ -165,6 +170,7 @@ impl FinishedBlockOrValue {
                 thread_processor_time_ns,
                 ended,
                 lane,
+                request,
             } => HelperProcessBlockOrValueOfItsNode {
                 elapsed_ns,
                 thread_processor_time_ns: thread_processor_time_ns.unwrap_or_default(),
@@ -172,6 +178,8 @@ impl FinishedBlockOrValue {
                     thread_processor_time_ns.is_some(),
                 ),
                 lane,
+                bytes_of_its_request: request.map_or(0, |request| request.bytes),
+                number_of_its_request: request.map_or(0, |request| request.number),
                 what_it_is: if ended == HowABlockEnded::Raised {
                     A_BLOCK_OF_A_HELPERS_NODE_THAT_RAISED
                 } else {
@@ -210,6 +218,10 @@ impl FinishedBlockOrValue {
                         HowABlockEnded::Finished
                     },
                     lane: written.lane,
+                    request: (written.number_of_its_request != 0).then_some(RequestToTheEngine {
+                        number: written.number_of_its_request,
+                        bytes: written.bytes_of_its_request,
+                    }),
                 }
             },
         }
@@ -271,6 +283,7 @@ pub struct BlockUnderWay {
     began_at_ns: u64,
     /// `None` for one that began while the project was not recorded.
     recorded: Option<RecordedBlockUnderWay>,
+    request: Option<RequestToTheEngine>,
 }
 
 impl BlockUnderWay {
@@ -281,6 +294,13 @@ impl BlockUnderWay {
                 || WhatRunsABlock::Thread(ThreadOfThisProcess::this_one()),
                 WhatRunsABlock::AsyncTask,
             )
+    }
+
+    /// It, having waited on `request`, for a block that is
+    /// [`WhoseBlockItIs::ARequestToTheEngine`].
+    pub fn having_waited_on(mut self, request: RequestToTheEngine) -> Self {
+        self.request = Some(request);
+        self
     }
 
     /// Now on this thread, with what is measured as this block finishes.
@@ -617,6 +637,7 @@ impl BlocksAndValuesOfANode {
                         thread_processor_time_ns: None,
                         ended: HowABlockEnded::Finished,
                         lane,
+                        request: None,
                     },
                 },
             );
@@ -628,6 +649,7 @@ impl BlocksAndValuesOfANode {
             runs_on,
             began_at_ns,
             recorded,
+            request: None,
         }
     }
 
@@ -705,6 +727,7 @@ impl BlocksAndValuesOfANode {
                         HowABlockEnded::Finished
                     },
                     lane,
+                    request: block.request,
                 },
             },
         );

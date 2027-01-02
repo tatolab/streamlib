@@ -196,22 +196,74 @@ def test_without_room_for_the_posed_corners_the_atlas_keeps_the_shadows(tmp_path
     assert len(warnings) == 1 and not any(each in gpu.batches[-1] for each in gpu.compute_kernels)
 
 
+TEXELS_PER_MESH = _native.DrawingTextures.TEXELS_PER_MESH
+#: Where the records of two meshes end and the one material's starts, after which is what bends them.
+A_MATERIAL = 2 * TEXELS_PER_MESH
+WHAT_BENDS_THEM = A_MATERIAL + _native.DrawingTextures.TEXELS_PER_MATERIAL
+
+
+def records_of_two_meshes() -> "numpy.ndarray":
+    records = numpy.zeros((WHAT_BENDS_THEM + 4, 4), dtype="<f4")
+    records[[7, 7 + TEXELS_PER_MESH], 0] = -1.0
+    records[TEXELS_PER_MESH + 9, 3] = records[TEXELS_PER_MESH + 10, 2] = WHAT_BENDS_THEM
+    return records
+
+
+def a_drawing_of(records: "numpy.ndarray", **otherwise: Any) -> Any:
+    """What a drawing of two meshes, of 6 corners and of 3, and one material hands the rays."""
+    first_corners = numpy.array([0, 6], dtype="<u4").tobytes()
+    held = dict(
+        meshes_shown=(first_corners,), corner_count=9, records=records.tobytes(), card_shadow_casters=(0, 0),
+        first_material_texel=A_MATERIAL, instanced=[], vertices_generation=1,
+    )
+    return SimpleNamespace(**{**held, **otherwise})
+
+
+def a_skinned_one_and_one_of_a_material() -> "numpy.ndarray":
+    records = records_of_two_meshes()
+    records[7, 0], records[TEXELS_PER_MESH + 10, 1] = 0.0, 1.0
+    records[A_MATERIAL + 1 + _native.DrawingTextures.TEXELS_PER_MATERIAL_INPUT, 0] = 1.0
+    return records
+
+
+def test_meshes_moved_and_bent_are_taken_from_the_reading_before():
+    before = Casters(a_drawing_of(a_skinned_one_and_one_of_a_material()))
+    assert before.places.tolist() == [0, 1] and before.told_alone.shape == (2, 3, 4)
+    records = a_skinned_one_and_one_of_a_material()
+    records[0, 1], records[4, 2], records[TEXELS_PER_MESH + 3, 0], records[WHAT_BENDS_THEM + 1, 2] = 2.0, 0.5, 3.0, 4.0
+    now = a_drawing_of(records)
+
+    moved, read_anew = before.moved_to(now), Casters(now)
+    assert moved is not None and moved.told_alone is before.told_alone
+    assert moved.rows.tolist() == read_anew.rows.tolist() != before.rows.tolist()
+    assert moved.pose == read_anew.pose != before.pose
+    assert moved.laid_out_as == read_anew.laid_out_as and moved.told_alone.tolist() == read_anew.told_alone.tolist()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [(10, 3, 9.0), (TEXELS_PER_MESH + 12, 0, 1.0), (A_MATERIAL, 0, 2.0), "a card", "other vertices"],
+    ids=["hidden", "moved by heights", "another opacity threshold", "a card casting a shadow", "other vertices"],
+)
+def test_a_drawing_that_differs_otherwise_is_read_anew(change: Any):
+    records, otherwise = a_skinned_one_and_one_of_a_material(), {}
+    if isinstance(change, tuple):
+        records[change[0], change[1]] = change[2]
+    else:
+        otherwise = {"a card": {"card_shadow_casters": (6, 3)}, "other vertices": {"vertices_generation": 2}}[change]
+    before = Casters(a_drawing_of(a_skinned_one_and_one_of_a_material()))
+    assert before.moved_to(a_drawing_of(records, **otherwise)) is None
+
+
 @pytest.mark.parametrize(
     ("texel", "at", "is_in", "bent"),
     [(9, 2, True, True), (10, 1, True, True), (12, 0, False, False)],
     ids=["blend shapes", "a skin", "a height map"],
 )
 def test_a_mesh_its_corners_shader_bends_is_traced_and_one_a_height_map_moves_is_not(texel: int, at: int, is_in: bool, bent: bool):
-    layout = _native.DrawingTextures
-    records = numpy.zeros((2 * layout.TEXELS_PER_MESH + 4, 4), dtype="<f4")
-    records[[7, 7 + layout.TEXELS_PER_MESH], 0] = -1.0
-    records[layout.TEXELS_PER_MESH + texel, at] = 1.0
-    records[layout.TEXELS_PER_MESH + 9, 3] = records[layout.TEXELS_PER_MESH + 10, 2] = 2 * layout.TEXELS_PER_MESH
-    textures: Any = SimpleNamespace(
-        meshes_shown=(numpy.array([0, 6], dtype="<u4").tobytes(),), corner_count=9, records=records.tobytes(),
-        card_shadow_casters=(0, 0), first_material_texel=0, instanced=[],
-    )
-    casters = Casters(textures)
+    records = records_of_two_meshes()
+    records[TEXELS_PER_MESH + texel, at] = 1.0
+    casters = Casters(a_drawing_of(records))
     assert casters.places.tolist() == ([0, 1] if is_in else [0]) and casters.are_every_mesh == is_in
     assert casters.bent.tolist() == [False, True][: len(casters.places)]
     assert casters.posed_corner_count == (3 if bent else 0) and bool(casters.pose) == bent

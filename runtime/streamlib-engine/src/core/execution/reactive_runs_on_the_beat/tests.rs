@@ -342,6 +342,43 @@ fn a_dropped_frame_or_two_keeps_a_link_waited_on_and_a_steadily_slower_one_is_no
     }
 }
 
+/// A link whose upstream was held up once, as one is on a busy machine while its project starts,
+/// is waited on from then on, and one that passes two ticks over again and again is not.
+///
+/// Fail-without-fix: two ticks passed over in a link's first 32 left the node reading that link a
+/// tick behind its others for the rest of them.
+#[test]
+fn a_link_held_up_once_as_it_starts_is_still_waited_on() {
+    let every_tick: Vec<i64> = (0..=40).collect();
+    let runs_on_next_with = |link: &[i64], newest: i64| {
+        let brought_by_then = link.partition_point(|tick| *tick < newest);
+        runs_on_next_after_ticks(
+            &[
+                &every_tick[..=usize::try_from(newest).unwrap()],
+                &link[..brought_by_then],
+            ],
+            newest,
+            Some(newest - 1),
+        )
+    };
+    let held_up_once: Vec<i64> = (0..=40).filter(|tick| ![1, 2].contains(tick)).collect();
+    let one_in_three: Vec<i64> = (0..=40).step_by(3).collect();
+    for newest in 8..40 {
+        assert_eq!(
+            runs_on_next_with(&held_up_once, newest),
+            WhatAFollowerRunsOnNext::NothingYet {
+                a_link_brought_a_newer_tick: true
+            },
+            "held up once, at tick {newest}"
+        );
+        assert_eq!(
+            runs_on_next_with(&one_in_three, newest),
+            WhatAFollowerRunsOnNext::TheTick(newest),
+            "one tick in three, at tick {newest}"
+        );
+    }
+}
+
 #[test]
 fn the_live_links_join_to_the_ticks_every_one_brought_and_the_newest_any_did() {
     assert_eq!(
