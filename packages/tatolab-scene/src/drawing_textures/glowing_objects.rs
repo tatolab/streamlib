@@ -197,8 +197,8 @@ fn areas_placed_by(world: &Mat4d) -> [[f64; 3]; 3] {
 }
 
 impl DrawingTextures {
-    /// Each glowing part where its mesh stands now, but those of a mesh a rect or disk light stands on,
-    /// which already sends its light, as `FLOATS_PER_GLOWING_PART` floats: its middle
+    /// Each glowing part where its mesh stands now, but those of a hidden mesh and of one a rect or disk
+    /// light stands on, which already sends its light, as `FLOATS_PER_GLOWING_PART` floats: its middle
     /// and the instanced object it is of, or -1; `F` and `Q`'s zz; its xx, xy, xz and yy; the light
     /// it sends and `Q`'s yz. `Q` is its own transpose, so these are all of it.
     pub fn floats_of_the_glowing_parts(&self) -> Vec<f32> {
@@ -207,7 +207,9 @@ impl DrawingTextures {
             if self.lights_on_glows.has_one_on(part.record) {
                 continue;
             }
-            let Some(placed) = self.placed_records.get(part.record) else {
+            let Some(placed) =
+                (self.placed_records.get(part.record)).filter(|placed| !placed.is_hidden)
+            else {
                 continue;
             };
             let areas = areas_placed_by(&placed.world);

@@ -655,6 +655,107 @@ def test_a_refused_edit_still_shows_the_overrides_set_from_elsewhere(tmp_path: P
     assert prims.writes[-1] != prims.writes[0]
 
 
+@pytest.fixture
+def read_whole(monkeypatch: pytest.MonkeyPatch) -> "list[int]":
+    """How many prims each reading of every prim of a stage found."""
+    readings: "list[int]" = []
+    every_row = tatolab.scene.rows_of_the_prims
+
+    def counting(*arguments: Any) -> Any:
+        rows = every_row(*arguments)
+        readings.append(len(rows))
+        return rows
+
+    monkeypatch.setattr(tatolab.scene, "rows_of_the_prims", counting)
+    return readings
+
+
+def test_moves_read_again_the_prims_they_moved_alone(
+    tmp_path: Path, logged: "list[str]", read_whole: "list[int]"
+):
+    """Reading every prim of a scene of 47,000 takes seconds."""
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    each_frame, _, overrides, prims = a_scene_node(ROOM_ASSET)
+    each_frame(ctx)
+
+    overrides.value = ctx.editor(MOVE_THE_CHAIR)["overrides"]
+    each_frame(ctx)
+    edited = prims.writes[-1]
+    handed_on = len(prims.writes)
+    overrides.value = overrides.value.replace("(4, 5, 6)", "(4.0, 5.0, 6.0)")
+    each_frame(ctx)
+    assert len(prims.writes) == handed_on, "the same positions set again hand nothing on"
+    overrides.value = CHAIR_MOVED_OVERRIDES
+    each_frame(ctx)
+
+    assert read_whole == [2], "every prim is read as the scene opens alone"
+    assert edited == ["/World Xform", "/World/Chair Xform translate=(4, 5, 6)"]
+    assert prims.writes[-1] == ["/World Xform", "/World/Chair Xform translate=(0, 2.5, -1)"]
+    assert [report[1]["properties"]["translate"] for report in ctx.contents_reports] == [
+        [1.0, 0.0, 0.0], [4.0, 5.0, 6.0], [0.0, 2.5, -1.0]
+    ], "each report stays as it was made"
+
+
+def test_what_a_document_says_is_handed_on_while_every_look_brings_a_move(
+    tmp_path: Path, logged: "list[str]", read_whole: "list[int]", monkeypatch: pytest.MonkeyPatch
+):
+    """An object dragged without a rest must not keep the materials from showing their inputs."""
+    became_ready = [False, True]
+    monkeypatch.setattr(
+        tatolab.scene.DocumentsInputs, "some_became_ready", lambda _: became_ready.pop(0) if became_ready else False
+    )
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    each_frame, _, overrides, _ = a_scene_node(ROOM_ASSET, overrides=CHAIR_MOVED_OVERRIDES)
+    each_frame(ctx)
+    for x in (1, 2):
+        overrides.value = CHAIR_MOVED_OVERRIDES.replace("(0, 2.5, -1)", f"({x}, 2.5, -1)")
+        each_frame(ctx)
+
+    assert read_whole == [2, 2], "every prim is read again once, as the document is read"
+
+
+def test_an_animation_an_edit_was_first_to_read_still_plays(tmp_path: Path, logged: "list[str]"):
+    """An edit that lands before the node looks at new overrides follows them itself."""
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    length = RecordingOutputPin()
+    each_frame, _, overrides, _ = a_scene_node(ROOM_ASSET, animation_length=length)
+    each_frame(ctx)
+
+    overrides.value = (
+        '#usda 1.0\ndef Xform "Clock"\n{\n'
+        "    double3 xformOp:translate.timeSamples = {0: (0, 0, 0), 48: (0, 0, 8)}\n"
+        '    uniform token[] xformOpOrder = ["xformOp:translate"]\n}\n'
+    )
+    overrides.value = ctx.editor(MOVE_THE_CHAIR)["overrides"]
+    each_frame(ctx)
+    overrides.value = overrides.value.replace("(4, 5, 6)", "(7, 5, 6)")
+    each_frame(ctx)
+
+    assert length.writes[-1] == 2.0
+
+
+def test_a_change_of_more_than_places_reads_every_prim_again(
+    tmp_path: Path, logged: "list[str]", read_whole: "list[int]"
+):
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    each_frame, _, overrides, prims = a_scene_node(ROOM_ASSET)
+    each_frame(ctx)
+
+    overrides.value = CHAIR_MOVED_OVERRIDES + 'def Xform "Table"\n{\n}\n'
+    each_frame(ctx)
+
+    assert read_whole == [2, 3]
+    assert "/Table Xform" in prims.writes[-1]
+
+
 def test_a_scene_that_cannot_open_sends_no_stage(logged: "list[str]"):
     stage = RecordingOutputPin()
     each_frame, _, _, _ = a_scene_node(None, stage=stage)

@@ -20,6 +20,7 @@ use crate::core::compiler::compiler_ops::{
     SourceSideHeldOpenForAReaderOnTheReservedSlot,
     open_the_source_side_for_a_reader_on_the_reserved_slot,
 };
+use crate::core::compiler::write_the_graph_between_the_runs_of;
 use crate::core::error::{Error, Result, WhyANodeOfAProjectIsNotRunning};
 use crate::core::graph::graph_fragment_flattening::WhatAnOutputOfAFragmentReads;
 use crate::core::graph::{
@@ -248,24 +249,32 @@ impl LoadedProjectInThisRuntime {
                     }
                     None => None,
                 };
-                let (node_name, pin_type, viewer_reads, source_side) =
-                    compiler.scope(|graph, _tx| -> Result<_> {
-                        let viewed = the_port_a_viewer_reads(
-                            graph,
-                            &project_id,
-                            (&node_id, &port_name),
-                            running_port_a_fragments_output_reads.as_ref(),
-                            why_a_node_that_has_not_failed_does_not_run,
-                        )?;
-                        let viewer_reads =
-                            what_a_viewer_of_the_port_reads(viewed.pin_type.as_ref());
-                        let source_side = open_the_source_side_for_a_reader_on_the_reserved_slot(
-                            graph,
-                            &viewed.source,
-                            &iceoryx2_node,
-                        )?;
-                        Ok((viewed.node_name, viewed.pin_type, viewer_reads, source_side))
-                    })?;
+                let viewed_in = |graph: &Graph| {
+                    the_port_a_viewer_reads(
+                        graph,
+                        &project_id,
+                        (&node_id, &port_name),
+                        running_port_a_fragments_output_reads.as_ref(),
+                        why_a_node_that_has_not_failed_does_not_run,
+                    )
+                };
+                let (node_name, pin_type, viewer_reads, source_side) = {
+                    let mut graph =
+                        write_the_graph_between_the_runs_of(compiler.graph_lock(), |graph| {
+                            viewed_in(graph)
+                                .map(|viewed| viewed.source.node_run_id().clone())
+                                .into_iter()
+                                .collect()
+                        });
+                    let viewed = viewed_in(&graph)?;
+                    let viewer_reads = what_a_viewer_of_the_port_reads(viewed.pin_type.as_ref());
+                    let source_side = open_the_source_side_for_a_reader_on_the_reserved_slot(
+                        &mut graph,
+                        &viewed.source,
+                        &iceoryx2_node,
+                    )?;
+                    (viewed.node_name, viewed.pin_type, viewer_reads, source_side)
+                };
                 Ok::<_, Error>(OutputPortViewerHeldOpen {
                     hand_off: OutputPortViewerChannelHandOff {
                         project: project_id,

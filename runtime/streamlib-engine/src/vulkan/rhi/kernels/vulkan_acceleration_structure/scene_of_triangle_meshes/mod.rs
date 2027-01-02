@@ -13,9 +13,10 @@ use vulkanalia::vk;
 use vulkanalia::vk::KhrAccelerationStructureExtensionDeviceCommands as _;
 
 use super::meshes_built_again::{MeshThatMayBeBuiltAgain, WhatBuildingMeshesAgainTakes};
+use super::what_rays_are_tested_against::OverlapOfPlacedBoxes;
 use super::{
-    AccelerationStructureKind, AsBuffer, INSTANCE_BYTES, InstanceToSerialize,
-    VulkanAccelerationStructureInner, instance_bytes,
+    AccelerationStructureKind, AsBuffer, BoxOfAMesh, HeldByAStructure, INSTANCE_BYTES,
+    InstanceToSerialize, StructureTracedThrough, VulkanAccelerationStructureInner, instance_bytes,
 };
 use crate::core::rhi::{Buffer, BufferUsages};
 use crate::core::{Error, Result};
@@ -34,13 +35,16 @@ const SCRATCH_BYTES_OF_BUILDS_RUN_TOGETHER: u64 = 64 << 20;
 
 /// One mesh of a scene: a run of corners in its vertex buffer, three to a
 /// triangle.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct TriangleMeshOfAScene {
     pub(crate) first_vertex: u32,
     pub(crate) vertex_count: u32,
     /// Whether [`super::MeshesBuiltAgain`] may build it again over other
     /// corners, as many as these.
     pub(crate) is_built_again: bool,
+    /// The box its corners lie in, where whoever wrote them says: a recording tells by it how far
+    /// the meshes placed overlap, and nothing else reads it.
+    pub(crate) lies_in: Option<BoxOfAMesh>,
 }
 
 /// One mesh placed in a scene.
@@ -105,6 +109,8 @@ pub(super) struct MeshesPlaced {
 struct HeldPlaced {
     meshes: Vec<MeshPlacedInAScene>,
     latest: Option<MeshesPlaced>,
+    /// What rays are tested against as they are placed, once a recording has asked.
+    traced_through: Option<StructureTracedThrough>,
 }
 
 /// The bottom-level structures a scene of meshes instances, and what placing
@@ -114,6 +120,7 @@ pub(super) struct MeshesOfAScene {
     /// Each mesh's structure and its device address, which is 0 and hit by no
     /// ray where the mesh has no triangle.
     pub(super) structures: Vec<(vk::AccelerationStructureKHR, u64)>,
+    meshes: Vec<TriangleMeshOfAScene>,
     _storage: AsBuffer,
     placing_scratch: AsBuffer,
     placing_scratch_address: u64,
@@ -516,6 +523,35 @@ impl MeshesOfAScene {
         )
     }
 
+    /// What a ray traced through the scene, its top-level structure of `bytes`, is tested against as
+    /// its meshes were last placed.
+    pub(super) fn as_traced_through(&self, bytes: u64) -> StructureTracedThrough {
+        let mut held = self.placed.lock();
+        if let Some(told) = held.traced_through {
+            return told;
+        }
+        let triangles_of = |mesh: &TriangleMeshOfAScene| u64::from(mesh.vertex_count / 3);
+        let may_be_hit: Vec<_> = held
+            .meshes
+            .iter()
+            .filter(|placed| placed.mask != 0 && !placed.is_flattened())
+            .filter_map(|placed| Some((self.meshes.get(placed.mesh as usize)?, &placed.transform)))
+            .filter(|(mesh, _)| triangles_of(mesh) > 0)
+            .collect();
+        let told = StructureTracedThrough {
+            triangles: self.meshes.iter().map(triangles_of).sum(),
+            placed: may_be_hit.len() as u64,
+            bytes: bytes + self._storage.size,
+            overlap: OverlapOfPlacedBoxes::of(
+                may_be_hit
+                    .iter()
+                    .map(|(mesh, transform)| (mesh.lies_in, *transform)),
+            ),
+        };
+        held.traced_through = Some(told);
+        told
+    }
+
     /// The meshes as they were last placed; `None` before the first placing.
     pub(super) fn placed_last(&self) -> Option<MeshesPlaced> {
         self.placed.lock().latest.clone()
@@ -560,6 +596,7 @@ impl VulkanAccelerationStructureInner {
         let mut meshes_held = MeshesOfAScene {
             vulkan_device: Arc::clone(vulkan_device),
             structures: vec![(vk::AccelerationStructureKHR::null(), 0); meshes.len()],
+            meshes: meshes.to_vec(),
             _storage: AsBuffer::new_structure_storage(
                 vulkan_device,
                 laid_out.storage_bytes.max(1),
@@ -630,6 +667,7 @@ impl VulkanAccelerationStructureInner {
             storage_size: sizes.acceleration_structure_size,
             referenced_blases: Vec::new(),
             meshes_of_a_scene: Some(meshes_held),
+            held: HeldByAStructure::default(),
             submissions_reading_it: HostVulkanQueueSubmissionsUsingAResource::default(),
         });
         let in_flight = scene.place_and_submit(
@@ -685,6 +723,7 @@ impl VulkanAccelerationStructureInner {
         *held = HeldPlaced {
             meshes: meshes_placed,
             latest: Some(placed.clone()),
+            traced_through: None,
         };
         let submission = recorder.latest_submission();
         self.note_a_submission_reading_it(&submission);

@@ -17,7 +17,7 @@ from .materialx_shaders import (
     SCENE_LIGHTS_SLANG,
     SceneRenderBindings,
 )
-from .scene_render_area_lights_reaching import AREA_LIGHTS_REACHING_SLANG
+from .scene_render_area_lights_reaching import AREA_LIGHTS_REACHING_SLANG, AREA_LIGHTS_TOLD_SLANG
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS, laid_over_the_video
 from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
 from .scene_render_frame_passes import HDR_COLOR_FORMAT
@@ -91,7 +91,8 @@ float3 matte_light(VertexToFragment fragment, float metal, bool lamps_reach, out
     area_lights_reach(position, surface_normal);
     traced_shadows_reach(fragment.clip_position, fragment.camera_depth);
     light += area_lights_reaching(n, toward, -1.0);
-    for (int index = 0; index < numActiveLightSources(); index++) {{
+    int lights = numActiveLightSources();
+    for (int index = 0; index < lights; index++) {{
         lightshader arriving;
         light_reaching(index, position, surface_normal, view.eye, arriving);
         light += arriving.intensity * max(dot(n, arriving.direction), 0.0) / PI * (1.0 - metal);
@@ -103,6 +104,7 @@ float3 matte_light(VertexToFragment fragment, float metal, bool lamps_reach, out
     discard_what_is_not_drawn(fragment);
     float3 base, glow;
     float3 light = matte_light(fragment, 0.0, true, base, glow);
+{AREA_LIGHTS_TOLD_SLANG}
     float opacity = blended_opacity(fragment);
     return float4(min(base * light + glow, {bindings.brightest!r}) * opacity, opacity);
 }}

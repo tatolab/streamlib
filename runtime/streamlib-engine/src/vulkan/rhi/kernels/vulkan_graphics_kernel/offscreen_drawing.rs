@@ -14,6 +14,9 @@ use crate::core::rhi::{
 use crate::core::{Error, Result};
 
 use crate::vulkan::rhi::DrawsOfAPass;
+use crate::vulkan::rhi::kernels::pipeline_counting_in_its_shader::{
+    PassCountingInItsShader, PipelineRecordedThrough,
+};
 
 use super::offscreen_attachment_entry::{
     ResolvedColorAttachment, ResolvedDepthAttachment, load_op_and_clear_value_of, store_op_of,
@@ -158,12 +161,14 @@ impl VulkanGraphicsKernelInner {
 
     /// Record the bind and draw of `pass` into the rendering scope open on
     /// `command_buffer`, whose attachments are its own; `counted` has each
-    /// mesh of it drawn by itself, in the same order, inside a query of its own.
+    /// mesh of it drawn by itself, in the same order, inside a query of its own, and
+    /// `counting_in_its_shader` has it drawn through the pipeline that counts.
     pub(crate) fn record_the_draw_of(
         &self,
         command_buffer: vk::CommandBuffer,
         pass: &OffscreenPassChecked,
         counted: Option<&DrawCountedByItsMeshes>,
+        counting_in_its_shader: Option<PassCountingInItsShader>,
     ) {
         self.record_bind_and_draw_into_the_command_buffer(
             command_buffer,
@@ -171,6 +176,7 @@ impl VulkanGraphicsKernelInner {
             &pass.staged,
             pass.draw,
             counted,
+            counting_in_its_shader,
         );
     }
 
@@ -258,14 +264,25 @@ impl VulkanGraphicsKernelInner {
         pending: &PendingState,
         draw: DrawKind,
         counted: Option<&DrawCountedByItsMeshes>,
+        counting_in_its_shader: Option<PassCountingInItsShader>,
     ) {
         let descriptor_set = self.descriptor_sets[slot as usize];
+        let PipelineRecordedThrough {
+            pipeline,
+            pipeline_layout,
+        } = counting_in_its_shader.map_or(
+            PipelineRecordedThrough {
+                pipeline: self.shared_pipeline.pipeline,
+                pipeline_layout: self.shared_pipeline.pipeline_layout,
+            },
+            |counting| counting.through,
+        );
 
         unsafe {
             self.device.cmd_bind_pipeline(
                 command_buffer,
                 vk::PipelineBindPoint::GRAPHICS,
-                self.shared_pipeline.pipeline,
+                pipeline,
             );
 
             if self.pipeline_state.dynamic_state == GraphicsDynamicState::ViewportScissor {
@@ -307,16 +324,23 @@ impl VulkanGraphicsKernelInner {
             self.device.cmd_bind_descriptor_sets(
                 command_buffer,
                 vk::PipelineBindPoint::GRAPHICS,
-                self.shared_pipeline.pipeline_layout,
+                pipeline_layout,
                 0,
                 &[descriptor_set],
                 &[],
             );
+            if let Some(counting) = counting_in_its_shader {
+                counting.bind_its_counts(
+                    &self.device,
+                    command_buffer,
+                    vk::PipelineBindPoint::GRAPHICS,
+                );
+            }
 
             if self.push_constant_size > 0 {
                 self.device.cmd_push_constants(
                     command_buffer,
-                    self.shared_pipeline.pipeline_layout,
+                    pipeline_layout,
                     self.push_constant_stages,
                     0,
                     &pending.push_constants,

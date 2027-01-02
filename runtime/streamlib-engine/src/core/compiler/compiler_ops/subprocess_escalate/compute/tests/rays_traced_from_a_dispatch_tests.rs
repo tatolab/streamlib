@@ -212,6 +212,7 @@ fn a_pass_counts_the_rays_its_shader_traced_in_the_recordings_that_ask() {
             .count_the_work_of_each_pass(counts.then_some(PassesToCount {
                 passes: passes.len() as u32,
                 parts: passes.len(),
+                adds_up_what_shaders_tell: false,
             }))
             .unwrap();
         recorder.begin().unwrap();
@@ -221,9 +222,13 @@ fn a_pass_counts_the_rays_its_shader_traced_in_the_recordings_that_ask() {
             dispatch
                 .set_storage_image(1, scene.traced[0].texture())
                 .unwrap();
-            let counted = recorder
-                .host_inner_mut()
-                .begin_counting_a_pass(|| WhatAPassWasGiven::Workgroups(1));
+            let counted =
+                recorder
+                    .host_inner_mut()
+                    .begin_counting_a_pass(|| WhatAPassWasGiven::Computes {
+                        workgroups: 1,
+                        traces_through: None,
+                    });
             recorder
                 .record_staged_dispatch(dispatch, 0, *across, *down, 1)
                 .unwrap();
@@ -317,6 +322,23 @@ fn only_a_registered_top_level_structure_is_traced_through() {
         another_kind.contains("AccelerationStructure"),
         "got: {another_kind}"
     );
+}
+
+/// The square is flat, so no point lies in its box and every line through it meets it.
+#[test]
+fn a_structure_of_structures_says_what_a_ray_through_it_is_tested_against() {
+    let Some(scene) = a_scene_traced_inline_if_served() else {
+        println!("a structure of structures: no ray queries here — skipping");
+        return;
+    };
+    let context = scene.sandbox.host_inner();
+    let structure = |id| context.acceleration_structure_by_id(id).unwrap();
+    let [square, whole] = [&scene.bottom_level_id, &scene.top_level_id]
+        .map(|id| structure(id).host_inner().as_traced_through());
+    assert_eq!([whole.triangles, whole.placed], [2, 1]);
+    assert!(square.bytes > 0 && whole.bytes > square.bytes);
+    assert_eq!(whole.overlap.around_a_thousand_points, None);
+    assert_eq!(whole.overlap.met_by_a_thousand_rays, Some(1000));
 }
 
 /// Two meshes in one vertex buffer of 16-byte corners, each with its position 4
@@ -425,6 +447,7 @@ fn a_scene_of_a_geometry_buffers_meshes_is_traced_where_its_meshes_are_placed() 
     let build = |meshes: [u32; 4], placed_hex: String| {
         answered_by_the_host(EscalateRequest::BuildSceneOfTriangleMeshes(
             EscalateRequestBuildSceneOfTriangleMeshes {
+                boxes_hex: String::new(),
                 built_again_hex: String::new(),
                 label: "scene of meshes".to_string(),
                 meshes_hex: lowercase_hex(&meshes.map(u32::to_le_bytes).concat()),

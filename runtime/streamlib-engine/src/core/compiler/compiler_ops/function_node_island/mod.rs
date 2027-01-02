@@ -355,6 +355,23 @@ pub(crate) fn open_the_channels_each_island_newly_reads(
 /// left with no read stays wired with no channel until a reader evaluates that
 /// node again.
 pub(crate) fn close_the_channels_no_island_reads_any_more(graph: &mut Graph) -> Result<()> {
+    for (link_id, island_link_id) in the_reads_no_island_needs_any_more(graph) {
+        tracing::info!(
+            "Closing the read of {link_id} for {island_link_id}: that island no longer \
+             evaluates the function node it feeds"
+        );
+        close_a_read_of_a_link_by_the_reader_of_a_function_node_island(
+            graph,
+            &link_id,
+            &island_link_id,
+        )?;
+    }
+    Ok(())
+}
+
+/// Each link from outside any island still read for an island link that needs it no more, with
+/// that island link.
+fn the_reads_no_island_needs_any_more(graph: &Graph) -> Vec<(LinkUniqueId, LinkUniqueId)> {
     let island_links: HashSet<LinkUniqueId> = the_island_links(graph).into_iter().collect();
     let mut reads_no_island_needs: Vec<(LinkUniqueId, LinkUniqueId)> = Vec::new();
     for link in graph.traversal().e(()).iter() {
@@ -372,18 +389,73 @@ pub(crate) fn close_the_channels_no_island_reads_any_more(graph: &mut Graph) -> 
             }
         }
     }
-    for (link_id, island_link_id) in reads_no_island_needs {
-        tracing::info!(
-            "Closing the read of {link_id} for {island_link_id}: that island no longer \
-             evaluates the function node it feeds"
-        );
-        close_a_read_of_a_link_by_the_reader_of_a_function_node_island(
-            graph,
-            &link_id,
-            &island_link_id,
-        )?;
-    }
-    Ok(())
+    reads_no_island_needs
+}
+
+/// The source of each link [`open_the_channels_each_island_newly_reads`] opens a read of.
+pub(crate) fn the_sources_of_the_links_each_island_newly_reads(graph: &Graph) -> Vec<NodeRunId> {
+    the_island_links(graph)
+        .iter()
+        .flat_map(|island_link_id| {
+            the_links_an_island_link_reads_from_outside_any_island(graph, island_link_id)
+                .into_iter()
+                .filter(|link_id| {
+                    !is_read_by_the_reader_of_an_island_link(graph, link_id, island_link_id)
+                })
+        })
+        .filter_map(|link_id| the_source_of(graph, &link_id))
+        .collect()
+}
+
+/// The source of each link [`close_the_channels_no_island_reads_any_more`] closes a read of.
+pub(crate) fn the_sources_of_the_links_no_island_reads_any_more(graph: &Graph) -> Vec<NodeRunId> {
+    the_reads_no_island_needs_any_more(graph)
+        .iter()
+        .filter_map(|(link_id, _)| the_source_of(graph, link_id))
+        .collect()
+}
+
+/// The source of each link from outside any island that wiring island link `island_link_id` opens
+/// a read of at its reader, and that unwiring it closes one of.
+pub(crate) fn the_sources_of_the_links_an_island_link_reads(
+    graph: &Graph,
+    island_link_id: &LinkUniqueId,
+) -> Vec<NodeRunId> {
+    the_links_an_island_link_reads_from_outside_any_island(graph, island_link_id)
+        .iter()
+        .chain(&the_links_read_for_an_island_link(graph, island_link_id))
+        .filter_map(|link_id| the_source_of(graph, link_id))
+        .collect()
+}
+
+/// Each link the reader of island link `island_link_id` holds a read of for it.
+fn the_links_read_for_an_island_link(
+    graph: &Graph,
+    island_link_id: &LinkUniqueId,
+) -> Vec<LinkUniqueId> {
+    graph
+        .traversal()
+        .e(())
+        .iter()
+        .filter(|link| {
+            link.get::<LinkReadThroughTheReaderOfItsFunctionNodeIslandComponent>()
+                .is_some_and(|read_through| {
+                    read_through
+                        .the_read_for_the_island_link(island_link_id)
+                        .is_some()
+                })
+        })
+        .map(|link| link.id.clone())
+        .collect()
+}
+
+/// The node link `link_id` comes from, while `graph` holds the link.
+fn the_source_of(graph: &Graph, link_id: &LinkUniqueId) -> Option<NodeRunId> {
+    graph
+        .traversal()
+        .e(link_id)
+        .first()
+        .map(|link| link.source().node_run_id().clone())
 }
 
 /// Each link from outside any island that island link `island_link_id`, which `graph` holds,
@@ -781,19 +853,7 @@ pub(crate) fn unwire_a_link_from_a_function_node_island_into_its_reader(
     link_id: &LinkUniqueId,
 ) -> Result<()> {
     let reader_id = link_in(graph, link_id)?.to_port().node_run_id().clone();
-    let links_the_unwired_island_link_reads: Vec<LinkUniqueId> = graph
-        .traversal()
-        .e(())
-        .iter()
-        .filter(|link| {
-            link.get::<LinkReadThroughTheReaderOfItsFunctionNodeIslandComponent>()
-                .is_some_and(|read_through| {
-                    read_through.the_read_for_the_island_link(link_id).is_some()
-                })
-        })
-        .map(|link| link.id.clone())
-        .collect();
-    for link_read_for_the_unwired_island_link in links_the_unwired_island_link_reads {
+    for link_read_for_the_unwired_island_link in the_links_read_for_an_island_link(graph, link_id) {
         close_a_read_of_a_link_by_the_reader_of_a_function_node_island(
             graph,
             &link_read_for_the_unwired_island_link,

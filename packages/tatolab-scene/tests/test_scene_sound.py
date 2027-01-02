@@ -164,6 +164,27 @@ def test_a_file_that_does_not_read_is_named_while_the_others_play(tmp_path: Path
     assert pitch(blocks(heard, 0.5)[0, 4800:]) == pytest.approx(440, rel=0.01)
 
 
+def test_a_scenes_files_are_each_held_once_and_those_of_a_scene_before_are_kept(tmp_path: Path):
+    a_wav(tmp_path / "one.wav", a_tone(440.0))
+    a_wav(tmp_path / "two.wav", numpy.stack([a_tone(300.0), a_tone(600.0)]))
+    first = heard_in(tmp_path, a_sound("One", "./one.wav"), a_sound("Again", "./one.wav"), a_sound("Two", "./two.wav"))
+    one, two = first.files.values()
+    later = heard_in(tmp_path, a_sound("One", "./one.wav"), files=first.files)
+    assert list(later.files.values()) == [one, two]
+    held = later._held._bands
+    assert all(numpy.shares_memory(held[band], row[band]) for file in (one, two) for row in file.held for band in range(3))
+    assert sum(map(len, held)) == sum(len(band) for file in (one, two) for row in file.held for band in row)
+
+
+def test_a_sound_no_longer_heard_from_a_place_is_heard_as_it_was_recorded(tmp_path: Path):
+    a_wav(tmp_path / "two.wav", numpy.stack([a_tone(300.0), a_tone(600.0)]))
+    placed = heard_in(tmp_path, a_sound("Two", "./two.wav"))
+    flat = a_sound("Two", "./two.wav", more='uniform token auralMode = "nonSpatial"')
+    after = blocks(heard_in(tmp_path, flat, files=placed.files), 0.5)
+    assert numpy.array_equal(after, blocks(heard_in(tmp_path, flat), 0.5))
+    assert [round(pitch(ear[4800:])) for ear in after] == [300, 600]
+
+
 def test_the_echo_goes_on_after_the_sound(tmp_path: Path):
     a_wav(tmp_path / "clap.wav", numpy.random.default_rng(1).uniform(-0.5, 0.5, 2400))
     clap = a_sound("Clap", "clap.wav", mode="onceFromStart")
@@ -290,6 +311,21 @@ def test_the_node_follows_what_the_wire_moves_without_a_click(tmp_path: Path, mo
     ]
     bends = before.max() * (2 * math.pi * 300 / SAMPLE_RATE) ** 2
     assert numpy.abs(numpy.diff(numpy.concatenate([before[0, 9600:], added[0]]), 2)).max() < 3 * bends
+
+
+def test_the_node_falls_silent_as_an_edit_hides_what_sounds(tmp_path: Path):
+    a_wav(tmp_path / "tone.wav", a_tone(300))
+    source = str(a_scene(tmp_path, a_sound("Tone", "tone.wav", "xformOp:translate = (0, 0, -2)")))
+    sounding = ASceneSound()
+    sounding.states.waiting.append(SceneState(source))
+    heard = sounding.drive(0.5)
+    hidden = '#usda 1.0\nover "Tone" {\n token visibility = "invisible"\n}\n'
+
+    sounding.states.waiting.append(SceneState(source, hidden))
+    sounding.drive(1.5)
+    after = sounding.drive(0.2)
+
+    assert (loudness(after) < 0.01 * loudness(heard)).all()
 
 
 def test_the_node_hears_from_a_camera_a_wire_moves(tmp_path: Path):

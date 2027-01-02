@@ -181,6 +181,7 @@ impl MeshesBuiltAgain {
                 first_vertex,
                 vertex_count: 3 * may_be.triangle_count,
                 is_built_again: true,
+                lies_in: None,
             });
         }
         let positions = address_of_the_positions(&held.vulkan_device, label, corners, &runs)?;

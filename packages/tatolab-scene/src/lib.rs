@@ -9,6 +9,7 @@ pub mod gltf_scene_layer;
 mod preview_surface_rows;
 mod python_values;
 pub mod scene_drawing;
+mod scene_files_for_python;
 pub mod scene_refusal;
 pub mod scene_stage;
 pub mod scene_stage_layers;
@@ -32,7 +33,8 @@ use crate::drawing_textures::{
 };
 use crate::python_values::{
     PyBounds, PyCameraRow, PyDrawingView, PyMaterialInput, PyPivotAndAxes, PyPose, PyTriple,
-    camera_row, named_numbers, py_bounds, py_drawing_view, range_of, triple, tuple_of,
+    camera_row, driven_value_to_python, named_numbers, py_bounds, py_drawing_view, range_of,
+    triple, tuple_of,
 };
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage::{MaterialInputValue, MaterialValue};
@@ -47,8 +49,7 @@ impl From<SceneRefusal> for PyErr {
 #[pyclass(name = "SceneStage", module = "tatolab.scene._native", unsendable)]
 struct PySceneStage {
     stage: scene_stage::SceneStage,
-    /// The deformations and vertices of the last drawing handed over, each kept for the
-    /// next while it holds what that one would lay out.
+    /// What the last drawing handed over keeps for the next.
     last_layout: RefCell<EarlierLayout>,
     /// A number no other stage opened in this process has, which each of its drawings carries.
     number: u64,
@@ -95,15 +96,13 @@ impl PySceneStage {
         Ok(world.transpose().0.to_vec())
     }
 
-    /// The first and last time code the transform of the prim at `prim_path` holds a time
-    /// sample at, through its own transform operations and its parents', or `None` where its
-    /// transform is not time-sampled.
+    /// The first and last time code a transform operation of the prim at `prim_path` or its parents
+    /// holds a time sample at, or `None` where none does.
     fn transform_time_span_of(&self, prim_path: &str) -> PyResult<Option<(f64, f64)>> {
         Ok(self.stage.transform_time_span_of(prim_path)?)
     }
 
-    /// When the scene file's own animation starts and ends, as `(start, end)` in seconds on its
-    /// time line, or `None` for a file that animates nothing a renderer draws.
+    /// See [`scene_stage::SceneStage::animation_span`].
     fn animation_span(&self) -> PyResult<Option<(f64, f64)>> {
         Ok(self
             .stage
@@ -124,8 +123,7 @@ impl PySceneStage {
         Ok(self.stage.play(under, &but_not_under, &driven, seconds)?)
     }
 
-    /// Each `(prim, attribute)` the animation played under the prim `under` moves; empty while
-    /// none is.
+    /// See [`scene_stage::SceneStage::attributes_played_under`].
     fn attributes_played_under(&self, under: &str) -> Vec<(String, String)> {
         self.stage.attributes_played_under(under)
     }
@@ -175,6 +173,18 @@ impl PySceneStage {
             let [x, y, z] = placed.axes.map(tuple_of);
             (tuple_of(placed.pivot), (x, y, z))
         }))
+    }
+
+    /// The box the meshes at and under the prim at `prim_path` fill at rest in its own space, as
+    /// `(lowest, highest)`, or `None` where it draws none.
+    fn own_box_of(&self, prim_path: &str) -> PyResult<Option<PyBounds>> {
+        Ok(self.stage.own_box_of(prim_path)?.map(py_bounds))
+    }
+
+    /// The corners of the triangles of the same meshes, as 32-bit floats, nine for each.
+    fn own_triangles_of(&self, py: Python<'_>, prim_path: &str) -> PyResult<Py<PyBytes>> {
+        let triangles = self.stage.own_triangles_of(prim_path)?;
+        Ok(scene_files_for_python::as_floats(py, &triangles).unbind())
     }
 
     /// Author the parts of the prim at `prim_path`'s pose given, in the override layer, keeping
@@ -323,24 +333,9 @@ impl PySceneStage {
         prim_path: &str,
         attribute: &str,
     ) -> PyResult<Option<Bound<'py, PyAny>>> {
-        Ok(match self.stage.driven_value_of(prim_path, attribute)? {
-            None => None,
-            Some(scene_stage::DrivenValue::Number(number)) => {
-                Some(number.into_pyobject(python)?.into_any())
-            }
-            Some(scene_stage::DrivenValue::Triple([x, y, z])) => {
-                Some((x, y, z).into_pyobject(python)?.into_any())
-            }
-            Some(scene_stage::DrivenValue::Pair([x, y])) => {
-                Some((x, y).into_pyobject(python)?.into_any())
-            }
-            Some(scene_stage::DrivenValue::Quadruple([x, y, z, w])) => {
-                Some((x, y, z, w).into_pyobject(python)?.into_any())
-            }
-            Some(scene_stage::DrivenValue::Transform(numbers)) => {
-                Some(numbers.into_pyobject(python)?.into_any())
-            }
-        })
+        (self.stage.driven_value_of(prim_path, attribute)?)
+            .map(|value| driven_value_to_python(python, value))
+            .transpose()
     }
 
     /// The override layer, every edit made to the stage, as USDA text.
@@ -352,6 +347,19 @@ impl PySceneStage {
     /// Raises `ValueError` for a broken layer, and the stage keeps the one it had.
     fn replace_overrides(&self, overrides_usda: &str) -> PyResult<()> {
         Ok(self.stage.replace_overrides(overrides_usda)?)
+    }
+
+    /// See [`scene_stage::SceneStage::move_by_overrides`].
+    fn move_by_overrides(&self, overrides_usda: &str) -> PyResult<bool> {
+        Ok(self.stage.move_by_overrides(overrides_usda)?)
+    }
+
+    /// See [`scene_stage::SceneStage::prims_alone_moved_by_overrides`].
+    fn prims_alone_moved_by_overrides(
+        &self,
+        overrides_usda: &str,
+    ) -> PyResult<Option<Vec<(String, String)>>> {
+        Ok(self.stage.prims_alone_moved_by_overrides(overrides_usda)?)
     }
 
     /// Replace the objects nodes down the scene wire added with `objects`, each `(name, shape
@@ -470,13 +478,6 @@ impl PySceneStage {
             stage_number: self.number,
         }))
     }
-}
-
-/// How long the first animation of the glTF or GLB file at `path` is, in seconds, or `None` for a
-/// file with none. Raises `ValueError` for a file that does not read.
-#[pyfunction]
-fn gltf_animation_length(path: PathBuf) -> PyResult<Option<f64>> {
-    Ok(gltf_scene_layer::animation_length_of_the_gltf_scene(&path)?)
 }
 
 /// An object a node down the scene wire adds, as `SceneState` packs it: its name, its file, its
@@ -738,9 +739,14 @@ impl PyDrawingTextures {
         self.textures.lights.clone()
     }
 
+    /// The path of each of `lights` an edit hid since the drawing was laid out, which lights nothing.
+    #[getter]
+    fn hidden_lights(&self) -> Vec<String> {
+        self.textures.hidden_lights()
+    }
+
     /// A number no other opened stage has, the same for every drawing of one stage: an image
-    /// uploaded for a drawing of this stage holds what the same path does in another of its
-    /// drawings, and not in a drawing of another stage, which decodes its files afresh.
+    /// uploaded for one of its drawings holds what the same path does in its others alone.
     #[getter]
     fn stage_number(&self) -> u64 {
         self.stage_number
@@ -975,24 +981,16 @@ fn editable_material_inputs() -> Vec<(&'static str, usize)> {
         .to_vec()
 }
 
-/// The default prim the USD file at `path` names, which a Model adds of it, or `None` where it
-/// names none. Raises `ValueError` for a file that does not read.
-#[pyfunction]
-fn default_prim_of(path: PathBuf) -> PyResult<Option<String>> {
-    Ok(scene_stage_layers::default_prim_of(&path)?)
-}
-
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(editable_material_inputs, module)?)?;
-    module.add_function(wrap_pyfunction!(default_prim_of, module)?)?;
-    module.add_function(wrap_pyfunction!(gltf_animation_length, module)?)?;
     module.add(
         "BLEND_SHAPE_WEIGHT_NAMESPACE",
         gltf_scene_layer::BLEND_SHAPE_WEIGHT_NAMESPACE,
     )?;
     module.add("JOINT_POSE_NAMESPACE", scene_drawing::JOINT_POSE_NAMESPACE)?;
     bytes_handed_to_python::add_to(module)?;
+    scene_files_for_python::add_to(module)?;
     sounds_for_python::add_to(module)?;
     module.add_class::<PySceneStage>()?;
     module.add_class::<PyDrawingTextures>()?;

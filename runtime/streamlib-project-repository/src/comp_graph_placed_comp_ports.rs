@@ -45,6 +45,7 @@ impl PlacedCompPortDirection {
 
 /// Each `GraphInput` and `GraphOutput` node of a placed comp, by UUID, with the port it
 /// declares on the node placing the comp.
+#[derive(Clone)]
 pub(crate) struct PortsAPlacedCompDeclares {
     port_of_each_interface_node: Vec<(Uuid, PlacedCompPortDirection, String)>,
 }
@@ -217,6 +218,23 @@ pub(crate) fn each_link_onto_a_placed_comp_named_by_its_port(
                 .map(str::to_owned)
         },
     );
+}
+
+/// Whether `value` holds, at any depth, a port named by a UUID, which
+/// [`each_link_onto_a_placed_comp_named_by_its_port`] may name by another name.
+#[cfg(feature = "history")]
+pub(crate) fn holds_a_port_named_by_a_uuid(value: &Value) -> bool {
+    match value {
+        Value::Object(object) => object.iter().any(|(key, entry)| {
+            (key == "port"
+                && entry
+                    .as_str()
+                    .is_some_and(|port| Uuid::parse_str(port).is_ok()))
+                || holds_a_port_named_by_a_uuid(entry)
+        }),
+        Value::Array(entries) => entries.iter().any(holds_a_port_named_by_a_uuid),
+        _ => false,
+    }
 }
 
 /// Each node placing a comp that `value` holds at any depth, by its UUID, with the comp it

@@ -269,6 +269,7 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         position_offset: int = 0,
         label: str = "",
         built_again: Sequence[int] = (),
+        boxes: bytes | None = None,
     ) -> AccelerationStructureHandle:
         """Build the top-level acceleration structure a trace, or a dispatch
         tracing rays inline, binds, over the meshes of a geometry buffer.
@@ -282,7 +283,10 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         `uint32`. Allowed while a frame runs, and waits for none: what runs
         after it traces the scene built. The scene keeps nothing of `vertices`,
         and its handle's `place` moves its meshes. A pass list's `build_meshes_again`
-        builds those `built_again` names again as their corners move.
+        builds those `built_again` names again as their corners move. `boxes`
+        may say the box around each mesh's corners, its lowest and then its
+        highest corner, three `float32`s each: a recording tells by it how far
+        the placed meshes overlap, and nothing is traced by it.
         """
         ...
 

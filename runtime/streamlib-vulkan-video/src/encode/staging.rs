@@ -48,6 +48,7 @@ impl SimpleEncoder {
 
             let enc_config = config.to_encode_config();
             let gop = config.to_gop_structure();
+            let idrs_by_the_clock = super::gop::IdrsByTheClock::of(&config);
             let prepend_header = config.effective_prepend_header();
 
             let mut this = SimpleEncoder {
@@ -100,6 +101,7 @@ impl SimpleEncoder {
                 gop_state: Default::default(),
                 frame_counter: 0,
                 force_idr_flag: false,
+                idrs_by_the_clock,
                 reorder_buffer: Vec::new(),
                 cached_header: Vec::new(),
                 config,
@@ -467,7 +469,7 @@ impl SimpleEncoder {
         let converted = unsafe { converter.convert_into_slot(slot.slot_index, source) }?;
         // B-frames are not supported for the GPU image path, since GPU images
         // can't be buffered for reordering; one is promoted to P.
-        let mut frame_type = self.decide_frame_type();
+        let mut frame_type = self.decide_frame_type(timestamp_ns);
         if frame_type == FrameType::B {
             frame_type = FrameType::P;
         }

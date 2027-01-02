@@ -185,7 +185,7 @@ pub struct VideoHrdParameters {
 
 /// Profile-tier-level info, ported from `StdVideoH265ProfileTierLevel`, plus
 /// the general fields an `hvc1` codec string spells (ISO/IEC 14496-15 §E.3).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProfileTierLevel {
     pub general_profile_space: u8,
     pub general_tier_flag: bool,

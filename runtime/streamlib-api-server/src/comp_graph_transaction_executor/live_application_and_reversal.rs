@@ -98,8 +98,8 @@ impl CompGraphTransactionExecutor<'_> {
         if let Some(applied_before) = project_repository
             .the_transaction_applied_under_a_key_the_caller_sent(idempotency_key.as_ref())?
         {
-            let undo_state_of_each_transaction =
-                project_repository.the_undo_state_of_each_transaction()?;
+            let undo_state_of_each_transaction = project_repository
+                .the_undo_state_of_each_of(std::slice::from_ref(&applied_before))?;
             return Ok(project_transaction_on_the_wire(
                 applied_before,
                 &undo_state_of_each_transaction,
@@ -301,7 +301,7 @@ impl CompGraphTransactionExecutor<'_> {
                     .announce_the_transaction_if_applied_now(&project_repository, &outcome);
                 let applied = outcome.into_applied_transaction();
                 let undo_state_of_each_transaction =
-                    project_repository.the_undo_state_of_each_transaction()?;
+                    project_repository.the_undo_state_of_each_of(std::slice::from_ref(&applied))?;
                 let edited_project_directory = project_repository.project_directory().to_path_buf();
                 drop(project_repository);
                 bring_the_loaded_comps_in_line_with_the_comp_documents_of(

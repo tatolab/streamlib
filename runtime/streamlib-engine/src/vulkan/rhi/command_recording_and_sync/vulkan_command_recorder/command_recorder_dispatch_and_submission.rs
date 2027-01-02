@@ -132,10 +132,14 @@ impl RhiCommandRecorderInner {
             } else {
                 self.begin_counting_a_pass(|| WhatAPassWasGiven::Draws(pass.checked.draws()))
             };
+            let counting_in_its_shader = (counted_by_its_meshes.is_some() || counted.is_some())
+                .then(|| self.add_up_what_the_pass_counted_last_tells(pass.kernel))
+                .flatten();
             pass.kernel.record_the_draw_of(
                 self.command_buffer,
                 &pass.checked,
                 counted_by_its_meshes.as_ref(),
+                counting_in_its_shader,
             );
             self.end_counting_a_pass(counted);
             self.record_a_gpu_timestamp_mark();

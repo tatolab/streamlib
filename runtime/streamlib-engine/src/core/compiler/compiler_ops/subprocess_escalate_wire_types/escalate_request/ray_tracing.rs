@@ -84,6 +84,12 @@ pub(crate) struct EscalateRequestRegisterAccelerationStructureTlas {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequestBuildSceneOfTriangleMeshes {
+    /// The box each mesh's corners lie in, as lowercase hex: its lowest and
+    /// then its highest corner, six little-endian f32s. Empty where the helper
+    /// does not say, and a recording then tells no overlap of the meshes.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) boxes_hex: String,
+
     /// The meshes a `build_meshes_again` pass may build again, by their place
     /// among the scene's, lowercase hex-encoded little-endian u32s; empty for
     /// none.

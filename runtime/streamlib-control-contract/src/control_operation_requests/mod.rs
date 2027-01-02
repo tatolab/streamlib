@@ -11,6 +11,7 @@ use serde::Deserialize;
 mod asset_and_comp_requests;
 mod dependency_requests;
 mod discovery_and_subscription_requests;
+mod external_control_requests;
 mod graph_edit_requests;
 mod node_type_requests;
 mod pending_change_requests;
@@ -41,6 +42,12 @@ pub use discovery_and_subscription_requests::{
     SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
     SubscribeProjectLogRecordsRequest,
 };
+pub use external_control_requests::{
+    DEFAULT_SECONDS_A_CONTROL_IS_LEARNED_FOR, LONGEST_SECONDS_A_CONTROL_IS_LEARNED_FOR,
+    LearnExternalControlRequest, ListExternalControlsRequest, RemoveExternalControlBindingRequest,
+    ReportExternalControlMoveRequest, SetExternalControlBindingRequest, SetOscListeningRequest,
+    SetRemoteEventsRequest,
+};
 pub use graph_edit_requests::{
     AddGroupRequest, AddNodeRequest, AddNoteRequest, CheckLinkCandidatesRequest, CheckLinkRequest,
     CollapseSelectionIntoSubgraphRequest, ImportGraphGeneratorRequest, LinkCandidatesAmong,
@@ -64,6 +71,7 @@ pub use performance_recording_requests::{
     ReadRecordedBlockRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
     StartRecordingRequest, StopRecordingRequest, SubscribeRecordingChangesRequest,
     TotalRecordedBlocksRequest, TotalRecordedMeshesRequest, TotalRecordedRunsByNodeRequest,
+    TotalRecordedShaderNumbersRequest,
 };
 pub use project_action_requests::{
     OneProjectActionRequest, PROJECT_ACTION_ARGUMENT_DESCRIPTION,

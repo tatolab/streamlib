@@ -122,6 +122,7 @@ impl PerformanceRecordingsOfThisRuntime {
         let project_id = what_it_is_of.project_id.clone();
         let counts_graphics_work = what_it_is_of.counts_graphics_work;
         let counts_each_mesh = what_it_is_of.counts_each_mesh;
+        let counts_shader_numbers = what_it_is_of.counts_shader_numbers;
         let at_most = at_most.unwrap_or(longest);
         if at_most.is_zero() || at_most > longest {
             return Err(Error::Configuration(format!(
@@ -170,6 +171,7 @@ impl PerformanceRecordingsOfThisRuntime {
             ends_by_itself_after_seconds: at_most.as_secs() as u32,
             counts_graphics_work,
             counts_each_mesh,
+            counts_shader_numbers,
         };
         recordings_made.by_id.insert(recording_id, recording);
         Ok(started)

@@ -54,6 +54,60 @@ pub struct ProjectHistoryRepository {
     history_directory: PathBuf,
     repository: Repository,
     blobs_of_unchanged_files: HistoryBlobsOfUnchangedFiles,
+    /// How many commits were read since the history was opened.
+    #[cfg(test)]
+    pub(crate) commits_read: std::cell::Cell<usize>,
+}
+
+/// The commits of a history newer than one known before.
+pub(crate) struct CommitsNewerThanAKnownOne {
+    /// The commits, newest first.
+    pub(crate) newest_first: Vec<ProjectHistoryCommit>,
+    /// Whether they follow the known one; where they do not, they are the whole history.
+    pub(crate) follow_the_known_one: bool,
+}
+
+/// The commits of a history, newest first, each read as it is asked for.
+pub(crate) struct CommitsNewestFirst<'history> {
+    history: &'history ProjectHistoryRepository,
+    next: Option<Oid>,
+    /// The commits behind the first merge: the runtime makes none, so only another program's
+    /// needs the whole history read at once to be put in order.
+    walk_past_a_merge: Option<git2::Revwalk<'history>>,
+}
+
+impl CommitsNewestFirst<'_> {
+    fn read_next(&mut self) -> Result<Option<ProjectHistoryCommit>, ProjectRepositoryRefusal> {
+        let repository = &self.history.repository;
+        if let Some(walk) = &mut self.walk_past_a_merge {
+            self.next = walk.next().transpose()?;
+        }
+        let Some(oid) = self.next.take() else {
+            return Ok(None);
+        };
+        let commit = repository.find_commit(oid)?;
+        if self.walk_past_a_merge.is_none() {
+            if commit.parent_count() > 1 {
+                let mut walk = repository.revwalk()?;
+                walk.set_sorting(Sort::TOPOLOGICAL)?;
+                walk.push(oid)?;
+                // The merge itself, which is read here.
+                walk.next().transpose()?;
+                self.walk_past_a_merge = Some(walk);
+            } else {
+                self.next = commit.parent_ids().next();
+            }
+        }
+        Ok(Some(self.history.read_commit(&commit)))
+    }
+}
+
+impl Iterator for CommitsNewestFirst<'_> {
+    type Item = Result<ProjectHistoryCommit, ProjectRepositoryRefusal>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.read_next().transpose()
+    }
 }
 
 impl ProjectHistoryRepository {
@@ -75,6 +129,8 @@ impl ProjectHistoryRepository {
             blobs_of_unchanged_files: HistoryBlobsOfUnchangedFiles::of_the_history_in(
                 history_directory,
             ),
+            #[cfg(test)]
+            commits_read: std::cell::Cell::default(),
         })
     }
 
@@ -95,6 +151,8 @@ impl ProjectHistoryRepository {
             blobs_of_unchanged_files: HistoryBlobsOfUnchangedFiles::of_the_history_in(
                 history_directory,
             ),
+            #[cfg(test)]
+            commits_read: std::cell::Cell::default(),
         })
     }
 
@@ -191,23 +249,63 @@ impl ProjectHistoryRepository {
     pub fn commits_newest_first(
         &self,
     ) -> Result<Vec<ProjectHistoryCommit>, ProjectRepositoryRefusal> {
-        let Some(head_oid) = self.head_commit_oid()? else {
-            return Ok(Vec::new());
-        };
-        let mut walk = self.repository.revwalk()?;
-        walk.set_sorting(Sort::TOPOLOGICAL)?;
-        walk.push(head_oid)?;
-        let mut commits = Vec::new();
-        for oid in walk {
-            let commit = self.repository.find_commit(oid?)?;
-            commits.push(ProjectHistoryCommit {
-                commit: commit.id().to_string(),
-                message: commit.message().unwrap_or_default().to_owned(),
-                author_name: commit.author().name().unwrap_or_default().to_owned(),
-                committed_at_unix_seconds: commit.time().seconds(),
-            });
+        self.each_commit_newest_first()?.collect()
+    }
+
+    /// Every commit on `main`, newest first, each read as it is asked for.
+    pub(crate) fn each_commit_newest_first(
+        &self,
+    ) -> Result<CommitsNewestFirst<'_>, ProjectRepositoryRefusal> {
+        Ok(CommitsNewestFirst {
+            history: self,
+            next: self.head_commit_oid()?,
+            walk_past_a_merge: None,
+        })
+    }
+
+    /// The commits on `main` newer than `known`, a commit `main` once pointed at; every commit
+    /// where `main` no longer leads back to it through one parent after another.
+    pub(crate) fn commits_newer_than(
+        &self,
+        known: Option<&str>,
+    ) -> Result<CommitsNewerThanAKnownOne, ProjectRepositoryRefusal> {
+        let mut newest_first = Vec::new();
+        let mut commits = self.each_commit_newest_first()?;
+        loop {
+            let is_past_a_merge = commits.walk_past_a_merge.is_some();
+            let Some(commit) = commits.next().transpose()? else {
+                return Ok(CommitsNewerThanAKnownOne {
+                    newest_first,
+                    follow_the_known_one: false,
+                });
+            };
+            if !is_past_a_merge && known == Some(commit.commit.as_str()) {
+                return Ok(CommitsNewerThanAKnownOne {
+                    newest_first,
+                    follow_the_known_one: true,
+                });
+            }
+            newest_first.push(commit);
         }
-        Ok(commits)
+    }
+
+    /// The commit whose id is `commit`.
+    pub(crate) fn commit_named(
+        &self,
+        commit: &str,
+    ) -> Result<ProjectHistoryCommit, ProjectRepositoryRefusal> {
+        Ok(self.read_commit(&self.repository.find_commit(Oid::from_str(commit)?)?))
+    }
+
+    fn read_commit(&self, commit: &git2::Commit<'_>) -> ProjectHistoryCommit {
+        #[cfg(test)]
+        self.commits_read.set(self.commits_read.get() + 1);
+        ProjectHistoryCommit {
+            commit: commit.id().to_string(),
+            message: commit.message().unwrap_or_default().to_owned(),
+            author_name: commit.author().name().unwrap_or_default().to_owned(),
+            committed_at_unix_seconds: commit.time().seconds(),
+        }
     }
 
     /// Every file `main`'s newest commit holds, by project-relative path.
@@ -409,6 +507,59 @@ mod tests {
         );
         assert_eq!(commits[0].author_name, "builder");
         assert_eq!(history.files_at_head().unwrap(), tracked_files);
+    }
+
+    /// A merge another program made leaves the commits in the order Git's own topological walk
+    /// puts them in, the ones after it and the ones before it included.
+    #[test]
+    fn commits_around_a_merge_are_in_the_order_of_gits_topological_walk() {
+        let project_directory = tempfile::tempdir().unwrap();
+        let history =
+            ProjectHistoryRepository::create_for_project(project_directory.path()).unwrap();
+        let branch = format!("refs/heads/{PROJECT_HISTORY_BRANCH}");
+        let commit = |message: &str| {
+            let written = history
+                .commit_tracked_files(&BTreeMap::new(), &agent(), message)
+                .unwrap();
+            Oid::from_str(&written.commit).unwrap()
+        };
+        let shared = ["first", "second"].map(commit)[1];
+        let ours = ["ours 1", "ours 2"].map(commit)[1];
+        history
+            .repository
+            .reference(&branch, shared, true, "moved back")
+            .unwrap();
+        let theirs = ["theirs 1", "theirs 2"].map(commit)[1];
+        let [ours, theirs] =
+            [ours, theirs].map(|commit| history.repository.find_commit(commit).unwrap());
+        let signature = Signature::now("another program", "another@example.invalid").unwrap();
+        history
+            .repository
+            .commit(
+                Some(&branch),
+                &signature,
+                &signature,
+                "merge",
+                &theirs.tree().unwrap(),
+                &[&theirs, &ours],
+            )
+            .unwrap();
+        let newest = ["after 1", "after 2"].map(commit)[1];
+
+        let mut walk = history.repository.revwalk().unwrap();
+        walk.set_sorting(Sort::TOPOLOGICAL).unwrap();
+        walk.push(newest).unwrap();
+        let in_gits_order: Vec<String> = walk.map(|oid| oid.unwrap().to_string()).collect();
+        assert_eq!(in_gits_order.len(), 9);
+        assert_eq!(
+            history
+                .commits_newest_first()
+                .unwrap()
+                .into_iter()
+                .map(|commit| commit.commit)
+                .collect::<Vec<_>>(),
+            in_gits_order
+        );
     }
 
     #[test]

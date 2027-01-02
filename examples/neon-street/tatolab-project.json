@@ -1,6 +1,358 @@
 {
   "dependencies": [],
   "description": "A street at night after rain: rain falls, manholes steam, and people with umbrellas, cars, flying cars and a motorbike move between neon, lit signs and a tower of advertisements that light the wet road and the haze over it, seen through a lens with its own focus, and bloom, motion blur, a grade and film grain finish the picture. Each thing in it sounds from where it is.",
+  "external_control_bindings": [
+    {
+      "behavior": "follow",
+      "binding": "f6c6db17-ca23-59f8-b3d5-49c6fce8e337",
+      "control": {
+        "channel": 1,
+        "kind": "midi",
+        "message": "control_change",
+        "number": 1
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "input": "opacity",
+        "kind": "input",
+        "node": "c818cd08-06c3-5316-90dd-c17576e5ce20"
+      }
+    },
+    {
+      "behavior": "follow",
+      "binding": "dfb30749-693e-53bb-adb3-a63b7566aa7c",
+      "control": {
+        "channel": 1,
+        "kind": "midi",
+        "message": "control_change",
+        "number": 2
+      },
+      "high": 0.02,
+      "low": 0.0,
+      "target": {
+        "input": "haze",
+        "kind": "input",
+        "node": "68a34542-f064-554d-af14-b91521fbc5d8"
+      }
+    },
+    {
+      "behavior": "follow",
+      "binding": "d268a519-73fd-5d71-bd76-625d7b6f36ad",
+      "control": {
+        "channel": 1,
+        "kind": "midi",
+        "message": "control_change",
+        "number": 3
+      },
+      "high": 4.0,
+      "low": 0.4,
+      "target": {
+        "input": "exposure",
+        "kind": "input",
+        "node": "68a34542-f064-554d-af14-b91521fbc5d8"
+      }
+    },
+    {
+      "behavior": "follow",
+      "binding": "643cb710-07a9-55d8-96d0-a7ad9bb095fd",
+      "control": {
+        "channel": 1,
+        "kind": "midi",
+        "message": "control_change",
+        "number": 4
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "input": "look_strength",
+        "kind": "input",
+        "node": "4cb1ed92-6c1d-5b07-bbe1-b697a7fc6d69"
+      }
+    },
+    {
+      "behavior": "toggle",
+      "binding": "8f76a78f-9938-503d-9860-27d1e67f4d6a",
+      "control": {
+        "channel": 10,
+        "kind": "midi",
+        "message": "note",
+        "number": 36
+      },
+      "target": {
+        "input": "play",
+        "kind": "input",
+        "node": "4e3084fe-9ad7-509a-a867-62b0484415e8"
+      }
+    },
+    {
+      "behavior": "follow",
+      "binding": "8d55f96c-ae57-59cd-8bf4-cd1178069dd4",
+      "control": {
+        "address": "/street/rain",
+        "kind": "osc"
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "input": "opacity",
+        "kind": "input",
+        "node": "c818cd08-06c3-5316-90dd-c17576e5ce20"
+      }
+    },
+    {
+      "behavior": "follow",
+      "binding": "2200bcdd-6017-565c-8fc9-50866a3c6a43",
+      "control": {
+        "address": "/street/haze",
+        "kind": "osc"
+      },
+      "high": 0.02,
+      "low": 0.0,
+      "target": {
+        "input": "haze",
+        "kind": "input",
+        "node": "68a34542-f064-554d-af14-b91521fbc5d8"
+      }
+    },
+    {
+      "behavior": "follow",
+      "binding": "e017b48e-78e4-5eec-ab13-b4439ea95cc2",
+      "control": {
+        "address": "/street/exposure",
+        "kind": "osc"
+      },
+      "high": 4.0,
+      "low": 0.4,
+      "target": {
+        "input": "exposure",
+        "kind": "input",
+        "node": "68a34542-f064-554d-af14-b91521fbc5d8"
+      }
+    },
+    {
+      "behavior": "follow",
+      "binding": "fdb9af6c-2125-5f84-b06a-18defa2e472d",
+      "control": {
+        "address": "/street/look",
+        "kind": "osc"
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "input": "look_strength",
+        "kind": "input",
+        "node": "4cb1ed92-6c1d-5b07-bbe1-b697a7fc6d69"
+      }
+    },
+    {
+      "behavior": "toggle",
+      "binding": "005ada44-5400-582c-b6b9-e2c90dca090e",
+      "control": {
+        "code": "Space",
+        "kind": "key"
+      },
+      "target": {
+        "input": "play",
+        "kind": "input",
+        "node": "4e3084fe-9ad7-509a-a867-62b0484415e8"
+      }
+    },
+    {
+      "behavior": "hold",
+      "binding": "cc5d0fa4-6e49-59c0-88a1-4e6f9a66daab",
+      "control": {
+        "code": "KeyG",
+        "kind": "key"
+      },
+      "high": 0.02,
+      "low": 0.0007,
+      "target": {
+        "action": "glitch",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "toggle",
+      "binding": "c3770a2c-b811-5744-afc3-e102eb9fa1c4",
+      "control": {
+        "kind": "event",
+        "name": "glitch"
+      },
+      "high": 0.02,
+      "low": 0.0007,
+      "target": {
+        "action": "glitch",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "toggle",
+      "binding": "0aed0aa7-fda2-5bcb-885d-bd2630f4a850",
+      "control": {
+        "code": "Enter",
+        "kind": "key"
+      },
+      "target": {
+        "input": "driving",
+        "kind": "input",
+        "node": "9e3dc257-2c1f-55a9-8fe2-44c76685043a"
+      }
+    },
+    {
+      "behavior": "hold",
+      "binding": "3c4ea53d-37e4-5fb2-b274-ff0c34568e30",
+      "control": {
+        "code": "KeyW",
+        "kind": "key"
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "action": "gas",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "hold",
+      "binding": "088c5645-78b8-5e9f-9969-abc0a8c7c504",
+      "control": {
+        "code": "KeyS",
+        "kind": "key"
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "action": "back",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "hold",
+      "binding": "b07176ac-6dc9-5494-b659-26bfd1892771",
+      "control": {
+        "code": "KeyA",
+        "kind": "key"
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "action": "left",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "hold",
+      "binding": "e63a3ad5-4153-5c7d-b013-be1f1676b6c9",
+      "control": {
+        "code": "KeyD",
+        "kind": "key"
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "action": "right",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "hold",
+      "binding": "14f5cbeb-8c29-5ade-822d-86029f3d52e4",
+      "control": {
+        "code": "ShiftLeft",
+        "kind": "key"
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "action": "brake",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "hold",
+      "binding": "b6919d88-673e-5902-9437-9b459e060ecd",
+      "control": {
+        "code": "ArrowUp",
+        "kind": "key"
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "action": "second_gas",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "hold",
+      "binding": "f476cf7c-b7a0-5686-b998-0a431f30a87f",
+      "control": {
+        "code": "ArrowDown",
+        "kind": "key"
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "action": "second_back",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "hold",
+      "binding": "f418a516-541b-50a8-9b5e-7d2624114939",
+      "control": {
+        "code": "ArrowLeft",
+        "kind": "key"
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "action": "second_left",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "hold",
+      "binding": "5fae00a5-6f1d-5a04-8b1d-d3f1f53787e3",
+      "control": {
+        "code": "ArrowRight",
+        "kind": "key"
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "action": "second_right",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "hold",
+      "binding": "d44d4972-b143-54ad-b297-c1af0a36dfc6",
+      "control": {
+        "code": "ShiftRight",
+        "kind": "key"
+      },
+      "high": 1.0,
+      "low": 0.0,
+      "target": {
+        "action": "second_brake",
+        "kind": "action"
+      }
+    },
+    {
+      "behavior": "fire",
+      "binding": "e0272b31-d3a5-5814-abff-cd84c9e6ede7",
+      "control": {
+        "code": "KeyR",
+        "kind": "key"
+      },
+      "target": {
+        "input": "reset",
+        "kind": "input",
+        "node": "7e19f87c-f89d-55d6-a7fc-e19cf07dc98c"
+      }
+    }
+  ],
   "name": "Neon street",
   "project": "b8cbfc80-d408-5efd-a911-5829a6b10841"
 }

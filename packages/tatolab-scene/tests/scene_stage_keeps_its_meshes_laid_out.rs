@@ -105,6 +105,29 @@ fn the_tile_at(x: f64, also: &str) -> String {
 }
 
 #[test]
+fn an_override_layer_that_hides_or_shows_a_mesh_reads_no_mesh_again() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = a_tile_stage(folder.path());
+    let first = Arc::clone(&stage.drawing().unwrap().meshes[0].positions);
+
+    for also in [
+        "token visibility = \"inherited\"",
+        "token visibility = \"invisible\"",
+    ] {
+        stage.replace_overrides(&the_tile_at(2.0, also)).unwrap();
+        let drawn = stage.drawing().unwrap().meshes.len();
+        assert_eq!(drawn, usize::from(also.contains("inherited")), "{also}");
+
+        stage.replace_overrides(&the_tile_at(2.0, "")).unwrap();
+        let shown = stage.drawing().unwrap();
+        assert!(
+            Arc::ptr_eq(&first, &shown.meshes[0].positions),
+            "read again after {also}"
+        );
+    }
+}
+
+#[test]
 fn an_override_layer_that_only_moves_a_mesh_reads_no_mesh_again() {
     let folder = tempfile::tempdir().unwrap();
     let stage = a_tile_stage(folder.path());
@@ -125,11 +148,10 @@ fn an_override_layer_that_only_moves_a_mesh_reads_no_mesh_again() {
 }
 
 #[test]
-fn an_override_layer_that_reshapes_hides_or_rebinds_a_mesh_reads_it_again() {
+fn an_override_layer_that_reshapes_or_rebinds_a_mesh_reads_it_again() {
     for also in [
         "point3f[] points = [(0, 0, 0), (2, 0, 0), (2, 1, 0), (0, 1, 0)]",
         "color3f[] primvars:displayColor = [(1, 0, 0)]",
-        "token visibility = \"inherited\"",
         "rel material:binding = </World/Paint>",
         "int[] faceVertexIndices.timeSamples = { 0: [0, 1, 2, 3] }",
     ] {
