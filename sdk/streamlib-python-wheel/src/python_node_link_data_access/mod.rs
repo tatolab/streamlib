@@ -45,6 +45,7 @@ mod blocks_and_values_of_a_node;
 mod helper_wiring_and_port_lending;
 mod input_port_reads;
 mod output_port_writes_and_loans;
+mod requests_to_the_engine;
 
 pub(crate) use blocks_and_values_of_a_node::{
     PythonBlocksAndValuesOfThisHelpersNode, PythonGarbageCollectionUnderWay, PythonTimedBlock,
@@ -56,6 +57,10 @@ pub(crate) use input_port_reads::{
 pub(crate) use output_port_writes_and_loans::{
     ArrayOutputPortDeclaredResidency, ChannelsOutputPortDeclaredShape,
     image_frame_descriptor_of_the_image,
+};
+pub(crate) use requests_to_the_engine::{
+    PythonWaitForTheEngine, WaitForTheEngine, begin_to_wait_for_the_engine,
+    finish_waiting_for_the_engine,
 };
 
 /// One node's links, as seen from Python.

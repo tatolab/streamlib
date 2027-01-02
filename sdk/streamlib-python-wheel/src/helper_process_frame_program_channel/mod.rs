@@ -15,7 +15,10 @@ use std::time::Duration;
 use streamlib::sdk::iceoryx2::{
     FrameProgramChannelOfTheHelper, FrameProgramChannelServiceNames, FrameProgramDelta,
     FrameProgramTickAnswered, HOW_LONG_A_HELPER_WAITS_FOR_A_TICKS_ANSWER, Iceoryx2Node,
+    RequestToTheEngine,
 };
+
+use crate::python_node_link_data_access::WaitForTheEngine;
 
 /// This helper's frame program channel, opened on its own iceoryx2 node.
 pub(crate) struct HelperProcessFrameProgramChannel {
@@ -60,7 +63,32 @@ impl HelperProcessFrameProgramChannel {
             .lock()
             .take()
             .unwrap_or(within);
-        self.run_a_tick_waiting_at_most(fill, within)
+        let Some(wait) = WaitForTheEngine::to_do("frame_program_tick") else {
+            return self.run_a_tick_waiting_at_most(fill, within);
+        };
+        let mut request = RequestToTheEngine::known_by("", 0);
+        let answered = self.run_a_tick_waiting_at_most(
+            |delta| {
+                fill(delta);
+                request = self.as_a_request(delta);
+                delta.number_as_a_request = request.number();
+            },
+            within,
+        );
+        wait.finish(request, answered.is_err());
+        answered
+    }
+
+    /// The tick `delta` asks for, known by this channel, which is one helper's, and its place among
+    /// the ticks of its program.
+    fn as_a_request(&self, delta: &FrameProgramDelta) -> RequestToTheEngine {
+        let request_id = format!(
+            "{}-{}-{}",
+            self.service_names().delta,
+            delta.program_id,
+            delta.tick
+        );
+        RequestToTheEngine::known_by(&request_id, delta.arena_bytes_used as usize)
     }
 
     /// Have the next [`Self::run_a_tick`] wait for its answer for `within` at

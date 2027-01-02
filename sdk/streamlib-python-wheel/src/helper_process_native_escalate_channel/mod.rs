@@ -17,8 +17,11 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use parking_lot::Mutex;
+use streamlib::sdk::iceoryx2::RequestToTheEngine;
 #[cfg(windows)]
 pub(crate) use streamlib_runtime_client_contract::windows_named_pipe_stream::NamedPipeStream as NativeEscalateStream;
+
+use crate::python_node_link_data_access::WaitForTheEngine;
 
 /// The variable the parent names the inherited socket's descriptor in, or on
 /// Windows the pipe's path.
@@ -69,7 +72,7 @@ impl HelperProcessNativeEscalateChannel {
     /// list is refused unsent.
     pub(crate) fn request_from_parent(
         &self,
-        mut op: serde_json::Value,
+        op: serde_json::Value,
     ) -> Result<serde_json::Value, String> {
         let op_name = op
             .get("op")
@@ -81,17 +84,37 @@ impl HelperProcessNativeEscalateChannel {
                 "{op_name:?} goes to the parent over the bridge, never the native escalate channel"
             ));
         }
+        // Begun before the socket is waited for, which another thread's request may have.
+        let wait = WaitForTheEngine::to_do(&op_name);
         let request_id = format!(
             "native-{}-{}",
             std::process::id(),
             self.next_request_number
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         );
+        let mut bytes_sent = 0;
+        let answer = self.answer_to(op, &op_name, &request_id, &mut bytes_sent);
+        if let Some(wait) = wait {
+            let request = RequestToTheEngine::known_by(&request_id, bytes_sent);
+            wait.finish(request, answer.is_err());
+        }
+        answer
+    }
+
+    /// The parent's answer to `op`, named `op_name`, sent as the request `request_id`, which took
+    /// `bytes_sent`.
+    fn answer_to(
+        &self,
+        mut op: serde_json::Value,
+        op_name: &str,
+        request_id: &str,
+        bytes_sent: &mut usize,
+    ) -> Result<serde_json::Value, String> {
         let fields = op
             .as_object_mut()
             .ok_or_else(|| format!("escalate op {op_name:?} is not an object"))?;
         fields.insert("rpc".into(), ESCALATE_REQUEST_RPC.into());
-        fields.insert("request_id".into(), request_id.clone().into());
+        fields.insert("request_id".into(), request_id.into());
 
         let mut socket_slot = self.socket_to_parent.lock();
         let socket_to_parent = socket_slot.as_mut().ok_or_else(|| {
@@ -100,7 +123,7 @@ impl HelperProcessNativeEscalateChannel {
                  {op_name:?} cannot be sent"
             )
         })?;
-        let answer = round_trip(socket_to_parent, &op);
+        let answer = round_trip(socket_to_parent, &op, bytes_sent);
         let answer = match answer {
             Ok(answer) => answer,
             Err(channel_failure) => {
@@ -111,7 +134,7 @@ impl HelperProcessNativeEscalateChannel {
                 ));
             }
         };
-        if answer.get("request_id").and_then(|id| id.as_str()) != Some(request_id.as_str()) {
+        if answer.get("request_id").and_then(|id| id.as_str()) != Some(request_id) {
             *socket_slot = None;
             return Err(format!(
                 "the parent answered {op_name:?} with another request's answer: {answer}"
@@ -162,6 +185,7 @@ fn the_stream_the_parent_named(named_by_the_parent: &OsStr) -> Option<NativeEsca
 fn round_trip(
     socket_to_parent: &mut NativeEscalateStream,
     request: &serde_json::Value,
+    bytes_sent: &mut usize,
 ) -> std::io::Result<serde_json::Value> {
     let payload = serde_json::to_vec(request)?;
     let payload_length = u32::try_from(payload.len())
@@ -169,6 +193,7 @@ fn round_trip(
     socket_to_parent.write_all(&payload_length.to_be_bytes())?;
     socket_to_parent.write_all(&payload)?;
     socket_to_parent.flush()?;
+    *bytes_sent = size_of::<u32>() + payload.len();
     socket_to_parent.set_read_timeout(Some(NATIVE_ESCALATE_ANSWER_TIMEOUT))?;
     let mut answer_length = [0u8; 4];
     socket_to_parent.read_exact(&mut answer_length)?;
