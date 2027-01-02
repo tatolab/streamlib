@@ -447,7 +447,7 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "streamlib-video-bitstream"
-version = "0.68.82"
+version = "0.73.230"
 dependencies = [
  "tracing",
 ]
@@ -482,7 +482,7 @@ checksum = "8c447be3a2abfa84b2d91680c56600bd6b2873866de27b36ec911be705e291da"
 
 [[package]]
 name = "tatolab-mp4"
-version = "0.68.82"
+version = "0.73.230"
 dependencies = [
  "h264-reader",
  "mp4-atom",
