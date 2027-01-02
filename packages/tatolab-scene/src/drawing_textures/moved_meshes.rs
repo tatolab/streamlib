@@ -153,6 +153,15 @@ impl PlacedRecord {
     }
 }
 
+/// The index of each record of each mesh of `mesh_paths`, in order, by its path.
+pub(super) fn records_by_path(mesh_paths: &[String]) -> HashMap<String, Vec<usize>> {
+    let mut records: HashMap<String, Vec<usize>> = HashMap::with_capacity(mesh_paths.len());
+    for (record, path) in mesh_paths.iter().enumerate() {
+        records.entry(path.clone()).or_default().push(record);
+    }
+    records
+}
+
 impl DrawingTextures {
     /// The path of each light hidden since it was laid out.
     pub fn hidden_lights(&self) -> Vec<String> {
@@ -250,16 +259,21 @@ impl DrawingTextures {
     }
 
     /// The middle of the box of each mesh the bounds take in, in the stage's space, and half the
-    /// box's diagonal.
-    pub fn mesh_spheres(&self) -> impl Iterator<Item = [f32; 4]> {
-        (self.placed_records.iter())
-            .map(PlacedRecord::framed_bounds)
-            .filter(|placed| !placed.is_empty())
+    /// box's diagonal: of `most` at most, picked evenly from more.
+    pub fn mesh_spheres(&self, most: usize) -> Vec<[f32; 4]> {
+        let takes_in = |placed: &&PlacedRecord| {
+            placed.framed && !placed.is_hidden && !placed.local_bounds.is_empty()
+        };
+        let count = self.placed_records.iter().filter(takes_in).count();
+        (self.placed_records.iter().filter(takes_in))
+            .step_by(count.div_ceil(most.max(1)).max(1))
             .map(|placed| {
+                let placed = placed.framed_bounds();
                 let middle: [f64; 3] = placed.midpoint().into();
                 let [x, y, z] = middle.map(|along| along as f32);
                 [x, y, z, (placed.size().length() / 2.0) as f32]
             })
+            .collect()
     }
 
     /// This drawing with each mesh, light and camera `prims` moves at its world transform there, and
@@ -293,7 +307,6 @@ impl DrawingTextures {
                 [camera.focal_length, camera.f_stop, camera.focus_distance] = *lens;
             }
         }
-        let mut bounds = Range3d::EMPTY;
         let (records, _) = moved.records.texels.as_chunks_mut::<4>();
         for (index, ((path, kind), placed)) in
             (self.lights.iter().zip(&mut moved.placed_lights)).enumerate()
@@ -331,12 +344,18 @@ impl DrawingTextures {
         {
             return None;
         }
-        for (record, (path, placed)) in self
-            .mesh_paths
-            .iter()
-            .zip(moved.placed_records.iter_mut())
-            .enumerate()
-        {
+        // Found by the prims that move: a large scene has thousands of records and few of them move.
+        let paths: HashSet<&String> = (worlds.keys())
+            .chain(weights.keys())
+            .chain(joints.keys())
+            .chain(hidden.keys())
+            .collect();
+        let records_moved = paths
+            .into_iter()
+            .filter_map(|path| Some((path, self.records_of_meshes.get(path)?)))
+            .flat_map(|(path, of_the_mesh)| of_the_mesh.iter().map(move |record| (path, *record)));
+        for (path, record) in records_moved {
+            let placed = moved.placed_records.get_mut(record)?;
             let first = record * TEXELS_PER_MESH;
             let (world, is_hidden) = (worlds.get(path), hidden.get(path));
             if (world.is_some() || is_hidden.is_some()) && !placed.moves_with_its_prim {
@@ -369,7 +388,6 @@ impl DrawingTextures {
                 placed.local_bounds = posed.bounds(&grid.local_bounds, &held);
                 placed.pose = held.number();
             }
-            bounds = bounds.union(placed.framed_bounds());
             if let Some(index) = placed.see_through {
                 moved.see_through.get_mut(index)?.middle = placed.middle();
             }
@@ -394,7 +412,11 @@ impl DrawingTextures {
                 mesh.middle = *middles.get(&mesh.first_corner)?;
             }
         }
-        bounds = bounds.union(self.reached_by_the_cards);
+        let bounds = (moved.placed_records.iter())
+            .map(PlacedRecord::framed_bounds)
+            .fold(self.reached_by_the_cards, |bounds, placed| {
+                bounds.union(placed)
+            });
         moved.bounds = (!bounds.is_empty()).then_some(bounds);
         moved.stand_the_lights_again(self);
         Some(moved)

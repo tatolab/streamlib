@@ -197,7 +197,7 @@ impl RhiCommandRecorderInner {
     /// How a recording of a project times the submission of the recording just ended.
     pub(super) fn how_a_recording_times_its_submission(&self) -> HowARecordingTimesASubmission<'_> {
         if self.wrote_marks_of_its_own() {
-            HowARecordingTimesASubmission::ByTimestampsOfItsOwn
+            HowARecordingTimesASubmission::ByTimestampsOfItsOwn { named: &self.label }
         } else {
             HowARecordingTimesASubmission::AsOneSlice {
                 named: &self.label,

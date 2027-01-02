@@ -446,6 +446,15 @@ class FrameProgramFrame(Protocol):
         reading another candidate its selector chooses."""
         ...
 
+    def import_frame_waiting_for_it(
+        self, imported: PassListTexture, frame: GpuSurfaceHandle | TensorGpuAttribute | str
+    ) -> None:
+        """Have the imported slot `imported` read this very `frame` this frame, named as
+        `import_frame` takes one: the GPU waits for a node on another rate to finish writing it, and
+        draws nothing of this node's until then. For what is of use with no other frame, as a
+        picture's own depth or motion."""
+        ...
+
     def surface_id_read_by(self, imported: PassListTexture) -> str | None:
         """The surface id of the frame the imported slot `imported` read, once this frame ran:
         the one `import_frame` named, or the slot's frame before it, while the GPU had yet to

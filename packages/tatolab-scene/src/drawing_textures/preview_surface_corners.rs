@@ -5,6 +5,7 @@
 //! their material.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use super::surface_corners::{CornersDrawn, SurfaceCorners};
 use crate::scene_drawing::{DrawnMaterial, DrawnMesh, SceneDrawing};
@@ -16,7 +17,7 @@ pub struct PreviewSurfaceCorners {
     /// The index of the material in the drawing's materials; `None` for the meshes bound to none.
     pub material: Option<usize>,
     /// The material, each input as it composes now.
-    pub drawn: DrawnMaterial,
+    pub drawn: Arc<DrawnMaterial>,
     /// The corners of its meshes.
     pub corners: SurfaceCorners,
 }
@@ -41,9 +42,11 @@ pub(super) fn note_the_preview_surface_corners(
         .entry(material)
         .or_insert_with(|| PreviewSurfaceCorners {
             material,
-            drawn: drawn
-                .cloned()
-                .unwrap_or_else(DrawnMaterial::of_a_mesh_bound_to_none),
+            drawn: Arc::new(
+                drawn
+                    .cloned()
+                    .unwrap_or_else(DrawnMaterial::of_a_mesh_bound_to_none),
+            ),
             corners: SurfaceCorners::default(),
         })
         .corners

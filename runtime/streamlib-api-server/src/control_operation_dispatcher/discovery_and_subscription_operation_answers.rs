@@ -8,16 +8,17 @@ use serde_json::Value;
 use streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime;
 use streamlib_control_contract::{
     CONTROL_CONTRACT_REVISION, CONTROL_CONTRACT_VERSION, CONTROL_OPERATIONS, ControlOperation,
-    DiscoverResult, ListAudioCaptureDevices, ListVideoCaptureDevices, ReadPastHourRequest,
-    ReadProjectTickRequest, SubscribeFinishedPicturesResult, SubscribeGraphChangesResult,
-    SubscribeInputValueChangesResult, SubscribeLivePerformanceResult,
-    SubscribeProjectActionChangesResult, SubscribeProjectChangesResult,
-    SubscribeProjectLogRecordsResult,
+    DiscoverResult, GraphRequest, ListAudioCaptureDevices, ListVideoCaptureDevices,
+    ReadNodeContentsRequest, ReadPastHourRequest, ReadProjectTickRequest,
+    SubscribeFinishedPicturesResult, SubscribeGraphChangesResult, SubscribeInputValueChangesResult,
+    SubscribeLivePerformanceResult, SubscribeProjectActionChangesResult,
+    SubscribeProjectChangesResult, SubscribeProjectLogRecordsResult,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     CONTROL_JSON_RPC_WEBSOCKET_REQUEST_TARGET, ListAudioCaptureDevicesToolResult,
     ListOpenProjectsToolResult, ListOpenProjectsToolResultProject,
-    ListVideoCaptureDevicesToolResult, ReadPastHourToolResult, ReadProjectTickToolResult,
+    ListVideoCaptureDevicesToolResult, ReadNodeContentsToolResult, ReadPastHourToolResult,
+    ReadProjectTickToolResult,
 };
 use streamlib_runtime_client_contract::project_log_records::project_log_cursor_at_its_end;
 use uuid::Uuid;
@@ -141,7 +142,10 @@ impl ControlOperationDispatcher {
 
     pub(super) async fn graph(
         &self,
-        loaded_project: Option<String>,
+        GraphRequest {
+            comp: loaded_project,
+            without_contents,
+        }: GraphRequest,
     ) -> Result<Value, ControlOperationRefusal> {
         match loaded_project {
             Some(loaded_project) => {
@@ -173,7 +177,11 @@ impl ControlOperationDispatcher {
                     let mut comp_graph = loaded_projects
                         .runtime_operations_of(&loaded_project)
                         .and_then(|project_runtime_operations| {
-                            async_runtime.block_on(project_runtime_operations.to_json_async())
+                            async_runtime.block_on(if without_contents {
+                                project_runtime_operations.to_json_async()
+                            } else {
+                                project_runtime_operations.to_json_with_what_each_node_holds_async()
+                            })
                         })
                         .map_err(|refusal| {
                             ControlOperationRefusal::of_an_engine_error("graph export", &refusal)
@@ -197,13 +205,14 @@ impl ControlOperationDispatcher {
                     "the graph read",
                 ))?
             }
-            None => {
-                crate::handlers::machine_wide_graph_json(&self.operations_on_the_loaded_projects)
-                    .await
-                    .map_err(|refusal| {
-                        ControlOperationRefusal::of_an_engine_error("graph export", &refusal)
-                    })
-            }
+            None => crate::handlers::machine_wide_graph_json(
+                &self.operations_on_the_loaded_projects,
+                without_contents,
+            )
+            .await
+            .map_err(|refusal| {
+                ControlOperationRefusal::of_an_engine_error("graph export", &refusal)
+            }),
         }
     }
 }
@@ -384,6 +393,16 @@ impl ControlOperationDispatcher {
     ) -> Result<ReadProjectTickToolResult, ControlOperationRefusal> {
         self.of_the_loaded_projects("read_project_tick", move |loaded_projects| {
             loaded_projects.what_ran_in_the_tick(&project_id, tick, beat_epoch)
+        })
+        .await
+    }
+
+    pub(super) async fn read_node_contents(
+        &self,
+        ReadNodeContentsRequest { project_id, node }: ReadNodeContentsRequest,
+    ) -> Result<ReadNodeContentsToolResult, ControlOperationRefusal> {
+        self.of_the_loaded_projects("read_node_contents", move |loaded_projects| {
+            loaded_projects.contents_of_a_node(&project_id, node)
         })
         .await
     }

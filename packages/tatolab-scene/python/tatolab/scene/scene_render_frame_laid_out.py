@@ -480,7 +480,8 @@ def lay_out_the_frame(
     )
     if landing is not None and built_in.lamps_are_left:
         read = {**scene_bindings, **found_ahead, **parts.traced.shadows.seen}
-        lands = landing.passes(read, targets, parts.traced.shadows.halvings, constants)
+        rates = parts.shading_rates.rates if coarser else None
+        lands = landing.passes(read, targets, parts.traced.shadows.halvings, constants, rates)
         surface_passes[surfaces.opaque_drawn:surfaces.opaque_drawn] = lands
         surface_passes.insert(0, landing.leaving_nothing(whole))
     haze_passes = parts.haze.passes(targets, extent, view, frame.haze, scene_bindings, constants) if hazed else []

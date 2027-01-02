@@ -45,9 +45,9 @@ use streamlib_owned_device_video_codec_nodes::video_codec_host_protocol::{
 use streamlib_owned_device_video_codec_nodes::video_codec_host_socket::VideoCodecHostSocket;
 use streamlib_owned_device_video_codec_nodes::video_decoder_settings::VideoDecoderSettings;
 use streamlib_vulkan_video::{
-    Codec, DecodedPictureDelivery, EncodePacket, Preset, RgbaPixelBufferProducedInAnotherProcess,
-    RgbaPixelBufferVideoEncoder, SimpleDecoder, SimpleDecoderConfig, SimpleEncoder,
-    SimpleEncoderConfig, VideoError, VulkanVideoCodecDevice,
+    Codec, DecodedPictureDelivery, EncodePacket, EncoderUse, Preset,
+    RgbaPixelBufferProducedInAnotherProcess, RgbaPixelBufferVideoEncoder, SimpleDecoder,
+    SimpleDecoderConfig, SimpleEncoder, SimpleEncoderConfig, VideoError, VulkanVideoCodecDevice,
 };
 
 /// The references' extent; 1080 lines is a multiple of neither codec's block,
@@ -116,15 +116,16 @@ fn owned_device_encoder(
     owned_device: &Arc<OwnedVulkanVideoCodecDevice>,
     codec: Codec,
 ) -> RgbaPixelBufferVideoEncoder {
-    owned_device_encoder_at(owned_device, codec, None)
+    owned_device_encoder_at(owned_device, codec, None, EncoderUse::LiveStream)
 }
 
-/// The encoder a codec module mints for a reference-sized frame, rate
-/// controlled to `bitrate_bps` when it is set.
+/// An encoder of reference-sized frames for `encoder_use`, rate controlled to
+/// `bitrate_bps` when it is set.
 fn owned_device_encoder_at(
     owned_device: &Arc<OwnedVulkanVideoCodecDevice>,
     codec: Codec,
     bitrate_bps: Option<u32>,
+    encoder_use: EncoderUse,
 ) -> RgbaPixelBufferVideoEncoder {
     let codec_device: Arc<dyn VulkanVideoCodecDevice> = owned_device.clone();
     RgbaPixelBufferVideoEncoder::new(
@@ -135,10 +136,10 @@ fn owned_device_encoder_at(
                 height: REFERENCE_HEIGHT,
                 fps: FRAMES_PER_SECOND,
                 codec,
-                preset: Preset::Medium,
+                preset: Preset::BenchmarkCqp18,
                 qp: None,
                 bitrate_bps,
-                streaming: true,
+                encoder_use,
                 idr_interval_secs: KEYFRAME_INTERVAL_SECONDS,
                 prepend_header_to_idr: Some(true),
                 effort_level: None,
@@ -353,7 +354,12 @@ fn bytes_of_two_seconds_at(
     codec: Codec,
     bitrate_bps: u32,
 ) -> usize {
-    let mut encoder = owned_device_encoder_at(owned_encode_device, codec, Some(bitrate_bps));
+    let mut encoder = owned_device_encoder_at(
+        owned_encode_device,
+        codec,
+        Some(bitrate_bps),
+        EncoderUse::LiveStream,
+    );
     let reference_path = psnr_reference_paths()
         .into_iter()
         .find(|path| {
@@ -406,6 +412,75 @@ fn encoder_with_a_bitrate_applies_its_rate_control_from_the_first_frame(codec: C
         "{codec:?}: {low_bytes} bytes at {LOW_BITRATE_BPS} b/s and {high_bytes} bytes at \
          {HIGH_BITRATE_BPS} b/s, so the session's rate control was not applied"
     );
+}
+
+/// Seconds of pictures that share nothing with the one before, and the bitrate
+/// they are coded to: half what the references take with bits to spare, so the
+/// rate control is what holds the stream to it.
+const SECONDS_OF_SCENE_CUTS: u32 = 4;
+const SCENE_CUT_BITRATE_BPS: u32 = 500_000;
+
+#[test]
+#[cfg_attr(not(feature = "hardware-tests"), ignore)]
+#[allow(
+    clippy::disallowed_macros,
+    reason = "the measured bitrates are the run's evidence, printed for whoever ran it"
+)]
+fn a_live_h265_stream_keeps_to_its_bitrate_through_a_scene_cut_on_every_frame() {
+    let Some(owned_encode_device) =
+        owned_device_on_the_runtimes_gpu(VulkanVideoCodecDirection::Encode)
+    else {
+        return;
+    };
+    let references: Vec<ReferenceInAPixelBuffer> = psnr_reference_paths()
+        .iter()
+        .map(|path| {
+            reference_imported_onto_the_owned_device(
+                &Rgba8Picture::read_png(path),
+                &owned_encode_device,
+            )
+        })
+        .collect();
+    assert!(references.len() > 1, "a scene cut needs two pictures");
+    for encoder_use in [
+        EncoderUse::LiveStream,
+        EncoderUse::LowestLatency,
+        EncoderUse::Recording,
+    ] {
+        let mut encoder = owned_device_encoder_at(
+            &owned_encode_device,
+            Codec::H265,
+            Some(SCENE_CUT_BITRATE_BPS),
+            encoder_use,
+        );
+        let bytes: usize = references
+            .iter()
+            .cycle()
+            .zip(0..i64::from(SECONDS_OF_SCENE_CUTS * FRAMES_PER_SECOND))
+            .flat_map(|(reference, frame_index)| {
+                reference
+                    .encode_on(
+                        &mut encoder,
+                        1_000_000_000 + frame_index * FRAME_INTERVAL_NS,
+                    )
+                    .unwrap_or_else(|failure| {
+                        panic!("{encoder_use:?}: frame {frame_index} encodes: {failure}")
+                    })
+            })
+            .map(|packet| packet.data.len())
+            .sum();
+        let bitrate_bps = bytes as f64 * 8.0 / f64::from(SECONDS_OF_SCENE_CUTS);
+        eprintln!(
+            "owned-device H265 {encoder_use:?}, a scene cut on every frame: {bitrate_bps:.0} b/s \
+             of {SCENE_CUT_BITRATE_BPS}"
+        );
+        if encoder_use != EncoderUse::Recording {
+            assert!(
+                bitrate_bps < f64::from(SCENE_CUT_BITRATE_BPS),
+                "{encoder_use:?}: {bitrate_bps:.0} b/s, over the {SCENE_CUT_BITRATE_BPS} asked for"
+            );
+        }
+    }
 }
 
 /// Decode sessions the host's shared decode device serves side by side.

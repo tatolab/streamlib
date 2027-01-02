@@ -53,7 +53,7 @@ fn a_recording_of_engine_work(
             None,
             || vec![("render".to_owned(), Some(7)), ("blur".to_owned(), Some(6))],
             || {
-                crate::vulkan::rhi::device::whose_work_a_queue_submission_carries::note_a_queue_submission(41, Duration::ZERO)
+                crate::vulkan::rhi::device::whose_work_a_queue_submission_carries::note_a_queue_submission(41, "shadows", Duration::ZERO)
             },
         );
     });

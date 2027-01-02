@@ -28,7 +28,10 @@
 //!
 //! A tick no link ever brings holds nothing: a link whose newest tick is more
 //! than [`TICKS_A_SILENT_BEAT_INBOUND_LINK_IS_WAITED_FOR`] behind the beat is
-//! not waited on, and once no link is live the node runs whenever an input
+//! not waited on, unless it brought the tick the node last ran on and another
+//! went ahead of it less than that long ago: a frame that took many ticks to
+//! make reaches the links one after another, every one of them far behind the
+//! beat. And once no link is live the node runs whenever an input
 //! arrives, as any reactive node does. Ticks passed over are skipped and
 //! counted, never caught up. A run that advances the tick is the only one per
 //! tick. While no newer tick is due, the node runs again on the tick it last
@@ -256,6 +259,12 @@ fn shifted_right(bits: u64, by: i64) -> u64 {
         .unwrap_or(0)
 }
 
+/// Whether the ticks set in `bits` follow one another, none between them left out.
+fn are_in_a_row(bits: u64) -> bool {
+    let from_the_lowest = bits.checked_shr(bits.trailing_zeros()).unwrap_or(0);
+    from_the_lowest & from_the_lowest.wrapping_add(1) == 0
+}
+
 /// What the live beat inbound links of a node brought: the ticks every one that
 /// keeps pace brought, up to the oldest of their newest ticks, or those any
 /// brought when none keeps pace, and the newest any brought.
@@ -282,7 +291,9 @@ pub(crate) struct BeatTicksALinkBroughtSinceItsFirst {
 impl BeatTicksALinkBroughtSinceItsFirst {
     /// Whether the link keeps pace with `links`, itself among them: of the ticks up to its
     /// newest that another brought, back to its first or as far as a link's are told apart, it
-    /// passed over no more than [`MOST_TICKS_PASSED_OVER_KEEPING_PACE`].
+    /// passed over no more than [`MOST_TICKS_PASSED_OVER_KEEPING_PACE`], or only ticks in a row, no
+    /// more than a silent link is waited for: an upstream held up once, as one is while its project
+    /// starts, and not a slower one, which passes ticks over again and again.
     fn keeps_pace_with(self, links: &[Self]) -> bool {
         let newest = self.brought.newest;
         let ticks_judged_by = newest.saturating_sub(self.first_brought).saturating_add(1);
@@ -294,7 +305,10 @@ impl BeatTicksALinkBroughtSinceItsFirst {
             & !shifted_left(u64::MAX, ticks_judged_by);
         let may_pass_over = (ticks_judged_by / TICKS_JUDGED_BY_FOR_EACH_PASSED_OVER)
             .clamp(1, MOST_TICKS_PASSED_OVER_KEEPING_PACE);
-        i64::from(passed_over.count_ones()) <= may_pass_over
+        let ticks_passed_over = i64::from(passed_over.count_ones());
+        ticks_passed_over <= may_pass_over
+            || ticks_passed_over <= TICKS_A_SILENT_BEAT_INBOUND_LINK_IS_WAITED_FOR
+                && are_in_a_row(passed_over)
     }
 }
 
@@ -438,6 +452,9 @@ pub(crate) struct ReactiveRunsOnTheBeat {
     last_step_handled: Option<u64>,
     /// Its latest runs in a row that no input called for.
     runs_again_without_an_input: u32,
+    /// The tick of its last run, and the beat's tick as the node first saw that
+    /// a link had brought a newer one.
+    a_link_went_ahead_of_the_run: Option<(i64, i64)>,
 }
 
 impl ReactiveRunsOnTheBeat {
@@ -457,7 +474,7 @@ impl ReactiveRunsOnTheBeat {
     /// Look at the node's inputs and `clock` for what it should do now; `None`
     /// for a node with no input mailboxes.
     pub(crate) fn look(
-        &self,
+        &mut self,
         host: &impl NodeSchedulingLoopHost,
         clock: &impl ClockANodeSchedulingLoopPacesOn,
     ) -> Option<WhatThisLookFound> {
@@ -485,10 +502,10 @@ impl ReactiveRunsOnTheBeat {
         };
         let driven = clock.beat_as_it_is_driven();
         let current_beat_tick = driven.current_tick_index(clock.pace_now_ns());
-        let live = mailboxes.beat_ticks_the_live_links_brought_among(
-            &beat_inbound_link_ids,
-            the_oldest_live_beat_tick(current_beat_tick),
-        );
+        let live = self.what_the_links_waited_for_brought(current_beat_tick, |oldest_live_tick| {
+            mailboxes
+                .beat_ticks_the_live_links_brought_among(&beat_inbound_link_ids, oldest_live_tick)
+        });
         Some(
             match what_a_follower_runs_on_next(
                 live,
@@ -518,6 +535,34 @@ impl ReactiveRunsOnTheBeat {
                 WhatAFollowerRunsOnNext::WhateverArrives => run_on_what_arrived_or_wait(),
             },
         )
+    }
+
+    /// What the links the node waits for brought, `brought_since` answering it for those whose
+    /// newest tick is the one it is given or later. Those are the links live on the beat at
+    /// `current_beat_tick`, and, until [`TICKS_A_SILENT_BEAT_INBOUND_LINK_IS_WAITED_FOR`] after a
+    /// newer tick than that of the node's last run reached it, every one that brought that run's.
+    fn what_the_links_waited_for_brought(
+        &mut self,
+        current_beat_tick: i64,
+        brought_since: impl Fn(i64) -> Option<BeatTicksTheLiveLinksBrought>,
+    ) -> Option<BeatTicksTheLiveLinksBrought> {
+        let oldest_live_tick = the_oldest_live_beat_tick(current_beat_tick);
+        let Some(last_run) = self.last_run_on_the_beat.map(|last| last.index) else {
+            return brought_since(oldest_live_tick);
+        };
+        let went_ahead = brought_since(last_run.min(oldest_live_tick))
+            .filter(|brought| brought.newest_any_brought > last_run);
+        let seen_on = match self.a_link_went_ahead_of_the_run {
+            Some((of_the_run, seen_on)) if of_the_run == last_run => seen_on,
+            _ => current_beat_tick,
+        };
+        self.a_link_went_ahead_of_the_run = went_ahead.map(|_| (last_run, seen_on));
+        went_ahead
+            .filter(|_| {
+                current_beat_tick.saturating_sub(seen_on)
+                    < TICKS_A_SILENT_BEAT_INBOUND_LINK_IS_WAITED_FOR
+            })
+            .or_else(|| brought_since(oldest_live_tick))
     }
 
     /// The longest the node waits for an input after `found` before it looks

@@ -740,6 +740,10 @@ impl RuntimeOperations for LoadedProjectInThisRuntime {
         Box::pin(async move { LoadedProjectInThisRuntime::to_json(self) })
     }
 
+    fn to_json_with_what_each_node_holds_async(&self) -> BoxFuture<'_, Result<serde_json::Value>> {
+        Box::pin(async move { self.to_json_with_what_each_node_holds() })
+    }
+
     fn open_a_viewer_of_an_output_port(
         &self,
         node_id: String,

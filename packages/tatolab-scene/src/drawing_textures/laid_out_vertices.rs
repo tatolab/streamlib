@@ -17,6 +17,7 @@ use super::displaced_surfaces::{
     Displacement, DividedCorners, displacements, divided_corners, edges_of_the_moved_meshes,
     front_of,
 };
+use super::glow_a_light_stands_on::MiddlesOfTriangles;
 use super::posed_meshes::PosedCorners;
 use super::simpler_meshes::{SimplerMeshes, ToSimplify, parted_by_their_joints};
 use super::vertices_shared::{Shares, vertex_of_each_corner};
@@ -102,6 +103,8 @@ pub(super) struct GridCorners {
     /// Where its corners' second texture coordinates start in `Vertices::second_coordinates`, for
     /// one whose material reads a second set.
     pub(super) second_coordinates_at: Option<usize>,
+    /// Where its triangles are, for the lights that may stand on one that glows.
+    pub(super) middles: MiddlesOfTriangles,
 }
 
 /// A drawing's vertices, with a number no other vertices have, the same as the drawing before's
@@ -185,6 +188,7 @@ impl Vertices {
                 thickness_within: thickness_within(&local_bounds, &mesh.positions),
                 displacement,
                 second_coordinates_at,
+                middles: MiddlesOfTriangles::default(),
             });
         }
         let shared = grids.iter().zip(drawn).map(|(grid, (mesh, _))| {

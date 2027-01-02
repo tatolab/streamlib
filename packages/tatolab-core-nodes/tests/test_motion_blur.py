@@ -67,6 +67,8 @@ class RecordingFrame:
     def __init__(self, program: "RecordingMotionBlurProgram") -> None:
         self._program = program
         self.named: "dict[str, str]" = {}
+        #: What the GPU waits for, rather than read the one before it.
+        self.waits_for: "set[str]" = set()
         self.settings: "dict[str, bytes]" = {}
 
     def __enter__(self) -> "RecordingFrame":
@@ -85,6 +87,10 @@ class RecordingFrame:
 
     def import_frame(self, imported: str, surface_id: str) -> None:
         self.named[imported] = surface_id
+
+    def import_frame_waiting_for_it(self, imported: str, surface_id: str) -> None:
+        self.import_frame(imported, surface_id)
+        self.waits_for.add(imported)
 
     def set(self, declared: "tuple[str, int]", value: bytes) -> None:
         name, size = declared
@@ -240,6 +246,12 @@ def test_with_no_motion_a_picture_waits_for_no_depth_or_mask(running_node):
     running_node.run(2)
     running_node.run(3)
     assert times_written(running_node) == [1, 2, 3]
+
+
+def test_the_gpu_waits_for_the_picture_and_what_is_of_it_rather_than_read_another_s(running_node):
+    running_node.run(1, motion=1, depth=1, mask=1)
+    (frame,) = running_node.program.frames
+    assert frame.waits_for == set(frame.named) == {"picture", "motion", "depth", "mask"}
 
 
 def test_a_picture_drawn_from_another_frame_s_motion_is_not_handed_on_but_drawn_again(running_node):

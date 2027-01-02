@@ -41,7 +41,9 @@ use crate::iceoryx2::{
     FrameProgramChannelServiceNames, FrameProgramDelta, FrameProgramTickAnswered,
     FrameProgramTickOutcome, FrameProgramTickRefusal,
 };
-use crate::vulkan::rhi::record_the_frames_in_flight_of_this_threads_node;
+use crate::vulkan::rhi::{
+    locked_recording_the_wait, record_the_frames_in_flight_of_this_threads_node,
+};
 
 mod answers_of_the_ticks_that_ran;
 mod gpu_times_an_answer_carries;
@@ -51,6 +53,9 @@ mod what_submits_the_tick_under_way;
 use answers_of_the_ticks_that_ran::{AnswerOfOneTick, TicksFailedOnceAnswered};
 use tick_read_from_a_delta::{TickOfTheDelta, tick_of_the_delta};
 use what_submits_the_tick_under_way::WhatSubmitsTheTickUnderWay;
+
+/// What a recording calls the lock of one frame program.
+const LOCK_OF_A_FRAME_PROGRAM: &str = "a frame program";
 
 /// The frame programs one helper declared under a name, by id, and the
 /// names each holds textures under, which one program's re-declaration lets
@@ -191,13 +196,15 @@ impl FrameProgramsOfOneHelper {
 
     /// Lock `held_by_a_tick`, which a tick of the helper holds until it is
     /// submitted, for another request of the helper: the tick is submitted
-    /// without the members its compile waits for.
+    /// without the members its compile waits for. A recording shows the wait
+    /// under `named`.
     pub(crate) fn lock_what_a_tick_holds<'held, Held>(
         &self,
+        named: &'static str,
         held_by_a_tick: &'held Mutex<Held>,
     ) -> MutexGuard<'held, Held> {
         self.submits_the_tick_under_way
-            .lock_what_it_holds(held_by_a_tick)
+            .lock_what_it_holds(named, held_by_a_tick)
     }
 
     /// Hold the helper's other requests back from its one-offs until the
@@ -212,7 +219,10 @@ impl FrameProgramsOfOneHelper {
     /// helper, for a request that may: the tick is submitted without the
     /// members its compile waits for.
     pub(crate) fn have_a_tick_answered_submitted_ahead_of_a_request(&self) {
-        drop(self.lock_what_a_tick_holds(&self.one_offs_a_tick_is_yet_to_touch));
+        drop(self.lock_what_a_tick_holds(
+            "what a tick is yet to submit",
+            &self.one_offs_a_tick_is_yet_to_touch,
+        ));
     }
 
     /// Take what was noted of the versions of imported frames the helper's
@@ -235,7 +245,7 @@ impl FrameProgramsOfOneHelper {
     ) {
         let programs: Vec<_> = self.locked_by_program_id().values().cloned().collect();
         for program in programs {
-            let mut program = self.lock_what_a_tick_holds(&program);
+            let mut program = self.lock_what_a_tick_holds(LOCK_OF_A_FRAME_PROGRAM, &program);
             let FrameProgramRetained {
                 name,
                 current,
@@ -378,6 +388,7 @@ fn invalidate_once_a_registration_was_released(
     });
 }
 
+#[cfg(test)]
 fn locked(program: &Mutex<FrameProgramRetained>) -> MutexGuard<'_, FrameProgramRetained> {
     program.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -470,7 +481,7 @@ fn retain_a_declaration(
             .map(|kept| (latest, kept))
     });
     if let Some((latest, kept)) = &kept {
-        let kept = programs.lock_what_a_tick_holds(kept);
+        let kept = programs.lock_what_a_tick_holds(LOCK_OF_A_FRAME_PROGRAM, kept);
         let latest_declaration = kept.pending.as_ref().or(kept.current.as_ref());
         if let Some(latest_declaration) = latest_declaration
             && latest_declaration.epoch == latest.epoch
@@ -495,7 +506,7 @@ fn retain_a_declaration(
     let reply = reply_naming(numbered.program_id, &declaration, channel);
     match kept {
         Some((_, kept)) => {
-            let mut kept = programs.lock_what_a_tick_holds(&kept);
+            let mut kept = programs.lock_what_a_tick_holds(LOCK_OF_A_FRAME_PROGRAM, &kept);
             if let Some(current) = &kept.current {
                 let mut names = current.resolved.names_the_engine_holds_textures_under();
                 for name in declaration.resolved.names_held_under() {
@@ -750,7 +761,7 @@ fn the_tick_answered(
     programs
         .submits_the_tick_under_way
         .note(turn.what_submits_its_compile());
-    let mut program = locked(&program);
+    let mut program = locked_recording_the_wait(LOCK_OF_A_FRAME_PROGRAM, &program);
     if program
         .pending
         .as_ref()

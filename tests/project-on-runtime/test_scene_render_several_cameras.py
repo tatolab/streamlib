@@ -21,7 +21,7 @@ from scene_render_frame_program_projects import (
     the_stand_in_scene_through_two_cameras_and_through_the_second_alone,
     write_the_stand_in_scene_seen_from_a_still_camera,
 )
-from scene_render_frame_program_waits import await_every_preview_surface_kernel
+from scene_render_frame_program_waits import await_every_surface_kernel
 
 pytestmark = pytest.mark.requires_gpu
 
@@ -62,7 +62,7 @@ def test_a_second_camera_draws_what_a_scene_render_of_its_own_would_and_leaves_w
     write_the_stand_in_scene_seen_from_a_still_camera(directory, with_a_side_camera=True)
     tatolabd = start_tatolabd_running_project(run)
     project_id = tatolabd.await_the_latest_project_loaded()
-    await_every_preview_surface_kernel(tatolabd, PICTURES_REPORTED_TIMEOUT_SECONDS)
+    await_every_surface_kernel(tatolabd, PICTURES_REPORTED_TIMEOUT_SECONDS)
     drawn = len(tatolabd.marker_payloads(STEADY_PICTURE_MARKER))
 
     side = steady_pictures_by_reader(tatolabd, SIDE_SHAPE, drawn, readers=2)

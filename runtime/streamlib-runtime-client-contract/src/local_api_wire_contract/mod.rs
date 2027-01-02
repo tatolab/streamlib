@@ -64,12 +64,12 @@ pub use graph_answer_link_wire_types::{
 };
 pub use graph_answer_node_component_wire_types::{
     ElapsedTimesOnTheWire, FunctionNodeHostOnTheWire, FunctionNodePromotionOnTheWire,
-    GraphNodeComponentsOnTheWire, HelperProcessRestartsOnTheWire, NodeContentsRowOnTheWire,
-    NodeGraphicsPassOnTheWire, NodeGraphicsTimeOnTheWire, NodeInstanceOnTheWire,
-    NodeMetricsOnTheWire, NodeReadyBarrierOnTheWire, NodeShutdownChannelOnTheWire,
-    NodeStateOnTheWire, NodeThreadHandleOnTheWire, NodeTimingOnTheWire,
-    PropertyDescriptionOnTheWire, PropertyKindOnTheWire, ShaderNodeFusedGroupOnTheWire,
-    WiredPropertyOnTheWire,
+    GraphNodeComponentsOnTheWire, HelperProcessRestartsOnTheWire, NodeContentsHeldOnTheWire,
+    NodeContentsRowOnTheWire, NodeGraphicsPassOnTheWire, NodeGraphicsTimeOnTheWire,
+    NodeInstanceOnTheWire, NodeMetricsOnTheWire, NodeReadyBarrierOnTheWire,
+    NodeShutdownChannelOnTheWire, NodeStateOnTheWire, NodeThreadHandleOnTheWire,
+    NodeTimingOnTheWire, PropertyDescriptionOnTheWire, PropertyKindOnTheWire,
+    ReadNodeContentsToolResult, ShaderNodeFusedGroupOnTheWire, WiredPropertyOnTheWire,
 };
 pub use graph_answer_wire_types::{
     BundleMemberValueReadOnTheWire, CompThatDoesNotRead, ConfigNodeReferenceEdgeOnTheWire,

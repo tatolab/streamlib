@@ -116,6 +116,15 @@ impl OperationsOnTheProjectsLoadedInThisRuntime
         self.engine
             .what_ran_in_the_tick(project_id, tick, beat_epoch)
     }
+    fn contents_of_a_node(
+        &self,
+        project_id: &str,
+        node: Uuid,
+    ) -> Result<
+        streamlib_runtime_client_contract::local_api_wire_contract::ReadNodeContentsToolResult,
+    > {
+        self.engine.contents_of_a_node(project_id, node)
+    }
     fn node_catalog_of_the_comp_a_call_names(
         &self,
         project_id: &str,

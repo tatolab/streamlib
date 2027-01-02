@@ -2,11 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-use crate::core::performance_recording::blocks_and_values_of_a_node::HowABlockEnded;
+use crate::core::performance_recording::blocks_and_values_of_a_node::{
+    BlockOrValue, HowABlockEnded,
+};
 use crate::core::performance_recording::finished_engine_work::EngineWork;
 use crate::core::performance_recording::recording_read_into_memory::tests::{
     a_block_or_value, a_recording_of, a_run, a_run_with_messages, beat, counted_passes,
     engine_work, lasting, messages_lost, passes_of, sent_outside_a_run,
+};
+use crate::core::performance_recording::requests_to_the_engine::{
+    HandledRequest, RequestToTheEngine,
 };
 
 fn row_named(recording: &RecordingInMemory, name: &str) -> u32 {
@@ -235,6 +240,44 @@ fn a_run_leads_to_those_whose_messages_it_read_and_to_those_that_read_its_own() 
         [("stage/node 0".to_owned(), 70, 2)]
     );
     assert_eq!(inner.read_messages_of, []);
+}
+
+/// Fail-without-fix: the arrow from a request to its handling reads as a message its node sent
+/// itself, so a picture's path goes round in the node.
+#[test]
+fn a_request_leads_to_its_handling_and_is_no_message_of_its_node_to_itself() {
+    let waited = BlockOrValue::Block {
+        elapsed_ns: 30,
+        thread_processor_time_ns: None,
+        ended: HowABlockEnded::Finished,
+        lane: 0,
+        request: Some(RequestToTheEngine {
+            number: 5,
+            bytes: 300,
+        }),
+    };
+    let handled = EngineWork::RequestHandled(HandledRequest {
+        op: "refill".to_owned(),
+        number: Some(5),
+        bytes: 300,
+        waited_for_its_turn: None,
+        answered_after: None,
+    });
+    let recording = a_recording_of(
+        &[
+            a_run(0, beat(3), 10, 60),
+            a_block_or_value("request refill", beat(3), 20, waited),
+            engine_work(handled, 25, 10),
+        ],
+        200,
+    );
+    let request = the_run_beginning_at(20, row_named(&recording, "blocks"));
+    let request = block_in(&recording, request).unwrap();
+    assert_eq!(
+        ends(&recording, &request.sent_messages_to),
+        [("requests handled".to_owned(), 25, 1)]
+    );
+    assert!(recording.which_node_sent_to_which().is_empty());
 }
 
 /// Fail-without-fix: a point is made for each link a message is sent on, so all but the first link's

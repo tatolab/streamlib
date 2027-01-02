@@ -61,6 +61,11 @@ venv = ".venv"
 # it describes. `mypy.stubtest` is what checks the stub against the real binary.
 reportMissingModuleSource = "none"
 
+# This checkout's packages the module is built with wherever its node code is checked; a person's
+# project gets them from Tatolab's index.
+[tool.tatolab.workspace-sources]
+tatolab-scene = { path = "../tatolab-scene", editable = true }
+
 # What the Marketplace files this module under, and the platforms a release publishes it for.
 [tool.tatolab.catalog]
 category = "Control"

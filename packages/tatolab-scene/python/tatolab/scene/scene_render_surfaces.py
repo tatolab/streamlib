@@ -92,14 +92,15 @@ CardsLaidOver = Callable[["tuple[int, int]"], "list[FramePass]"]
 @dataclass(eq=False)
 class _Draw:
     """One draw of surfaces of one kind: each surface by its material's index, the corners drawn in
-    order, those `held` in the index buffer for it, its simpler meshes' after them, whether the light behind it
-    is copied ahead of it, the instanced object it draws the copies of, where it does, and the place it is laid
+    order, those `held` in the index buffer for it, its simpler meshes' after them, and the count of their
+    indices, whether the light behind it is copied ahead of it, the instanced object it draws the copies of, where it does, and the place it is laid
     over in, for see-through surfaces of the scene itself, which says what it draws each frame."""
 
     kind: SurfaceKind
     rows: "dict[int, dict[str, Any]]" = field(default_factory=dict)
     corners: "list[tuple[int, int]]" = field(default_factory=list)
     held: "list[tuple[int, int]]" = field(default_factory=list)
+    index_count: int = 0
     copied_before: bool = False
     copies_of: "int | None" = None
     place: "Place | None" = None
@@ -192,8 +193,7 @@ class Surfaces:
         #: Whether opaque surfaces are to write how much of their light they mirror, now and when last taken up.
         self.tell_what_they_mirror = self._told_what_they_mirror = False
         #: Changes with the surfaces' values, and with what each draws through.
-        self.values_changed = 0
-        self.drawn_otherwise = 0
+        self.values_changed = self.drawn_otherwise = 0
         # Each surface's kinds, by its row, and whether every one's kernel is ready or cannot be.
         self._kinds_of_rows: "dict[int, list[SurfaceKind]]" = {}
         self._settled = False
@@ -701,6 +701,7 @@ class SurfacesSeen:
         if planned_anew:
             for draw in self._draws:
                 draw.held = draw.corners if draw.copies_of is not None else self._seen_of[0].pieces.with_the_simpler(draw.corners)
+                draw.index_count = sum(count for _, count in draw.held)
             self._runs_in_view = [run for draw in self._draws for run in draw.held]
             self._index_buffer_holding(gpu, [*self._runs_in_view, *(run for place in places for run in place.corners), *self._far_sides], self._seen_of[0].vertex_of.vertices)
             self._corners_written = True
@@ -769,10 +770,9 @@ class SurfacesSeen:
 
     def _drawn_with(self, gpu: Any, draw: _Draw, taken: _TakenByEveryDraw, first_index: int) -> _Drawn:
         """The pass of `draw`: the one it had while it is drawn with the same."""
-        index_count = sum(count for _, count in draw.held)
         # A copy stands elsewhere than its object's mesh, so what the view sees of that says nothing.
-        in_view = self.ranges_in_view.drawn_from(first_index, index_count) if draw.copies_of is None and draw.place is None else None
-        made_with = (taken, self._surfaces.kernel(gpu, draw), self._index_buffer, (first_index, index_count), in_view, self._values_from)
+        in_view = self.ranges_in_view.drawn_from(first_index, draw.index_count) if draw.copies_of is None and draw.place is None else None
+        made_with = (taken, self._surfaces.kernel(gpu, draw), self._index_buffer, (first_index, draw.index_count), in_view, self._values_from)
         if draw.drawn is None or draw.drawn.made_with != made_with:
             draw.drawn = self._drawn(draw, made_with)
         return draw.drawn

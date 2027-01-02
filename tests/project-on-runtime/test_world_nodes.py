@@ -40,6 +40,7 @@ def test_a_world_that_stalls_holds_up_neither_the_world_beside_it_nor_what_reads
     assert seen["steady_steps"] > 60 * seen["seconds"], seen
     assert seen["looks"] > 4 * seen["stalling_steps"], seen
     assert 3 <= seen["hits"] <= seen["score"], seen
-    # The Box, 0.3 from its middle to its base, is on the Floor, whose top is at 0, or jumping at 2 a second.
-    assert 0.28 < seen["placed"]["/World/Box"][7] < 0.3 + 2.0**2 / (2 * 9.81) + 0.02, seen
+    # A placement is how far the Box has gone from where its points are drawn, which is on the Floor: it
+    # lies there or jumps at 2 a second.
+    assert -0.02 < seen["placed"]["/World/Box"][7] < 2.0**2 / (2 * 9.81) + 0.02, seen
     assert "/World/Pillar" in seen["placed"], seen

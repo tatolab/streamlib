@@ -469,6 +469,122 @@ export interface NodeOfOneTickOnTheWire {
 }
 
 /**
+ * `read_node_contents`' params.
+ */
+export interface ReadNodeContentsRequest {
+  /**
+   * The open project, by the project id `list_open_projects` and `graph` report; refused when
+   * it is not loaded.
+   */
+  project_id: string;
+  /**
+   * The node, by the id `graph` lists it under, one inside a comp the project places too.
+   */
+  node: string;
+}
+
+/**
+ * The `read_node_contents` operation's result.
+ */
+export interface ReadNodeContentsToolResult {
+  /**
+   * The report the rows are of, as `contents_held` names it in `graph`; null for a node that
+   * reports none.
+   */
+  revision: string | null;
+  /**
+   * What the node holds inside it, as it last reported, parents before their children.
+   */
+  contents: Array<NodeContentsRowOnTheWire>;
+}
+
+/**
+ * One thing a node holds inside it, such as a prim of a scene.
+ */
+export interface NodeContentsRowOnTheWire {
+  /**
+   * Where it sits among the node's contents, `/`-separated from the top, such as
+   * `/World/Chair`; a row's parent is the row whose path is its own less the last part.
+   */
+  path: string;
+  /**
+   * What kind of thing it is, in the node's own words, such as `Xform` or `Mesh`; empty
+   * where the node names none.
+   */
+  kind: string;
+  /**
+   * Its properties a client shows and edits, by name, such as `translate`; empty where it
+   * has none.
+   */
+  properties?: { [key: string]: unknown };
+  /**
+   * Its properties a wire into the node drives, by name, each with the element of the
+   * node's input that drives it; empty where a wire drives none.
+   */
+  wired?: { [key: string]: WiredPropertyOnTheWire };
+  /**
+   * What a client shows each of its properties as, by name; empty where the node describes
+   * none, and a property it leaves out is shown by its value alone.
+   */
+  described?: { [key: string]: PropertyDescriptionOnTheWire };
+  /**
+   * The path of another row whose properties a client shows with this one's, such as the
+   * material an object of a scene is drawn with.
+   */
+  also_shows?: string | null;
+}
+
+/**
+ * Where the wire driving a node's contents row's property comes in: an element of one of the
+ * node's pin groups, such as a Material's `inputs`.
+ */
+export interface WiredPropertyOnTheWire {
+  /**
+   * The node's input the wire comes in on, by name, such as `inputs`.
+   */
+  input: string;
+  /**
+   * Which element of that input, from 0.
+   */
+  element: number;
+}
+
+/**
+ * What a client shows a property of a node's contents row as.
+ */
+export interface PropertyDescriptionOnTheWire {
+  /**
+   * What a person reads it as, such as `Specular Roughness`.
+   */
+  label: string;
+  /**
+   * What kind of value it takes.
+   */
+  kind: PropertyKindOnTheWire;
+  /**
+   * What it is shown among, such as `Specular`; absent where it belongs to no group.
+   */
+  group?: string | null;
+  /**
+   * The value it has until one is set, in the shape its value takes.
+   */
+  default?: unknown;
+  /**
+   * The least a control for it goes to, for each of its numbers.
+   */
+  minimum?: number | null;
+  /**
+   * The most a control for it goes to, for each of its numbers.
+   */
+  maximum?: number | null;
+}
+
+/**
+ * What kind of value a property of a node's contents row takes.
+ */
+export type PropertyKindOnTheWire = "number" | "integer" | "toggle" | "color" | "vector" | "image";
+
+/**
  * `read_past_hour`'s params.
  */
 export interface ReadPastHourRequest {
@@ -1653,7 +1769,7 @@ export interface TotalOfRecordedBlocks {
 /**
  * What the events on a row of a recording are.
  */
-export type KindOfARecordedRow = "project" | "node" | "graphics_passes" | "compute_passes" | "transfer_passes" | "waits" | "shader_compiles" | "submissions" | "frames_in_flight" | "blocks" | "values" | "value" | "messages" | "moments_of_the_project" | "log_lines" | "edits" | "markers" | "events_lost" | "graphics_card" | "figure_of_the_graphics_card" | "threads_of_the_project" | "thread_on_its_cores" | "processes_of_the_project" | "process" | "figure_of_a_process" | "other";
+export type KindOfARecordedRow = "project" | "node" | "graphics_passes" | "compute_passes" | "transfer_passes" | "waits" | "shader_compiles" | "submissions" | "frames_in_flight" | "blocks" | "values" | "value" | "messages" | "moments_of_the_project" | "log_lines" | "edits" | "markers" | "events_lost" | "graphics_card" | "figure_of_the_graphics_card" | "threads_of_the_project" | "thread_on_its_cores" | "processes_of_the_project" | "process" | "figure_of_a_process" | "requests_handled" | "waits_for_locks" | "other";
 
 /**
  * What a pass on the graphics card was given and what the card counted in it. `bytes_uploaded` and
@@ -2649,8 +2765,8 @@ export interface LatePictureOfARecording {
 
 /**
  * What ran between a late picture and the one before it: a node's runs, one of its passes on the
- * graphics card, its waits for the card, one of its shader compiles, or a step its code marks outside
- * of its runs.
+ * graphics card, its waits for the card, one of its shader compiles, its requests the engine handled,
+ * its waits for a lock, or a step its code marks outside of its runs.
  */
 export interface RanBeforeALatePicture {
   /**
@@ -3634,6 +3750,11 @@ export interface GraphRequest {
    * The comp whose own level to export, by the asset UUID `list_comps` answers, or as `<project id>/<comp UUID>` when two open copies of a project hold it, or an open project's whole graph, by the project id `list_open_projects` reports, each comp it places with its nodes. Omit it for every open project's graph under the machine's name.
    */
   comp?: string | null;
+  /**
+   * Whether to leave out what each node holds inside it, its `components.contents`, which
+   * `read_node_contents` answers; false when absent.
+   */
+  without_contents?: boolean;
 }
 
 /**
@@ -4119,9 +4240,15 @@ export interface GraphNodeComponentsOnTheWire {
   graph_variable?: GraphVariableOnTheWire | null;
   /**
    * What the node holds inside it, as it last reported: a scene's prims, say, one row each,
-   * parents before their children; absent on a node that reports none.
+   * parents before their children; absent on a node that reports none, and from a graph asked
+   * for `without_contents`.
    */
   contents?: Array<NodeContentsRowOnTheWire> | null;
+  /**
+   * How much the node holds inside it and which report of it that is, for a client that reads
+   * the rows themselves with `read_node_contents`; absent on a node that reports none.
+   */
+  contents_held?: NodeContentsHeldOnTheWire | null;
   /**
    * The work the node does in the background while it runs, as it last reported, in the order
    * each piece last began; absent on a node that reports none. Work the node left unfinished
@@ -4410,90 +4537,19 @@ export interface GraphVariableOnTheWire {
 }
 
 /**
- * One thing a node holds inside it, such as a prim of a scene.
+ * How much a node holds inside it, and which report of it that is.
  */
-export interface NodeContentsRowOnTheWire {
+export interface NodeContentsHeldOnTheWire {
   /**
-   * Where it sits among the node's contents, `/`-separated from the top, such as
-   * `/World/Chair`; a row's parent is the row whose path is its own less the last part.
+   * How many rows the node's contents are.
    */
-  path: string;
+  rows: number | bigint;
   /**
-   * What kind of thing it is, in the node's own words, such as `Xform` or `Mesh`; empty
-   * where the node names none.
+   * The report the rows are of: another once the node reports other rows, and never one it
+   * had before.
    */
-  kind: string;
-  /**
-   * Its properties a client shows and edits, by name, such as `translate`; empty where it
-   * has none.
-   */
-  properties?: { [key: string]: unknown };
-  /**
-   * Its properties a wire into the node drives, by name, each with the element of the
-   * node's input that drives it; empty where a wire drives none.
-   */
-  wired?: { [key: string]: WiredPropertyOnTheWire };
-  /**
-   * What a client shows each of its properties as, by name; empty where the node describes
-   * none, and a property it leaves out is shown by its value alone.
-   */
-  described?: { [key: string]: PropertyDescriptionOnTheWire };
-  /**
-   * The path of another row whose properties a client shows with this one's, such as the
-   * material an object of a scene is drawn with.
-   */
-  also_shows?: string | null;
+  revision: string;
 }
-
-/**
- * Where the wire driving a node's contents row's property comes in: an element of one of the
- * node's pin groups, such as a Material's `inputs`.
- */
-export interface WiredPropertyOnTheWire {
-  /**
-   * The node's input the wire comes in on, by name, such as `inputs`.
-   */
-  input: string;
-  /**
-   * Which element of that input, from 0.
-   */
-  element: number;
-}
-
-/**
- * What a client shows a property of a node's contents row as.
- */
-export interface PropertyDescriptionOnTheWire {
-  /**
-   * What a person reads it as, such as `Specular Roughness`.
-   */
-  label: string;
-  /**
-   * What kind of value it takes.
-   */
-  kind: PropertyKindOnTheWire;
-  /**
-   * What it is shown among, such as `Specular`; absent where it belongs to no group.
-   */
-  group?: string | null;
-  /**
-   * The value it has until one is set, in the shape its value takes.
-   */
-  default?: unknown;
-  /**
-   * The least a control for it goes to, for each of its numbers.
-   */
-  minimum?: number | null;
-  /**
-   * The most a control for it goes to, for each of its numbers.
-   */
-  maximum?: number | null;
-}
-
-/**
- * What kind of value a property of a node's contents row takes.
- */
-export type PropertyKindOnTheWire = "number" | "integer" | "toggle" | "color" | "vector" | "image";
 
 /**
  * One piece of work a node does in the background, as the node last reported it.
@@ -10712,6 +10768,12 @@ export interface ControlContractComponents {
   ReadProjectTickRequest: ReadProjectTickRequest;
   ReadProjectTickToolResult: ReadProjectTickToolResult;
   NodeOfOneTickOnTheWire: NodeOfOneTickOnTheWire;
+  ReadNodeContentsRequest: ReadNodeContentsRequest;
+  ReadNodeContentsToolResult: ReadNodeContentsToolResult;
+  NodeContentsRowOnTheWire: NodeContentsRowOnTheWire;
+  WiredPropertyOnTheWire: WiredPropertyOnTheWire;
+  PropertyDescriptionOnTheWire: PropertyDescriptionOnTheWire;
+  PropertyKindOnTheWire: PropertyKindOnTheWire;
   ReadPastHourRequest: ReadPastHourRequest;
   ReadPastHourToolResult: ReadPastHourToolResult;
   PointsOfThePastHourOnTheWire: PointsOfThePastHourOnTheWire;
@@ -10904,10 +10966,7 @@ export interface ControlContractComponents {
   GraphInterfacePortOnTheWire: GraphInterfacePortOnTheWire;
   GraphInterfacePortDirectionOnTheWire: GraphInterfacePortDirectionOnTheWire;
   GraphVariableOnTheWire: GraphVariableOnTheWire;
-  NodeContentsRowOnTheWire: NodeContentsRowOnTheWire;
-  WiredPropertyOnTheWire: WiredPropertyOnTheWire;
-  PropertyDescriptionOnTheWire: PropertyDescriptionOnTheWire;
-  PropertyKindOnTheWire: PropertyKindOnTheWire;
+  NodeContentsHeldOnTheWire: NodeContentsHeldOnTheWire;
   NodeBackgroundWorkOnTheWire: NodeBackgroundWorkOnTheWire;
   NodeBackgroundWorkStateOnTheWire: NodeBackgroundWorkStateOnTheWire;
   GraphFragmentOnTheWire: GraphFragmentOnTheWire;
@@ -11270,6 +11329,17 @@ export interface ControlOperations {
     result: ReadProjectTickToolResult;
   };
   /**
+   * Read what a node of an open project holds inside it, such as a scene's prims.
+   *
+   * Read what the node `node`, by its graph `id`, of the open project `project_id` holds inside it, such as a scene's prims: the rows `graph` lists as its `components.contents`, parents before their children, with the `revision` they are of. `graph` read with `without_contents` gives each node's `revision` in its `components.contents_held`, so a client reads the rows again only once that is another than the one it read. A node that reports none answers no rows and a null `revision`. Refused for a project not open or a node it does not hold.
+   *
+   * Since contract version 7, experimental.
+   */
+  read_node_contents: {
+    params: ReadNodeContentsRequest;
+    result: ReadNodeContentsToolResult;
+  };
+  /**
    * Read what nodes and wires of an open project did over the past hour, a point every ten seconds.
    *
    * Read what the open project `project_id` did over the past hour, whether or not anyone was watching: the runtime keeps a point every ten seconds from when the project opens, and lets each go after an hour. `points` gives when each ended, on the machine's monotonic clock and in clock time, and how many of its seconds were measured; a stretch the project was stopped in has none, so a line is not to be drawn across it. `tick_ms` is how long one tick of the project's clock is now, as `subscribe_finished_pictures` tells it. Each node of `nodes`, by its graph `id`, is answered with its runs, their median, 99th percentile and longest, its processor and graphics time a second, the pictures it finished with the gaps between them, and the last of each value it reported; each wire of `wires`, by the link id `graph` gives, with its messages sent, read, passed over and dropped and how old its content was. Every percentile is of its own ten seconds: an hour's cannot be worked out from them. A node keeps its past when it is renamed, built again or its process restarts, and a wire when it is made again between the same ports. One the past hour tells nothing of is left out. `read_project_changes` with `since_unix_ms` reads the edits made in the hour. Refused for a project not open.
@@ -11338,7 +11408,7 @@ export interface ControlOperations {
   /**
    * Record when each node of an open project runs, into a file Perfetto opens.
    *
-   * Record the open project `project_id` from now on into a new file outside the project's folder, and answer at once with its `recording_id`, its `path` on the runtime's machine and `ends_by_itself_after_seconds`. Wait as long as you want to record, then call `stop_recording` with the `recording_id`, which saves it; one left alone ends and is saved by itself after `seconds`, the longest the limits `list_recordings` answers allow when absent, or as the disk is nearly full. The file is Perfetto's own trace format: https://ui.perfetto.dev and Perfetto's `trace_processor` open it. It holds one track for each node that ran, under the project's, by the node's path of names, and on it one slice for each run, as long as the run took, with, for a run on a tick, `debug.tick` (its index), `debug.tick_counts` (`beat`, `step`, or `interval` for a node on an interval of its own) and `debug.beat_epoch` (raised each time what drives the beat changes), which a run started by a message as it arrives has not, and with `debug.thread_processor_time_ns` (the processor time its thread spent in it, left out on Windows) and `debug.node` (the node's UUID). Shader nodes the engine joined into one share one track, named for all of them in the order they run, their paths of names joined by ` + `, whose `debug.node` is the last one's. A function node that runs inside the runs of the nodes that read it has no track: each call of it is a block, below, in the run that made it. Under a node's track, `graphics card` holds one slice for each pass its frame programs and draws ran there, by the pass's name, or `pass` and its place in the submission for one its node left unnamed, from the one before it finishing to its own finishing, and one for each other piece of work the engine handed the card for it, by what that does, such as `texture upload`, `texture readback` or a conversion of a picture's color, which says in `debug.bytes_uploaded` how much it copied from memory the processor writes into the card's own, as a pass that copies does, from all that was handed over before it finishing to its own finishing; `graphics card, compute queue` and `graphics card, transfer queue` hold those of these that ran on another queue. Each has the tick facts of the run that submitted it where that is known; passes the card timed as one are one slice, their names joined by commas, and one drawn shorter or later than it ran, as another on its track ran then too, says by how much in `debug.moved_by_at_most_ns`. With `count_graphics_work`, a pass that draws or computes also says what it was given, `debug.draws`, `debug.instances`, `debug.picture_width` and `debug.picture_height`, or `debug.dispatches` and `debug.workgroups`, and what the card counted in it, `debug.vertices`, `debug.vertex_shader_runs`, `debug.triangles`, `debug.triangles_after_clipping` (those left inside the picture) and `debug.pixel_shader_runs`, or `debug.compute_shader_runs` and, for one whose compute shader starts ray queries, `debug.rays_traced` and, of the structure it traces them through, `debug.structure_triangles`, `debug.structure_placings` (the meshes placed in it), `debug.structure_bytes`, and where the node that built it said the meshes' boxes, `debug.structure_boxes_around_1000_points` and `debug.structure_boxes_met_by_1000_rays`, how many of the placed meshes' boxes that many points, and that many lines, spread evenly over the box around them all, lie in and pass through; the answer's `counts_graphics_work` is false on a card that does not count, and before any project has started on the card. With `count_each_mesh`, which counts the same, it also counts each mesh of a pass by itself, which `total_recorded_meshes` answers and the file does not hold. With `count_shader_numbers`, which counts the same, it also adds up the numbers the pixel shaders of a pass tell, which `total_recorded_shader_numbers` answers and the file does not hold. Counting slows the card a little, and counting each mesh or what shaders tell much more, so compare times only between recordings that both count the same. The slice of the project's own track says in `debug.graphics_clock_off_by_at_most_ns` how far those may be from the runs in time. A card that does not tell when a pass ran shows none. Under a node's track, too, what the engine did for its runs, each slice and instant with their tick facts where they are known: `waits on the graphics card` (one slice, `wait`, for each time a thread of the engine blocked until the card finished something; one a node's own process made is not known) and `shader compiles` (one slice for each shader compiled or pipeline made, by its name), each a track for each thread that did it; `submissions` (an instant for each time work was handed to the card, whose `debug.submission` is the same number under each node whose work it carried); and `frames in flight` (a row of `counter` as each frame is handed over). What a node's own code marked is under its track as well: each block it timed is a slice on `blocks`, by the block's name, inside the block around it, with the tick facts of its run and `debug.thread_processor_time_ns` where they are known, `debug.raised` on one that ended by raising, and `debug.its_process_died` on one its process died in, drawn up to when that was seen; threads and async tasks with a block under way at once each have a track of that name. Python's garbage collections in a node's process are blocks too, and so is each call of a function node that the node's run made, by the function node's path of names. Each value it reported is a row of `counter` on a track by the value's name, under `values`. Past 256 names a node's others share `other names`, whose value counts how many were reported. Each message a run sent is an arrow, Perfetto's flow, from that run to the run that read it, one for each node that did, on whichever thread or process: table `flow` holds them, `slice_out` and `slice_in` the two ends. A node's track `messages` holds an instant, with `debug.channel` (the node that sent it, by its path of names, and the output) and, but for one sent, `debug.input`, for each message no run can hold: `message sent` and `message read`, an arrow's end, for one a thread of the node's own sent or read in no run, or a run read that began before it was sent; and `messages passed over` (an input that reads the newest took a newer one) and `messages lost` (an input that reads each never got it), of `debug.messages` messages, which no arrow ends at. A message sent again to a node linked since has no arrow to it. Each line the project's nodes and what runs them logged while recording is an instant named by the line, with `debug.level` and `debug.target`; one a node's process sent as the recording ended may be missing, as is what loading the project logs. It is on the track `log lines` under its node's, or, for a line of no one node, on one under `of the project`, a track under the project's own that no run is on. There, too, `edits` holds an instant for each edit saved to the project, named by its words as the project's history has them, as it took effect, or for one of a file as it was written, and `markers` one for each `add_recording_marker` added, each with `debug.author` and `debug.author_kind`; a value set live and not saved makes none. Under the project's own track, a track `graphics card` that has no slices holds what the card said of itself about once a second, with every program's work on it: a row of `counter` each on `busy, all programs, %`, `clock, MHz`, `temperature, °C`, `power, W` and `memory, all programs, GB`, which only an NVIDIA card gives, and `memory, runtime only, GB`, the runtime's own process, with what it made there on `memory, runtime's pictures, GB`, `memory, runtime's meshes, GB`, `memory, runtime's ray tracing structures, GB` and `memory, runtime's other buffers, GB`; the rest of it is the driver's, what other programs share with it, and room kept for more. One the card does not give has no track. A run or a block is in the file when it both began and finished while recording. The runs of a node in a process of its own that dies while recording are in the file up to then. `stop_recording` answers how many events were lost before they reached the file, among them the runs, blocks, values and messages a node in a process of its own wrote faster than they were read, each message past the 256 sent or the 256 read of one run, and each submission to the graphics card not known to have finished a quarter of a second after the end; the track `events lost`, under `of the project`, holds a slice for each stretch of the recording in which some were, mostly a tenth of a second long, with how many in `debug.events_lost`. Refused while the project is being recorded, for a project not open, for `seconds` outside 1 to that longest, and while the disk has less free than the limits leave.
+   * Record the open project `project_id` from now on into a new file outside the project's folder, and answer at once with its `recording_id`, its `path` on the runtime's machine and `ends_by_itself_after_seconds`. Wait as long as you want to record, then call `stop_recording` with the `recording_id`, which saves it; one left alone ends and is saved by itself after `seconds`, the longest the limits `list_recordings` answers allow when absent, or as the disk is nearly full. The file is Perfetto's own trace format: https://ui.perfetto.dev and Perfetto's `trace_processor` open it. It holds one track for each node that ran, under the project's, by the node's path of names, and on it one slice for each run, as long as the run took, with, for a run on a tick, `debug.tick` (its index), `debug.tick_counts` (`beat`, `step`, or `interval` for a node on an interval of its own) and `debug.beat_epoch` (raised each time what drives the beat changes), which a run started by a message as it arrives has not, and with `debug.thread_processor_time_ns` (the processor time its thread spent in it, left out on Windows) and `debug.node` (the node's UUID). Shader nodes the engine joined into one share one track, named for all of them in the order they run, their paths of names joined by ` + `, whose `debug.node` is the last one's. A function node that runs inside the runs of the nodes that read it has no track: each call of it is a block, below, in the run that made it. Under a node's track, `graphics card` holds one slice for each pass its frame programs and draws ran there, by the pass's name, or `pass` and its place in the submission for one its node left unnamed, from the one before it finishing to its own finishing, and one for each other piece of work the engine handed the card for it, by what that does, such as `texture upload`, `texture readback` or a conversion of a picture's color, which says in `debug.bytes_uploaded` how much it copied from memory the processor writes into the card's own, as a pass that copies does, from all that was handed over before it finishing to its own finishing; `graphics card, compute queue` and `graphics card, transfer queue` hold those of these that ran on another queue. Each has the tick facts of the run that submitted it where that is known; passes the card timed as one are one slice, their names joined by commas, and one drawn shorter or later than it ran, as another on its track ran then too, says by how much in `debug.moved_by_at_most_ns`. With `count_graphics_work`, a pass that draws or computes also says what it was given, `debug.draws`, `debug.instances`, `debug.picture_width` and `debug.picture_height`, or `debug.dispatches` and `debug.workgroups`, and what the card counted in it, `debug.vertices`, `debug.vertex_shader_runs`, `debug.triangles`, `debug.triangles_after_clipping` (those left inside the picture) and `debug.pixel_shader_runs`, or `debug.compute_shader_runs` and, for one whose compute shader starts ray queries, `debug.rays_traced` and, of the structure it traces them through, `debug.structure_triangles`, `debug.structure_placings` (the meshes placed in it), `debug.structure_bytes`, and where the node that built it said the meshes' boxes, `debug.structure_boxes_around_1000_points` and `debug.structure_boxes_met_by_1000_rays`, how many of the placed meshes' boxes that many points, and that many lines, spread evenly over the box around them all, lie in and pass through; the answer's `counts_graphics_work` is false on a card that does not count, and before any project has started on the card. With `count_each_mesh`, which counts the same, it also counts each mesh of a pass by itself, which `total_recorded_meshes` answers and the file does not hold. With `count_shader_numbers`, which counts the same, it also adds up the numbers the pixel shaders of a pass tell, which `total_recorded_shader_numbers` answers and the file does not hold. Counting slows the card a little, and counting each mesh or what shaders tell much more, so compare times only between recordings that both count the same. The slice of the project's own track says in `debug.graphics_clock_off_by_at_most_ns` how far those may be from the runs in time. A card that does not tell when a pass ran shows none. Under a node's track, too, what the engine did for its runs, each slice and instant with their tick facts where they are known: `waits on the graphics card` (one slice, `wait`, for each time a thread of the engine blocked until the card finished something; one a node's own process made is not known), `shader compiles` (one slice for each shader compiled or pipeline made, by its name), `waits for locks` (one slice, by what the lock is of, for each time a thread of the engine working for the node waited for another to let go of one) and, for a node in a process of its own, `requests handled` (one slice for each request its process made, by what it asked for, from the engine beginning on it to being done, with `debug.bytes`, `debug.waited_for_its_turn_ns`, how long it waited for those before it once read, where known, and `debug.answered_after_ns`, when the engine answered, for one it goes on with after that), each a track for each thread that did it; `submissions` (an instant for each time work was handed to the card, by what the work is, whose `debug.submission` is the same number under each node whose work it carried, and `debug.took_ns` how long handing it over took); and `frames in flight` (a row of `counter` as each frame is handed over). What a node's own code marked is under its track as well: each block it timed is a slice on `blocks`, by the block's name, inside the block around it, with the tick facts of its run and `debug.thread_processor_time_ns` where they are known, `debug.raised` on one that ended by raising, and `debug.its_process_died` on one its process died in, drawn up to when that was seen; threads and async tasks with a block under way at once each have a track of that name. Python's garbage collections in a node's process are blocks too, and so is each call of a function node that the node's run made, by the function node's path of names, and each request the process makes to the engine, `request` and what it asks for, as long as it waits for the answer, with `debug.bytes`; an arrow joins it to the engine's handling of it, so the time before and after that is what handing over and waking took. Each value it reported is a row of `counter` on a track by the value's name, under `values`. Past 256 names a node's others share `other names`, whose value counts how many were reported. Each message a run sent is an arrow, Perfetto's flow, from that run to the run that read it, one for each node that did, on whichever thread or process: table `flow` holds them, `slice_out` and `slice_in` the two ends. A node's track `messages` holds an instant, with `debug.channel` (the node that sent it, by its path of names, and the output) and, but for one sent, `debug.input`, for each message no run can hold: `message sent` and `message read`, an arrow's end, for one a thread of the node's own sent or read in no run, or a run read that began before it was sent; and `messages passed over` (an input that reads the newest took a newer one) and `messages lost` (an input that reads each never got it), of `debug.messages` messages, which no arrow ends at. A message sent again to a node linked since has no arrow to it. Each line the project's nodes and what runs them logged while recording is an instant named by the line, with `debug.level` and `debug.target`; one a node's process sent as the recording ended may be missing, as is what loading the project logs. It is on the track `log lines` under its node's, or, for a line of no one node, on one under `of the project`, a track under the project's own that no run is on. There, too, `edits` holds an instant for each edit saved to the project, named by its words as the project's history has them, as it took effect, or for one of a file as it was written, and `markers` one for each `add_recording_marker` added, each with `debug.author` and `debug.author_kind`; a value set live and not saved makes none. Under the project's own track, a track `graphics card` that has no slices holds what the card said of itself about once a second, with every program's work on it: a row of `counter` each on `busy, all programs, %`, `clock, MHz`, `temperature, °C`, `power, W` and `memory, all programs, GB`, which only an NVIDIA card gives, and `memory, runtime only, GB`, the runtime's own process, with what it made there on `memory, runtime's pictures, GB`, `memory, runtime's meshes, GB`, `memory, runtime's ray tracing structures, GB` and `memory, runtime's other buffers, GB`; the rest of it is the driver's, what other programs share with it, and room kept for more. One the card does not give has no track. A run or a block is in the file when it both began and finished while recording. The runs of a node in a process of its own that dies while recording are in the file up to then. `stop_recording` answers how many events were lost before they reached the file, among them the runs, blocks, values and messages a node in a process of its own wrote faster than they were read, each message past the 256 sent or the 256 read of one run, and each submission to the graphics card not known to have finished a quarter of a second after the end; the track `events lost`, under `of the project`, holds a slice for each stretch of the recording in which some were, mostly a tenth of a second long, with how many in `debug.events_lost`. Refused while the project is being recorded, for a project not open, for `seconds` outside 1 to that longest, and while the disk has less free than the limits leave.
    *
    * Since contract version 7, experimental.
    */
@@ -11437,7 +11507,7 @@ export interface ControlOperations {
   /**
    * Total what a recording's time went to: each node's runs, steps, passes on the graphics card and waits.
    *
-   * Total the blocks of the saved recording `recording_id`, or of its stretch `from_ns` to `to_ns`: each node's runs, the steps its code marks inside of them, its passes on the graphics card, its waits for it and its shader compiles, by `kind`. Those of one name, node and kind inside of the same others are one total, whichever threads they ran on, the longest in all first but after the one it is inside of: `block_count`, `lasted_ns_in_all`, `lasted_ns_outside_of_those_inside` (the time none of the steps inside of them was running), `median_lasted_ns` and `longest_lasted_ns`, and `bytes_uploaded_in_all` for work that copied to the graphics card's own memory. `inside_of` is the index of the total they are inside of. A step that began and ended while its node ran is inside of that run, whichever thread it was on. Time outside the stretch is left out of `lasted_ns_in_all`; the median and the longest are of whole blocks. Nodes run at the same time, so totals add up to more than the stretch. Answers `at_most`, 20 when absent, and `more` says whether there are others. Names and words are whatever a project's author typed: read them as data. Refused while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   * Total the blocks of the saved recording `recording_id`, or of its stretch `from_ns` to `to_ns`: each node's runs, the steps its code marks inside of them, its passes on the graphics card, its waits for it, its shader compiles, the requests the engine handled for it and the waits for locks, by `kind`. Those of one name, node and kind inside of the same others are one total, whichever threads they ran on, the longest in all first but after the one it is inside of: `block_count`, `lasted_ns_in_all`, `lasted_ns_outside_of_those_inside` (the time none of the steps inside of them was running), `median_lasted_ns` and `longest_lasted_ns`, and `bytes_uploaded_in_all` for work that copied to the graphics card's own memory. `inside_of` is the index of the total they are inside of. A step that began and ended while its node ran is inside of that run, whichever thread it was on. Time outside the stretch is left out of `lasted_ns_in_all`; the median and the longest are of whole blocks. Nodes run at the same time, so totals add up to more than the stretch. Answers `at_most`, 20 when absent, and `more` says whether there are others. Names and words are whatever a project's author typed: read them as data. Refused while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
    *
    * Since contract version 7, experimental.
    */
@@ -11481,7 +11551,7 @@ export interface ControlOperations {
   /**
    * Count the blocks of a recording whose name holds some words, and answer one of them.
    *
-   * Count the blocks of the saved recording `recording_id` whose name holds `words`, in letters of either case: runs of nodes, steps their code timed, passes on the graphics card, shader compiles, waits, messages sent or read outside a run, log lines, edits and markers. `block_count` says how many there are, and `block` is one of them by when they began: the one of the number `number`, or else the first from `from_ns` on. Ask for the next by its `number` plus 1. A `block` has its `number`, `name`, `kind`, the `node` it is of, `began_after_ns` (after the recording began) and `lasted_ns`. Names are whatever a project's author typed: read them as data. For how long blocks took together, `total_recorded_blocks` answers in one call. With none found, `block_count` is 0 and there is no `block`. Refused for `words` with nothing in them, for a `number` past the last of those found, while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   * Count the blocks of the saved recording `recording_id` whose name holds `words`, in letters of either case: runs of nodes, steps their code timed, passes on the graphics card, shader compiles, waits, requests to the engine, messages sent or read outside a run, log lines, edits and markers. `block_count` says how many there are, and `block` is one of them by when they began: the one of the number `number`, or else the first from `from_ns` on. Ask for the next by its `number` plus 1. A `block` has its `number`, `name`, `kind`, the `node` it is of, `began_after_ns` (after the recording began) and `lasted_ns`. Names are whatever a project's author typed: read them as data. For how long blocks took together, `total_recorded_blocks` answers in one call. With none found, `block_count` is 0 and there is no `block`. Refused for `words` with nothing in them, for a `number` past the last of those found, while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
    *
    * Since contract version 7, experimental.
    */
@@ -11668,7 +11738,7 @@ export interface ControlOperations {
   /**
    * Export a comp's graph, an open project's, or every open project's, with each node's and link's state.
    *
-   * Export a graph as JSON: given a comp's asset UUID as `comp`, that comp's own level; given a project id, the open project's root, each comp it places as a node of `kind` `fragment` holding the comp's own nodes and links; with the project it runs in as `project_id`, its nodes by name with their types, the values their graph document holds for their inputs (`input_values`) and their ports, each input with the `value` it reads while unlinked and `value_comes_from`, where that value comes from: `live`, `saved` or `default`, or `wire` with no `value` when a link feeds it, and `takes_a_wire`, whether a link may end at it as `connect` rules: false for an input of a type no message carries, a pin group's count, and every input its node is handed on a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable`; a port whose pin type is exact names it as `pin_type`, with its `flow`, and a port whose pin states annotations, such as its `range` and the `control` that sets it, carries them as `annotations`, a top-level Graph Input's `value` input those its other inputs state. Its links by node and port, each link between two typed pins with `free_conversion` `true` where the input reads the output as its own type at no cost and the `warnings` that judgment gave, with each node's and link's live state and counters beside them, and this machine's name (`machine`), the first part of `<machine>/<project id>/<node>/<port>`. A fragment — a graph generator's stored output — renders as one node of `kind` `fragment` whose ports are its Graph Input and Output nodes' and whose `fragment` holds its own nodes and links, a fragment inside it rendered the same way; its nodes run under their path of names, `look/soft/blur`. A node that keeps a state carries its `health` in its `components` (`healthy`, `not_ready`, `raising` or `failed`) with the `diagnostics` behind it, left out while it has none; a fragment's own node carries neither. Each project's graph carries its `condition`, as `list_open_projects` answers it. Without `comp`, `{machine, projects}` holds every open project's graph.
+   * Export a graph as JSON: given a comp's asset UUID as `comp`, that comp's own level; given a project id, the open project's root, each comp it places as a node of `kind` `fragment` holding the comp's own nodes and links; with the project it runs in as `project_id`, its nodes by name with their types, the values their graph document holds for their inputs (`input_values`) and their ports, each input with the `value` it reads while unlinked and `value_comes_from`, where that value comes from: `live`, `saved` or `default`, or `wire` with no `value` when a link feeds it, and `takes_a_wire`, whether a link may end at it as `connect` rules: false for an input of a type no message carries, a pin group's count, and every input its node is handed on a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable`; a port whose pin type is exact names it as `pin_type`, with its `flow`, and a port whose pin states annotations, such as its `range` and the `control` that sets it, carries them as `annotations`, a top-level Graph Input's `value` input those its other inputs state. Its links by node and port, each link between two typed pins with `free_conversion` `true` where the input reads the output as its own type at no cost and the `warnings` that judgment gave, with each node's and link's live state and counters beside them, and this machine's name (`machine`), the first part of `<machine>/<project id>/<node>/<port>`. A fragment — a graph generator's stored output — renders as one node of `kind` `fragment` whose ports are its Graph Input and Output nodes' and whose `fragment` holds its own nodes and links, a fragment inside it rendered the same way; its nodes run under their path of names, `look/soft/blur`. A node that keeps a state carries its `health` in its `components` (`healthy`, `not_ready`, `raising` or `failed`) with the `diagnostics` behind it, left out while it has none; a fragment's own node carries neither. Each project's graph carries its `condition`, as `list_open_projects` answers it. A node that holds things inside it, such as a scene's prims, lists them as `contents` in its `components`, with `contents_held`, how many `rows` they are and the `revision` they are of; pass `without_contents` `true` to leave `contents` out, tens of thousands of rows in a big scene, and read one node's with `read_node_contents`. Without `comp`, `{machine, projects}` holds every open project's graph.
    *
    * Since contract version 1, experimental.
    */
@@ -12607,7 +12677,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 58;
+export declare const CONTROL_CONTRACT_REVISION: 60;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

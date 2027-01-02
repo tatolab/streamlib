@@ -28,17 +28,17 @@ use crate::control_operation_requests::{
     ListVideoCaptureDevicesRequest, LogsRequest, OneLinkGraphEditRequest, OneNodeGraphEditRequest,
     OneProjectActionRequest, OneProjectByItsDirectoryRequest, OpenOrReloadProjectRequest,
     OpenViewerRequest, PutBackChangeValuesRequest, QueryRecordingRequest, ReadAssetPreviewRequest,
-    ReadPastHourRequest, ReadProjectChangesRequest, ReadProjectFileRequest, ReadProjectTickRequest,
-    ReadRecordedBlockRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
-    RefreshFragmentsRequest, RelocateAssetRequest, RemoveDependencyRequest,
-    RemoveExternalControlBindingRequest, RemoveGroupRequest, RemoveNoteRequest, RenameNodeRequest,
-    RenameProjectRequest, ReplaceAssetRequest, ReportExternalControlMoveRequest,
-    ReportPresentationRequest, SetAssetSettingsRequest, SetCompDisplayNameRequest,
-    SetExternalControlBindingRequest, SetGroupFieldsRequest, SetNodeInputValueRequest,
-    SetNodeTypeGroupRequest, SetNoteFieldsRequest, SetOscListeningRequest,
-    SetProjectClockScaleRequest, SetProjectCoverRequest, SetProjectDescriptionRequest,
-    SetProjectOcioRequest, SetProjectTimeHeldRequest, SetRemoteEventsRequest,
-    SetStudioFieldsRequest, StartRecordingRequest, StopRecordingRequest,
+    ReadNodeContentsRequest, ReadPastHourRequest, ReadProjectChangesRequest,
+    ReadProjectFileRequest, ReadProjectTickRequest, ReadRecordedBlockRequest,
+    ReadRecordingPicturesRequest, ReadRecordingStretchRequest, RefreshFragmentsRequest,
+    RelocateAssetRequest, RemoveDependencyRequest, RemoveExternalControlBindingRequest,
+    RemoveGroupRequest, RemoveNoteRequest, RenameNodeRequest, RenameProjectRequest,
+    ReplaceAssetRequest, ReportExternalControlMoveRequest, ReportPresentationRequest,
+    SetAssetSettingsRequest, SetCompDisplayNameRequest, SetExternalControlBindingRequest,
+    SetGroupFieldsRequest, SetNodeInputValueRequest, SetNodeTypeGroupRequest, SetNoteFieldsRequest,
+    SetOscListeningRequest, SetProjectClockScaleRequest, SetProjectCoverRequest,
+    SetProjectDescriptionRequest, SetProjectOcioRequest, SetProjectTimeHeldRequest,
+    SetRemoteEventsRequest, SetStudioFieldsRequest, StartRecordingRequest, StopRecordingRequest,
     SubscribeFinishedPicturesRequest, SubscribeGraphChangesRequest,
     SubscribeInputValueChangesRequest, SubscribeLivePerformanceRequest,
     SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
@@ -54,6 +54,7 @@ mod dependencies;
 mod discovery_and_subscriptions;
 mod external_controls;
 mod graph_edits;
+mod method_name_of_a_call;
 mod node_types;
 mod pending_changes;
 mod performance_recordings;
@@ -74,8 +75,8 @@ pub use dependencies::{
 };
 pub use discovery_and_subscriptions::{
     DescribeRuntime, Discover, Graph, ListAudioCaptureDevices, ListOpenProjects,
-    ListVideoCaptureDevices, Logs, ReadPastHour, ReadProjectChanges, ReadProjectTick,
-    SubscribeFinishedPictures, SubscribeGraphChanges, SubscribeInputValueChanges,
+    ListVideoCaptureDevices, Logs, ReadNodeContents, ReadPastHour, ReadProjectChanges,
+    ReadProjectTick, SubscribeFinishedPictures, SubscribeGraphChanges, SubscribeInputValueChanges,
     SubscribeLivePerformance, SubscribeProjectActionChanges, SubscribeProjectChanges,
     SubscribeProjectLogRecords,
 };
@@ -119,7 +120,7 @@ pub const CONTROL_CONTRACT_VERSION: u32 = 7;
 
 /// The contract's revision: raised by an addition, or by a break of a version no release has
 /// served yet, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 58;
+pub const CONTROL_CONTRACT_REVISION: u32 = 60;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,
@@ -141,6 +142,7 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<SubscribeLivePerformance>(),
     ControlOperationDeclaration::of::<SubscribeFinishedPictures>(),
     ControlOperationDeclaration::of::<ReadProjectTick>(),
+    ControlOperationDeclaration::of::<ReadNodeContents>(),
     ControlOperationDeclaration::of::<ReadPastHour>(),
     ControlOperationDeclaration::of::<SubscribeProjectActionChanges>(),
     ControlOperationDeclaration::of::<SubscribeProjectLogRecords>(),
@@ -277,6 +279,8 @@ pub enum ControlOperationCall {
     SubscribeFinishedPictures(SubscribeFinishedPicturesRequest),
     /// A `read_project_tick` call.
     ReadProjectTick(ReadProjectTickRequest),
+    /// A `read_node_contents` call.
+    ReadNodeContents(ReadNodeContentsRequest),
     /// A `read_past_hour` call.
     ReadPastHour(ReadPastHourRequest),
     /// A `subscribe_project_action_changes` call.
@@ -535,6 +539,9 @@ impl ControlOperationCall {
             }
             ReadProjectTick::METHOD_NAME => {
                 the_request_of::<ReadProjectTick>(params).map(Self::ReadProjectTick)
+            }
+            ReadNodeContents::METHOD_NAME => {
+                the_request_of::<ReadNodeContents>(params).map(Self::ReadNodeContents)
             }
             ReadPastHour::METHOD_NAME => {
                 the_request_of::<ReadPastHour>(params).map(Self::ReadPastHour)
@@ -861,135 +868,6 @@ impl ControlOperationCall {
             unknown => Err(ControlOperationCallParseRefusal::NoSuchMethod {
                 method_name: unknown.to_owned(),
             }),
-        }
-    }
-
-    /// The method name of the operation called.
-    pub fn method_name(&self) -> &'static str {
-        match self {
-            Self::Discover(_) => Discover::METHOD_NAME,
-            Self::SubscribeProjectChanges(_) => SubscribeProjectChanges::METHOD_NAME,
-            Self::SubscribeProjectLogRecords(_) => SubscribeProjectLogRecords::METHOD_NAME,
-            Self::SubscribeGraphChanges(_) => SubscribeGraphChanges::METHOD_NAME,
-            Self::SubscribeFinishedPictures(_) => SubscribeFinishedPictures::METHOD_NAME,
-            Self::ReadProjectTick(_) => ReadProjectTick::METHOD_NAME,
-            Self::ReadPastHour(_) => ReadPastHour::METHOD_NAME,
-            Self::SubscribeLivePerformance(_) => SubscribeLivePerformance::METHOD_NAME,
-            Self::SubscribeInputValueChanges(_) => SubscribeInputValueChanges::METHOD_NAME,
-            Self::SubscribeProjectActionChanges(_) => SubscribeProjectActionChanges::METHOD_NAME,
-            Self::DescribeRuntime(_) => DescribeRuntime::METHOD_NAME,
-            Self::ListAudioCaptureDevices(_) => ListAudioCaptureDevices::METHOD_NAME,
-            Self::ListVideoCaptureDevices(_) => ListVideoCaptureDevices::METHOD_NAME,
-            Self::StartRecording(_) => StartRecording::METHOD_NAME,
-            Self::AddRecordingMarker(_) => AddRecordingMarker::METHOD_NAME,
-            Self::StopRecording(_) => StopRecording::METHOD_NAME,
-            Self::ListRecordings(_) => ListRecordings::METHOD_NAME,
-            Self::ChangeRecording(_) => ChangeRecording::METHOD_NAME,
-            Self::ExportRecording(_) => ExportRecording::METHOD_NAME,
-            Self::DeleteRecording(_) => DeleteRecording::METHOD_NAME,
-            Self::ListRecordedRuns(_) => ListRecordedRuns::METHOD_NAME,
-            Self::TotalRecordedRunsByNode(_) => TotalRecordedRunsByNode::METHOD_NAME,
-            Self::TotalRecordedBlocks(_) => TotalRecordedBlocks::METHOD_NAME,
-            Self::TotalRecordedMeshes(_) => TotalRecordedMeshes::METHOD_NAME,
-            Self::TotalRecordedShaderNumbers(_) => TotalRecordedShaderNumbers::METHOD_NAME,
-            Self::CompareRecordings(_) => CompareRecordings::METHOD_NAME,
-            Self::FindRecordedBlock(_) => FindRecordedBlock::METHOD_NAME,
-            Self::ListRecordedLogLines(_) => ListRecordedLogLines::METHOD_NAME,
-            Self::QueryRecording(_) => QueryRecording::METHOD_NAME,
-            Self::ReadRecordingStretch(_) => ReadRecordingStretch::METHOD_NAME,
-            Self::ReadRecordingPictures(_) => ReadRecordingPictures::METHOD_NAME,
-            Self::ListLatePictures(_) => ListLatePictures::METHOD_NAME,
-            Self::ReadRecordedBlock(_) => ReadRecordedBlock::METHOD_NAME,
-            Self::ChangeRecordingLimits(_) => ChangeRecordingLimits::METHOD_NAME,
-            Self::ListExternalControls(_) => ListExternalControls::METHOD_NAME,
-            Self::LearnExternalControl(_) => LearnExternalControl::METHOD_NAME,
-            Self::SetExternalControlBinding(_) => SetExternalControlBinding::METHOD_NAME,
-            Self::RemoveExternalControlBinding(_) => RemoveExternalControlBinding::METHOD_NAME,
-            Self::SetOscListening(_) => SetOscListening::METHOD_NAME,
-            Self::SetRemoteEvents(_) => SetRemoteEvents::METHOD_NAME,
-            Self::ReportExternalControlMove(_) => ReportExternalControlMove::METHOD_NAME,
-            Self::SubscribeRecordingChanges(_) => SubscribeRecordingChanges::METHOD_NAME,
-            Self::ListOpenProjects(_) => ListOpenProjects::METHOD_NAME,
-            Self::Graph(_) => Graph::METHOD_NAME,
-            Self::Transact(_) => Transact::METHOD_NAME,
-            Self::AddNode(_) => AddNode::METHOD_NAME,
-            Self::Connect(_) => Connect::METHOD_NAME,
-            Self::CheckLink(_) => CheckLink::METHOD_NAME,
-            Self::CheckLinkCandidates(_) => CheckLinkCandidates::METHOD_NAME,
-            Self::ImportGraphGenerator(_) => ImportGraphGenerator::METHOD_NAME,
-            Self::RemoveNode(_) => RemoveNode::METHOD_NAME,
-            Self::Disconnect(_) => Disconnect::METHOD_NAME,
-            Self::SetNodeInputValue(_) => SetNodeInputValue::METHOD_NAME,
-            Self::RenameNode(_) => RenameNode::METHOD_NAME,
-            Self::SetStudioFields(_) => SetStudioFields::METHOD_NAME,
-            Self::AddGroup(_) => AddGroup::METHOD_NAME,
-            Self::SetGroupFields(_) => SetGroupFields::METHOD_NAME,
-            Self::CollapseSelectionIntoSubgraph(_) => CollapseSelectionIntoSubgraph::METHOD_NAME,
-            Self::UnlockSubgraph(_) => UnlockSubgraph::METHOD_NAME,
-            Self::AddNote(_) => AddNote::METHOD_NAME,
-            Self::SetNoteFields(_) => SetNoteFields::METHOD_NAME,
-            Self::RemoveNote(_) => RemoveNote::METHOD_NAME,
-            Self::RemoveGroup(_) => RemoveGroup::METHOD_NAME,
-            Self::OpenProject(_) => OpenProject::METHOD_NAME,
-            Self::ReloadProject(_) => ReloadProject::METHOD_NAME,
-            Self::CloseProject(_) => CloseProject::METHOD_NAME,
-            Self::RemoveProject(_) => RemoveProject::METHOD_NAME,
-            Self::DescribeProjectAction(_) => DescribeProjectAction::METHOD_NAME,
-            Self::CancelProjectAction(_) => CancelProjectAction::METHOD_NAME,
-            Self::RenameProject(_) => RenameProject::METHOD_NAME,
-            Self::SetProjectDescription(_) => SetProjectDescription::METHOD_NAME,
-            Self::SetProjectCover(_) => SetProjectCover::METHOD_NAME,
-            Self::SetProjectOcio(_) => SetProjectOcio::METHOD_NAME,
-            Self::ListColorSpaces(_) => ListColorSpaces::METHOD_NAME,
-            Self::DuplicateProject(_) => DuplicateProject::METHOD_NAME,
-            Self::DeleteProject(_) => DeleteProject::METHOD_NAME,
-            Self::ListAssets(_) => ListAssets::METHOD_NAME,
-            Self::ListComps(_) => ListComps::METHOD_NAME,
-            Self::ReadProjectChanges(_) => ReadProjectChanges::METHOD_NAME,
-            Self::DescribeAsset(_) => DescribeAsset::METHOD_NAME,
-            Self::ReadAssetPreview(_) => ReadAssetPreview::METHOD_NAME,
-            Self::ImportAsset(_) => ImportAsset::METHOD_NAME,
-            Self::RelocateAsset(_) => RelocateAsset::METHOD_NAME,
-            Self::DeleteAsset(_) => DeleteAsset::METHOD_NAME,
-            Self::SetAssetSettings(_) => SetAssetSettings::METHOD_NAME,
-            Self::ReplaceAsset(_) => ReplaceAsset::METHOD_NAME,
-            Self::CreateComp(_) => CreateComp::METHOD_NAME,
-            Self::DeleteComp(_) => DeleteComp::METHOD_NAME,
-            Self::SetCompDisplayName(_) => SetCompDisplayName::METHOD_NAME,
-            Self::AddDependency(_) => AddDependency::METHOD_NAME,
-            Self::UpdateDependency(_) => UpdateDependency::METHOD_NAME,
-            Self::ListDependencies(_) => ListDependencies::METHOD_NAME,
-            Self::RemoveDependency(_) => RemoveDependency::METHOD_NAME,
-            Self::UseDependencyComp(_) => UseDependencyComp::METHOD_NAME,
-            Self::ListProjectFiles(_) => ListProjectFiles::METHOD_NAME,
-            Self::ReadProjectFile(_) => ReadProjectFile::METHOD_NAME,
-            Self::CreateNodeFile(_) => CreateNodeFile::METHOD_NAME,
-            Self::CreateNodeUiElement(_) => CreateNodeUiElement::METHOD_NAME,
-            Self::WriteProjectFile(_) => WriteProjectFile::METHOD_NAME,
-            Self::CheckProjectCode(_) => CheckProjectCode::METHOD_NAME,
-            Self::ListPinTypes(_) => ListPinTypes::METHOD_NAME,
-            Self::ListNodeTypes(_) => ListNodeTypes::METHOD_NAME,
-            Self::DescribeNodeTypes(_) => DescribeNodeTypes::METHOD_NAME,
-            Self::SetNodeTypeGroup(_) => SetNodeTypeGroup::METHOD_NAME,
-            Self::ListProjectViews(_) => ListProjectViews::METHOD_NAME,
-            Self::ListProjectNodeUiElements(_) => ListProjectNodeUiElements::METHOD_NAME,
-            Self::ImportProject(_) => ImportProject::METHOD_NAME,
-            Self::Logs(_) => Logs::METHOD_NAME,
-            Self::OpenViewer(_) => OpenViewer::METHOD_NAME,
-            Self::CloseViewer(_) => CloseViewer::METHOD_NAME,
-            Self::SetProjectClockScale(_) => SetProjectClockScale::METHOD_NAME,
-            Self::SetProjectTimeHeld(_) => SetProjectTimeHeld::METHOD_NAME,
-            Self::ReportPresentation(_) => ReportPresentation::METHOD_NAME,
-            Self::CreateProject(_) => CreateProject::METHOD_NAME,
-            Self::ListSamples(_) => ListSamples::METHOD_NAME,
-            Self::RefreshFragments(_) => RefreshFragments::METHOD_NAME,
-            Self::Undo(_) => Undo::METHOD_NAME,
-            Self::Redo(_) => Redo::METHOD_NAME,
-            Self::ListPendingChanges(_) => ListPendingChanges::METHOD_NAME,
-            Self::AcceptChange(_) => AcceptChange::METHOD_NAME,
-            Self::UndoChange(_) => UndoChange::METHOD_NAME,
-            Self::PutBackChangeValues(_) => PutBackChangeValues::METHOD_NAME,
-            Self::DuplicateProjectBeforeChange(_) => DuplicateProjectBeforeChange::METHOD_NAME,
         }
     }
 }

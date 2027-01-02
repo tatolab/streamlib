@@ -339,8 +339,13 @@ pub trait RuntimeOperations: Send + Sync {
         &self,
     ) -> BoxFuture<'_, Result<()>>;
 
-    /// Export graph state as JSON asynchronously.
+    /// The graph as JSON, as an edit or a check reads it: without what each node holds inside
+    /// it, its `components.contents`.
     fn to_json_async(&self) -> BoxFuture<'_, Result<serde_json::Value>>;
+
+    /// The graph as JSON, as the `graph` operation answers it: each node with what it holds
+    /// inside it.
+    fn to_json_with_what_each_node_holds_async(&self) -> BoxFuture<'_, Result<serde_json::Value>>;
 
     /// Hold output port `port_name` of the node whose UUID, as `graph` lists it under `id`, is
     /// `node_id` open for a viewer,

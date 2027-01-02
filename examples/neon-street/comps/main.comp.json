@@ -7,7 +7,7 @@
         "port": "audio"
       },
       "target": {
-        "node": "dd7c68e8-4c08-5a13-ab89-3f22978f4ba0",
+        "node": "b82c36b5-b114-5166-aa91-849421d9c3cd",
         "port": "audio"
       }
     },
@@ -810,6 +810,16 @@
         "node": "a3ba7b01-8a85-53f3-8417-f836480a0a2b",
         "port": "camera"
       }
+    },
+    {
+      "source": {
+        "node": "9e3dc257-2c1f-55a9-8fe2-44c76685043a",
+        "port": "shutter_angle"
+      },
+      "target": {
+        "node": "4478f398-1c49-596f-9683-f2afa01f4f33",
+        "port": "shutter_angle"
+      }
     }
   ],
   "nodes": [
@@ -1314,18 +1324,6 @@
       "type": "tatolab.scene.scene_sound:SceneSound"
     },
     {
-      "id": "dd7c68e8-4c08-5a13-ab89-3f22978f4ba0",
-      "name": "speaker",
-      "studio": {
-        "contract": 1,
-        "position": [
-          920,
-          -300
-        ]
-      },
-      "type": "tatolab.speaker:SpeakerSink"
-    },
-    {
       "id": "56f5cfd4-c0e3-57db-a55a-33086708a347",
       "name": "depth_of_field",
       "studio": {
@@ -1339,9 +1337,6 @@
     },
     {
       "id": "4478f398-1c49-596f-9683-f2afa01f4f33",
-      "input_values": {
-        "shutter_angle": 180.0
-      },
       "name": "motion_blur",
       "studio": {
         "contract": 1,

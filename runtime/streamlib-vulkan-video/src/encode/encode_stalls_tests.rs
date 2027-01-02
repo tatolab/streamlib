@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 
 use crate::hardware_test_codec_device::owned_video_encode_device_on_the_first_gpu;
 use crate::{
-    Codec, EncodeFinished, FrameType, Preset, SimpleEncoder, SimpleEncoderConfig, VideoError,
+    Codec, EncodeFinished, EncoderUse, FrameType, Preset, SimpleEncoder, SimpleEncoderConfig,
+    VideoError,
 };
 
 use super::encode_refusals_tests::wait_until_the_gpu_lets_every_frame_go;
@@ -412,7 +413,7 @@ fn a_live_stream_slower_than_its_encoder_was_told_opens_a_group_each_interval() 
             height: PICTURE_HEIGHT,
             fps: 60,
             codec: Codec::H264,
-            streaming: true,
+            encoder_use: EncoderUse::LiveStream,
             idr_interval_secs: 2,
             ..SimpleEncoderConfig::default()
         },
@@ -447,8 +448,8 @@ fn the_first_idr_handed_out_after_the_first_one_stalled_carries_the_header() {
             height: PICTURE_HEIGHT,
             fps: 30,
             codec: Codec::H264,
-            preset: Preset::Medium,
-            streaming: true,
+            preset: Preset::BenchmarkCqp18,
+            encoder_use: EncoderUse::LiveStream,
             idr_interval_secs: 1,
             prepend_header_to_idr: Some(false),
             ..SimpleEncoderConfig::default()
