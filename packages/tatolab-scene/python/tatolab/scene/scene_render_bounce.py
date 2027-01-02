@@ -695,9 +695,9 @@ class BouncedLight:
         }
 
         # Timed together, under one name.
-        def bounce_pass(name: str, kernel: Any, bindings: "dict[str, Any]", targets: "list[Any]", shift: int) -> FramePass:
+        def bounce_pass(kernel: Any, bindings: "dict[str, Any]", targets: "list[Any]", shift: int) -> FramePass:
             return FramePass(
-                f"bounced light {name}",
+                "bounced light",
                 kernel,
                 {"bindings": bindings, "color_targets": targets, "extent": ExtentOf(shift), "vertex_count": 3},
                 self.FLAG,
@@ -709,7 +709,6 @@ class BouncedLight:
             smaller = self._smaller.setdefault(halvings, ProgramTargets(SMALLER_KINDS, shift=halvings))
             passes.append(
                 bounce_pass(
-                    "smaller",
                     self.smaller_kernel,
                     {**whole, BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING: light_before},
                     [smaller[name] for name in SMALLER_KINDS],
@@ -737,19 +736,19 @@ class BouncedLight:
 
         lit = {**seen, GLOWING_PARTS_BINDING: glowing_parts}
         if by_rays is None:
-            passes.append(bounce_pass("gather", self.gather_kernel, {**lit, BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING: light}, gathered, half))
+            passes.append(bounce_pass(self.gather_kernel, {**lit, BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING: light}, gathered, half))
         else:
             passes += by_rays.passes
-            passes.append(bounce_pass("over the frames", by_rays.averaged_by, {**lit, **by_rays.averaged_from}, [*gathered, *by_rays.kept], half))
+            passes.append(bounce_pass(by_rays.averaged_by, {**lit, **by_rays.averaged_from}, [*gathered, *by_rays.kept], half))
         return [
             *passes,
             *(
-                bounce_pass("averages", kernel, {**seen, **read(found)}, target, half)
+                bounce_pass(kernel, {**seen, **read(found)}, target, half)
                 for _ in range(TIMES_AVERAGED)
                 # Back into the gathered light's texture, which nothing reads after the first step.
                 for kernel, found, target in zip(self.average_kernels, (gathered, averaged), (averaged, gathered))
             ),
-            bounce_pass("spread", self.spread_kernel, {**whole, **read(gathered)}, [self.targets[BOUNCE], self.targets[SHINE]], 0),
+            bounce_pass(self.spread_kernel, {**whole, **read(gathered)}, [self.targets[BOUNCE], self.targets[SHINE]], 0),
         ], viewed_before is not None
 
     def refused(self, extent: "tuple[int, int]", reason: str) -> None:

@@ -610,7 +610,7 @@ class SceneReflections:
             marched_through = {REFLECTIONS_SPARSE_NEARNESS_BINDING: sparse_nearness}
             passes.append(
                 FramePass(
-                    "reflections sparse",
+                    "reflections",
                     self.sparse_nearness_kernel,
                     {
                         "bindings": {REFLECTIONS_NEARNESS_BINDING: drawn[NEARNESS]},
@@ -624,7 +624,7 @@ class SceneReflections:
         return [
             *passes,
             FramePass(
-                "reflections march",
+                "reflections",
                 trace_kernel,
                 {
                     "bindings": {
@@ -643,7 +643,7 @@ class SceneReflections:
             ),
             *filling,
             FramePass(
-                "reflections smoothing",
+                "reflections",
                 self.smoothing_kernel,
                 {
                     "bindings": {**surface, REFLECTIONS_TRACED_BINDING: filled},
