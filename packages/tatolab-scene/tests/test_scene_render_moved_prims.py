@@ -34,7 +34,7 @@ from tatolab.scene import SceneState, _native, scene_render_surfaces
 from tatolab.scene.scene_render_opened_stage import OpenedStage
 from tatolab.scene.scene_render_traced_scene import Casters
 from tatolab.scene.scene_render_uploaded_drawing import UploadedDrawing
-from tatolab.scene.scene_state import AddedObject
+from tatolab.scene.scene_state import AddedCamera, AddedObject
 
 #: The name Scene Render keeps its frame program under.
 PROGRAM = "scene render"
@@ -447,7 +447,7 @@ def test_a_state_moving_objects_and_changing_driven_values_alone_names_each_it_c
     ]
     moved = (2.0, *PLACED[1:])
     assert changed(driving("/World/Floor", ("xformOp:translate", 1.0), ("glow", 0.0), placement=moved)) == [
-        ("/World/Floor", "xformOp:transform:placement")
+        ("/World/Floor", "xformOp:transform")
     ]
 
 
@@ -501,5 +501,36 @@ def test_a_part_placed_that_another_object_is_a_copy_of_lays_the_stage_out_again
 
     assert opened.values_alone_changed_by(placing("/World/Car")) is None
     assert opened.values_alone_changed_by(placing("/World/Copy")) == [
-        ("/World/Copy", "xformOp:transform:placement"), ("/World/Copy", "xformOpOrder")
+        ("/World/Copy", "xformOp:transform"), ("/World/Copy", "xformOpOrder")
     ]
+
+
+def test_what_nodes_place_moves_picture_after_picture_as_a_stage_opened_there_has_it(tmp_path: Path):
+    room, chair = the_room(tmp_path), tmp_path / "chair.usda"
+    chair.write_text(A_CAR_AND_ITS_COPY_USDA.replace("1.0", '1.0\n(defaultPrim = "World")', 1))
+
+    def placed(*heights: float) -> SceneState:
+        at = [(*PLACED[:12], 0.0, height, 0.0, 1.0) for height in heights]
+        return SceneState(
+            str(room),
+            added=(AddedObject("World", "", at[0], None, "/World/Floor"), AddedObject("Chair", str(chair), at[1])),
+            cameras=(AddedCamera("Chase", at[2]),),
+        )
+
+    opened = OpenedStage(placed(0.0, 0.0, 0.0))
+    opened.follow(placed(0.0, 0.0, 0.0))
+    drawn = opened.stage.drawing_textures([])
+    # Each of them moves alone, all together, and none.
+    for heights in [(1, 0, 0), (1, 2, 0), (1, 2, 3), (4, 5, 6), (4, 5, 6), (0, 5, 6)]:
+        state = placed(*map(float, heights))
+        changed = opened.values_alone_changed_by(state)
+        assert changed is not None
+        opened.follow(state)
+        drawn = opened.stage.drawing_textures_with_moved_prims(drawn, changed)
+        assert drawn is not None
+        afresh = OpenedStage(state)
+        afresh.follow(state)
+        as_it_is = afresh.stage.drawing_textures([])
+        assert bytes(drawn.records) == bytes(as_it_is.records)
+        through = {"camera": "/AddedCameras/Chase"}
+        assert drawn.view(320, 180, **through) == as_it_is.view(320, 180, **through)

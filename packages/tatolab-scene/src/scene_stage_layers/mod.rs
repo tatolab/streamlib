@@ -48,6 +48,9 @@ pub const ADDED_PRIM_NAME: &str = "Added";
 /// The operation that places an added object, outside every operation its file gives its own
 /// default prim: named apart from USD's plain `xformOp:transform`, which that prim may have.
 pub const PLACEMENT_OPERATION: &str = "xformOp:transform:placement";
+/// The transform operation that alone places a part of the scene a node drives, or a light or a
+/// camera one adds.
+pub(crate) const TRANSFORM_OPERATION: &str = "xformOp:transform";
 
 /// What an object's file is added from: the layer referenced, a USD file itself or the USD layer
 /// a glTF or GLB file was read into, and the operations its default prim lists as its transform.
@@ -316,11 +319,11 @@ pub(crate) fn is_finite(rows: &[[f64; 4]; 4]) -> bool {
 
 /// Write the opinions that place a prim by `rows` alone, each line indented by `indent`.
 pub(crate) fn write_transform_opinion(text: &mut String, indent: &str, rows: &[[f64; 4]; 4]) {
-    let _ = write!(text, "{indent}matrix4d xformOp:transform = ");
+    let _ = write!(text, "{indent}matrix4d {TRANSFORM_OPERATION} = ");
     write_matrix4d(text, rows);
     let _ = writeln!(
         text,
-        "\n{indent}uniform token[] {XFORM_OP_ORDER} = [\"xformOp:transform\"]"
+        "\n{indent}uniform token[] {XFORM_OP_ORDER} = [\"{TRANSFORM_OPERATION}\"]"
     );
 }
 
