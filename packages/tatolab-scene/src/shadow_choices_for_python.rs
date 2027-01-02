@@ -20,14 +20,14 @@ const BYTES_PER_TILE: usize = TEXELS_PER_TILE * 4 * size_of::<f32>();
 /// `bytes` as rows of little-endian `f64`s, or the `ValueError` naming them as `what`.
 fn rows_of<const COLUMNS: usize>(bytes: &[u8], what: &str) -> PyResult<Vec<[f64; COLUMNS]>> {
     let (numbers, left_over) = bytes.as_chunks::<{ size_of::<f64>() }>();
-    if !left_over.is_empty() || !numbers.len().is_multiple_of(COLUMNS) {
+    let (rows, in_no_row) = numbers.as_chunks::<COLUMNS>();
+    if !left_over.is_empty() || !in_no_row.is_empty() {
         return Err(PyValueError::new_err(format!(
             "{what} are {} bytes, not rows of {COLUMNS} float64s",
             bytes.len()
         )));
     }
-    let row_of = |row: &[[u8; 8]]| std::array::from_fn(|column| f64::from_le_bytes(row[column]));
-    Ok(numbers.chunks_exact(COLUMNS).map(row_of).collect())
+    Ok(rows.iter().map(|row| row.map(f64::from_le_bytes)).collect())
 }
 
 /// Where each mesh the bounds of `textures` take in stands, at most `most` of them, picked evenly from
@@ -165,17 +165,17 @@ impl TileView {
         }
         // A view whose sides run along each other widens by a share of itself instead.
         let wider = wider * if self.is_a_perspective { ahead } else { 1.0 };
-        let mut sees = true;
+        let mut lies_beside = false;
         for side in &self.sides {
             let reaches = side.reached_by(a_box);
             if reaches + wider < 0.0 {
                 return [false; 2];
             }
-            sees &= !(reaches < 0.0);
+            lies_beside |= reaches < 0.0;
         }
         let across = (self.across.widened_by(a_box)).max(self.up.widened_by(a_box));
         let is_too_small = across < self.least_across * self.far.of_the_middle(a_box);
-        [sees && !is_too_small, !is_too_small]
+        [!lies_beside && !is_too_small, !is_too_small]
     }
 }
 
