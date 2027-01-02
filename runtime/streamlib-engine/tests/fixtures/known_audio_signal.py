@@ -63,7 +63,8 @@ DTMF_ROW_HZ = (697.0, 770.0, 852.0, 941.0)
 DTMF_COLUMN_HZ = (1209.0, 1336.0, 1477.0, 1633.0)
 DTMF_KEYPAD = ("123A", "456B", "789C", "*0#D")
 
-# What a passing run has to land inside.
+# What a passing run has to land inside. The speaker stretches the sound by up to
+# 0.2% to keep to its device's clock, which moves the tone by 0.88 Hz.
 MAX_FUNDAMENTAL_ERROR_HZ = 1.0
 MAX_AMPLITUDE_ERROR = 0.05
 MAX_THD_PERCENT = 5.0
@@ -350,14 +351,29 @@ def short_time_rms(samples, rate):
     return energy, hop
 
 
+def frequency_of_the_loudest(spectrum, frequencies):
+    """Where the loudest peak tops out, found between bins.
+
+    One bin of the tone's 0.6 s is 1.67 Hz, wider than the error allowed, so the
+    nearest bin alone calls a tone 0.9 Hz off 1.67 Hz off. The top of a parabola
+    through the logs of the peak and its neighbors lands within 0.05 Hz.
+    """
+    loudest = int(numpy.argmax(spectrum[1:-1]) + 1)
+    before, peak, after = numpy.log(
+        numpy.maximum(spectrum[loudest - 1 : loudest + 2], 1e-12)
+    )
+    bend = before - 2.0 * peak + after
+    past_the_bin = 0.0 if bend == 0.0 else 0.5 * (before - after) / bend
+    return float(frequencies[loudest] + past_the_bin * (frequencies[1] - frequencies[0]))
+
+
 def measure_reference_tone(samples, rate):
     """Frequency, amplitude and distortion, from the middle of the tone."""
     window = samples[int(0.2 * rate) : int(0.8 * rate)]
     window = window * numpy.hanning(len(window))
     spectrum = numpy.abs(numpy.fft.rfft(window))
     frequencies = numpy.fft.rfftfreq(len(window), 1.0 / rate)
-    fundamental_bin = int(numpy.argmax(spectrum[1:]) + 1)
-    fundamental_hz = float(frequencies[fundamental_bin])
+    fundamental_hz = frequency_of_the_loudest(spectrum, frequencies)
 
     def energy_near(hz):
         near = numpy.abs(frequencies - hz) < 15.0
