@@ -849,7 +849,14 @@ pub(crate) fn drawing_of_the_stage(
                     .push(lights_and_camera::drawn_camera(stage, &prim)?);
             }
             light_type => {
-                if let Some(mut light) = lights_and_camera::drawn_light(stage, &prim, light_type)? {
+                let as_the_stage_has_it = lights_and_camera::LightValues {
+                    prim: &prim,
+                    said_otherwise: None,
+                };
+                let world = world_transform(stage, prim.path())?;
+                if let Some(mut light) =
+                    lights_and_camera::drawn_light(stage, &as_the_stage_has_it, light_type, world)?
+                {
                     if matches!(light.kind, DrawnLightKind::Rect { .. })
                         && let Some(resolved) = lights_and_camera::rect_light_image(&prim)
                     {

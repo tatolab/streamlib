@@ -17,28 +17,23 @@ use super::moved_poses::{MovedPoses, WhatMoves, can_pose, only_poses};
 use super::places_waiting::PlacesWaiting;
 use super::played_animation::{MatrixPlayed, PlayedAnimations};
 use crate::drawing_textures::{LightShining, LightsShining, PrimsMoved};
-use crate::scene_drawing::lights_and_camera::{drawn_light, says_how_a_light_shines};
+use crate::scene_drawing::lights_and_camera::{
+    LIGHTS_THAT_SHINE_ALONE, LightValues, drawn_light, says_how_a_light_shines,
+};
 use crate::scene_drawing::{
-    BoundGeometry, DrawnLightKind, HEAD_TRANSFORM, OrderEntry, PrimDrawn, VISIBILITY,
-    ancestors_and_self, as_it_applies, is_at_or_under, is_drawn_as_a_mesh, is_invisible,
-    local_transform_in_order, operation_matrix, places_a_prim, world_transform,
+    BoundGeometry, HEAD_TRANSFORM, OrderEntry, PrimDrawn, VISIBILITY, ancestors_and_self,
+    as_it_applies, is_at_or_under, is_drawn_as_a_mesh, is_invisible, local_transform_in_order,
+    operation_matrix, places_a_prim, world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{ADDED_LIGHTS_PRIM_NAME, defined_prim, is_under_the_prim_of};
 
-/// The prim types, beside those drawn as a mesh, a move leaves as they are but for where they stand. A dome light's image turns
-/// with it.
-const PLACED_BY_THEIR_WORLD: [&str; 5] = [
-    "Camera",
-    "DistantLight",
-    "SphereLight",
-    "RectLight",
-    "DiskLight",
-];
-
-/// Whether a move of a prim of the type `type_name` leaves it as it is but for where it stands.
+/// Whether a move of a prim of the type `type_name` leaves it as it is but for where it stands. A
+/// dome light's image turns with it.
 fn is_placed_by_its_world(type_name: &str) -> bool {
-    is_drawn_as_a_mesh(type_name) || PLACED_BY_THEIR_WORLD.contains(&type_name)
+    is_drawn_as_a_mesh(type_name)
+        || type_name == "Camera"
+        || LIGHTS_THAT_SHINE_ALONE.contains(&type_name)
 }
 
 /// Whether `attribute` of the prim at `path`, where that is a light, is of the light alone: it says how it
@@ -437,25 +432,31 @@ impl SceneStage {
             if !is_of_a_light_alone(path, attribute) || shining.contains_key(path) {
                 continue;
             }
-            // Where it stands goes by what the stage says, so that takes in what waits.
-            let stage = self.stage()?;
+            let stage = self.stage_to_place([path.as_str()])?;
             let prim = defined_prim(stage, path)?;
             if self.is_shared(prim.path())? {
                 return Ok(None);
             }
             let type_name = prim.type_name().map_err(SceneRefusal::stage)?;
             let type_name = type_name.as_ref().map(tf::Token::as_str);
-            let light = drawn_light(stage, &prim, type_name.unwrap_or_default())?;
-            let Some(light) =
-                light.filter(|light| !matches!(light.kind, DrawnLightKind::Dome { .. }))
-            else {
+            let type_name = type_name.unwrap_or_default();
+            if !LIGHTS_THAT_SHINE_ALONE.contains(&type_name) {
+                return Ok(None);
+            }
+            let waiting = self.places_waiting.borrow();
+            let values = LightValues {
+                prim: &prim,
+                said_otherwise: waiting.shines(path),
+            };
+            let world = waiting.world_transform(stage, prim.path())?;
+            let Some(light) = drawn_light(stage, &values, type_name, world)? else {
                 return Ok(None);
             };
             shining.insert(
                 path.clone(),
                 LightShining {
                     light,
-                    is_hidden: is_invisible(stage, prim.path())?,
+                    is_hidden: waiting.hides(prim.path()) || is_invisible(stage, prim.path())?,
                 },
             );
         }

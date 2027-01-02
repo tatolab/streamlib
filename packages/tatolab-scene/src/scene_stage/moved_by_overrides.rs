@@ -266,22 +266,21 @@ fn is_placed_or_hidden_by_an_animation(prim: &usd::Prim) -> Result<bool, SceneRe
         .attributes_in_namespace(&format!("{TRANSFORM_OPERATION_NAMESPACE}:"))
         .map_err(SceneRefusal::stage)?;
     for attribute in (operations.into_iter()).chain([prim.attribute(VISIBILITY)]) {
-        if attribute
-            .might_be_time_varying()
-            .map_err(SceneRefusal::stage)?
-        {
-            return Ok(true);
-        }
-        let holds_time_samples = (attribute.property_stack())
-            .map_err(SceneRefusal::stage)?
-            .iter()
-            .any(|spec| {
-                let layer = spec.layer.borrow();
-                layer.data().field(&spec.path, TIME_SAMPLES_FIELD).is_ok()
-            });
-        if holds_time_samples {
+        if is_animated(&attribute)? {
             return Ok(true);
         }
     }
     Ok(false)
+}
+
+/// Whether any layer animates `attribute`, one an edit hides included.
+pub(super) fn is_animated(attribute: &usd::Attribute) -> Result<bool, SceneRefusal> {
+    if (attribute.might_be_time_varying()).map_err(SceneRefusal::stage)? {
+        return Ok(true);
+    }
+    let specs = attribute.property_stack().map_err(SceneRefusal::stage)?;
+    Ok(specs.iter().any(|spec| {
+        let layer = spec.layer.borrow();
+        layer.data().field(&spec.path, TIME_SAMPLES_FIELD).is_ok()
+    }))
 }
