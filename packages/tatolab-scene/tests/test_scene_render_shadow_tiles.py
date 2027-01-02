@@ -252,6 +252,9 @@ def the_simpler_drawn(tiles: TilesInTurns, meshes: Any, whole: "tuple[int, int]"
     """The corners the first tile draws of `meshes`, two balls of twelve corners and the simpler ones of the first."""
     tiles.choose(AGpu(), meshes, whole, 24)
     passes = tiles.passes("scene", {"color_targets": ["atlas"], "extent": (4, 4)})
+    # The engine refuses a draw one of whose ranges reads past the indices it names.
+    read_to = (numpy.frombuffer(bytes(tiles.buffer.data), "<u4").reshape(-1, 2) @ [1, 1]).max()
+    assert all(each.arguments["index_count"] >= read_to for each in passes[1:4:2])
     return sorted(corner for each in passes[1:4:2] for corner in corners_drawn(tiles.buffer, [(0, 33)], each.arguments))
 
 

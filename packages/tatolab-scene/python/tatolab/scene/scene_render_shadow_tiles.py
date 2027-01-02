@@ -254,9 +254,11 @@ class TilesInTurns:
         return passes
 
     def _drawn_from(self, moves: int, tile: int) -> "dict[str, Any]":
-        """What a draw of what stands still in `tile`, or `moves` in it, takes to draw that alone."""
-        count = len(self._meshes)
-        return {"index_ranges": self.buffer, "first_range": (moves * self.tiles + tile) * count, "range_count": count}
+        """What a draw of what stands still in `tile`, or `moves` in it, takes to draw that alone: the
+        simpler meshes' indices lie after those of every mesh as it is."""
+        count, indices = len(self._meshes), int((self._firsts + self._counts).max())
+        which = {"first_range": (moves * self.tiles + tile) * count, "range_count": count}
+        return {"index_ranges": self.buffer, "index_count": indices, **which}
 
     def draws_and_indices(self, first_range: int, range_count: int) -> "tuple[int, int]":
         """How many draws the engine makes of a tile's ranges, and of how many indices, as
