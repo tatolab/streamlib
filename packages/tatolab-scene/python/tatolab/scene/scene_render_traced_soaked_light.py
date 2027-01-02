@@ -23,7 +23,7 @@ from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, HDR_BRIGHTEST, HDR_
 from .scene_render_frame_program import ExtentOf, Groups, PerFrame, ProgramTexture
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_shaders import SCENE_RENDER_PUSH_CONSTANT_SIZE
-from .scene_render_soaked_light import ADDED, LIGHT_SOAKED_IN, REACH, WHERE_LIGHT_SOAKED_IN, SoakedLight
+from .scene_render_soaked_light import ADDED, BRIGHTEST_OF_EACH, LIGHT_SOAKED_IN, REACH, WHERE_LIGHT_SOAKED_IN, SoakedLight
 from .scene_render_traced_shadow_shaders import FIRST_BINDING_PAST_THE_SURFACES
 from .scene_render_traced_surfaces import TracedSurfaces, met_view, rays_view
 from .scene_render_what_rays_meet import (
@@ -118,7 +118,7 @@ LIGHT_THROUGH_FRAGMENT_SLANG = f"""
 [[vk::binding(0, 0)]] Sampler2D {RAYS_BROUGHT_BACK_BINDING};
 
 float4 main(float4 position : SV_Position) : SV_Target {{
-    return float4({RAYS_BROUGHT_BACK_BINDING}.Load(int3(int2(position.xy), 0)).rgb, 0.0);
+    return float4(min({RAYS_BROUGHT_BACK_BINDING}.Load(int3(int2(position.xy), 0)).rgb, {BRIGHTEST_OF_EACH!r}), 0.0);
 }}
 """
 

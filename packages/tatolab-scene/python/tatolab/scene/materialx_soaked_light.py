@@ -53,8 +53,9 @@ _OF_THE_SURROUNDINGS = re.compile(
 
 def soaks(material: Any, pixel_source: str, given_to_soak: bool = False) -> bool:
     """Whether light soaks into `material`, a material node of a MaterialX document whose shader
-    `pixel_source` is: whether it says any of it does, or is `given_to_soak`."""
-    if _SUBSURFACE_CALLED.search(pixel_source) is None:
+    `pixel_source` is: whether it says any of it does, or is `given_to_soak`, and soaks in one way alone."""
+    # Light of two soaking closures spreads by each one's color and radius, and a pixel holds one of each.
+    if len(_SUBSURFACE_CALLED.findall(pixel_source)) != 1:
         return False
     surfaces = []
     for edge in material.traverseGraph():

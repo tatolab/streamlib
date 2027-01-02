@@ -250,6 +250,8 @@ class Surfaces:
         if kind.tells_what_it_mirrors and kind in self._failed:
             kind, other = other, kind
         others = self.kernels_ready(self._alike.drawn_as(other)) if other != kind else 0
+        if others and self.soaks(other) and not self._are_ready(gpu, other, self.soaked_light):
+            others = 0
         if self._drawn_through(gpu, kind) and all([self.kernel_ready(gpu, kind, number) for number in range(1, others)]):
             return kind, True
         # One that cannot tell what it mirrors is asked for without from the next frame on.

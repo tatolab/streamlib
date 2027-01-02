@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy
 import pytest
-from materialx_stand_ins import TARGETS, StandInGpu, StandInTextures, a_scene_render_s_materials, drawn_by, ready_passes, view_from
+from materialx_stand_ins import TARGETS, StandInGpu, StandInTextures, a_scene_render_s_materials, drawn_by, is_matte, passes_until, ready_passes, view_from
 from tatolab.scene import scene_render_values_built_in
 from tatolab.scene.scene_render_frame_passes import (
     HDR_COLOR,
@@ -142,6 +142,47 @@ def test_the_light_is_spread_right_after_the_opaque_surfaces(tmp_path: Path):
     assert SOAKED_LIGHT_ALONG_ROWS in along_columns.arguments["bindings"].values()
     assert see_through.arguments["color_targets"][0] == TARGETS[HDR_COLOR]
     assert {each.enabled_by for each in (surface, along_rows, along_columns)} == {SoakedLight.FLAG}
+
+
+TWO_SOAKING_CLOSURES = """<?xml version="1.0"?>
+<materialx version="1.39">
+  <subsurface_bsdf name="red" type="BSDF"><input name="color" type="color3" value="1, 0, 0" /></subsurface_bsdf>
+  <subsurface_bsdf name="blue" type="BSDF"><input name="color" type="color3" value="0, 0, 1" /></subsurface_bsdf>
+  <mix name="both" type="BSDF">
+    <input name="fg" type="BSDF" nodename="red" />
+    <input name="bg" type="BSDF" nodename="FILLED_WITH" />
+    <input name="mix" type="float" value="0.5" />
+  </mix>
+  <surface name="surface" type="surfaceshader"><input name="bsdf" type="BSDF" nodename="both" /></surface>
+  <surfacematerial name="parquet" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="surface" />
+  </surfacematerial>
+</materialx>
+"""
+
+
+def test_two_soaking_closures_in_one_material_keep_their_own_colors_where_light_lands(tmp_path: Path):
+    for filled_with, soaks in (("blue", False), ("plain", True)):
+        plain = '<oren_nayar_diffuse_bsdf name="plain" type="BSDF" />\n  <mix '
+        document = tmp_path / f"{filled_with}.mtlx"
+        document.write_text(TWO_SOAKING_CLOSURES.replace("FILLED_WITH", filled_with).replace("<mix ", plain))
+        assert generated_shader(SurfaceKind(MaterialXDocument(str(document), None), False)).soaks == soaks
+
+
+def test_a_soaking_surface_waits_for_what_spreads_its_light_whichever_way_it_is_drawn(tmp_path: Path):
+    gpu, textures = StandInGpu(), StandInTextures(skin(tmp_path))
+    materials = a_scene_render_s_materials(gpu)
+    passes_until(materials, gpu, textures, lambda drawn: bool(gpu.requests), view=VIEW)
+    (surface,) = gpu.requests
+    surface.state = "ready"
+
+    materials.surfaces.tell_what_they_mirror = True
+    (waiting,) = drawn_by(materials, gpu, textures, view=VIEW)
+    assert is_matte(waiting) and len(gpu.requests) > 2, "the kernels spreading the light are asked for"
+    for each in gpu.requests:
+        each.state = "ready" if "telling" not in each.arguments["label"] else each.state
+    (drawn, *_spread) = drawn_by(materials, gpu, textures, view=VIEW)
+    assert drawn.kernel is surface.built
 
 
 @pytest.mark.parametrize("soaks", [True, False])
