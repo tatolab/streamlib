@@ -5,6 +5,7 @@
 //! where and how its code runs.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -92,14 +93,45 @@ pub struct GraphNodeComponentsOnTheWire {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graph_variable: Option<GraphVariableOnTheWire>,
     /// What the node holds inside it, as it last reported: a scene's prims, say, one row each,
-    /// parents before their children; absent on a node that reports none.
+    /// parents before their children; absent on a node that reports none, and from a graph asked
+    /// for `without_contents`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub contents: Option<Vec<NodeContentsRowOnTheWire>>,
+    pub contents: Option<Arc<[NodeContentsRowOnTheWire]>>,
+    /// How much the node holds inside it and which report of it that is, for a client that reads
+    /// the rows themselves with `read_node_contents`; absent on a node that reports none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contents_held: Option<NodeContentsHeldOnTheWire>,
     /// The work the node does in the background while it runs, as it last reported, in the order
     /// each piece last began; absent on a node that reports none. Work the node left unfinished
     /// when it stopped or failed is gone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub background_work: Vec<NodeBackgroundWorkOnTheWire>,
+}
+
+/// How much a node holds inside it, and which report of it that is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct NodeContentsHeldOnTheWire {
+    /// How many rows the node's contents are.
+    pub rows: u64,
+    /// The report the rows are of: another once the node reports other rows, and never one it
+    /// had before.
+    pub revision: String,
+}
+
+/// The `read_node_contents` operation's result.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ReadNodeContentsToolResult {
+    /// The report the rows are of, as `contents_held` names it in `graph`; null for a node that
+    /// reports none.
+    #[cfg_attr(
+        feature = "json-schema",
+        schemars(required, schema_with = "a_string_or_null")
+    )]
+    pub revision: Option<String>,
+    /// What the node holds inside it, as it last reported, parents before their children.
+    pub contents: Arc<[NodeContentsRowOnTheWire]>,
 }
 
 /// One thing a node holds inside it, such as a prim of a scene.

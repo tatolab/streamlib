@@ -29,6 +29,9 @@ impl RuntimeOperations for ControlPlaneRouterStubRuntime {
     fn to_json_async(&self) -> BoxFuture<'_, Result<serde_json::Value>> {
         Box::pin(async { Ok(serde_json::json!({})) })
     }
+    fn to_json_with_what_each_node_holds_async(&self) -> BoxFuture<'_, Result<serde_json::Value>> {
+        self.to_json_async()
+    }
     fn to_json(&self) -> Result<serde_json::Value> {
         Ok(serde_json::json!({}))
     }
