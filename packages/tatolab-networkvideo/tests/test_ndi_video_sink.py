@@ -297,11 +297,36 @@ def test_a_stall_leaves_the_stated_rate_as_it_was(stall_ns):
     assert set(stated_over(frame_rate, after)) == {(25, 1)}
 
 
+@pytest.mark.parametrize("rate", [(60, 1), (60000, 1001)])
+def test_dropped_frames_leave_the_stated_rate_as_it_is(rate):
+    dropped = random.Random(1)
+    interval_ns = 1_000_000_000 * rate[1] / rate[0]
+    stated = stated_over(
+        DeclaredFrameRate(),
+        [index * interval_ns for index in range(60 * 60) if dropped.random() > 0.05],
+    )
+
+    assert set(stated[len(stated) // 2 :]) == {rate}
+
+
+def test_a_rate_that_wanders_is_stated_anew_only_once_it_stays_to_one_side():
+    frame_rate = DeclaredFrameRate()
+    stated_over(frame_rate, [index * 40_000_000 for index in range(60)])
+
+    stamp_ns, stated = 2_360_000_000, []
+    for second in range(60):
+        interval_ns = 1_000_000_000 // (22 if second % 4 < 2 else 28)
+        for _ in range(25):
+            stamp_ns += interval_ns
+            stated.append(frame_rate.after_a_frame_stamped(stamp_ns))
+    assert set(stated) == {(25, 1)}
+
+
 def test_a_rate_that_changes_for_good_is_stated_anew():
     frame_rate = DeclaredFrameRate()
     stated_over(frame_rate, [index * 40_000_000 for index in range(60)])
 
-    slower = stated_over(frame_rate, [2_400_000_000 + index * 1_000_000_000 for index in range(6)])
+    slower = stated_over(frame_rate, [2_400_000_000 + index * 1_000_000_000 for index in range(14)])
     assert slower[-1] == (1000, 1000)
 
 

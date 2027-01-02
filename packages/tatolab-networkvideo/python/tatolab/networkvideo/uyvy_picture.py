@@ -87,9 +87,9 @@ class UyvyPictures:
     """Two UYVY pictures of one extent, written in turn.
 
     NDI reads one while the GPU writes the other. Each texel is one pair of pixels, its bytes
-    U, Y, V, Y. They are textures, not pixel buffers, because the CPU reads a locked texture
-    through cached memory and a pixel buffer through uncached memory, which holds NDI to about
-    half of 60 pictures a second at 1920x1080.
+    U, Y, V, Y. They are textures, not pixel buffers, because on Linux and Windows the CPU reads
+    a locked texture through cached memory where the device has it, and a pixel buffer through
+    uncached memory, which NDI reads too slowly for 60 pictures a second at 1920x1080.
     """
 
     def __init__(

@@ -28,10 +28,11 @@ A_LATE_PICTURE = 30
 PICTURES_TIMEOUT_SECONDS = 60.0
 
 
-def uyvy_of_the_ramps(width: int, height: int) -> numpy.ndarray:
-    """The ramps as limited-range BT.709 UYVY, chroma sited on each pair's left pixel."""
+def uyvy_of_the_ramps(width: int, height: int, frames_before: int) -> numpy.ndarray:
+    """The ramps `frames_before` frames moved them on to, as limited-range BT.709 UYVY, chroma sited on each pair's left pixel."""
     y, x = numpy.mgrid[0:height, 0:width]
-    red, green, blue = (x * 7 % 256) / 255, (y * 3 % 256) / 255, ((x * 5 + y) % 256) / 255
+    red, green = (x * 7 % 256) / 255, (y * 3 % 256) / 255
+    blue = ((x * 5 + y + frames_before) % 256) / 255
     luma = 0.2126 * red + 0.7152 * green + 0.0722 * blue
     picture = numpy.empty((height, width * 2))
     picture[:, 1::2] = 16 + 219 * luma
@@ -42,6 +43,21 @@ def uyvy_of_the_ramps(width: int, height: int) -> numpy.ndarray:
         sited = 0.25 * before[:, 0::2] + 0.5 * difference[:, 0::2] + 0.25 * difference[:, 1::2]
         picture[:, byte::4] = 128 + 224 * sited
     return picture
+
+
+def farthest_byte_apart(sent: numpy.ndarray, expected: numpy.ndarray) -> float:
+    return numpy.abs(sent - expected).max()
+
+
+def frames_before_the_picture(sent: numpy.ndarray) -> int:
+    """How far on, from 0 to 255, the picture's first row says its blue ramp is."""
+    width = sent.shape[1] // 2
+    return min(
+        range(256),
+        key=lambda frames_before: farthest_byte_apart(
+            sent[:1], uyvy_of_the_ramps(width, 1, frames_before)
+        ),
+    )
 
 
 def await_file(path: Path) -> None:
@@ -84,11 +100,14 @@ def test_each_picture_reaches_ndi_as_uyvy_at_its_extent_and_rate(
     tatolabd.await_clean_exit()
 
     sent_width = extent[0] - 1
-    expected = uyvy_of_the_ramps(sent_width, extent[1])
-    for index in (0, 1, A_LATE_PICTURE):
+    moments = []
+    for index in (0, 1, 2, A_LATE_PICTURE):
         sent = numpy.fromfile(tmp_path / f"picture-{index}.uyvy", numpy.uint8)
-        difference = numpy.abs(sent.reshape(expected.shape) - expected)
-        assert difference.max() <= 1.0, f"picture {index} differs by up to {difference.max()}"
+        sent = sent.reshape(extent[1], sent_width * 2)
+        moments.append(frames_before_the_picture(sent))
+        apart = farthest_byte_apart(sent, uyvy_of_the_ramps(sent_width, extent[1], moments[-1]))
+        assert apart <= 1.0, f"picture {index} differs by up to {apart}"
+    assert len(set(moments)) == len(moments), f"a picture was sent twice: {moments}"
     facts, metadata = (tmp_path / f"picture-{A_LATE_PICTURE}.txt").read_text().split("\n")
     width, height, rate, pixel_format = facts.split()
     assert (int(width), int(height), pixel_format) == (sent_width, extent[1], "UYVY")
