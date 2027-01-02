@@ -50,8 +50,8 @@ HAZE_DESCRIPTION = (
 )
 HAZE_COLOR_DESCRIPTION = "The color the haze sends light on in; black takes light and sends none on"
 
-#: The most pixels a picture's haze is found at half its size each way: 2560x1440's.
-MOST_PIXELS_HALVED_ONCE = 2560 * 1440
+#: The most pixels a picture's haze is found at half its size each way: 1280x720's.
+MOST_PIXELS_HALVED_ONCE = 1280 * 720
 
 
 def halvings_to_haze(extent: "tuple[int, int]") -> int:

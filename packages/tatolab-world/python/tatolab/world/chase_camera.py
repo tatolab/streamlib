@@ -58,7 +58,8 @@ class ChaseCameraState:
         "show one world to two players.\n\n"
         "`body` is the body's path or the last name of it, as in `world.bodies`. The camera stands "
         "`behind` the way the body `faces`, `above` its middle, and swings around after it as it "
-        "turns. It cuts to the body where the body is put somewhere else."
+        "turns. It cuts to the body where the body is put somewhere else, and comes nearer where a body "
+        "nothing moves, such as a wall, is in its way."
     ),
 )
 @node(execution="continuous")

@@ -463,6 +463,16 @@
     },
     {
       "source": {
+        "node": "a937a06d-ebe1-559a-9b24-43ad6550df39",
+        "port": "body"
+      },
+      "target": {
+        "node": "7e19f87c-f89d-55d6-a7fc-e19cf07dc98c",
+        "port": "bodies.11.body"
+      }
+    },
+    {
+      "source": {
         "node": "21869fa8-5f9e-5005-9ac8-00d8be1fbf23",
         "port": "camera"
       },
@@ -1644,6 +1654,24 @@
         "contract": 1,
         "position": [
           300,
+          -1800
+        ]
+      },
+      "type": "tatolab.world.body:Body"
+    },
+    {
+      "id": "a937a06d-ebe1-559a-9b24-43ad6550df39",
+      "input_values": {
+        "object": "/Street/Built/Metal",
+        "moved_by": "nothing",
+        "shape": "mesh",
+        "friction": 0.3
+      },
+      "name": "railings",
+      "studio": {
+        "contract": 1,
+        "position": [
+          0,
           -1800
         ]
       },

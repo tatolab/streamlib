@@ -56,11 +56,11 @@ def the_marks(passes: "list[Any]") -> "tuple[int, ...]":
 def test_each_picture_is_drawn_into_its_slot_and_its_mark_cleared_once_it_is_gone():
     lights, held = LiveLights(FullGpuStandIn(), AREA_LIGHT_TABLE_FORMAT), object()
     assert lights.passes(held, []) == [], "a scene with no live picture draws nothing"
-    marks, first, second = lights.passes(held, [("one", 0), ("another", 1500)])
+    marks, drawn = lights.passes(held, [("one", 0), ("another", 1500)])
     assert the_marks([marks]) == (1, 1501, 0, 0, 0, 0, 0, 0)
-    drawn = [(each.arguments["bindings"][LIVE_LIGHT_BINDING], each.arguments["push_constants"]) for each in (first, second)]
-    assert drawn == [("one", struct.pack("<I", 0)), ("another", struct.pack("<I", 1))]
-    assert all(each.arguments["keep"] == [held] for each in (marks, first, second)), "the table stays"
+    assert drawn.arguments["bindings"] == {LIVE_LIGHT_BINDING: ["one", "another"]}
+    assert drawn.arguments["push_constants"] == struct.pack("<I", 2), "both in one draw"
+    assert all(each.arguments["keep"] == [held] for each in (marks, drawn)), "the table stays"
     assert the_marks(lights.passes(held, [])) == (0,) * MOST_LIVE_LIGHTS
 
 
@@ -78,7 +78,7 @@ def test_a_picture_shines_from_the_light_on_its_surface_only_as_what_the_surface
     ]
     assert bool(picture_kernel.draws) == shines
     if shines:
-        assert picture_kernel.draws[-1]["bindings"][LIVE_LIGHT_BINDING].copied_from == "camera-0"
+        assert picture_kernel.draws[-1]["bindings"][LIVE_LIGHT_BINDING][0].copied_from == "camera-0"
 
 
 # The texture the shaders read is drawn here texel by texel as it is read, bilinearly.
@@ -86,11 +86,17 @@ HARNESS = """
 struct Picture {
     // Red on its left half and blue on its right, with green over its upper half.
     float4 SampleLevel(float2 at, float level) {
+        if (the_slot_read != 5u) return float4(0.0, 0.0, 0.0, 1.0);
         return float4(at.x < 0.5 ? 1.0 : 0.0, at.y < 0.5 ? 1.0 : 0.0, at.x < 0.5 ? 0.0 : 1.0, 1.0);
     }
 };
-static Picture live_light_picture;
-struct Settings { uint slot; };
+// The other slots' are black.
+struct Pictures {
+    __subscript(uint slot) -> Picture { get { the_slot_read = slot; Picture picture; return picture; } }
+};
+static uint the_slot_read;
+static Pictures live_light_pictures;
+struct Settings { uint count; };
 static Settings settings;
 THE_DRAWING
 static const float2 EXTENT = float2(THE_EXTENT);
@@ -111,7 +117,7 @@ THE_READ
 RWStructuredBuffer<float4> results;
 [numthreads(1, 1, 1)]
 void evaluate(uint3 id : SV_DispatchThreadID) {
-    settings.slot = 5u;
+    settings.count = MOST_LIVE_LIGHTS;
     static const float3 READS[] = { THE_READS };
     for (uint at = 0u; at < THE_COUNTu; at++) {
         results[at] = float4(live_light_texel(5, READS[at].xy, READS[at].z), 0.0);
@@ -149,10 +155,12 @@ def test_a_picture_is_read_from_where_it_was_drawn_as_blurred_as_it_is_asked_for
         pytest.skip("slangc and a C++ compiler evaluate the picture on the CPU")
     drawing = live_lights._PICTURE_SLANG
     for taken_out, put_in in (
-        ("struct Settings { uint slot; };\n[[vk::push_constant]] ConstantBuffer<Settings> settings;\n", ""),
-        (f"[[vk::binding(0, 0)]] Sampler2D {LIVE_LIGHT_BINDING};\n", ""),
+        ("struct Settings { uint count; };\n[[vk::push_constant]] ConstantBuffer<Settings> settings;\n", ""),
+        (f"[[vk::binding(0, 0)]] Sampler2D {LIVE_LIGHT_BINDING}[MOST_LIVE_LIGHTS];\n", ""),
         ("float4 main(float4 position : SV_Position) : SV_Target0", "float4 picture_drawn(float4 position)"),
+        ("    if (slot >= settings.count) discard;\n", ""),
         ("    discard;\n", ""),
+        ("NonUniformResourceIndex(slot)", "slot"),
     ):
         assert drawing.count(taken_out) == 1, taken_out
         drawing = drawing.replace(taken_out, put_in)
