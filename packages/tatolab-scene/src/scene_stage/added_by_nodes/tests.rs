@@ -4,6 +4,7 @@
 use super::*;
 
 const A_CAR_USDA: &str = r#"#usda 1.0
+(defaultPrim = "Car")
 def Xform "Car"
 {
     def Mesh "Body"
@@ -60,4 +61,41 @@ fn the_prims_that_move_are_found_once_while_nodes_only_place_them_elsewhere() {
     place(2.0, Some(false));
 
     assert!(stage.moved_prims.borrow().is_none());
+}
+
+#[test]
+fn a_part_placed_back_where_it_was_first_is_there_again_as_an_object_arrives() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("car.usda");
+    std::fs::write(&file, A_CAR_USDA).unwrap();
+    let stage = SceneStage::open(&file, "", &folder.path().join("scratch")).unwrap();
+    let place = |x: f64, objects: &[AddedObject]| {
+        let mut placement = [[0.0; 4]; 4];
+        (0..4).for_each(|at| placement[at][at] = 1.0);
+        placement[3][0] = x;
+        let part = DrivenPart {
+            path: "/Car".to_owned(),
+            placement: Some(placement),
+            visible: None,
+            material: None,
+        };
+        stage.replace_added(objects, &[part]).unwrap();
+        let moved = [("/Car".to_owned(), "xformOp:transform".to_owned())];
+        stage.drawing().unwrap();
+        stage.prims_moved(&moved).unwrap().unwrap().worlds["/Car/Body"].0[12]
+    };
+    let arriving = AddedObject {
+        name: "Crate".to_owned(),
+        shape: file.clone(),
+        placement: std::array::from_fn(|row| {
+            std::array::from_fn(|column| f64::from(row == column))
+        }),
+        visible: true,
+        material: None,
+        instanced: false,
+    };
+
+    assert_eq!(place(1.0, &[]), 1.0);
+    assert_eq!(place(2.0, &[]), 2.0);
+    assert_eq!(place(1.0, &[arriving]), 1.0);
 }

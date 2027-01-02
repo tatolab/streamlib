@@ -7,7 +7,7 @@
 
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -18,9 +18,13 @@ use openusd::{ar, usd};
 use super::layer_path;
 use crate::scene_refusal::SceneRefusal;
 
-/// What each layer replaced since the stage opened now holds, by its file.
+/// What each layer replaced since the stage opened was last replaced with, by its file.
 #[derive(Clone, Default)]
-pub(crate) struct LayersInMemory(Rc<RefCell<HashMap<PathBuf, Vec<u8>>>>);
+pub(crate) struct LayersInMemory {
+    texts: Rc<RefCell<HashMap<PathBuf, Vec<u8>>>>,
+    /// Those the stage has edited since, which hold something else than their text.
+    edited: Rc<RefCell<HashSet<PathBuf>>>,
+}
 
 impl LayersInMemory {
     /// Replace what `file_name` in `folder`, a layer of `stage`'s session layer stack, holds with
@@ -33,23 +37,32 @@ impl LayersInMemory {
         usda: &str,
     ) -> Result<(), SceneRefusal> {
         let file = folder.join(file_name);
+        let is_edited = self.edited.borrow_mut().remove(&file);
         let held = self
-            .0
+            .texts
             .borrow_mut()
             .insert(file.clone(), usda.as_bytes().to_vec());
-        if held.as_deref() == Some(usda.as_bytes()) {
+        if !is_edited && held.as_deref() == Some(usda.as_bytes()) {
             return Ok(());
         }
         let read_again = read_again(stage, &file);
         if read_again.is_err() {
             // The layer keeps what it held, which the next text is compared with.
-            let mut layers = self.0.borrow_mut();
+            if is_edited {
+                self.edited.borrow_mut().insert(file.clone());
+            }
+            let mut layers = self.texts.borrow_mut();
             match held {
                 Some(held) => layers.insert(file, held),
                 None => layers.remove(&file),
             };
         }
         read_again
+    }
+
+    /// Note that the stage edits the layer in `file`, so the next text replaces it, whichever it is.
+    pub(crate) fn is_edited(&self, file: PathBuf) {
+        self.edited.borrow_mut().insert(file);
     }
 }
 
@@ -81,7 +94,7 @@ impl ReadsLayersInMemory {
 impl ar::Resolver for ReadsLayersInMemory {
     fn open_asset(&self, resolved_path: &ar::ResolvedPath) -> io::Result<Box<dyn ar::Asset>> {
         let file: &Path = resolved_path;
-        if let Some(usda) = self.layers.0.borrow().get(file) {
+        if let Some(usda) = self.layers.texts.borrow().get(file) {
             return Ok(Box::new(io::Cursor::new(ar::AssetBuffer::Owned(
                 usda.clone(),
             ))));
