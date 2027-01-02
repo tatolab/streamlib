@@ -1,10 +1,10 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Places an override layer moves prims to, and prims it hides or shows, that the stage has yet to
-//! take in. The first opinion of
+//! Places an override layer moves prims to, prims it hides or shows and how it has lights shine, that
+//! the stage has yet to take in. The first opinion of
 //! a prim has the stage compose every instance below it again, which in a big scene takes longer
-//! than many pictures, so the prims are placed and hidden from the override layer's values themselves
+//! than many pictures, so the prims are placed, hidden and lit by from the override layer's values themselves
 //! and the stage takes the layer in once something else of it is read.
 
 use std::collections::HashMap;
@@ -14,8 +14,11 @@ use openusd::{sdf, tf, usd, vt};
 
 use super::SceneStage;
 use super::kept_geometry::{LayerOpinions, VALUE_TYPE_FIELD};
+use super::moved_by_overrides::is_animated;
 use super::played_animation::MatrixPlayed;
-use crate::scene_drawing::lights_and_camera::says_how_a_light_shines;
+use crate::scene_drawing::lights_and_camera::{
+    LIGHTS_THAT_SHINE_ALONE, is_read_of_a_light, says_how_a_light_shines,
+};
 use crate::scene_drawing::{
     INVISIBLE, VISIBILITY, XFORM_OP_ORDER, ancestors_and_self, is_face_anchor, is_invisible,
     local_transform_by, matrix_with_the_value, operation_matrix, order_of, world_transform_by,
@@ -41,6 +44,8 @@ struct PlaceWaiting {
     /// Whether the layer hides it, and every prim under it, where the stage shows it; `None` where
     /// no layer has said since the stage took one in.
     hides: Option<bool>,
+    /// Each attribute of the light it is that the layer has say otherwise how that shines.
+    shines: HashMap<String, vt::Value>,
 }
 
 /// How an override layer places one prim, each part as the stage has it where that is `None`.
@@ -49,6 +54,14 @@ struct PlaceSaid {
     order: Option<Vec<tf::Token>>,
     operations: Vec<(String, Option<Mat4d>)>,
     hides: Option<bool>,
+    shines: HashMap<String, vt::Value>,
+}
+
+impl PlaceSaid {
+    /// Whether all it says is how a light shines, which is read apart from the prims that move.
+    fn only_shines(&self) -> bool {
+        self.order.is_none() && self.operations.is_empty() && self.hides.is_none()
+    }
 }
 
 /// How `now` places each prim `places` names, as `(prim, attribute)`, by its path, on a stage whose
@@ -81,6 +94,16 @@ fn places_said(
                 Some(_) => return Ok(None),
                 None => false,
             });
+            continue;
+        }
+        if says_how_a_light_shines(attribute) {
+            match value {
+                Some(value) if is_read_of_a_light(value) => {
+                    place.shines.insert(attribute.clone(), value.clone());
+                }
+                Some(_) => return Ok(None),
+                None => {}
+            }
             continue;
         }
         let matrix = match value {
@@ -126,6 +149,11 @@ impl PlacesWaiting {
     pub(super) fn hides(&self, path: &sdf::Path) -> bool {
         ancestors_and_self(path)
             .any(|at| (self.prims.get(at.as_str())).is_some_and(|place| place.hides == Some(true)))
+    }
+
+    /// What the layer says otherwise of how the light at `path` shines, by its attribute.
+    pub(super) fn shines(&self, path: &str) -> Option<&HashMap<String, vt::Value>> {
+        self.prims.get(path).map(|place| &place.shines)
     }
 
     /// Each attribute they place, hide or show a prim by, as `(prim, attribute)`.
@@ -176,9 +204,9 @@ impl PlacesWaiting {
     /// whether the prims that move must be read again for it.
     fn replace(&mut self, overrides: LayerOpinions, mut said: HashMap<String, PlaceSaid>) -> bool {
         let mut must_be_read_again = false;
-        for path in said.keys() {
+        for (path, place) in &said {
             if !self.prims.contains_key(path) {
-                must_be_read_again = true;
+                must_be_read_again |= !place.only_shines();
                 self.prims.insert(path.clone(), PlaceWaiting::default());
             }
         }
@@ -187,11 +215,13 @@ impl PlacesWaiting {
                 order,
                 operations,
                 hides,
+                shines,
             } = said.remove(path).unwrap_or_default();
             must_be_read_again |= hides.is_some() && place.hides.is_none();
             place.hides = hides.or(place.hides.map(|_| false));
             must_be_read_again |= order != place.order;
             place.order = order;
+            place.shines = shines;
             for matrix in place.operations.values() {
                 matrix.set(None);
             }
@@ -222,9 +252,10 @@ fn whole_path(path: &str) -> Option<sdf::Path> {
 }
 
 impl SceneStage {
-    /// Replace the override layer with `overrides_usda` where all it changes is where prims stand
-    /// and which of those the stage shows are hidden, without the stage taking it in until something else of the stage is read: `prims_moved` and
-    /// `pivot_and_axes_of` place them from what it says. Hands back whether it did; where not,
+    /// Replace the override layer with `overrides_usda` where all it changes is where prims stand,
+    /// which of those the stage shows are hidden and how lights shine, without the stage taking it in
+    /// until something else of the stage is read: `prims_moved` and `pivot_and_axes_of` go by what it
+    /// says. Hands back whether it did; where not,
     /// nothing changed and [`Self::replace_overrides`] takes it up.
     pub fn move_by_overrides(&self, overrides_usda: &str) -> Result<bool, SceneRefusal> {
         let candidate = self.candidate_override_layer(overrides_usda)?;
@@ -236,12 +267,11 @@ impl SceneStage {
             return Ok(false);
         };
         let attributes = || (places.iter()).map(|(path, attribute)| (&**path, &**attribute));
-        // How a light shines is read from the stage.
-        if attributes().any(|(path, attribute)| {
-            is_under_what_nodes_add(path) || says_how_a_light_shines(attribute)
-        }) || self.driven_among(attributes())?.is_some()
+        if attributes().any(|(path, _)| is_under_what_nodes_add(path))
+            || self.driven_among(attributes())?.is_some()
             || !self.are_declared_as_in(&now, attributes())?
             || self.hides_any_of(attributes())?
+            || !self.have_lights_alone_shine(attributes())?
         {
             return Ok(false);
         }
@@ -268,6 +298,26 @@ impl SceneStage {
             }
         }
         Ok(false)
+    }
+
+    /// Whether each of `attributes`, as `(prim, attribute)`, that says how a light shines is of one a
+    /// drawing can have shine otherwise alone, which no animation plays.
+    fn have_lights_alone_shine<'a>(
+        &self,
+        attributes: impl Iterator<Item = (&'a str, &'a str)>,
+    ) -> Result<bool, SceneRefusal> {
+        let stage = self.stage_but_for_places_waiting()?;
+        for (path, attribute) in attributes.filter(|(_, name)| says_how_a_light_shines(name)) {
+            let prim = defined_prim(stage, path)?;
+            let type_name = prim.type_name().map_err(SceneRefusal::stage)?;
+            let type_name = type_name.as_ref().map_or("", tf::Token::as_str);
+            if !LIGHTS_THAT_SHINE_ALONE.contains(&type_name)
+                || is_animated(&prim.attribute(attribute))?
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Whether every layer of the stage declares each of `attributes`, as `(prim, attribute)`, of the

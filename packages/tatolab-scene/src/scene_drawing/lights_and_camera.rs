@@ -3,11 +3,14 @@
 
 //! A stage's lights, by their UsdLux schema, and the camera a renderer looks through.
 
-use openusd::{gf, usd};
+use std::collections::HashMap;
+
+use openusd::gf::Mat4d;
+use openusd::{gf, usd, vt};
 
 use super::{
     DecodedTextures, DrawnCamera, DrawnLight, DrawnLightKind, DrawnTexture, UnreadableTexture,
-    UpAxis, bool_of, number_of, switch_of, up_axis_of, world_transform,
+    UpAxis, number_of, up_axis_of, world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -74,6 +77,18 @@ pub(crate) fn says_how_a_light_shines(attribute: &str) -> bool {
     HOW_A_LIGHT_SHINES.contains(&attribute)
 }
 
+/// The types of the lights a drawing has shine otherwise alone; a dome's image is laid out with it.
+pub(crate) const LIGHTS_THAT_SHINE_ALONE: [&str; 4] =
+    ["DistantLight", "SphereLight", "RectLight", "DiskLight"];
+
+/// Whether `value` is of a type an attribute that says how a light shines is read as.
+pub(crate) fn is_read_of_a_light(value: &vt::Value) -> bool {
+    matches!(
+        value,
+        vt::Value::Float(_) | vt::Value::Double(_) | vt::Value::Bool(_) | vt::Value::Vec3f(_)
+    )
+}
+
 /// How wide a distant light that authors no angle is seen: the sun's, as USD's `DistantLight` is.
 const DISTANT_LIGHT_ANGLE_DEGREES: f32 = 0.53;
 
@@ -83,41 +98,72 @@ pub fn scale_of(world: &gf::Mat4d) -> [f32; 3] {
         .map(|axis: [f64; 3]| world.transform_dir(axis.into()).length() as f32)
 }
 
-/// `prim` as a light, or `None` for a prim of `type_name` that is not one of UsdLux's lights.
-pub fn drawn_light(
+/// The values of a light's attributes, each as the stage has it but for those said otherwise.
+pub(crate) struct LightValues<'a> {
+    pub prim: &'a usd::Prim,
+    /// The attributes of it that hold another value than the stage has for them.
+    pub said_otherwise: Option<&'a HashMap<String, vt::Value>>,
+}
+
+impl LightValues<'_> {
+    fn value<T: vt::FromValue>(&self, name: &str) -> Option<T>
+    where
+        T::Error: Into<openusd::Error>,
+    {
+        match self.said_otherwise.and_then(|values| values.get(name)) {
+            Some(value) => T::try_from(value.clone()).ok(),
+            None => self.prim.attribute(name).get::<T>().ok().flatten(),
+        }
+    }
+
+    fn number(&self, name: &str) -> Option<f32> {
+        (self.value::<f64>(name).map(|value| value as f32)).or_else(|| self.value(name))
+    }
+
+    /// The value as a switch: a wire into a light that authors no such bool drives it as a number, on
+    /// from one half.
+    fn switch(&self, name: &str) -> Option<bool> {
+        (self.value(name)).or_else(|| self.number(name).map(|on| on >= 0.5))
+    }
+}
+
+/// `light` of `stage`, standing at `world`, or `None` where it is of a `type_name` that is not one of
+/// UsdLux's lights.
+pub(crate) fn drawn_light(
     stage: &usd::Stage,
-    prim: &usd::Prim,
+    light: &LightValues,
     type_name: &str,
+    world: Mat4d,
 ) -> Result<Option<DrawnLight>, SceneRefusal> {
     // Every size of a light is measured in the world, where what it lights is.
-    let world = world_transform(stage, prim.path())?;
     let [scale_x, scale_y, scale_z] = scale_of(&world);
     let kind = match type_name {
         "DistantLight" => DrawnLightKind::Distant {
-            angle_degrees: number(prim, "inputs:angle")
+            angle_degrees: light
+                .number("inputs:angle")
                 .filter(|angle| (0.0..=180.0).contains(angle))
                 .unwrap_or(DISTANT_LIGHT_ANGLE_DEGREES),
         },
         "SphereLight" => {
-            let treated_as_point = bool_of(&prim.attribute("treatAsPoint")).unwrap_or(false);
+            let treated_as_point = light.value("treatAsPoint").unwrap_or(false);
             DrawnLightKind::Sphere {
                 radius: if treated_as_point {
                     0.0
                 } else {
-                    number(prim, "inputs:radius").unwrap_or(0.5)
+                    light.number("inputs:radius").unwrap_or(0.5)
                         * (scale_x * scale_y * scale_z).cbrt()
                 },
             }
         }
         "RectLight" => DrawnLightKind::Rect {
-            width: number(prim, "inputs:width").unwrap_or(1.0),
-            height: number(prim, "inputs:height").unwrap_or(1.0),
+            width: light.number("inputs:width").unwrap_or(1.0),
+            height: light.number("inputs:height").unwrap_or(1.0),
         },
         "DiskLight" => DrawnLightKind::Disk {
-            radius: number(prim, "inputs:radius").unwrap_or(0.5),
+            radius: light.number("inputs:radius").unwrap_or(0.5),
         },
         "DomeLight" => DrawnLightKind::Dome {
-            pole_is_z: match token(prim, "poleAxis").as_deref() {
+            pole_is_z: match token(light.prim, "poleAxis").as_deref() {
                 Some("Z") => true,
                 Some("Y") => false,
                 _ => up_axis_of(stage) == UpAxis::Z,
@@ -125,16 +171,13 @@ pub fn drawn_light(
         },
         _ => return Ok(None),
     };
-    let color = prim
-        .attribute("inputs:color")
-        .get::<gf::Vec3f>()
-        .ok()
-        .flatten()
+    let color = light
+        .value::<gf::Vec3f>("inputs:color")
         .map_or([1.0; 3], |color| [color.x, color.y, color.z]);
-    let radiance = number(prim, "inputs:intensity").unwrap_or(1.0)
-        * 2f32.powf(number(prim, "inputs:exposure").unwrap_or(0.0));
+    let radiance = light.number("inputs:intensity").unwrap_or(1.0)
+        * 2f32.powf(light.number("inputs:exposure").unwrap_or(0.0));
     // A light that normalizes its power gives the same power whatever its size.
-    let normalized = bool_of(&prim.attribute("inputs:normalize")).unwrap_or(false);
+    let normalized = light.value("inputs:normalize").unwrap_or(false);
     let intensity = match kind {
         // What a surface facing it is lit by: its radiance over the disk it is seen as. One seen
         // as a point has no disk, and lights as if it normalized.
@@ -157,22 +200,26 @@ pub fn drawn_light(
         _ => radiance,
     };
     Ok(Some(DrawnLight {
-        path: prim.path().to_string(),
+        path: light.prim.path().to_string(),
         kind,
         world,
         color,
         intensity,
-        cone_angle_degrees: number(prim, "inputs:shaping:cone:angle")
+        cone_angle_degrees: light
+            .number("inputs:shaping:cone:angle")
             .filter(|angle| *angle < 180.0),
-        cone_softness: number(prim, "inputs:shaping:cone:softness")
+        cone_softness: light
+            .number("inputs:shaping:cone:softness")
             .unwrap_or(0.0)
             .clamp(0.0, 1.0),
-        casts_shadow: switch_of(&prim.attribute("inputs:shadow:enable")).unwrap_or(true),
-        shadow_softness: number(prim, "inputs:shadow:softness")
+        casts_shadow: light.switch("inputs:shadow:enable").unwrap_or(true),
+        shadow_softness: light
+            .number("inputs:shadow:softness")
             .filter(|softness| softness.is_finite())
             .unwrap_or(1.0)
             .max(0.0),
-        mirrored: number(prim, "inputs:specular")
+        mirrored: light
+            .number("inputs:specular")
             .filter(|share| share.is_finite())
             .unwrap_or(1.0)
             .max(0.0),

@@ -456,3 +456,131 @@ fn a_mesh_and_a_camera_nodes_add_move_with_what_moves_them() {
         "the added bench's cup"
     );
 }
+
+const LAMP_TURNED_UP: &str = "float inputs:intensity = 4\ncolor3f inputs:color = (1, 0, 0)";
+
+/// How the lamp of `stage` shines, and whether it is hidden, as a change of `attribute` has it.
+fn lamp_shining_by(stage: &SceneStage, attribute: &str) -> String {
+    let moved = stage.prims_moved(&[(LAMP.to_owned(), attribute.to_owned())]);
+    let shining = moved.unwrap().expect("the lamp shines in place").shining;
+    let lamp = &shining[LAMP];
+    format!("{:?}, hidden: {}", lamp.light, lamp.is_hidden)
+}
+
+#[test]
+fn a_light_an_override_layer_has_shine_otherwise_shines_as_on_a_stage_opened_with_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = a_stage(folder.path(), "");
+    stage.drawing().unwrap();
+    let scaled = "float3 xformOp:scale = (2, 2, 2)\nfloat inputs:radius = 3\n\
+                  uniform token[] xformOpOrder = [\"xformOp:scale\"]";
+    for lamp in [
+        LAMP_TURNED_UP.to_owned(),
+        format!("{LAMP_TURNED_UP}\n{}", placed_at(3)),
+        format!("double inputs:intensity = 2\n{HIDDEN}"),
+        scaled.to_owned(),
+        "bool inputs:normalize = 1\nbool inputs:shadow:enable = 0".to_owned(),
+        String::new(),
+    ] {
+        let overrides = saying("", HIDDEN, &lamp);
+
+        assert!(stage.move_by_overrides(&overrides).unwrap(), "{lamp}");
+
+        let other = tempfile::tempdir().unwrap();
+        let opened = a_stage(other.path(), &overrides);
+        assert_eq!(
+            lamp_shining_by(&stage, "inputs:intensity"),
+            lamp_shining_by(&opened, "inputs:intensity"),
+            "{lamp}"
+        );
+    }
+}
+
+#[test]
+fn a_mesh_is_shown_in_place_after_a_light_changed_while_it_was_hidden() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = a_stage(folder.path(), "");
+    stage.drawing().unwrap();
+    assert!(hidden_in_place_by(&stage, &saying("", HIDDEN, "")).is_some());
+
+    assert!(
+        stage
+            .move_by_overrides(&saying("", HIDDEN, LAMP_TURNED_UP))
+            .unwrap()
+    );
+    lamp_shining_by(&stage, "inputs:intensity");
+
+    assert!(hidden_in_place_by(&stage, &saying("", SHOWN, LAMP_TURNED_UP)).is_some());
+    assert_eq!(meshes_drawn(&stage), [CUP]);
+    let lamp = &stage.drawing().unwrap().lights[0];
+    assert_eq!(lamp.color, [1.0, 0.0, 0.0]);
+}
+
+#[test]
+fn a_light_that_shines_otherwise_is_moved_by_what_holds_it_in_place() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = a_stage(folder.path(), "");
+    stage.drawing().unwrap();
+    assert!(
+        stage
+            .move_by_overrides(&saying("", "", LAMP_TURNED_UP))
+            .unwrap()
+    );
+
+    let overrides = saying(&at(2), "", LAMP_TURNED_UP);
+    assert!(stage.move_by_overrides(&overrides).unwrap());
+
+    let moved = [(BENCH.to_owned(), "xformOp:translate".to_owned())];
+    stands_as_opened_with(&overrides, &stage, &moved);
+}
+
+#[test]
+fn a_wire_goes_over_how_an_override_layer_has_a_light_shine() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = a_stage(folder.path(), "");
+    stage.drawing().unwrap();
+    assert!(
+        stage
+            .move_by_overrides(&saying("", "", LAMP_TURNED_UP))
+            .unwrap()
+    );
+    stage.drive(LAMP, "inputs:intensity", 9.0).unwrap();
+    let wired = lamp_shining_by(&stage, "inputs:intensity");
+
+    let dimmed = saying("", HIDDEN, "float inputs:intensity = 1");
+    assert!(!stage.move_by_overrides(&dimmed).unwrap());
+    assert!(
+        stage
+            .move_by_overrides(&saying("", HIDDEN, LAMP_TURNED_UP))
+            .unwrap()
+    );
+    assert_eq!(lamp_shining_by(&stage, "inputs:intensity"), wired);
+}
+
+#[test]
+fn what_only_a_stage_can_say_of_a_light_is_left_to_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let scene = folder.path().join("lights.usda");
+    std::fs::write(
+        &scene,
+        "#usda 1.0\ndef DomeLight \"Sky\" {\n}\n\
+         def SphereLight \"Flicker\" {\n float inputs:intensity.timeSamples = { 0: 1, 24: 2 }\n}\n\
+         def SphereLight \"Lamp\" {\n float inputs:intensity = 1\n}\n\
+         def Shader \"Paint\" {\n color3f inputs:color = (1, 1, 1)\n}\n",
+    )
+    .unwrap();
+    let stage = SceneStage::open(&scene, "", &folder.path().join("scratch")).unwrap();
+    for (name, says) in [
+        ("Sky", "float inputs:intensity = 2"),
+        ("Flicker", "float inputs:intensity = 2"),
+        ("Lamp", "double inputs:intensity = 2"),
+        ("Lamp", "float inputs:intensity = None"),
+        ("Paint", "color3f inputs:color = (1, 0, 0)"),
+    ] {
+        let overrides = format!("#usda 1.0\nover \"{name}\" {{\n{says}\n}}\n");
+        assert!(
+            !stage.move_by_overrides(&overrides).unwrap(),
+            "{name}: {says}"
+        );
+    }
+}
