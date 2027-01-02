@@ -24,7 +24,7 @@ use super::recording_read_into_memory::{RecordingInMemory, TickOfABlock};
 use super::stretch_of_a_saved_recording::PartOfARecording;
 use super::totals_of_a_saved_recording::{
     BlocksTogether, blocks_taken_together, first_of_each_name,
-    the_longest_each_after_what_it_is_inside_of,
+    the_longest_each_after_what_it_is_inside_of, time_any_of_them_covers,
 };
 use super::work_counted_in_a_pass::{
     median_pixel_shader_runs_for_each_million_pixels, median_work_of, pixels_drawn_into,
@@ -84,18 +84,20 @@ fn shader_builds_of(recording: &RecordingInMemory) -> ShaderBuildsOfARecording {
         .iter()
         .filter(|row| row.kind == KindOfARecordedRow::ShaderCompiles)
         .flat_map(|row| row.blocks_by_depth.iter().flatten())
-        .map(|build| (build.began_after_ns, build.ended_after_ns()))
+        .map(|build| {
+            (
+                build.began_after_ns,
+                build.ended_after_ns(),
+                &*recording.names[build.name as usize],
+            )
+        })
         .collect();
     builds.sort_unstable();
-    let mut until_ns = 0;
-    let mut under_way_ns = 0;
-    for (began_after_ns, ended_after_ns) in &builds {
-        under_way_ns += ended_after_ns.saturating_sub(until_ns.max(*began_after_ns));
-        until_ns = until_ns.max(*ended_after_ns);
-    }
+    // One for several nodes is on the row of each.
+    builds.dedup();
     ShaderBuildsOfARecording {
         build_count: builds.len() as u32,
-        under_way_ns,
+        under_way_ns: time_any_of_them_covers(builds.iter().map(|(from, to, _)| (*from, *to))),
     }
 }
 

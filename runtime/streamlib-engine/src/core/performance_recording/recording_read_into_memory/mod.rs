@@ -43,7 +43,7 @@ const BYTE_BEFORE_EACH_PACKET: u8 = tag_of_a_length_delimited_field(trace_field:
 /// The largest file read. What is held of it takes about as much: 48 bytes for each block
 /// and 16 for each end of a message, which take about 60 and 10 of it, and about 200 more for what
 /// the graphics card did in a pass, which takes about 60.
-pub(super) const MOST_BYTES_READ: u64 = 1_000_000_000;
+const MOST_BYTES_READ: u64 = 1_000_000_000;
 
 /// The facts a block keeps, of all its packet states, but for each count of its graphics work.
 const FACTS_READ: [FactName; 13] = [
@@ -107,6 +107,10 @@ pub(super) struct RecordingInMemory {
 pub(super) struct WhatAFileSaysOfItsRecording {
     /// What an export put before the recording, as the JSON it is.
     pub(super) put_there_by_an_export: Option<Vec<u8>>,
+    /// Where in the file the recording begins: past what an export put before it.
+    pub(super) begins_at_byte: u64,
+    /// Whether the file holds the recording's end, which one cut short does not.
+    pub(super) holds_its_end: bool,
     numbers: HashMap<FactName, u64>,
     texts: HashMap<FactName, String>,
 }
@@ -118,7 +122,7 @@ impl WhatAFileSaysOfItsRecording {
         self.numbers.get(&fact).copied()
     }
 
-    /// The text its end states as `fact`, so.
+    /// The text its end states as `fact`; `None` where it states none.
     pub(super) fn text(&self, fact: FactName) -> Option<&str> {
         self.texts.get(&fact).map(String::as_str)
     }
@@ -264,14 +268,20 @@ pub(super) fn read_a_recording_into_memory(
         match read_a_packet(&mut file, &mut unread_bytes, &mut packet)
             .map_err(WhyARecordingDoesNotRead::TheFile)?
         {
-            PacketRead::Whole => reading.take_a_packet(&packet).map_err(damaged)?,
+            PacketRead::Whole => {
+                reading.take_a_packet(&packet).map_err(damaged)?;
+                let says = &mut reading.recording.says_of_itself;
+                if at_byte == 0 && says.put_there_by_an_export.is_some() {
+                    says.begins_at_byte = file_bytes - unread_bytes;
+                }
+            }
             PacketRead::NotAPacket => return Err(damaged("something that is no event")),
             PacketRead::NoneLeft | PacketRead::CutShort
                 if it_may_stop == WhereAFileMayStop::Anywhere =>
             {
                 break;
             }
-            PacketRead::NoneLeft if reading.holds_its_end => break,
+            PacketRead::NoneLeft if reading.recording.says_of_itself.holds_its_end => break,
             PacketRead::NoneLeft | PacketRead::CutShort => {
                 return Err(damaged("the file stopping before the recording's end"));
             }
@@ -342,7 +352,6 @@ struct RecordingBeingRead {
     drawn_kept: HashSet<(u32, u32, u64)>,
     /// The block whose end is the next packet, its row and what the graphics card did in it.
     begun: Option<(u32, BlockInMemory, WorkOfAGraphicsPass)>,
-    holds_its_end: bool,
 }
 
 /// The parts of one track event, as its packet states them.
@@ -381,11 +390,7 @@ impl RecordingBeingRead {
                     self.take_a_track(track).ok_or("a row that does not read")?;
                 }
                 (trace_packet_field::PUT_THERE_BY_AN_EXPORT, ProtobufFieldValue::Bytes(facts)) => {
-                    // The latest export's is the first: one of an imported recording has both.
-                    self.recording
-                        .says_of_itself
-                        .put_there_by_an_export
-                        .get_or_insert_with(|| facts.to_vec());
+                    self.recording.says_of_itself.put_there_by_an_export = Some(facts.to_vec());
                 }
                 _ => {}
             }
@@ -691,7 +696,7 @@ impl RecordingBeingRead {
         self.recording.lasted_ns = self.recording.lasted_ns.max(at_ns);
         if self.recording.rows[row as usize].kind == KindOfARecordedRow::Project {
             // The one block on the project's own row is the recording's facts, as long as it is.
-            self.holds_its_end = true;
+            self.recording.says_of_itself.holds_its_end = true;
         } else {
             let blocks = &mut self.blocks_of_each_row[row as usize];
             if work != WorkOfAGraphicsPass::default() {

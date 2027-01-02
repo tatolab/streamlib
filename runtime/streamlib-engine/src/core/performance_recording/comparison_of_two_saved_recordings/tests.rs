@@ -721,6 +721,8 @@ fn how_long_each_side_was_building_shaders_counts_builds_at_once_one_time() {
     for (from_to, build_count, under_way_ns) in [
         (&[][..], 0, 0),
         (&[(100, 50), (200, 30)], 2, 80),
+        // One for two nodes, on the row of each.
+        (&[(100, 50), (100, 50)], 1, 50),
         (&[(100, 500), (200, 30), (550, 100)], 3, 550),
     ] {
         assert_eq!(

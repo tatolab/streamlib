@@ -296,14 +296,14 @@ impl PerformanceRecorderOfOneProject {
         &self.shader_builds_under_way
     }
 
-    /// This thread begins to build the shader or pipeline `name` for `run`, until what this answers
-    /// drops.
-    pub(crate) fn this_thread_builds_a_shader_for(
+    /// This thread begins to build the shader or pipeline `name` for `runs`, until what this
+    /// answers drops.
+    pub(crate) fn this_thread_builds_a_shader_for<'a>(
         self: &Arc<Self>,
-        run: &RunGraphicsWorkIsFor,
+        runs: impl IntoIterator<Item = &'a RunGraphicsWorkIsFor>,
         name: String,
     ) -> ShaderBuildByThisThread {
-        ShaderBuildByThisThread::begun(Arc::clone(self), run.row, run.tick, name)
+        ShaderBuildByThisThread::begun(Arc::clone(self), runs, name)
     }
 
     /// Hold `event` for the recording `finished_events` await the file of, answering whether they

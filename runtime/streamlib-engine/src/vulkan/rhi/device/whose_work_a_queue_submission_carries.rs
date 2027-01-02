@@ -79,13 +79,23 @@ pub(crate) fn naming_whose_work_this_thread_submits<Outcome>(
             })
             .collect()
     });
-    let _named_before = WHOSE_WORK_THIS_THREAD_DOES.try_with(|named| {
-        NamedBefore(named.replace(NodesAThreadWorksFor {
+    doing_the_work_of(
+        NodesAThreadWorksFor {
             nodes,
             recorder,
             runs,
-        }))
-    });
+        },
+        work,
+    )
+}
+
+/// Do `work` on this thread for `named`, in place of those named around it.
+fn doing_the_work_of<Outcome>(
+    named: NodesAThreadWorksFor,
+    work: impl FnOnce() -> Outcome,
+) -> Outcome {
+    let _named_before =
+        WHOSE_WORK_THIS_THREAD_DOES.try_with(|before| NamedBefore(before.replace(named)));
     work()
 }
 
@@ -140,34 +150,22 @@ pub(crate) fn for_those_this_thread_works_for<Outcome>(
     let named = WHOSE_WORK_THIS_THREAD_DOES
         .try_with(|named| named.borrow().clone())
         .unwrap_or_default();
-    move || {
-        let _named_before =
-            WHOSE_WORK_THIS_THREAD_DOES.try_with(|its_own| NamedBefore(its_own.replace(named)));
-        work()
-    }
+    move || doing_the_work_of(named, work)
 }
 
 /// Run `compile`, which compiles the shader `name` or makes a pipeline of it, recorded for the
-/// runs this thread works for, also where their project is recorded from or until the middle of it.
+/// runs this thread works for. A recording that begins or ends meanwhile holds the part it saw.
 pub(crate) fn recorded_as_a_shader_compile<Outcome>(
-    name: impl Fn() -> String,
+    name: impl FnOnce() -> String,
     compile: impl FnOnce() -> Outcome,
 ) -> Outcome {
     let _recorded_until_it_ends = WHOSE_WORK_THIS_THREAD_DOES.try_with(|named| {
         let named = named.borrow();
         if named.nodes.is_empty() {
-            return Vec::from_iter(a_shader_built_for_the_node_this_thread_runs(name));
+            return a_shader_built_for_the_node_this_thread_runs(name);
         }
-        named
-            .recorder
-            .iter()
-            .flat_map(|recorder| {
-                named
-                    .runs
-                    .iter()
-                    .map(|run| recorder.this_thread_builds_a_shader_for(run, name()))
-            })
-            .collect()
+        let recorder = named.recorder.as_ref().filter(|_| !named.runs.is_empty())?;
+        Some(recorder.this_thread_builds_a_shader_for(&named.runs, name()))
     });
     compile()
 }

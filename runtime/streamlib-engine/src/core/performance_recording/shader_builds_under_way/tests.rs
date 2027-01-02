@@ -12,8 +12,8 @@ use crate::core::performance_recording::{
 };
 use crate::core::test_support::a_temporary_directory_at_owner_only_mode;
 use crate::vulkan::rhi::{
-    for_those_this_thread_works_for, naming_whose_work_this_thread_submits,
-    recorded_as_a_shader_compile,
+    build_beside_the_frames, naming_whose_work_this_thread_submits, recorded_as_a_shader_compile,
+    wait_until_none_is_building,
 };
 
 const A_MOMENT: Duration = Duration::from_millis(3);
@@ -129,16 +129,22 @@ fn a_build_handed_to_another_thread_is_the_same_nodes() {
     let recorder = recordings.recorder_of_the_project("show");
     recorder.row_of_the_node(&"render".into(), None, "render");
     let recording = a_recording_begun(&recordings);
-    let handed_over = naming_whose_work_this_thread_submits(
+    naming_whose_work_this_thread_submits(
         Some(&recorder),
-        || vec![("render".to_owned(), None)],
+        // Two ticks of one node, as where their commands are submitted together.
         || {
-            for_those_this_thread_works_for(|| {
+            vec![
+                ("render".to_owned(), Some(7)),
+                ("render".to_owned(), Some(8)),
+            ]
+        },
+        || {
+            build_beside_the_frames(|| {
                 recorded_as_a_shader_compile(|| "pipeline of glow".to_owned(), || ());
-            })
+            });
         },
     );
-    std::thread::spawn(handed_over).join().unwrap();
+    wait_until_none_is_building();
     let builds = builds_of(&recordings, &recording);
     assert_eq!(builds.len(), 1);
     assert_eq!(builds[0].under_the_track.as_deref(), Some("render"));

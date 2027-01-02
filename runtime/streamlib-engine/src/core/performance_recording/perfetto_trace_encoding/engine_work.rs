@@ -87,6 +87,17 @@ impl PerfettoTraceEncoder {
             .into_iter()
             .flat_map(facts_of_the_tick)
             .collect();
+        if let EngineWork::ShaderBuild(build) = &finished.work {
+            facts.extend(build.began_before_the_recording.map(|before| {
+                (
+                    FactName::BeganBeforeTheRecordingNs,
+                    FactValue::Unsigned(before.as_nanos() as u64),
+                )
+            }));
+            if build.is_unfinished {
+                facts.push((FactName::Unfinished, FactValue::Unsigned(1)));
+            }
+        }
         let slice_named = |name| SliceOfARecording {
             track,
             name,
@@ -99,25 +110,8 @@ impl PerfettoTraceEncoder {
                 self.names.append_a_slice(file_bytes, slice_named("wait"));
             }
             EngineWork::ShaderBuild(build) => {
-                if let Some(before) = build.began_before_the_recording {
-                    facts.push((
-                        FactName::BeganBeforeTheRecordingNs,
-                        FactValue::Unsigned(before.as_nanos() as u64),
-                    ));
-                }
-                if build.is_unfinished {
-                    facts.push((FactName::Unfinished, FactValue::Unsigned(1)));
-                }
-                self.names.append_a_slice(
-                    file_bytes,
-                    SliceOfARecording {
-                        track,
-                        name: &build.name,
-                        begins_at_ns,
-                        lasts_ns: finished.elapsed_ns,
-                        facts: &facts,
-                    },
-                );
+                self.names
+                    .append_a_slice(file_bytes, slice_named(&build.name));
             }
             EngineWork::WaitForALock(lock) => {
                 self.names.append_a_slice(file_bytes, slice_named(lock));

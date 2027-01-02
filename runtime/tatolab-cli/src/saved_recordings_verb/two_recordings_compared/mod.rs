@@ -69,7 +69,7 @@ fn rendered_recordings_and_their_pictures(compared: &CompareRecordingsToolResult
                 .ninety_ninth_gap_ns_difference
                 .map(rendered_difference_in_milliseconds),
         ),
-        of_both("Runtime", |recording| recording.runtime_version.clone()),
+        of_both("Runtime", |recording| printable(&recording.runtime_version)),
         of_both("Graphics card", |recording| {
             let device = recording.graphics_device.as_ref();
             device.map_or_else(String::new, |device| printable(&device.name))

@@ -34,7 +34,7 @@ mod two_recordings_compared;
 const BYTES_PER_GIGABYTE: f64 = 1e9;
 
 /// The runtime answers an export or an import once the whole copy is on its disk.
-const LONGEST_EXPORT: Duration = Duration::from_secs(600);
+const LONGEST_COPY_OF_A_RECORDING: Duration = Duration::from_secs(600);
 
 /// The runtime kills a question of a recording before this.
 const LONGEST_QUESTION: Duration = Duration::from_secs(90);
@@ -204,7 +204,7 @@ pub(crate) fn list_or_change_the_saved_recordings(
         }
         Some(SavedRecordingsSubcommand::Export { recording, file }) => {
             let exported: ExportRecordingToolResult = call_answered_within(
-                LONGEST_EXPORT,
+                LONGEST_COPY_OF_A_RECORDING,
                 "export_recording",
                 [
                     ("recording_id", recording.into()),
@@ -220,7 +220,7 @@ pub(crate) fn list_or_change_the_saved_recordings(
         }
         Some(SavedRecordingsSubcommand::Import { file, name }) => {
             let ImportRecordingToolResult { recording } = call_answered_within(
-                LONGEST_EXPORT,
+                LONGEST_COPY_OF_A_RECORDING,
                 "import_recording",
                 [
                     ("from", absolute_path_of(&file)?.into()),

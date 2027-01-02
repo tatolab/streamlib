@@ -138,7 +138,7 @@ pub(in super::super) fn handle_register_compute_kernel(
         }
     };
 
-    let spv = match shader_source.spirv(sandbox, "") {
+    let spv = match shader_source.spirv(sandbox, "compute kernel") {
         Ok(spv) => spv,
         Err(e) => {
             return EscalateResponse::Err(EscalateResponseErr {

@@ -72,6 +72,7 @@ pub(super) fn registered_shader_stage_source(
 }
 
 impl RegisteredShaderStageSource {
+    /// The stage compiled for the kernel `kernel_label` names, which a failure and a recording say.
     pub(super) fn spirv(
         &self,
         sandbox: &GpuContextLimitedAccess,
@@ -87,11 +88,7 @@ impl RegisteredShaderStageSource {
                 source,
                 *stage,
                 entry_point,
-                &if kernel_label.is_empty() {
-                    field_name.clone()
-                } else {
-                    format!("{kernel_label}, {field_name}")
-                },
+                &format!("{kernel_label}, {field_name}"),
             ),
             Self::PreCompiledSpirv { spirv, .. } => Ok(Arc::clone(spirv)),
         }

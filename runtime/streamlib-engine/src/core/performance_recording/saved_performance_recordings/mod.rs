@@ -407,10 +407,7 @@ impl SavedPerformanceRecordings {
             self.kept_beside(recording_id)?,
         )?;
         let facts = self.facts_of(recording_id)?;
-        let ended_by_itself = facts
-            .ended
-            .is_some_and(|ended| ended.because != WhyARecordingEndedOnTheWire::Interrupted);
-        Ok(if ended_by_itself {
+        Ok(if its_file_has_its_end(&facts) {
             WhereAFileMayStop::AtItsEnd
         } else {
             WhereAFileMayStop::Anywhere
@@ -424,14 +421,25 @@ impl SavedPerformanceRecordings {
     /// Whether the disk holding the recordings has less free than the limits leave; one whose
     /// free space does not read is taken to have enough.
     pub(super) fn the_disk_is_nearly_full(&self) -> bool {
-        free_bytes_on_the_filesystem_holding(&self.directory)
-            .is_some_and(|free_bytes| free_bytes < self.limits().least_free_bytes)
+        self.the_disk_would_be_nearly_full_with(0)
     }
 
-    fn refuse_while_the_disk_is_nearly_full(&self, what_is_refused: &str) -> Result<()> {
-        if self.the_disk_is_nearly_full() {
+    fn the_disk_would_be_nearly_full_with(&self, more_bytes: u64) -> bool {
+        free_bytes_on_the_filesystem_holding(&self.directory).is_some_and(|free_bytes| {
+            free_bytes < self.limits().least_free_bytes.saturating_add(more_bytes)
+        })
+    }
+
+    /// Refuse what needs `bytes_it_needs` on the disk holding the recordings where that would leave
+    /// less free than the limits do.
+    fn refuse_where_the_disk_would_be_nearly_full(
+        &self,
+        what_is_refused: &str,
+        bytes_it_needs: u64,
+    ) -> Result<()> {
+        if self.the_disk_would_be_nearly_full_with(bytes_it_needs) {
             return Err(Error::Runtime(format!(
-                "{what_is_refused}: the disk holding {} has less than the {} MB free that \
+                "{what_is_refused}: the disk holding {} would have less than the {} MB free that \
                  recordings leave free; make room on it or change the limit",
                 self.directory.display(),
                 self.limits().least_free_bytes.div_ceil(1_000_000)
@@ -449,7 +457,7 @@ impl SavedPerformanceRecordings {
         nodes: &[InputValuesOfANodeAsARecordingBegan],
     ) -> Result<(PathBuf, File)> {
         self.make_the_directory()?;
-        self.refuse_while_the_disk_is_nearly_full("nothing is recorded")?;
+        self.refuse_where_the_disk_would_be_nearly_full("nothing is recorded", 0)?;
         let path = self.path_of(recording_id);
         let could_not_be_made = |failure: std::io::Error| {
             Error::Runtime(format!(
@@ -507,11 +515,17 @@ impl SavedPerformanceRecordings {
                 tracing::error!("How the recording {recording_id} ended is not kept: {failure}");
             }
             self.under_way.lock().remove(recording_id);
-            if let Err(failure) = self.delete_the_oldest_until_all_fit_sparing(recording_id) {
-                tracing::error!("The recordings are not held to their limit: {failure}");
-            }
+            self.hold_all_to_the_limit_sparing(recording_id);
         }
         self.announce_a_change_of(recording_id);
+    }
+
+    /// Delete the oldest not kept until all fit the limit, this one spared; a failure is logged, as
+    /// what was saved stays so.
+    fn hold_all_to_the_limit_sparing(&self, spared_recording_id: &str) {
+        if let Err(failure) = self.delete_the_oldest_until_all_fit_sparing(spared_recording_id) {
+            tracing::error!("The recordings are not held to their limit: {failure}");
+        }
     }
 
     fn delete_the_oldest_until_all_fit_sparing(&self, spared_recording_id: &str) -> Result<()> {
@@ -614,14 +628,10 @@ impl SavedPerformanceRecordings {
             .map_err(|failure| the_recording_does_not_read(recording_id, &failure))?;
         let so_far = self.under_way.lock().get(recording_id).copied();
         let ended = facts.ended.or_else(|| {
-            so_far.is_none().then(|| EndOfASavedRecording {
-                recorded_for_ms: file.modified().map_or(0, |last_written_at| {
+            so_far.is_none().then(|| {
+                the_end_of_one_interrupted(file.modified().map_or(0, |last_written_at| {
                     unix_ms(last_written_at).saturating_sub(facts.began_at_unix_ms)
-                }),
-                events: None,
-                because: WhyARecordingEndedOnTheWire::Interrupted,
-                graphics_card: None,
-                threads_on_cores: None,
+                }))
             })
         });
         let WhatARecordingIsOf {
@@ -748,6 +758,26 @@ impl SavedPerformanceRecordings {
 
     fn announce(&self, change: ChangeOfTheSavedRecordings) {
         let _no_listener_is_fine = self.changes.send(change);
+    }
+}
+
+/// Whether the file of the recording `facts` are of goes on to the recording's end, as its runtime
+/// wrote it.
+fn its_file_has_its_end(facts: &FactsKeptBesideARecording) -> bool {
+    facts
+        .ended
+        .as_ref()
+        .is_some_and(|ended| ended.because != WhyARecordingEndedOnTheWire::Interrupted)
+}
+
+/// The end of a recording whose runtime was gone before it ended.
+fn the_end_of_one_interrupted(recorded_for_ms: u64) -> EndOfASavedRecording {
+    EndOfASavedRecording {
+        recorded_for_ms,
+        events: None,
+        because: WhyARecordingEndedOnTheWire::Interrupted,
+        graphics_card: None,
+        threads_on_cores: None,
     }
 }
 

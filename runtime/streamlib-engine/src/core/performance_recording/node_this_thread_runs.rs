@@ -81,7 +81,10 @@ pub(crate) fn a_shader_built_for_the_node_this_thread_runs(
         let run = node
             .recorder
             .run_in_progress_on_this_thread_of_the_node_of(node.row);
-        Some(node.recorder.this_thread_builds_a_shader_for(&run, name()))
+        Some(
+            node.recorder
+                .this_thread_builds_a_shader_for([&run], name()),
+        )
     })
 }
 

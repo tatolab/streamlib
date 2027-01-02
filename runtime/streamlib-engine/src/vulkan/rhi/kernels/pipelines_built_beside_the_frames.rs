@@ -38,7 +38,7 @@ struct Builds {
 /// Run `build` on a thread of its own, or after those asked for before it where as many as may
 /// are building. What it logs goes to the log of this thread's project, and what it builds is the
 /// work of those this thread works for.
-pub(super) fn build_beside_the_frames(build: impl FnOnce() + Send + 'static) {
+pub(crate) fn build_beside_the_frames(build: impl FnOnce() + Send + 'static) {
     let mut builds = BUILDS.lock();
     builds
         .waiting

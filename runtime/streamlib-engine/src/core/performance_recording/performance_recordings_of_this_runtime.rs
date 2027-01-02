@@ -240,6 +240,7 @@ impl PerformanceRecordingsOfThisRuntime {
         }
     }
 }
+
 /// An id no other recording has, for one of a comp called `comp_name`.
 pub(super) fn an_id_for_a_recording_of(comp_name: &str) -> String {
     format!(
