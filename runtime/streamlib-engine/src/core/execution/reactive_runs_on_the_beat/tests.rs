@@ -135,6 +135,87 @@ fn a_link_that_fell_silent_holds_the_node_no_longer_than_the_bound() {
     );
 }
 
+/// What a node that last ran on tick 10 runs on next as the beat is at each tick of
+/// `looked_at`, its links having brought by then the ticks beside it.
+fn runs_on_next_as_the_beat_goes_on(
+    looked_at: &[(i64, &[&[i64]])],
+) -> Vec<WhatAFollowerRunsOnNext> {
+    let mut runs = ReactiveRunsOnTheBeat {
+        last_run_on_the_beat: Some(ProjectBeatTick {
+            index: 10,
+            pace_ns: 10 * PERIOD_NS,
+        }),
+        ..ReactiveRunsOnTheBeat::default()
+    };
+    looked_at
+        .iter()
+        .map(|(current_beat_tick, each_link_brought)| {
+            let live =
+                runs.what_the_links_waited_for_brought(*current_beat_tick, |oldest_live_tick| {
+                    beat_ticks_the_live_links_brought(
+                        each_link_brought
+                            .iter()
+                            .map(|ticks| a_link_that_brought(ticks).map(since_its_first)),
+                        oldest_live_tick,
+                    )
+                });
+            what_a_follower_runs_on_next(live, Some(10))
+        })
+        .collect()
+}
+
+/// A frame that took five ticks to make reaches one link, and a moment later the other: a node
+/// that blurs a picture by its motion runs once both are there.
+///
+/// Fail-without-fix: the link behind, its newest tick by then too old to be live, was not waited
+/// on, and the node ran on the motion alone, then never on the picture.
+#[test]
+fn a_link_is_waited_for_from_when_another_goes_ahead_of_it_however_late_the_frame() {
+    let waits = WhatAFollowerRunsOnNext::NothingYet {
+        a_link_brought_a_newer_tick: true,
+    };
+    let (before, after): (&[i64], &[i64]) = (&[8, 10], &[8, 10, 12]);
+    assert_eq!(
+        runs_on_next_as_the_beat_goes_on(&[
+            (17, &[after, before]),
+            (18, &[after, before]),
+            (18, &[after, after]),
+        ]),
+        [waits, waits, WhatAFollowerRunsOnNext::TheTick(12)]
+    );
+}
+
+/// A link that stopped holds the node as long after another went ahead of it as before, and no
+/// longer with each newer tick the other brings.
+#[test]
+fn a_link_that_stopped_is_waited_for_no_longer_with_each_tick_another_brings() {
+    let stopped: &[i64] = &[9, 10];
+    let goes_on: Vec<i64> = (9..=10 + SILENT_AFTER + 1).collect();
+    let looked_at: Vec<(i64, [&[i64]; 2])> = (11..=10 + SILENT_AFTER + 1)
+        .map(|tick| {
+            (
+                tick,
+                [&goes_on[..usize::try_from(tick - 8).unwrap()], stopped],
+            )
+        })
+        .collect();
+    let looked_at: Vec<(i64, &[&[i64]])> = looked_at
+        .iter()
+        .map(|(tick, brought)| (*tick, &brought[..]))
+        .collect();
+    let found = runs_on_next_as_the_beat_goes_on(&looked_at);
+    let (runs, waits) = found.split_last().expect("one look a tick");
+    assert!(
+        waits
+            .iter()
+            .all(|found| matches!(found, WhatAFollowerRunsOnNext::NothingYet { .. }))
+    );
+    assert_eq!(
+        *runs,
+        WhatAFollowerRunsOnNext::TheTick(10 + SILENT_AFTER + 1)
+    );
+}
+
 #[test]
 fn a_node_whose_links_brought_no_tick_runs_on_whatever_arrives() {
     assert_eq!(

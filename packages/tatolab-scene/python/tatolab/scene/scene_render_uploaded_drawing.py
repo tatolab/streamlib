@@ -38,9 +38,9 @@ HELD_TEXTURE_USAGE = [*COPIED_INTO_AND_SAMPLED_USAGE, "copy_src"]
 #: The name the records the last frame drawn read are held under.
 RECORDS_BEFORE = "records before"
 
-#: The index buffers a drawing is drawn through: the render's, and the editor view's, which
+#: The index buffers a drawing is always drawn through: the render's, and the editor view's, which
 #: its pick pass draws through too.
-INDEX_BUFFERS = ("indices", "editor indices")
+INDICES, EDITOR_INDICES = "indices", "editor indices"
 
 
 class UploadedDrawing:
@@ -69,7 +69,7 @@ class UploadedDrawing:
         # The vertex buffer whose meshes are named, and the drawing it holds them of.
         self._named: "tuple[Any, Any] | None" = None
         # The ranges of each index buffer that a view draws, by the buffer's name.
-        self._in_view = {name: RangesInView(nearest_first=True, as_they_are=name != "indices") for name in INDEX_BUFFERS}
+        self._in_view = {INDICES: RangesInView(nearest_first=True), EDITOR_INDICES: RangesInView(nearest_first=True, as_they_are=True)}
         # The run of corners each index buffer orders for its view, those of the see-through meshes.
         self._ordered: "dict[str, tuple[int, int]]" = {}
         # What the records are of, and their bytes, as uploaded last and as the last frame drawn
@@ -200,10 +200,30 @@ class UploadedDrawing:
         """Have the index buffers draw each corner of `textures` as the vertex it shares: where that is
         another than before, each holds the corners of no view until `index_buffer_for` writes it."""
         if self._vertex_of.take_up(textures):
-            self._written.update({name: [] for name in INDEX_BUFFERS if name in self._written})
+            self._written.update({name: [] for name in self._in_view if name in self._written})
+
+    def _hold_the_index_buffer(self, gpu: Any, name: str, indices: int) -> None:
+        """Hold the index buffer `name` of as many `indices`, those of the corners in the order they are
+        laid out where it is made anew."""
+        if name in self._written and self._held[name].byte_size == indices * INDEX_BYTES:
+            return
+        as_laid_out = corners_in_order(indices, [])
+        self._buffer(gpu, name, indices * INDEX_BYTES, as_laid_out, lambda: indices_of(as_laid_out, self._vertex_of.vertices), ["index"])
+
+    def hold_another_index_buffer(self, gpu: Any, name: str, textures: Any) -> None:
+        """Hold the index buffer `name` of `textures`, the drawing uploaded last, for one more view of
+        it, until `let_go_of_the_index_buffer`. Raises what the GPU refuses one with."""
+        self._take_up_the_vertices_shared(textures)
+        self._hold_the_index_buffer(gpu, name, len(self._vertex_of.vertices))
+        self._in_view.setdefault(name, RangesInView(nearest_first=True))
+
+    def let_go_of_the_index_buffer(self, name: str) -> None:
+        """Hold the index buffer `name` no more; the engine frees it once no draw reads it."""
+        for held in (self._in_view, self._held, self._written, self._ordered):
+            held.pop(name, None)
 
     def index_buffer_for(self, name: str, textures: Any, view: Any) -> Any:
-        """The index buffer `name` of `INDEX_BUFFERS`, as `upload` made it for `textures`,
+        """The index buffer `name`, as `upload` or `hold_another_index_buffer` made it for `textures`,
         drawing its see-through meshes farthest from `view`'s eye first, and every corner in the
         order it is laid out where it has none. What that order changed is written, and no more: a
         write takes as long as it is large, and a scene has millions of corners."""
@@ -227,9 +247,9 @@ class UploadedDrawing:
         ranges.take_up(gpu, meshes, runs, view, whole)
         return {**ranges.drawn_from(0, corners), "index_count": corners}
 
-    def ranges_in_view(self, name: str) -> RangesInView:
-        """The ranges `in_view` draws the index buffer `name` by."""
-        return self._in_view[name]
+    def ranges_in_view(self, name: str) -> "RangesInView | None":
+        """The ranges `in_view` draws the index buffer `name` by; `None` where the GPU refused it one."""
+        return self._in_view.get(name)
 
     def records_before(self, gpu: Any) -> "tuple[Any, bool]":
         """A texture as large as the records' for a draw to bind beside them, and whether it holds
@@ -281,11 +301,9 @@ class UploadedDrawing:
         self._take_up_the_vertices_shared(textures)
         # After the corners laid out, which a draw of the whole drawing draws, those of its simpler meshes.
         indices = len(self._vertex_of.vertices)
-        for name in INDEX_BUFFERS:
-            if name in self._written and self._held[name].byte_size == indices * INDEX_BYTES:
-                continue
-            as_laid_out = corners_in_order(indices, [])
-            self._buffer(gpu, name, indices * INDEX_BYTES, as_laid_out, lambda: indices_of(as_laid_out, self._vertex_of.vertices), ["index"])
+        # The index buffer of another view is its own to hold, so one refused leaves out that view alone.
+        for name in (INDICES, EDITOR_INDICES):
+            self._hold_the_index_buffer(gpu, name, indices)
         record_texels = textures.records
         self._keep_the_records_drawn(record_texels)
         records = self._float_texture(gpu, "records", record_texels, textures.record_rows)

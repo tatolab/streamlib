@@ -57,6 +57,11 @@ pub struct AddedLight {
 type NumberOpinion = (&'static str, f32);
 
 impl AddedLight {
+    /// The UsdLux type of its prim.
+    pub(crate) fn type_name(&self) -> Result<&'static str, SceneRefusal> {
+        Ok(self.schema()?.0)
+    }
+
     /// The UsdLux type of its prim and the opinions that type alone takes.
     fn schema(&self) -> Result<(&'static str, Vec<NumberOpinion>), SceneRefusal> {
         let radius = ("inputs:radius", self.width / 2.0);
