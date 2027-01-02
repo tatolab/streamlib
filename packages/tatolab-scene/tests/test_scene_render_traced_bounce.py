@@ -186,7 +186,8 @@ def test_a_triangle_is_told_by_where_on_its_image_its_corners_lie(places: "list[
 
 
 def test_each_copy_is_told_by_its_mesh_its_size_and_its_color():
-    casters: Any = SimpleNamespace(
+    casters = Casters.__new__(Casters)
+    vars(casters).update(
         of_copies=numpy.array([False, True, True]), places=numpy.array([0, 2, 5]),
         first_corners=numpy.array([0, 9, 12]), rows=numpy.zeros((3, 3, 4), dtype="<f4"),
         bent=numpy.array([False, False, True]), first_posed=numpy.array([0, 0, 6]),
