@@ -260,7 +260,8 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
     let runs_of_the_sink_holding = |marked: &str| -> u64 {
         answered_a_count(&format!(
             "select count(distinct run.id) from ({marked}) marked \
-             join track on marked.track_id = track.id join track node on track.parent_id = node.id \
+             join track on marked.track_id = track.id join track around on track.parent_id = around.id \
+             join track node on node.id in (around.id, around.parent_id) \
              join slice run on run.track_id = node.id \
              and marked.ts between run.ts and run.ts + run.dur \
              where node.name = 'sink' and run.name = 'sink'"
