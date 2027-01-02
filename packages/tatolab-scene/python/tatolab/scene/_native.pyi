@@ -76,6 +76,9 @@ class SceneStage:
         """The first and last time code the prim at `prim_path`'s transform holds a time
         sample at, through its own transform operations and its parents', or `None` where it
         is not time-sampled."""
+    def own_transform_sample_times_of(self, prim_path: str) -> list[float]:
+        """Each time code the prim at `prim_path`'s own transform, not its parents', holds a time
+        sample at, in order; empty where it is not time-sampled."""
     def animation_span(self) -> tuple[float, float] | None:
         """When the scene file's own animation starts and ends, in seconds on its time line, or
         `None` for a file that animates nothing a renderer draws."""

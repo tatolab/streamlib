@@ -31,6 +31,8 @@ class WorldBody:
         self.path = path
         #: The last part of its path.
         self.name = path.rsplit("/", 1)[1]
+        #: Whether its brake lights are on.
+        self.brake_lights_on = False
 
     def __deepcopy__(self, memo: Any) -> "WorldBody":
         """Itself, so the rules' state may hold one when the world is saved."""
@@ -76,12 +78,16 @@ class WorldBody:
     def spin(self, spin: Numbers3) -> None:
         self._bodies.set_spin(self.path, spin)
 
-    def drive(self, force: float = 0.0, steer: float = 0.0, brake: float = 0.0) -> None:
+    def drive(
+        self, force: float = 0.0, steer: float = 0.0, brake: float = 0.0, brake_lights: "bool | None" = None
+    ) -> None:
         """Push one on wheels ahead by `force`, back where it is below 0, turn its front wheels
-        `steer` radians to the right, and hold it back by `brake`. They last until the next
-        `drive`. Forces are a mass times a change of speed each second, newtons in meters and
-        kilograms."""
+        `steer` radians to the right, and hold it back by `brake`. Its brake lights are on while
+        `brake` is above 0, or as `brake_lights` says, such as off for a car that only coasts. They
+        last until the next `drive`. Forces are a mass times a change of speed each second, newtons
+        in meters and kilograms."""
         self._bodies.drive(self.path, force=force, steer=steer, brake=brake)
+        self.brake_lights_on = brake > 0.0 if brake_lights is None else brake_lights
 
     @property
     def g_force(self) -> float:
@@ -165,6 +171,7 @@ class SavedWorld:
 
     world: "GameWorld" = field(repr=False)
     bodies: bytes = field(repr=False)
+    with_brake_lights_on: "frozenset[str]"
     state: "dict[str, Any]" = field(repr=False)
     score: float
     randomness: Any = field(repr=False)
@@ -216,9 +223,13 @@ class GameWorld:
         """The action `name` of a player, still where none is wired."""
         return self._actions.get((name, player)) or PlayerAction()
 
+    def with_brake_lights_on(self) -> "frozenset[str]":
+        """The paths of the bodies whose brake lights are on."""
+        return frozenset(path for path, body in self.bodies.items() if body.brake_lights_on)
+
     def save(self) -> SavedWorld:
         """The world as it is now, such as at a checkpoint."""
-        return SavedWorld(self, self._bodies.save(), copy.deepcopy(self.state), self.score, self.random.getstate())
+        return SavedWorld(self, self._bodies.save(), self.with_brake_lights_on(), copy.deepcopy(self.state), self.score, self.random.getstate())
 
     def restore(self, saved: SavedWorld) -> None:
         """Go back to what `save` answered since this world started. Raises `ValueError` for a
@@ -226,6 +237,8 @@ class GameWorld:
         if saved.world is not self:
             raise ValueError("the save is of the world before it started over")
         self._bodies.restore(saved.bodies)
+        for path, body in self.bodies.items():
+            body.brake_lights_on = path in saved.with_brake_lights_on
         self.state, self.score = copy.deepcopy(saved.state), saved.score
         self.random.setstate(saved.randomness)
         self.hits = self._hits_of_the_last_step()

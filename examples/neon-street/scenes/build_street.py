@@ -70,7 +70,9 @@ def of_255(color):
 
 #: Where the road has sunk and rain stands, x and z, and how far across and along.
 HOLLOWS = ((1.9, 1.0, 2.3, 1.9), (-2.4, -3.4, 1.9, 2.0), (2.3, -6.2, 2.1, 1.5), (-0.6, -11.5, 2.6, 1.5), (2.2, -16.0, 1.9, 2.1), (-1.9, -20.0, 2.0, 1.9), (1.2, -24.5, 2.5, 1.7),
-           (-1.4, -29.5, 2.2, 1.9), (2.4, -33.5, 1.9, 2.0), (0.2, -38.0, 2.6, 1.6), (-2.2, -42.5, 1.9, 2.1), (1.8, -46.5, 2.2, 1.8))  # fmt: skip
+           (-1.4, -29.5, 2.2, 1.9), (2.4, -33.5, 1.9, 2.0), (0.2, -38.0, 2.6, 1.6), (-2.2, -42.5, 1.9, 2.1), (1.8, -46.5, 2.2, 1.8),
+           (-2.9, -51.0, 1.9, 1.9), (2.4, -55.5, 1.9, 2.0), (-2.8, -60.0, 1.9, 2.1), (2.2, -64.5, 1.9, 1.8), (0.3, -69.0, 2.6, 1.6), (-2.0, -73.5, 2.1, 2.0),
+           (1.6, -78.0, 2.3, 1.7), (-1.2, -82.5, 2.2, 1.9), (2.3, -87.0, 1.9, 2.0), (-0.4, -91.5, 2.6, 1.6), (1.9, -96.0, 2.1, 1.9))  # fmt: skip
 
 
 def road_places(shape, start: float, per_meter: float):
@@ -107,7 +109,7 @@ def road_paint(start: float):
 
 
 def ground(street: Street):
-    for name, start, end, per_meter, wetness, seed in (("RoadNear", NEAR, -8.0, 150, 0.44, 5), ("RoadMiddle", -8.0, -48.0, 100, 0.46, 9), ("RoadFar", -48.0, FAR - 8, 30, 0.5, 13)):
+    for name, start, end, per_meter, wetness, seed in (("RoadNear", NEAR, -8.0, 150, 0.44, 5), ("RoadMiddle", -8.0, -48.0, 100, 0.46, 9), ("RoadFar", -48.0, FAR - 8, 100, 0.46, 13)):
         wide = 2 * CURB
         color, rough, normal = wet_ground(street.downloads, name.lower(), "asphalt_02", wide, start - end, per_meter, 2.4, wetness, seed, 3.6, road_paint(start), road_hollows(start))
         street.look(name, color, roughness=(rough, "r"), normal=normal, ior=1.33)

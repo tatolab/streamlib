@@ -46,8 +46,12 @@ springs, rolls and grips. The rules drive it:
 def step(world):
     car = world.bodies["Car"]
     gas, right = world.action("gas").held, world.action("right").held
-    car.drive(force=6000.0 * gas, steer=0.4 * right)
+    brake = world.action("brake").held
+    car.drive(force=6000.0 * gas, steer=0.4 * right, brake=9000.0 * brake)
 ```
+
+Name its `brake_lights`, objects under it such as `Body/Brakes*`, and they are drawn only while it
+brakes.
 
 A `ChaseCamera` node's `camera`, linked to one of the World's `cameras`, follows the car, and a
 `BodyMotion` node linked to the World's `motion` hands its speed and the force it feels, in g, to

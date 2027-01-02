@@ -104,6 +104,11 @@ impl PySceneStage {
         Ok(self.stage.transform_time_span_of(prim_path)?)
     }
 
+    /// See [`scene_stage::SceneStage::own_transform_sample_times_of`].
+    fn own_transform_sample_times_of(&self, prim_path: &str) -> PyResult<Vec<f64>> {
+        Ok(self.stage.own_transform_sample_times_of(prim_path)?)
+    }
+
     /// See [`scene_stage::SceneStage::animation_span`].
     fn animation_span(&self) -> PyResult<Option<(f64, f64)>> {
         Ok(self
