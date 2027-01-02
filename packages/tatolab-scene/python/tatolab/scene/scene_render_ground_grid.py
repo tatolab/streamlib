@@ -17,6 +17,7 @@ from typing import Any
 import numpy
 
 from .scene_render_frame_passes import FramePass
+from .scene_render_frame_program import PerFrame
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_targets import COLOR_BLEND, RENDER_TEXTURE_FORMAT
 
@@ -175,9 +176,11 @@ class GroundGrid:
         )
 
     def passes(
-        self, view: Any, extent: "tuple[int, int]", z_up: bool, line_width: float, picture: Any, depth: Any
+        self, view: Any, extent: "tuple[int, int]", z_up: bool, line_width: float, picture: Any, depth: Any,
+        render_area: Any,
     ) -> "list[FramePass]":
-        """The pass laying the grid over the editor's `picture`, whose scene drew `depth`."""
+        """The pass laying the grid over the editor's `picture` of `extent`, each frame's `render_area`,
+        whose scene drew `depth`."""
         constants = ground_grid_push_constants(view, extent, z_up, line_width)
         if constants is None:
             return []
@@ -188,8 +191,8 @@ class GroundGrid:
                 {
                     "bindings": {},
                     "vertex_count": 3,
-                    "extent": extent,
-                    "push_constants": constants,
+                    "extent": render_area,
+                    "push_constants": PerFrame(constants),
                     "color_targets": [picture],
                     "depth_target": depth,
                     "keep": [picture, depth],

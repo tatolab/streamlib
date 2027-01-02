@@ -20,6 +20,7 @@ from typing import Any
 import numpy
 
 from .scene_render_frame_passes import FramePass
+from .scene_render_frame_program import Counts, PerFrame
 from .scene_render_targets import COLOR_BLEND, PICK_TEXTURE_FORMAT, RENDER_TEXTURE_FORMAT
 
 #: The timing the outlines report under.
@@ -372,7 +373,8 @@ class SceneOutlines:
         self._taken, self._count, self._paths = None, 0, []
 
     def _passes(
-        self, kernel: Any, view: Any, extent: "tuple[int, int]", pixels_per_point: float, target: Any, depth: Any
+        self, kernel: Any, view: Any, extent: "tuple[int, int]", pixels_per_point: float, target: Any, depth: Any,
+        render_area: Any,
     ) -> "list[FramePass]":
         if not self._count:
             return []
@@ -384,9 +386,9 @@ class SceneOutlines:
                     "bindings": {},
                     "vertex_buffers": [self._buffer],
                     "vertex_count": _CORNERS_OF_A_LINE,
-                    "instance_count": self._count,
-                    "extent": extent,
-                    "push_constants": outline_push_constants(view, extent, pixels_per_point, kernel is self._picked),
+                    "draw_counts": Counts({"instance_count": self._count, "first_instance": 0}),
+                    "extent": render_area,
+                    "push_constants": PerFrame(outline_push_constants(view, extent, pixels_per_point, kernel is self._picked)),
                     "color_targets": [target],
                     "depth_target": depth,
                     "keep": [target, depth],
@@ -394,13 +396,16 @@ class SceneOutlines:
             )
         ]
 
-    def passes(self, view: Any, extent: "tuple[int, int]", pixels_per_point: float, picture: Any, depth: Any) -> "list[FramePass]":
-        """The pass laying the outlines over the editor's `picture`, whose scene drew `depth`."""
-        return self._passes(self._drawn, view, extent, pixels_per_point, picture, depth)
+    def passes(
+        self, view: Any, extent: "tuple[int, int]", pixels_per_point: float, picture: Any, depth: Any, render_area: Any
+    ) -> "list[FramePass]":
+        """The pass laying the outlines over the editor's `picture` of `extent`, each frame's `render_area`,
+        whose scene drew `depth`."""
+        return self._passes(self._drawn, view, extent, pixels_per_point, picture, depth, render_area)
 
     def pick_passes(self, view: Any, extent: "tuple[int, int]", pixels_per_point: float, picked: Any, depth: Any) -> "list[FramePass]":
         """The pass drawing the number of each outline over `picked`, which holds the meshes'."""
-        return self._passes(self._picked, view, extent, pixels_per_point, picked, depth)
+        return self._passes(self._picked, view, extent, pixels_per_point, picked, depth, extent)
 
     def path_numbered(self, number: int) -> str:
         """The path of the light or camera the pick pass draws as `number`."""
