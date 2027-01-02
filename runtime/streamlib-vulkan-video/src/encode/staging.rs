@@ -142,8 +142,8 @@ impl SimpleEncoder {
                 .std_profile_idc(this.h264_profile_idc());
             let mut h265_profile = vk::VideoEncodeH265ProfileInfoKHR::builder()
                 .std_profile_idc(vk::video::STD_VIDEO_H265_PROFILE_IDC_MAIN);
-            let mut src_encode_usage =
-                vk::VideoEncodeUsageInfoKHR::builder().tuning_mode(enc_config.tuning_mode);
+            let mut src_encode_usage = vk::VideoEncodeUsageInfoKHR::builder()
+                .tuning_mode(this.config.encoder_use.tuning_mode());
 
             let mut profile_info = vk::VideoProfileInfoKHR::builder()
                 .video_codec_operation(codec_flag)

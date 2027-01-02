@@ -97,7 +97,8 @@ pub enum EncoderUse {
     #[default]
     LiveStream,
     /// Answered as it is watched, such as a call or a remote control: a live stream whose
-    /// bitrate is held tighter still, at a cost in quality.
+    /// bitrate is held tighter still, at a cost in quality. On an RTX 3090 each H.265 picture
+    /// also takes the encoder twice as long.
     LowestLatency,
     /// Watched later: bits go where the picture needs them.
     Recording,
@@ -144,8 +145,6 @@ pub(crate) struct EncodeConfig {
     pub(crate) luma_bit_depth: vk::VideoComponentBitDepthFlagsKHR,
     /// Chroma bit depth (default: 8).
     pub(crate) chroma_bit_depth: vk::VideoComponentBitDepthFlagsKHR,
-    /// The driver tuning every video profile of the session names.
-    pub(crate) tuning_mode: vk::VideoEncodeTuningModeKHR,
     /// The rate control, held to what the driver takes once the session is configured.
     pub(crate) rate_control: RateControlShape,
     /// The H.265 coding tools on, settled from the driver's answer as the session is configured.
@@ -185,7 +184,6 @@ impl Default for EncodeConfig {
             chroma_subsampling: vk::VideoChromaSubsamplingFlagsKHR::_420,
             luma_bit_depth: vk::VideoComponentBitDepthFlagsKHR::_8,
             chroma_bit_depth: vk::VideoComponentBitDepthFlagsKHR::_8,
-            tuning_mode: EncoderUse::default().tuning_mode(),
             rate_control: RateControlShape::without_a_bitrate(RateControlMode::Default),
             h265_coding_tools: H265CodingTools::default(),
             quality_level: 0,
@@ -369,8 +367,6 @@ pub struct SimpleEncoderConfig {
     /// `level_idc`, QP, and rate-control are configured elsewhere. Valid values
     /// are `0..VkVideoEncodeCapabilitiesKHR::max_quality_levels`; the session
     /// clamps as a safety floor. `None` uses [`default_effort_level`].
-    /// This effort index does not move PSNR at fixed CQP on the reference
-    /// driver.
     pub effort_level: Option<u32>,
     pub color_vui: Option<H273ColorVui>,
 }
@@ -378,14 +374,12 @@ pub struct SimpleEncoderConfig {
 /// Default Vulkan encoder-effort index per codec.
 ///
 /// This is the `VkVideoEncodeQualityLevelInfoKHR::quality_level` index — a
-/// per-driver CPU/GPU effort knob, not a codec quality setting. On NVIDIA's
-/// Vulkan Video driver (RTX 3090 reference):
-/// - H.264 reports `max_quality_levels = 4`; #305's PSNR rig shows identical
-///   Y PSNR across 0..=3 at CQP 18, so 0 is picked for lowest GPU cost.
-/// - H.265 reports `max_quality_levels = 1`, so 0 is the only option.
-///
-/// The real H.265 quality knobs (SPS/PPS syntax switches, rate-control shape,
-/// `tuning_mode`) are tracked separately in the follow-up backlog.
+/// per-driver CPU/GPU effort knob, not a codec quality setting. On an RTX 3090
+/// with NVIDIA driver 595.112.13:
+/// - H.264 takes 0..=4, and Y PSNR at CQP 18 is the same across 0..=3, so 0 is
+///   picked for lowest GPU cost.
+/// - H.265 takes 0..=6. At 12 Mb/s and 1080p60, the best of them gains 0.08 dB
+///   of Y PSNR for a fifth more of the encoder's time, so 0 is picked too.
 pub fn default_effort_level(codec: Codec) -> u32 {
     match codec {
         Codec::H264 => 0,
@@ -455,23 +449,18 @@ impl SimpleEncoderConfig {
 
     /// Derive the low-level [`EncodeConfig`] from this simple config.
     pub(crate) fn to_encode_config(&self) -> EncodeConfig {
-        // Derive rate control and QP from preset / overrides.
-        let constant_qp = RateControlShape::without_a_bitrate(RateControlMode::Cqp);
-        let (rate_control, qp_i, qp_p, qp_b) = if let Some(bitrate_bps) = self.bitrate_bps {
-            (
-                RateControlShape::aimed_at(bitrate_bps, self.encoder_use),
-                0,
-                0,
-                0,
-            )
-        } else if let Some(qp) = self.qp {
-            (constant_qp, qp, qp + 2, qp + 4)
-        } else {
-            match self.preset {
-                Preset::Fast => (constant_qp, 20, 22, 24),
-                Preset::BenchmarkCqp18 => (constant_qp, 18, 18, 20),
-                Preset::Quality => (constant_qp, 15, 15, 17),
+        // The constant QPs are set beside a bitrate too, for a driver that takes none.
+        let (qp_i, qp_p, qp_b) = match (self.qp, self.preset) {
+            (Some(qp), _) => (qp, qp + 2, qp + 4),
+            (None, Preset::Fast) => (20, 22, 24),
+            (None, Preset::BenchmarkCqp18) => (18, 18, 20),
+            (None, Preset::Quality) => (15, 15, 17),
+        };
+        let rate_control = match self.bitrate_bps {
+            Some(bitrate_bps) => {
+                RateControlShape::aimed_at(bitrate_bps, self.encoder_use, self.fps)
             }
+            None => RateControlShape::without_a_bitrate(RateControlMode::Cqp),
         };
 
         // GOP size and IDR period.
@@ -499,7 +488,6 @@ impl SimpleEncoderConfig {
             height: self.height,
             framerate_numerator: self.fps,
             framerate_denominator: 1,
-            tuning_mode: self.encoder_use.tuning_mode(),
             rate_control,
             const_qp_intra: qp_i,
             const_qp_inter_p: qp_p,

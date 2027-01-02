@@ -528,13 +528,7 @@ fn each_use_names_the_drivers_tuning_for_it() {
             vk::VideoEncodeTuningModeKHR::HIGH_QUALITY,
         ),
     ] {
-        let cfg = SimpleEncoderConfig {
-            width: 640,
-            height: 480,
-            encoder_use,
-            ..Default::default()
-        };
-        assert_eq!(cfg.to_encode_config().tuning_mode, tuning_mode);
+        assert_eq!(encoder_use.tuning_mode(), tuning_mode);
     }
 }
 

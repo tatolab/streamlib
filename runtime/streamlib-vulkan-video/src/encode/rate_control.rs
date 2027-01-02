@@ -35,10 +35,19 @@ impl RateControlShape {
     /// How `encoder_use` spends `bitrate_bps`. Live pictures are held to the rate over a short
     /// buffer, so no picture takes much longer than another to cross the network; a recording
     /// spends up to twice the rate where the picture needs it.
-    pub(crate) fn aimed_at(bitrate_bps: u32, encoder_use: EncoderUse) -> Self {
+    ///
+    /// On an RTX 3090 at 1080p60, a link of the stream's own bitrate falls at most 166 ms behind
+    /// a live stream. A 100 ms buffer makes that 76 ms, but the worst picture loses 0.5 dB; a
+    /// buffer of one frame, 27 ms, and the worst picture loses 1.5 dB.
+    pub(crate) fn aimed_at(
+        bitrate_bps: u32,
+        encoder_use: EncoderUse,
+        frames_per_second: u32,
+    ) -> Self {
+        let one_frame_ms = 1_000_u32.div_ceil(frames_per_second.max(1));
         let (mode, max_bitrate, virtual_buffer_ms) = match encoder_use {
-            EncoderUse::LiveStream => (RateControlMode::Cbr, bitrate_bps, 500),
-            EncoderUse::LowestLatency => (RateControlMode::Cbr, bitrate_bps, 100),
+            EncoderUse::LiveStream => (RateControlMode::Cbr, bitrate_bps, 250.max(one_frame_ms)),
+            EncoderUse::LowestLatency => (RateControlMode::Cbr, bitrate_bps, one_frame_ms),
             EncoderUse::Recording => (RateControlMode::Vbr, bitrate_bps.saturating_mul(2), 1_000),
         };
         Self {
@@ -57,7 +66,7 @@ impl RateControlShape {
 
     /// This shape with its bitrates inside `max_bitrate` and its mode among
     /// `rate_control_modes`, as the driver reports both: the other bitrate mode stands in for
-    /// one it lacks.
+    /// one it lacks, and a constant QP for both.
     pub(crate) fn held_to_what_the_driver_takes(
         self,
         rate_control_modes: vk::VideoEncodeRateControlModeFlagsKHR,
@@ -66,6 +75,15 @@ impl RateControlShape {
         if !self.has_a_bitrate() {
             return self;
         }
+        let takes = |mode: RateControlMode| rate_control_modes.contains(mode.to_vk_flags());
+        if driver_max_bitrate == 0 || !(takes(RateControlMode::Cbr) || takes(RateControlMode::Vbr))
+        {
+            tracing::warn!(
+                asked_for = ?self,
+                "the GPU's encoder codes to no bitrate; encoding at a constant QP"
+            );
+            return Self::without_a_bitrate(RateControlMode::Cqp);
+        }
         let highest_bitrate = u32::try_from(driver_max_bitrate).unwrap_or(u32::MAX);
         let average_bitrate = self.average_bitrate.min(highest_bitrate);
         let max_bitrate = self.max_bitrate.min(highest_bitrate);
@@ -73,7 +91,6 @@ impl RateControlShape {
             RateControlMode::Cbr => RateControlMode::Vbr,
             _ => RateControlMode::Cbr,
         };
-        let takes = |mode: RateControlMode| rate_control_modes.contains(mode.to_vk_flags());
         let mode = if !takes(self.mode) && takes(other_mode) {
             other_mode
         } else {
@@ -116,18 +133,19 @@ mod tests {
     #[test]
     fn a_live_stream_never_asks_for_more_than_its_bitrate() {
         for encoder_use in [EncoderUse::LiveStream, EncoderUse::LowestLatency] {
-            let shape = RateControlShape::aimed_at(6_000_000, encoder_use);
+            let shape = RateControlShape::aimed_at(6_000_000, encoder_use, 60);
             assert_eq!(shape.average_bitrate, 6_000_000);
             assert_eq!(shape.max_bitrate, 6_000_000, "{encoder_use:?}");
+            assert_eq!(shape.mode, RateControlMode::Cbr, "{encoder_use:?}");
         }
     }
 
     #[test]
     fn a_recording_may_spend_twice_its_bitrate_without_overflowing() {
-        let shape = RateControlShape::aimed_at(6_000_000, EncoderUse::Recording);
+        let shape = RateControlShape::aimed_at(6_000_000, EncoderUse::Recording, 60);
         assert_eq!(shape.mode, RateControlMode::Vbr);
         assert_eq!(shape.max_bitrate, 12_000_000);
-        let largest = RateControlShape::aimed_at(u32::MAX, EncoderUse::Recording);
+        let largest = RateControlShape::aimed_at(u32::MAX, EncoderUse::Recording, 60);
         assert_eq!(largest.max_bitrate, u32::MAX);
     }
 
@@ -138,7 +156,7 @@ mod tests {
             EncoderUse::LowestLatency,
             EncoderUse::Recording,
         ] {
-            let shape = RateControlShape::aimed_at(1_000_000, encoder_use);
+            let shape = RateControlShape::aimed_at(1_000_000, encoder_use, 60);
             assert!(shape.virtual_buffer_ms > 0, "{encoder_use:?}");
             assert!(shape.initial_virtual_buffer_ms <= shape.virtual_buffer_ms);
         }
@@ -146,11 +164,11 @@ mod tests {
 
     #[test]
     fn bitrates_are_held_to_the_drivers_highest() {
-        let held = RateControlShape::aimed_at(100_000_000, EncoderUse::Recording)
+        let held = RateControlShape::aimed_at(100_000_000, EncoderUse::Recording, 60)
             .held_to_what_the_driver_takes(EVERY_MODE, RTX_3090_MAX_BITRATE);
         assert_eq!(held.average_bitrate, 100_000_000);
         assert_eq!(held.max_bitrate, 120_000_000);
-        let held = RateControlShape::aimed_at(200_000_000, EncoderUse::LiveStream)
+        let held = RateControlShape::aimed_at(200_000_000, EncoderUse::LiveStream, 60)
             .held_to_what_the_driver_takes(EVERY_MODE, RTX_3090_MAX_BITRATE);
         assert_eq!(
             (held.average_bitrate, held.max_bitrate),
@@ -161,12 +179,12 @@ mod tests {
     #[test]
     fn a_bitrate_mode_the_driver_lacks_gives_way_to_the_one_it_has() {
         let only_cbr = vk::VideoEncodeRateControlModeFlagsKHR::CBR;
-        let held = RateControlShape::aimed_at(6_000_000, EncoderUse::Recording)
+        let held = RateControlShape::aimed_at(6_000_000, EncoderUse::Recording, 60)
             .held_to_what_the_driver_takes(only_cbr, RTX_3090_MAX_BITRATE);
         assert_eq!(held.mode, RateControlMode::Cbr);
         assert_eq!(held.max_bitrate, held.average_bitrate);
         let only_vbr = vk::VideoEncodeRateControlModeFlagsKHR::VBR;
-        let held = RateControlShape::aimed_at(6_000_000, EncoderUse::LiveStream)
+        let held = RateControlShape::aimed_at(6_000_000, EncoderUse::LiveStream, 60)
             .held_to_what_the_driver_takes(only_vbr, RTX_3090_MAX_BITRATE);
         assert_eq!(held.mode, RateControlMode::Vbr);
         assert_eq!(held.max_bitrate, 6_000_000);
@@ -180,5 +198,36 @@ mod tests {
                 .held_to_what_the_driver_takes(vk::VideoEncodeRateControlModeFlagsKHR::empty(), 0),
             constant_qp
         );
+    }
+
+    #[test]
+    fn a_driver_that_codes_to_no_bitrate_encodes_at_a_constant_qp() {
+        let asked_for = RateControlShape::aimed_at(6_000_000, EncoderUse::LiveStream, 60);
+        let constant_qp = RateControlShape::without_a_bitrate(RateControlMode::Cqp);
+        for (rate_control_modes, driver_max_bitrate) in [
+            (
+                vk::VideoEncodeRateControlModeFlagsKHR::DISABLED,
+                RTX_3090_MAX_BITRATE,
+            ),
+            (
+                vk::VideoEncodeRateControlModeFlagsKHR::empty(),
+                RTX_3090_MAX_BITRATE,
+            ),
+            (EVERY_MODE, 0),
+        ] {
+            assert_eq!(
+                asked_for.held_to_what_the_driver_takes(rate_control_modes, driver_max_bitrate),
+                constant_qp
+            );
+        }
+    }
+
+    #[test]
+    fn the_lowest_latency_buffers_one_frame() {
+        for (frames_per_second, buffer_ms) in [(60, 17), (30, 34)] {
+            let shape =
+                RateControlShape::aimed_at(6_000_000, EncoderUse::LowestLatency, frames_per_second);
+            assert_eq!(shape.virtual_buffer_ms, buffer_ms);
+        }
     }
 }

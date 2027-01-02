@@ -15,7 +15,7 @@ pub const DEFAULT_KEYFRAME_INTERVAL_SECONDS: u32 = 2;
 
 /// The bitrate [`h265_streaming_bitrate_bps`] scales from: 1080p at 60 fps.
 const H265_STREAMING_BITRATE_BPS_AT_1080P60: f64 = 12_000_000.0;
-/// The least it asks for, however small the picture.
+/// The lowest bitrate [`h265_streaming_bitrate_bps`] gives, however small the picture.
 const LEAST_H265_STREAMING_BITRATE_BPS: u32 = 1_000_000;
 
 /// The bitrate an H.265 live stream of this size and rate is encoded at when none is set.

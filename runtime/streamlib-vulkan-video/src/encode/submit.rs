@@ -997,3 +997,36 @@ fn h265_rate_control_of_the_gop(
         .consecutive_b_frame_count(u32::from(gop.consecutive_b_frame_count()))
         .sub_layer_count(1)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::encode::{Codec, SimpleEncoderConfig};
+
+    #[test]
+    fn the_h265_rate_controller_is_told_the_gop_the_stream_is_coded_in() {
+        for idr_interval_secs in [1, 2, 10] {
+            let gop = SimpleEncoderConfig {
+                width: 1920,
+                height: 1080,
+                fps: 60,
+                codec: Codec::H265,
+                bitrate_bps: Some(12_000_000),
+                idr_interval_secs,
+                ..Default::default()
+            }
+            .to_gop_structure();
+            let told = h265_rate_control_of_the_gop(&gop);
+            assert_eq!(
+                told.flags,
+                vk::VideoEncodeH265RateControlFlagsKHR::REGULAR_GOP
+                    | vk::VideoEncodeH265RateControlFlagsKHR::REFERENCE_PATTERN_FLAT
+            );
+            assert_eq!(told.gop_frame_count, u32::from(gop.gop_frame_count()));
+            assert_eq!(told.idr_period, idr_interval_secs * 60);
+            assert!(told.idr_period >= told.gop_frame_count);
+            assert_eq!(told.consecutive_b_frame_count, 0);
+            assert_eq!(told.sub_layer_count, 1);
+        }
+    }
+}
