@@ -29,6 +29,7 @@ use super::super::handle_lifecycle::{
     RegisteredHandle,
 };
 use super::super::pass_lists::DrawCountsForOneTick;
+use super::bytes_read_from_mapped_memory::bytes_read_from_mapped_memory;
 use super::helper_buffers_rewritten_once_unread::hold_the_helper_buffers_once_no_submission_reads_their_geometry;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
@@ -295,13 +296,10 @@ fn bytes_read_from_the_staging(staging: &PixelBuffer, byte_count: usize) -> Resu
             "the staging pixel buffer has no host mapping to copy from".to_string(),
         ));
     }
-    let mut staged = vec![0; byte_count];
     // SAFETY: `source` maps `plane_size(0)` bytes, at least `byte_count` as
-    // checked above, and `staged` is a separate host allocation of
-    // `byte_count` bytes. The copy is a raw one because the helper may still
-    // be writing the staging's pages: what it copies is whatever they hold.
-    unsafe { std::ptr::copy_nonoverlapping(source.cast_const(), staged.as_mut_ptr(), byte_count) };
-    Ok(staged)
+    // checked above. The helper may still write them: what is read is whatever
+    // they hold.
+    Ok(unsafe { bytes_read_from_mapped_memory(source.cast_const().cast(), byte_count) })
 }
 
 fn parse_byte_count(what: &str, count: &str) -> Result<u64> {
