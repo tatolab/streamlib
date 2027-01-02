@@ -5,10 +5,10 @@
 //! indices against.
 //!
 //! No host mapping reaches a geometry buffer's memory, so the check reads
-//! this copy in ordinary memory instead. The refill writes both, and the last
-//! range that passed is remembered until the bytes change. A range inside the
-//! one remembered passes without a read and leaves it remembered, so a frame
-//! drawing the whole buffer and a part of it reads neither again. From the
+//! this copy in ordinary memory instead. The refill writes both, and the
+//! indices that passed are remembered until their own bytes change: a frame
+//! whose draws read the buffer a part each, or write a few of its indices
+//! again, reads those written alone. From the
 //! moment a refill takes a range of the copy until it reports the buffer
 //! written, the buffer may hold bytes the copy does not. A refill that
 //! fails, even after its write reached the GPU, leaves those bytes unconfirmed,
@@ -22,14 +22,19 @@ use std::sync::Arc;
 use crate::core::error::{Error, Result};
 use crate::core::rhi::{IndexType, MeshesNamedInAVertexBuffer, StretchOfOneMesh};
 
+mod indices_that_passed;
+
+pub(crate) use indices_that_passed::IndexRangeChecked;
+use indices_that_passed::IndicesThatPassed;
+
 /// The most draws one index buffer keeps the meshes of: past them it starts over.
 const MOST_DRAWS_WHOSE_MESHES_ARE_KEPT: usize = 4096;
 
-/// One index buffer's bytes as the GPU holds them, and the last range of
-/// them a draw was checked for since they last changed.
+/// One index buffer's bytes as the GPU holds them, and those of them draws
+/// were checked for since each last changed.
 struct IndexBytesOfOneBuffer {
     bytes: Vec<u8>,
-    checked: Option<IndexRangeChecked>,
+    passed: IndicesThatPassed,
     /// The bytes the refill in progress writes, from its taking them until it
     /// reports the buffer written; still here when the next refill begins, it
     /// failed.
@@ -116,31 +121,6 @@ fn spanning(a: Option<Range<usize>>, b: Option<Range<usize>>) -> Option<Range<us
     }
 }
 
-/// One range of indices a draw read, with every value its check depended on:
-/// a draw reading the same range against the same vertices passes the same
-/// check.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct IndexRangeChecked {
-    pub(crate) read_start: u64,
-    pub(crate) read_end: u64,
-    pub(crate) index_byte_size: u64,
-    pub(crate) vertex_offset: i32,
-    pub(crate) vertices_readable: u64,
-}
-
-impl IndexRangeChecked {
-    /// Whether every index `range` reads was read by this check, decoded at
-    /// the same size and against the same vertices.
-    fn covers(&self, range: &IndexRangeChecked) -> bool {
-        self.index_byte_size == range.index_byte_size
-            && self.vertex_offset == range.vertex_offset
-            && self.vertices_readable == range.vertices_readable
-            && self.read_start <= range.read_start
-            && range.read_end <= self.read_end
-            && (range.read_start - self.read_start).is_multiple_of(self.index_byte_size)
-    }
-}
-
 /// The host copies of every index buffer one helper holds, by surface id.
 #[derive(Default)]
 pub(crate) struct IndexBytesKeptOnTheHost {
@@ -155,7 +135,7 @@ impl IndexBytesKeptOnTheHost {
             surface_id.to_string(),
             IndexBytesOfOneBuffer {
                 bytes: vec![0; byte_size],
-                checked: None,
+                passed: IndicesThatPassed::default(),
                 being_refilled: None,
                 unconfirmed: None,
                 meshes_read: Vec::new(),
@@ -167,10 +147,10 @@ impl IndexBytesKeptOnTheHost {
     /// copy, which a refill writes before the buffer, or `None` when no copy
     /// is kept because the buffer holds no indices. Refused when a copy is
     /// kept and the range does not fit it, so the buffer never changes where
-    /// its copy cannot. Forgets the range last checked, and refuses every draw
+    /// its copy cannot. Forgets that those bytes passed, and refuses every draw
     /// on the buffer until [`Self::refilled`] reports the buffer written; an
     /// earlier refill that never did leaves its bytes unconfirmed.
-    pub(crate) fn host_copy_range_to_refill_forgetting_the_last_check(
+    pub(crate) fn host_copy_range_to_refill_forgetting_it_passed(
         &mut self,
         surface_id: &str,
         byte_offset: usize,
@@ -189,7 +169,8 @@ impl IndexBytesKeptOnTheHost {
                      index buffer {surface_id:?}, which holds {held}"
                 ))
             })?;
-        kept.checked = None;
+        kept.passed
+            .forget(byte_offset as u64..(byte_offset + byte_count) as u64);
         kept.meshes_read.retain(|meshes| {
             let read = meshes.reads.bytes();
             read.end <= byte_offset as u64 || (byte_offset + byte_count) as u64 <= read.start
@@ -217,16 +198,17 @@ impl IndexBytesKeptOnTheHost {
         }
     }
 
-    /// Run `check` on the bytes `range` covers of `surface_id`'s copy, unless
-    /// that range, or one covering it, passed since the bytes last changed,
-    /// and remember it when it passes. Refused when no copy is kept, when a
+    /// Run `check` on each part of `range` of `surface_id`'s copy that has not
+    /// passed since its bytes last changed, handing it the place among the
+    /// range's indices the part starts at and the part's bytes, and remember
+    /// the range when every one passes. Refused when no copy is kept, when a
     /// refill left the buffer holding bytes the copy may not, or when the range
     /// does not fit it.
     pub(crate) fn check_unless_already_passed(
         &mut self,
         surface_id: &str,
         range: IndexRangeChecked,
-        check: impl FnOnce(&[u8]) -> Result<()>,
+        check: impl Fn(u64, &[u8]) -> Result<()>,
     ) -> Result<()> {
         let kept = self.by_surface_id.get_mut(surface_id).ok_or_else(|| {
             Error::GpuError(format!(
@@ -234,11 +216,11 @@ impl IndexBytesKeptOnTheHost {
             ))
         })?;
         kept.refuse_bytes_not_known_to_match(surface_id)?;
-        if kept.checked.is_some_and(|passed| passed.covers(&range)) {
-            return Ok(());
+        for part in kept.passed.parts_left_to_read(&range) {
+            let starts_at = (part.start - range.read_start) / range.index_byte_size;
+            check(starts_at, kept.bytes_at(surface_id, part)?)?;
         }
-        check(kept.bytes_at(surface_id, range.read_start..range.read_end)?)?;
-        kept.checked = Some(range);
+        kept.passed.remember(&range);
         Ok(())
     }
 
