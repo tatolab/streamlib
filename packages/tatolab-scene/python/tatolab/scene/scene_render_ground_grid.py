@@ -120,7 +120,7 @@ GroundDrawn grid_at(float2 position) {{
     drawn.color = color * closing;
     float behind = clamp(distance * {1.0 + DRAWN_BEHIND!r}, ground.near, ground.far);
     // Short of the far side, which the picture's background is at: past the scene it still shows.
-    drawn.depth = max(ground.near * (ground.far - behind) / ((ground.far - ground.near) * behind), 1e-9);
+    drawn.depth = max(ground.near * (ground.far - behind) / ((ground.far - ground.near) * behind), 1e-30);
     return drawn;
 }}
 

@@ -27,8 +27,11 @@ const FRAMING_MARGIN: f64 = 1.1;
 /// of each, so nothing on them is clipped.
 const DEPTH_RANGE_SLACK: f64 = 0.02;
 
-/// The nearest depth drawn when nothing else bounds it, as a fraction of the scene's radius.
+/// The nearest depth drawn when nothing else bounds it, as a fraction of the scene's radius: at most
+/// `NEAREST_DEPTH_CENTIMETERS`, as a sky dome makes that radius kilometers while the camera stands
+/// in a room.
 const NEAREST_DEPTH_FRACTION: f64 = 1e-3;
+const NEAREST_DEPTH_CENTIMETERS: f64 = 1.0;
 
 /// The smallest radius a scene is framed and drawn as, so a single point still has a view.
 const SMALLEST_RADIUS: f64 = 1e-6;
@@ -291,7 +294,8 @@ fn looked_through(
     let usable_near = if clip_near > 0.0 {
         clip_near
     } else {
-        radius * NEAREST_DEPTH_FRACTION
+        (radius * NEAREST_DEPTH_FRACTION)
+            .min(textures.units_per_centimeter * NEAREST_DEPTH_CENTIMETERS)
     };
     // Tightened to the scene's box where the box lies ahead, inside the camera's own range.
     let mut near = if nearest > 0.0 {

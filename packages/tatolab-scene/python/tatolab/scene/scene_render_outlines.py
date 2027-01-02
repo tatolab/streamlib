@@ -104,7 +104,7 @@ float3 clip_of(float3 at) {{
 // The depth of what is `along` the view. The near and far sides are fitted to the meshes, and a light
 // or camera is drawn before the one as before every mesh, and past the other as over the background.
 float depth_at(float along) {{
-    return clamp(view.near * (view.far - along) / ((view.far - view.near) * along), 1e-9, 1.0);
+    return clamp(view.near * (view.far - along) / ((view.far - view.near) * along), 1e-30, 1.0);
 }}
 
 bool is_behind_the_eye(float3 clip) {{

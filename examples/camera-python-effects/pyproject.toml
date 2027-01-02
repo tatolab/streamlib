@@ -16,6 +16,9 @@ dependencies = [
     "mediapipe>=0.10.14,!=1.0.1",
     # The avatar's own GL world: offscreen render of the posed android.
     "moderngl>=5.10",
+    "tatolab-compositor",
+    "tatolab-testpattern",
+    "tatolab-core-nodes",
 ]
 
 # The nodes live in an installable package, so `uv sync` installs it into the
@@ -51,3 +54,11 @@ url = "https://get.tatolab.com/simple/"
 
 [tool.tatolab.workspace-sources]
 tatolab-camera = { path = "../../packages/tatolab-camera", editable = true }
+
+# Written by the runtime into each project it opens, the same for every version: the links it makes
+# to the packages it carries.
+[tool.uv]
+find-links = [".tatolab/first-party-imports", ".tatolab/carried-wheels"]
+
+[tool.uv.sources]
+tatolab-core-nodes = { path = "imports/core-nodes", package = false }

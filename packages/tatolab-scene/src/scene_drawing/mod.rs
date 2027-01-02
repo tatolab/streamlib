@@ -48,7 +48,7 @@ pub(crate) use drawn_meshes::{
     INVISIBLE, VISIBILITY, is_invisible, points_of_the_mesh, triangles_of_the_mesh,
 };
 pub use face_filter::{DrawnBackground, DrawnFace, HEAD_TRANSFORM};
-pub(crate) use face_filter::{FACE_ANCHOR, is_face_anchor, meters_per_unit};
+pub(crate) use face_filter::{FACE_ANCHOR, is_face_anchor, meters_per_unit, units_per_centimeter};
 pub use materialx_source::{DrawnMaterialX, GivenMaterialXValue, MaterialXImage, MaterialXSource};
 pub(crate) use materialx_source::{attribute_giving, given_values, materialx_source_of};
 pub(crate) use mesh_tangents::{authored_tangents, generated_tangents, tangent_perpendicular_to};
@@ -172,6 +172,8 @@ pub struct SceneDrawing {
     pub holds_a_face_anchor: bool,
     /// Which axis of the stage points up.
     pub up_axis: UpAxis,
+    /// How many of the stage's units a centimeter is.
+    pub units_per_centimeter: f64,
     /// A number no other stage's geometry has, the same for each drawing of a stage while its
     /// meshes' points, blend shapes and skins stay the same, or `None` for a drawing made by
     /// hand.
@@ -802,6 +804,7 @@ pub(crate) fn drawing_of_the_stage(
     bound.begin_a_drawing_of(geometry_generation);
     let mut drawing = SceneDrawing {
         up_axis: up_axis_of(stage),
+        units_per_centimeter: units_per_centimeter(stage),
         geometry_generation: Some(geometry_generation),
         ..SceneDrawing::default()
     };

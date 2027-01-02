@@ -364,12 +364,18 @@ impl PySceneStage {
         Ok(self.stage.prims_alone_moved_by_overrides(overrides_usda)?)
     }
 
+    /// See [`scene_stage::SceneStage::is_composed_by_others`]. Raises `ValueError` for a prim the
+    /// stage does not define.
+    fn is_composed_by_others(&self, prim_path: &str) -> PyResult<bool> {
+        Ok(self.stage.is_composed_by_others(prim_path)?)
+    }
+
     /// Replace the objects nodes down the scene wire added with `objects`, each `(name, shape
     /// file, placement as a `Transform`'s 16 numbers or `None`, visible, part or `None`,
     /// instanced)`, an instanced one drawn as copies in draws of their own: each
     /// with no part a prim under `/Added` referencing its file, at the origin with no
     /// placement, and each naming a part the object already in the scene it drives instead,
-    /// stronger than an edit, its placement kept with none. Raises `ValueError` for a shape
+    /// stronger than an edit, its placement and whether it is drawn each kept with none. Raises `ValueError` for a shape
     /// that does not open, or a part the scene defines no prim at or that an added object is.
     /// Hands back the path of the prim of each object with no part, in order.
     fn replace_added(&self, objects: Vec<PackedAddedObject>) -> PyResult<Vec<String>> {
@@ -381,7 +387,7 @@ impl PySceneStage {
                     name,
                     shape,
                     placement: rows(placement.unwrap_or(IDENTITY_NUMBERS)),
-                    visible,
+                    visible: visible.unwrap_or(true),
                     instanced,
                     material,
                 }),
@@ -483,13 +489,13 @@ impl PySceneStage {
 }
 
 /// An object a node down the scene wire adds, as `SceneState` packs it: its name, its file, its
-/// placement as a `Transform`'s 16 numbers, whether it is drawn, the part it drives, whether it
+/// placement as a `Transform`'s 16 numbers, whether it is drawn or `None`, the part it drives, whether it
 /// is drawn as many copies, and the path of the material it is drawn with in place of its own.
 type PackedAddedObject = (
     String,
     PathBuf,
     Option<[f64; 16]>,
-    bool,
+    Option<bool>,
     Option<String>,
     bool,
     Option<String>,

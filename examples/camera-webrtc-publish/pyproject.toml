@@ -9,6 +9,9 @@ dependencies = [
     "tatolab-microphone",
     "tatolab-opus",
     "tatolab-webrtc",
+    "tatolab-compositor",
+    "tatolab-testpattern",
+    "tatolab-core-nodes",
 ]
 
 # Each `tatolab-*` module comes from Tatolab's index, as it does for a person's project, so this
@@ -24,3 +27,11 @@ tatolab-h264 = { path = "../../packages/streamlib-h264", editable = true }
 tatolab-microphone = { path = "../../packages/tatolab-microphone", editable = true }
 tatolab-opus = { path = "../../packages/tatolab-opus", editable = true }
 tatolab-webrtc = { path = "../../packages/streamlib-webrtc", editable = true }
+
+# Written by the runtime into each project it opens, the same for every version: the links it makes
+# to the packages it carries.
+[tool.uv]
+find-links = [".tatolab/first-party-imports", ".tatolab/carried-wheels"]
+
+[tool.uv.sources]
+tatolab-core-nodes = { path = "imports/core-nodes", package = false }

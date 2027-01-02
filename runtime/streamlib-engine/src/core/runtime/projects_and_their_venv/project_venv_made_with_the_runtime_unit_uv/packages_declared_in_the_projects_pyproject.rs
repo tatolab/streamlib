@@ -6,13 +6,12 @@
 use std::path::{Path, PathBuf};
 
 use streamlib_project_repository::{
-    FirstPartyModuleDeclaredByAProject, PROJECT_CARRIED_WHEELS_LINK,
-    PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY, ProjectRepositoryRefusal, TatolabProjectFile,
+    PROJECT_CARRIED_WHEELS_LINK, PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY,
+    ProjectRepositoryRefusal, TatolabProjectFile, a_pyproject_names_a_uv_find_links_folder,
     every_import_a_project_resolves, link_a_directory, link_the_core_project_into,
-    link_the_core_project_into_each_import_of,
-    pyproject_with_each_first_party_module_as_a_uv_path_source,
-    pyproject_with_each_import_as_a_uv_path_source,
-    pyproject_with_the_carried_wheels_as_a_uv_find_links_source,
+    link_the_core_project_into_each_import_of, pyproject_naming_a_uv_find_links_folder,
+    pyproject_requiring_each_first_party_module, pyproject_with_each_import_as_a_uv_path_source,
+    stands_for_a_directory,
 };
 
 use super::link_to_a_carried_wheel::{
@@ -24,10 +23,10 @@ use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener
 
 /// Link each wheel of `first_party_module_wheels` into the project's
 /// [`PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY`], take out each link to a module
-/// the runtime no longer carries, and declare each module in the project's
-/// `pyproject.toml` as a uv path source through its link. Nothing is written
-/// when the runtime carries no first-party module or the project holds no
-/// `pyproject.toml`.
+/// the runtime no longer carries, and declare in the project's `pyproject.toml` each module as a
+/// requirement and the links folder as a uv find-links source, in lines naming no version, so the
+/// next runtime finds them written. Nothing is written when the runtime carries no first-party
+/// module or the project holds no `pyproject.toml`.
 pub(super) fn declare_each_first_party_module_in_the_project(
     project_directory: &Path,
     first_party_module_wheels: &[PathBuf],
@@ -43,6 +42,13 @@ pub(super) fn declare_each_first_party_module_in_the_project(
         ),
     };
     let links_directory = project_directory.join(PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY);
+    // Through a link here, taking out a stale wheel link would delete another folder's wheels.
+    if links_directory
+        .symlink_metadata()
+        .is_ok_and(|metadata| stands_for_a_directory(&metadata))
+    {
+        remove_what_stands_at(&links_directory)?;
+    }
     create_directory_and_its_missing_parents_at_the_process_umask(&links_directory).map_err(
         |not_made| {
             not_declared_because(format!(
@@ -51,15 +57,6 @@ pub(super) fn declare_each_first_party_module_in_the_project(
             ))
         },
     )?;
-    let declared_modules: Vec<FirstPartyModuleDeclaredByAProject> = first_party_module_wheels
-        .iter()
-        .filter_map(|module_wheel| {
-            Some(FirstPartyModuleDeclaredByAProject {
-                distribution_name: the_distribution_name_of_the_module_wheel(module_wheel)?,
-                link_file_name: module_wheel.file_name()?.to_str()?.to_owned(),
-            })
-        })
-        .collect();
     for module_wheel in first_party_module_wheels {
         let Some(link_file_name) = module_wheel.file_name() else {
             continue;
@@ -86,9 +83,9 @@ pub(super) fn declare_each_first_party_module_in_the_project(
         })?
         .filter_map(|entry| entry.ok())
         .filter(|entry| {
-            !declared_modules
+            !first_party_module_wheels
                 .iter()
-                .any(|module| entry.file_name() == module.link_file_name.as_str())
+                .any(|module_wheel| module_wheel.file_name() == Some(entry.file_name().as_os_str()))
         })
         .map(|entry| entry.path())
         .collect();
@@ -97,11 +94,22 @@ pub(super) fn declare_each_first_party_module_in_the_project(
     }
     let pyproject_as_it_was = std::fs::read_to_string(&pyproject_path)
         .map_err(|not_read| not_declared_because(format!("it was not read: {not_read}")))?;
-    let pyproject = pyproject_with_each_first_party_module_as_a_uv_path_source(
+    let distribution_names: Vec<String> = first_party_module_wheels
+        .iter()
+        .filter_map(|module_wheel| the_distribution_name_of_the_module_wheel(module_wheel))
+        .collect();
+    let pyproject = pyproject_requiring_each_first_party_module(
         &pyproject_as_it_was,
         project_directory,
-        &declared_modules,
+        &distribution_names,
     )
+    .and_then(|pyproject| {
+        pyproject_naming_a_uv_find_links_folder(
+            &pyproject,
+            project_directory,
+            PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY,
+        )
+    })
     .map_err(|refusal| not_declared_because(refusal.to_string()))?;
     if pyproject != pyproject_as_it_was {
         std::fs::write(&pyproject_path, pyproject).map_err(|not_written| {
@@ -282,7 +290,7 @@ fn link_each_first_party_module_the_import_names(
 }
 
 /// Link the project's [`PROJECT_CARRIED_WHEELS_LINK`] to `carried_wheels_directory` and name
-/// it in the project's `pyproject.toml` as a uv find-links source, or take both out when the
+/// it in the project's `pyproject.toml` as a uv find-links source, or take the link out when the
 /// unit carries no wheels. Nothing is written when the project holds no `pyproject.toml`.
 pub(super) fn declare_the_carried_wheels_in_the_project(
     project_directory: &Path,
@@ -321,20 +329,55 @@ pub(super) fn declare_the_carried_wheels_in_the_project(
                 })?;
             }
         }
-        None => remove_what_stands_at(&link)?,
+        None => {
+            return if link
+                .symlink_metadata()
+                .is_ok_and(|metadata| stands_for_a_directory(&metadata))
+            {
+                remove_what_stands_at(&link)
+            } else {
+                Ok(())
+            };
+        }
     }
     let pyproject_as_it_was = std::fs::read_to_string(&pyproject_path)
         .map_err(|not_read| not_declared_because(format!("it was not read: {not_read}")))?;
-    let pyproject = pyproject_with_the_carried_wheels_as_a_uv_find_links_source(
+    let pyproject = pyproject_naming_a_uv_find_links_folder(
         &pyproject_as_it_was,
         project_directory,
-        carried_wheels_directory.is_some(),
+        PROJECT_CARRIED_WHEELS_LINK,
     )
     .map_err(|refusal| not_declared_because(refusal.to_string()))?;
     if pyproject != pyproject_as_it_was {
         std::fs::write(&pyproject_path, pyproject).map_err(|not_written| {
             not_declared_because(format!("it was not written: {not_written}"))
         })?;
+    }
+    Ok(())
+}
+
+/// Make, empty, each find-links folder of the runtime's that the project's `pyproject.toml` names
+/// and that is not there: uv refuses a missing one, and the line stays for the next runtime that
+/// carries something for it.
+pub(super) fn make_each_find_links_folder_the_project_names(
+    project_directory: &Path,
+) -> Result<(), ProjectVenvNotMade> {
+    let pyproject =
+        std::fs::read_to_string(project_directory.join("pyproject.toml")).unwrap_or_default();
+    for folder in [
+        PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY,
+        PROJECT_CARRIED_WHEELS_LINK,
+    ] {
+        let directory = project_directory.join(folder);
+        if directory.is_dir() || !a_pyproject_names_a_uv_find_links_folder(&pyproject, folder) {
+            continue;
+        }
+        remove_what_stands_at(&directory)?;
+        create_directory_and_its_missing_parents_at_the_process_umask(&directory).map_err(
+            |not_made| ProjectVenvNotMade::Failed {
+                failed_because: format!("{} was not made: {not_made}", directory.display()),
+            },
+        )?;
     }
     Ok(())
 }

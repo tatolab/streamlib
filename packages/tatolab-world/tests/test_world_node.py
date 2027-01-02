@@ -366,6 +366,12 @@ def test_a_world_turned_off_hands_the_scene_on_as_it_came_and_starts_over_as_it_
     assert world.step == 0
 
 
+def test_a_world_places_its_bodies_and_leaves_them_hidden_or_shown(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_box("Crate", (0.0, 3.0, 0.0)))
+    (crate,) = RunningWorld(tmp_path, scene, FLOOR, CRATE).look(0).added
+    assert crate.is_a_part_only_placed
+
+
 def test_a_scene_that_draws_nothing_yet_goes_on_and_starts_no_rules(tmp_path: Path):
     nothing_yet = SceneState("")
     world = RunningWorld(tmp_path, nothing_yet, FLOOR, CRATE, rules=RULES_THAT_COUNT_HITS_AND_PUSH)

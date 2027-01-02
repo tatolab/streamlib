@@ -224,8 +224,13 @@ class SceneStage:
         changes anything else, moves a prim the stage does not define, one an animation moves or one
         that other prims compose too, or is a broken layer."""
 
+    def is_composed_by_others(self, prim_path: str) -> bool:
+        """Whether the prim at `prim_path` is at or under one others compose, by an internal reference
+        or an inherit, so a move of it moves them too. Raises `ValueError` for a prim the stage does
+        not define."""
+
     def replace_added(
-        self, objects: "list[tuple[str, str, tuple[float, ...] | None, bool, str | None, bool, str | None]]"
+        self, objects: "list[tuple[str, str, tuple[float, ...] | None, bool | None, str | None, bool, str | None]]"
     ) -> list[str]:
         """Replace the objects nodes down the scene wire added with `objects`, each `(name, shape
         file, placement as a `Transform`'s 16 numbers or `None`, visible, part or `None`,
