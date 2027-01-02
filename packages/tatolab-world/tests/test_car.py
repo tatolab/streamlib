@@ -13,6 +13,7 @@ from typing import Any
 import numpy
 import pytest
 from tatolab.scene import SceneState
+from tatolab.scene.scene_state import SoundPlayed
 
 from tatolab.world import BodiesInMotion, BodyMotion, BodyState, ChaseCameraState
 from tatolab.world.world import WiredBody, WiredCamera
@@ -269,19 +270,80 @@ def step(world):
     assert world.ctx.not_ready is None
 
 
-def test_a_restored_world_has_its_brake_lights_as_they_were_saved(tmp_path: Path):
+ROCKING_CAR = """
+        def Xform "Rocks"
+        {
+            double3 xformOp:translate.timeSamples = { 0: (0, 0.01, 0), 10: (0, 0.3, 0) }
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+            def SpatialAudio "Engine"
+            {
+                uniform asset filePath = @engine.wav@
+            }
+""" + a_box("Shell", (0.0, 0.1, 0.0), (0.1, 0.05, 0.1)) + "        }\n    }\n"
+
+
+def test_what_the_scene_rocks_stays_on_the_car_as_the_scene_rests(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_car("Car", 0.0).rstrip().removesuffix("}") + ROCKING_CAR)
+    world = RunningWorld(tmp_path, scene, FLOOR, replace(CAR, held_still="Rocks, Rocks/Shell"))
+
+    world.scene.arrived.append(replace(scene, animated_at=0.3))
+    drawn = world.run(1, 30)
+
+    assert transform_of(drawn, "/World/Car/Rocks") == pytest.approx(numpy.array([[1, 0, 0, 0], [0, 1, 0, 0.01], [0, 0, 1, 0], [0, 0, 0, 1]]))
+    assert transform_of(drawn, "/World/Car/Rocks/Shell")[:3, 3] == pytest.approx((0.0, 0.1, 0.0))
+    assert world.ctx.not_ready is None
+
+
+def test_the_rules_play_the_sounds_of_a_car_as_it_is_driven_until_it_starts_over(tmp_path: Path):
+    rules = """
+def step(world):
+    car = world.bodies["Car"]
+    if world.action("gas").held:
+        car.play("Rocks/Engine", gain=0.5, pace=2)
+    if world.action("other").held:
+        car.play("Horn")
+"""
+    scene = a_scene_file(tmp_path, a_car("Car", 0.0).rstrip().removesuffix("}") + ROCKING_CAR)
+    world = RunningWorld(tmp_path, scene, FLOOR, CAR, rules=rules, actions=("gas", "other"))
+    assert world.look(0).sounds == ()
+    world.action("gas").pressed.fires_at(SECOND)
+    assert world.look(SECOND + SECOND // 10).sounds == (SoundPlayed("/World/Car/Rocks/Engine", 0.5, 2.0),)
+    world.pins["speed"].value = 0.5
+    assert [(sound.gain, sound.pace) for sound in world.look(SECOND + SECOND // 5).sounds] == [(0.5, 1.0)]
+    world.pins["speed"].value = 0.0
+    assert [(sound.gain, sound.pace) for sound in world.look(SECOND + SECOND // 4).sounds] == [(0.0, 0.0)]
+    world.pins["speed"].value = 1.0
+    world.reset.fires_at(2 * SECOND)
+    assert world.look(2 * SECOND).sounds == ()
+    world.action("other").pressed.fires_at(3 * SECOND)
+    world.look(3 * SECOND + SECOND // 10)
+    assert world.ctx.not_ready is not None and "Car has no sound Horn; it has Rocks/Engine" in world.ctx.not_ready
+
+
+def test_a_sound_played_at_no_number_stops_the_rules_and_says_so(tmp_path: Path):
+    rules = "def step(world):\n    world.bodies['Car'].play('Rocks/Engine', pace=float('nan'))\n"
+    scene = a_scene_file(tmp_path, a_car("Car", 0.0).rstrip().removesuffix("}") + ROCKING_CAR)
+    world = RunningWorld(tmp_path, scene, FLOOR, CAR, rules=rules)
+    assert world.run(1, 30).sounds == ()
+    assert world.ctx.not_ready is not None and "the pace nan of Rocks/Engine is not finite" in world.ctx.not_ready
+
+
+def test_a_restored_world_has_its_brake_lights_and_sounds_as_they_were_saved(tmp_path: Path):
     rules = """
 def step(world):
     car = world.bodies["Car"]
     if world.step == 1 and world.score == 0.0:
         car.drive(brake=9000.0)
+        car.play("Rocks/Engine", gain=0.5)
         saved = world.save()
         car.drive()
+        car.play("Rocks/Engine", gain=1.0)
         world.restore(saved)
         world.score = 1.0 + car.brake_lights_on
 """
-    world = RunningWorld(tmp_path, a_scene_file(tmp_path, a_car("Car", 0.0)), FLOOR, CAR, rules=rules)
-    world.run(1, 30)
+    scene = a_scene_file(tmp_path, a_car("Car", 0.0).rstrip().removesuffix("}") + ROCKING_CAR)
+    world = RunningWorld(tmp_path, scene, FLOOR, CAR, rules=rules)
+    assert [sound.gain for sound in world.run(1, 30).sounds] == [0.5]
     assert world.ctx.not_ready is None
     assert world.score == 2.0
 
@@ -312,6 +374,8 @@ def test_a_mesh_is_collided_with_as_it_is_drawn(tmp_path: Path):
         (replace(CAR, wheels="Tire*"), "it draws no wheel Tire*"),
         (replace(CAR, moved_by="rules"), "only a body moved by physics rolls on wheels"),
         (replace(CAR, brake_lights="Lamp*"), "it draws no brake light Lamp*"),
+        (replace(CAR, held_still="Roof"), "it draws no object Roof"),
+        (replace(CAR, held_still="Wheel*"), "is held still and is one of its wheels"),
         (replace(CAR, wheels="", brake_lights="Body"), "only a body on wheels brakes"),
         (replace(CAR, wheels="", shape="mesh"), "physics does not move"),
         (replace(CAR, wheels="", shape="mesh", size=(1.0, 1.0, 1.0)), "a mesh is as large as its object"),

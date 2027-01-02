@@ -32,7 +32,8 @@ class BodyState:
     for a path ending in `/*`. With no `size` it is as large as the object.
 
     `wheels` names the objects under it that it rolls on, by their paths from it, with commas
-    between them and `*` for any letters, and `brake_lights` those drawn only while it brakes.
+    between them and `*` for any letters, `brake_lights` those drawn only
+    while it brakes, and `held_still` those its World keeps as the scene rests.
 
     It travels as JSON in the terms of USD's own physics schema."""
 
@@ -46,6 +47,7 @@ class BodyState:
     wheels: str = ""
     faces: Facing = "-z"
     brake_lights: str = ""
+    held_still: str = ""
 
     @classmethod
     def from_bytes(cls, payload: Buffer) -> Self:
@@ -67,6 +69,7 @@ class BodyState:
             str(packed["wheels"]),
             packed["faces"],
             str(packed["brake_lights"]),
+            str(packed["held_still"]),
         )
 
     def to_bytes(self) -> bytes:
@@ -83,6 +86,7 @@ class BodyState:
                 "wheels": self.wheels,
                 "faces": self.faces,
                 "brake_lights": self.brake_lights,
+                "held_still": self.held_still,
             },
             separators=(",", ":"),
             allow_nan=False,

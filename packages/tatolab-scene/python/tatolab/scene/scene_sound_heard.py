@@ -19,6 +19,7 @@ import numpy
 
 from . import _native
 from .scene_sound_echo import StreetEcho
+from .scene_state import SoundPlayed
 from .sound_bands import BANDS, SAMPLE_RATE, Samples, SoundInBands, SoundsHeld
 
 SPEED_OF_SOUND = 343.0
@@ -40,6 +41,9 @@ FADE_SECONDS = 0.03
 #: How long what a node moves takes to be most of the way to where it was put. A node places it now and then, and
 #: going straight there within a block would be heard as a flutter of its pitch.
 EASED_SECONDS = 0.1
+
+#: How long a sound a node plays louder or faster takes to be most of the way there, for the same reason.
+PLAYED_EASED_SECONDS = 0.04
 
 #: How many meters a node may move a sound or the camera at once before it is faded over to instead.
 EASED_WITHIN_METERS = 5.0
@@ -114,7 +118,12 @@ class _Playing:
     seconds: float
     loops_seconds: float
     held: bool
+    #: Which sounds go at a pace of their own, and where each ear was reading those that did before.
+    at_own_pace: Samples
+    read_before: Samples
     places: "Samples | None" = None
+    #: How long each sound took to each ear.
+    late: "Samples | None" = None
     gains: "Samples | None" = None
     echoed: "Samples | None" = None
     #: How many samples are left to fade out over; `None` for the one that stays.
@@ -264,6 +273,36 @@ class SceneSoundHeard:
         self._eased = numpy.zeros((len(self.sounds) + 1, 3))
         self._heard_at: "tuple[float, Samples] | None" = None
         self._moved_away = False
+        self._played: "tuple[SoundPlayed, ...]" = ()
+        self._numbered = {sound.path: number for number, sound in enumerate(self.sounds)}
+        #: Which sounds a node plays, and how loud and how fast it has each, and how they are heard now.
+        self._plays = numpy.zeros(len(self.sounds), bool)
+        self._at_own_pace = self._plays.copy()
+        self._gain_played, self._pace_played = numpy.ones(len(self.sounds)), numpy.ones(len(self.sounds))
+        self._gain_heard, self._pace_heard = self._gain_played.copy(), self._pace_played.copy()
+
+    def play(self, sounds: "tuple[SoundPlayed, ...]") -> None:
+        """Play `sounds` as a node has them, and every other as its prim does."""
+        if sounds == self._played:
+            return
+        self._played = sounds
+        played_before, at_own_pace_before = self._plays, self._at_own_pace
+        self._plays, self._at_own_pace = numpy.zeros((2, len(self.sounds)), bool)
+        for sound in sounds:
+            number = self._numbered.get(sound.path)
+            if number is None:
+                continue
+            self._plays[number] = True
+            self._gain_played[number] = max(sound.gain, 0.0)
+            if sound.pace is not None and not self._timed[number]:
+                self._at_own_pace[number] = True
+                self._pace_played[number] = max(sound.pace, 0.0)
+        begins = self._at_own_pace & ~at_own_pace_before
+        self._pace_heard[begins] = self._pace_played[begins]
+        if (self._plays != played_before).any() or (self._at_own_pace != at_own_pace_before).any():
+            # Each goes on from another place in its file or at another loudness, so it is faded over to.
+            self._gain_heard[self._plays] = self._gain_played[self._plays]
+            self._moved_away = True
 
     # What looks things up holds the stage and not this, so both go as soon as nothing else holds them.
     def _placed(self, path: str) -> _Changing:
@@ -324,10 +363,16 @@ class SceneSoundHeard:
             if now is not None:
                 now.fading = round(FADE_SECONDS * SAMPLE_RATE)
             loops_seconds = now.loops_seconds if now is not None and (held or not elsewhere) else scene_seconds
-            now = _Playing(scene_seconds, loops_seconds, held)
+            read_before = numpy.full((len(self.sounds), 2), loops_seconds)
+            if now is not None and now.places is not None:
+                read_before[now.at_own_pace] = now.places[now.at_own_pace]
+            now = _Playing(scene_seconds, loops_seconds, held, self._at_own_pace, read_before)
             self._playing.append(now)
             self._moved_away = False
         now.seconds = scene_seconds
+        nearer = 1.0 - math.exp(-count / SAMPLE_RATE / PLAYED_EASED_SECONDS)
+        self._gain_heard += (self._gain_played - self._gain_heard) * nearer
+        self._pace_heard += (self._pace_played - self._pace_heard) * nearer
         out = numpy.zeros((2, count))
         to_echo = numpy.zeros(count)
         fades_in = numpy.clip((self._opening - numpy.arange(count)) / round(FADE_SECONDS * SAMPLE_RATE), 0.0, 1.0)
@@ -377,7 +422,7 @@ class SceneSoundHeard:
         turned = across[..., None]
         decibels = numpy.where(turned > 0, _TOWARDS_THE_EAR_DB * turned, _BEHIND_THE_HEAD_DB * turned)
         decibels = decibels - _FROM_BEHIND_DB * behind[:, None, None] - _AIR_DB * distance[:, None, None]
-        loudness = self._gains_together.at(seconds)
+        loudness = numpy.where(self._plays, self._gain_heard, self._gains_together.at(seconds))
         gains = 10.0 ** (decibels / 20.0) * (loudness[:, None] * reach[:, None] / numpy.maximum(away, reach[:, None]))[..., None]
         echoed = _TO_THE_ECHO * loudness * numpy.sqrt(reach / numpy.maximum(distance, reach))
         flat = ~self._spatial
@@ -397,14 +442,17 @@ class SceneSoundHeard:
         if not playing.held:
             loops_begin, loops_end = begins, ends
 
+        own, pace = playing.at_own_pace[:, None], self._pace_heard[:, None]
+
         def emitted(late: Samples, seconds: float, loops_seconds: float) -> Samples:
             # The time a sound was sent that is heard now.
             clock = numpy.where(self._timed, seconds, loops_seconds)
             return clock[:, None] - late
 
-        if playing.places is None or playing.gains is None or playing.echoed is None:
+        if playing.places is None or playing.late is None or playing.gains is None or playing.echoed is None:
             late, gains, echoed = self._ears_and_gains(begins)
-            playing.places, playing.gains, playing.echoed = emitted(late, begins, loops_begin), gains, echoed
+            playing.places = numpy.where(own, playing.read_before, emitted(late, begins, loops_begin))
+            playing.late, playing.gains, playing.echoed = late, gains, echoed
             if playing.held:
                 playing.gains[self._timed] = 0.0
                 playing.echoed[self._timed] = 0.0
@@ -412,13 +460,15 @@ class SceneSoundHeard:
         if playing.held:
             gains[self._timed] = 0.0
             echoed[self._timed] = 0.0
-        sent = emitted(late, ends, loops_end)
+        # What goes at its own pace is read on from where it was: from its clock less the whole way to the ear, a far
+        # one would jump as its pace changes.
+        sent = numpy.where(own, playing.places + pace * (long - (late - playing.late)), emitted(late, ends, loops_end))
         before, gains_before, echoed_before = playing.places, playing.gains, playing.echoed
         # Silent before it starts and after it ends, and where it is too quiet to hear.
         plays = (sent.max(1) >= self._sounds_from) & (before.min(1) <= self._ends)
         loudest = numpy.maximum(gains.max((1, 2)), gains_before.max((1, 2))) * self._loudest
         shown = numpy.flatnonzero(plays & (loudest * max(self.volume, 1.0) > SILENCE))
-        playing.places, playing.gains, playing.echoed = sent, gains, echoed
+        playing.places, playing.late, playing.gains, playing.echoed = sent, late, gains, echoed
         playing.seconds, playing.loops_seconds = ends, loops_end
         if not len(shown):
             return numpy.zeros((2, count)), numpy.zeros(count)
