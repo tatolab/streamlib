@@ -404,8 +404,9 @@ def lay_out_the_frame(
             targets, extent, view, before, finish.anti_aliases_this_frame, by_rays, how_far
         )
     handed_on_nearness = targets[NEARNESS] if rebuilt_at is None else finish.enlarged_nearness
+    rays_met, every_other = (None, False) if by_rays is None else (by_rays.rays_met, by_rays.every_other)
     shown_passes, shown_copies = (
-        parts.depth_shown.passes(gpu, targets, view, handed_on_nearness, None if by_rays is None else by_rays.rays_met, traced)
+        parts.depth_shown.passes(gpu, targets, view, handed_on_nearness, rays_met, every_other, traced)
         if how_far is not None and reflection_passes
         else ([], [])
     )

@@ -58,14 +58,14 @@ RAYS_MET_FOR_THE_DEPTH_BINDING = "rays_met_for_the_depth"
 
 #: `float4 direction, direction_x, direction_y;`: which way each pixel's ray runs for each 1 of depth,
 #: affine in the pixel's place on the picture from -1 to 1, with the near and far depths in the fourth
-#: numbers of the first two.
+#: numbers of the first two, and in the last's 1 where only every other pixel has a ray, or 0.
 DEPTH_SHOWN_PUSH_CONSTANT_FORMAT = "<12f"
 
 DEPTH_SHOWN_FRAGMENT_SLANG = f"""
 struct Seen {{
     float4 direction_and_near;
     float4 direction_x_and_far;
-    float4 direction_y;
+    float4 direction_y_and_every_other;
 }};
 [[vk::push_constant]] ConstantBuffer<Seen> seen;
 
@@ -103,11 +103,14 @@ float mirrored_nearness(int2 pixel, int2 size, float nearness) {{
         // One ray for each of so many pixels in a large picture.
         int2 rays = size_of({RAYS_MET_FOR_THE_DEPTH_BINDING});
         if (rays.x <= 1) return 0.0;
-        way = {RAYS_MET_FOR_THE_DEPTH_BINDING}.Load(int3(min(pixel * rays / size, rays - 1), 0)).r;
+        int2 traced = min(pixel * rays / size, rays - 1);
+        // Or for every other, those of a row beside each other.
+        if (seen.direction_y_and_every_other.w > 0.5) traced.x /= 2;
+        way = {RAYS_MET_FOR_THE_DEPTH_BINDING}.Load(int3(traced, 0)).r;
     }}
     if (way <= 0.0) return way;
     float2 at = (float2(pixel) + 0.5) / float2(size) * 2.0 - 1.0;
-    float3 along = seen.direction_and_near.xyz + at.x * seen.direction_x_and_far.xyz + at.y * seen.direction_y.xyz;
+    float3 along = seen.direction_and_near.xyz + at.x * seen.direction_x_and_far.xyz + at.y * seen.direction_y_and_every_other.xyz;
     return nearness_shown_by_a_mirror(nearness, way, along, seen.direction_and_near.w, seen.direction_x_and_far.w);
 }}
 
@@ -137,13 +140,13 @@ float main(float4 position : SV_Position) : SV_Target0 {{
 """
 
 
-def depth_shown_numbers(view: Any) -> bytes:
-    """The block the pass reads for a picture drawn through `view`."""
+def depth_shown_numbers(view: Any, every_other: bool = False) -> bytes:
+    """The block the pass reads for a picture drawn through `view`, `every_other` pixel of which has a ray."""
     _, directions = rays_of(view)
     near, far = view[3], view[4]
     return struct.pack(
         DEPTH_SHOWN_PUSH_CONSTANT_FORMAT,
-        *(number for row, fourth in zip(directions, (near, far, 0.0)) for number in (*row, fourth)),
+        *(number for row, fourth in zip(directions, (near, far, float(every_other))) for number in (*row, fourth)),
     )
 
 
@@ -208,11 +211,11 @@ class DepthShown:
         return HowFarTheMarchMet(self._how_far, self._made.requests[0].kernel(), self._made.requests[1].kernel())
 
     def passes(
-        self, gpu: Any, drawn: ProgramTargets, view: Any, handed_on: Any, rays_met: Any, traced: bool
+        self, gpu: Any, drawn: ProgramTargets, view: Any, handed_on: Any, rays_met: Any, every_other: bool, traced: bool
     ) -> "tuple[list[FramePass], list[FrameCopy]]":
         """The pass finding it from the nearness `handed_on` as `depth`, what `drawn` holds of the scene
         drawn through `view`, and how far this frame's march and its rays went to what they met,
-        `rays_met` or `None`, where its reflections are `traced`; and the copy handing it on."""
+        `rays_met` or `None`, which `every_other` pixel has, where its reflections are `traced`; and the copy handing it on."""
         assert self._made.requests is not None
         if self._made.nothing_met is None:
             march, rays = (
@@ -237,7 +240,7 @@ class DepthShown:
                     "color_targets": [self._found],
                     "extent": ExtentOf(of_the_picture=True),
                     "vertex_count": 3,
-                    "push_constants": PerFrame(depth_shown_numbers(view)),
+                    "push_constants": PerFrame(depth_shown_numbers(view, every_other)),
                 },
             )
         ], [FrameCopy(self._found, self._export, COPY_OUT)]
