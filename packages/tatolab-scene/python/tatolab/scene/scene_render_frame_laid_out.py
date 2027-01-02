@@ -484,7 +484,7 @@ def lay_out_the_frame(
             gpu, surface_draw_arguments, targets, whole, color_constants, {**frame.lit_by, **found_ahead}, view[1],
             copies.of_each_object, targets[NEARNESS_BEHIND_THE_GLASS if surfaces.some_glass_hides_its_depth else NEARNESS],
             cards_laid_over(kernels.color, targets, whole, laid_over_constants, {**scene_draw_arguments, **frame.in_view}, frame.ranges_in_view),
-            light_from_behind,
+            light_from_behind, finish.jitter_phase if finish.anti_aliases_this_frame else None,
         ),
         parts.materialx_values,
     )

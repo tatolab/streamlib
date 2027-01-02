@@ -167,8 +167,8 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 }}
 """
 
-#: `way_reflected(pixel, n, v, roughness)`, for a stage that declares `march_offset_phase`.
-WAY_REFLECTED_SLANG = """
+#: `march_offset(pixel)`, for a stage that declares `march_offset_phase`.
+MARCH_OFFSET_SLANG = """
 // Where between its first two steps a pixel's march starts, from 0 to 1: interleaved gradient
 // noise (Jimenez, "Next Generation Post Processing in Call of Duty: Advanced Warfare", 2014), so
 // neighbors' steps fall between each other's and the steps' bands break into noise the
@@ -177,7 +177,10 @@ float march_offset(float2 pixel) {
     float2 moved = pixel + 5.588238 * march_offset_phase;
     return frac(52.9829189 * frac(dot(moved, float2(0.06711056, 0.00583715))));
 }
+"""
 
+#: `way_reflected(pixel, n, v, roughness)`, for a stage that declares `march_offset_phase`.
+WAY_REFLECTED_SLANG = MARCH_OFFSET_SLANG + """
 // The way a pixel's ray leaves a surface of GGX alpha `alpha` about `n`, seen from `v`: drawn
 // from the normals the eye sees (Heitz, "Sampling the GGX Distribution of Visible Normals",
 // 2018) by the pixel's own two numbers, which move with the march's phase. A ray meets the scene
