@@ -14,12 +14,12 @@
 //! copying out of one waits for.
 
 use std::collections::HashMap;
-use std::sync::{Arc, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, MutexGuard, Weak};
 
 use super::{EscalateHandleRegistry, IndexBytesKeptOnTheHost, RegisteredHandle};
 use crate::core::context::GpuContext;
 use crate::core::rhi::{Buffer, GpuQueueSubmissionsSnapshot, MeshesNamedInAVertexBuffer};
-use crate::vulkan::rhi::HostVulkanBuffer;
+use crate::vulkan::rhi::{HostVulkanBuffer, locked_recording_the_wait};
 
 /// The most bytes one helper's refills of its geometry buffers hold staged at
 /// once: one past them waits for the draws ahead of it, so a scene uploaded a
@@ -358,6 +358,9 @@ impl HelperBuffersReadOrWritten {
     }
 }
 
+/// What a recording calls the lock of a helper's buffers.
+const LOCK_OF_THE_HELPERS_BUFFERS: &str = "the node's buffers";
+
 impl EscalateHandleRegistry {
     /// Hold this helper's buffers against every other draw and rewrite of
     /// theirs until the guard drops, with the host copies of their index
@@ -366,8 +369,10 @@ impl EscalateHandleRegistry {
     /// poisoning: a copy is written whole by one refill's copy, which cannot
     /// panic part way.
     pub(crate) fn hold_the_helper_buffers(&self) -> MutexGuard<'_, HelperBuffersReadOrWritten> {
-        self.frame_programs_of_the_helper()
-            .lock_what_a_tick_holds(&self.helper_buffers_read_or_written)
+        self.frame_programs_of_the_helper().lock_what_a_tick_holds(
+            LOCK_OF_THE_HELPERS_BUFFERS,
+            &self.helper_buffers_read_or_written,
+        )
     }
 
     /// [`Self::hold_the_helper_buffers`] for a tick submitted with the rest of
@@ -376,9 +381,10 @@ impl EscalateHandleRegistry {
     pub(crate) fn hold_the_helper_buffers_in_a_tick_of_a_compile(
         &self,
     ) -> MutexGuard<'_, HelperBuffersReadOrWritten> {
-        self.helper_buffers_read_or_written
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        locked_recording_the_wait(
+            LOCK_OF_THE_HELPERS_BUFFERS,
+            &self.helper_buffers_read_or_written,
+        )
     }
 
     /// Note, under one hold of the helper's buffers, what letting go of

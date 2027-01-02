@@ -52,6 +52,11 @@ class AnswersATupleOfOne(TimesItsWeight):
         return (super().forward(value),)
 
 
+class AddsTwoTimesItsWeight(TimesItsWeight):
+    def forward(self, value: torch.Tensor, other: torch.Tensor) -> torch.Tensor:  # type: ignore[override]
+        return super().forward(value) + super().forward(other)
+
+
 class ReportsKept:
     """A node's context, as far as a build is reported through it."""
 
@@ -160,6 +165,28 @@ def test_it_answers_in_pytorch_at_once_then_compiled_and_builds_once(machine: Ma
     called_until(other_weights, lambda: other_weights.runs_compiled)
     assert len(machine.build_process_ids) == 2, "other weights ran another model's build"
     assert [path.name for path in machine.kept.iterdir() if path.is_dir()] == []
+
+
+def test_one_example_given_for_two_inputs_reaches_the_build_as_two(machine: Machine) -> None:
+    example = torch.ones(3)
+    model = CompiledModel(
+        machine.context,
+        AddsTwoTimesItsWeight(1.0).eval(),
+        (example, example),
+        name="Adds two",
+        made_by=None,
+        tolerance=0.02,
+        cache_directory=machine.kept,
+    )
+    machine.models.append(model)
+    deadline = time.monotonic() + BUILT_TIMEOUT_SECONDS
+    while machine.context.reports[-1:] in ([], [("under way", "Compiling Adds two", None)]):
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+    assert machine.context.reports[-1] in (
+        ("under way", "Compiling Adds two", 0.5),
+        ("done", "Compiling Adds two"),
+    )
 
 
 def test_its_calls_its_build_and_where_its_compiled_form_came_from_are_timed(

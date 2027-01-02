@@ -74,7 +74,9 @@ class SoundOfTheScene:
             self._hear(opened, camera, None)
             return
         changed = opened.values_alone_changed_by(silent_left_out)
-        if changed is not None and camera == self._camera_named:
+        # What is hidden is silent, so other sounds may be heard once anything hides or shows.
+        only_moves = changed is not None and all(attribute != "visibility" for _, attribute in changed)
+        if changed is not None and only_moves and camera == self._camera_named:
             opened.follow(silent_left_out)
             heard.moved(prim for prim, _ in changed)
             return

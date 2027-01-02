@@ -130,8 +130,11 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
         std::thread::sleep(Duration::from_millis(10));
     }
 
-    let started =
-        runner.start_recording(project.project_id(), Some(30), GraphicsWorkToCount::Nothing)?;
+    let started = runner.start_recording(
+        project.project_id(),
+        Some(30),
+        GraphicsWorkToCount::default(),
+    )?;
     let runs_before = RUNS_OF_THE_SOURCE.load(Ordering::Relaxed);
     std::thread::sleep(Duration::from_secs(2));
     let runs_while_recorded = RUNS_OF_THE_SOURCE.load(Ordering::Relaxed) - runs_before;
@@ -252,34 +255,39 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
         ),
         ["\"about to stop\",\"tatolab runtime\""]
     );
-    assert!(
-        answered_a_count(
-            "select count(*) from slice inside join slice whole on inside.parent_id = whole.id \
-             join track on whole.track_id = track.id \
-             join track node on track.parent_id = node.id \
-             where inside.name = 'rest' and whole.name = 'sink a tick' and node.name = 'sink'"
-        )
-        .abs_diff(runs_of("sink"))
-            <= 1,
-        "each run of the sink rests inside its tick, under its node"
-    );
-    assert!(
-        answered_a_count(
-            "select count(*) from slice where name = 'read the badge' \
-             and extract_arg(arg_set_id, 'debug.raised') = 1"
-        )
-        .abs_diff(runs_of("sink"))
-            <= 1,
-        "a block a panic left is finished, and marked"
-    );
-    assert!(
-        answered_a_count(
-            "select count(*) from counter join track on counter.track_id = track.id \
-             where track.name = 'rested ms' and counter.value = 1.5"
-        )
-        .abs_diff(runs_of("sink"))
-            <= 1
-    );
+    // A run under way as the recording starts or stops is not in the file, and what it marks may be,
+    // so only the runs in the file are asked after.
+    let runs_of_the_sink_holding = |marked: &str| -> u64 {
+        answered_a_count(&format!(
+            "select count(distinct run.id) from ({marked}) marked \
+             join track on marked.track_id = track.id join track around on track.parent_id = around.id \
+             join track node on node.id in (around.id, around.parent_id) \
+             join slice run on run.track_id = node.id \
+             and marked.ts between run.ts and run.ts + run.dur \
+             where node.name = 'sink' and run.name = 'sink'"
+        ))
+    };
+    for (marked, says) in [
+        (
+            "select inside.ts, inside.track_id from slice inside \
+             join slice whole on inside.parent_id = whole.id \
+             where inside.name = 'rest' and whole.name = 'sink a tick'",
+            "each run of the sink rests inside its tick, under its node",
+        ),
+        (
+            "select ts, track_id from slice where name = 'read the badge' \
+             and extract_arg(arg_set_id, 'debug.raised') = 1",
+            "a block a panic left is finished, and marked",
+        ),
+        (
+            "select counter.ts, counter.track_id from counter \
+             join track on counter.track_id = track.id \
+             where track.name = 'rested ms' and counter.value = 1.5",
+            "each run of the sink states how long it rested",
+        ),
+    ] {
+        assert_eq!(runs_of_the_sink_holding(marked), runs_of("sink"), "{says}");
+    }
     assert!(
         answered_a_count(
             "select count(*) from flow join slice sent on flow.slice_out = sent.id \

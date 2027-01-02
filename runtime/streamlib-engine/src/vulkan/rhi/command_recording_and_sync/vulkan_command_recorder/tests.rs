@@ -513,3 +513,61 @@ fn recordings_share_a_batch_but_for_one_that_waits_for_a_timeline() {
         [0..2, 2..3, 3..4, 4..5]
     );
 }
+
+/// A recorder let go of hands its command pool, command buffer and fence to the next one, which
+/// records and submits with them as with new ones.
+#[test]
+fn a_recorder_records_with_what_one_let_go_of_recorded_with() {
+    let Some(device) = try_vulkan_device() else {
+        return;
+    };
+    let buffer = HostVulkanBuffer::new(&device, 4).expect("a buffer");
+    let pixels = PixelBuffer::from_host_vulkan_buffer(
+        Arc::new(buffer),
+        1,
+        1,
+        4,
+        crate::core::rhi::PixelFormat::Bgra32,
+    );
+    let record_and_submit = |wait: bool| {
+        let mut recorder = RhiCommandRecorder::new(&device, "used again").expect("a recorder");
+        let fence = recorder.host_inner().completion_fence();
+        recorder.begin().expect("it begins");
+        recorder
+            .record_buffer_barrier(
+                &pixels,
+                VulkanStage::ALL_COMMANDS,
+                VulkanStage::ALL_COMMANDS,
+                VulkanAccess::MEMORY_WRITE,
+                VulkanAccess::MEMORY_READ,
+            )
+            .expect("a barrier is recorded");
+        if wait {
+            recorder.submit_and_wait().expect("it is submitted");
+        } else {
+            recorder.submit().expect("it is submitted");
+        }
+        fence
+    };
+    let first = record_and_submit(true);
+    let kept = device.recorder_objects_used_again.kept();
+    assert_eq!(kept, 1);
+    // One let go of with its submission under way waits for it, and its fence is handed on
+    // unsignaled: the next would otherwise take its own submission for completed.
+    assert_eq!(record_and_submit(false), first);
+    assert_eq!(record_and_submit(true), first);
+    assert_eq!(device.recorder_objects_used_again.kept(), kept);
+
+    // One let go of in the middle of a recording hands them on as well.
+    let mut recorder = RhiCommandRecorder::new(&device, "let go of").expect("a recorder");
+    recorder.begin().expect("it begins");
+    drop(recorder);
+    assert_eq!(record_and_submit(true), first);
+    // Two at once have their own.
+    let one = RhiCommandRecorder::new(&device, "one").expect("a recorder");
+    let other = RhiCommandRecorder::new(&device, "other").expect("a recorder");
+    assert_ne!(
+        one.host_inner().completion_fence(),
+        other.host_inner().completion_fence()
+    );
+}

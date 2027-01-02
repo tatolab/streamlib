@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 
 use crate::hardware_test_codec_device::owned_video_encode_device_on_the_first_gpu;
 use crate::{
-    Codec, EncodeFinished, FrameType, Preset, SimpleEncoder, SimpleEncoderConfig, VideoError,
+    Codec, EncodeFinished, EncoderUse, FrameType, Preset, SimpleEncoder, SimpleEncoderConfig,
+    VideoError,
 };
 
 use super::encode_refusals_tests::wait_until_the_gpu_lets_every_frame_go;
@@ -398,6 +399,38 @@ fn a_raw_upload_refused_behind_a_stall_leaves_the_owed_idr_to_the_next_upload_ta
     );
 }
 
+/// Fail-without-fix: counted in frames of the 60 a second the encoder was told, no IDR comes
+/// before frame 120, two minutes into a stream of one frame a second.
+#[test]
+fn a_live_stream_slower_than_its_encoder_was_told_opens_a_group_each_interval() {
+    let Some(codec_device) = owned_video_encode_device_on_the_first_gpu() else {
+        return;
+    };
+    let mut encoder = SimpleEncoder::new(
+        codec_device,
+        SimpleEncoderConfig {
+            width: PICTURE_WIDTH,
+            height: PICTURE_HEIGHT,
+            fps: 60,
+            codec: Codec::H264,
+            encoder_use: EncoderUse::LiveStream,
+            idr_interval_secs: 2,
+            ..SimpleEncoderConfig::default()
+        },
+    )
+    .expect("an encode session on the owned device");
+    let nv12_picture = vec![128u8; (PICTURE_WIDTH * PICTURE_HEIGHT * 3 / 2) as usize];
+    let which_are_idrs: Vec<bool> = (0..5)
+        .flat_map(|second| {
+            encoder
+                .submit_frame(&nv12_picture, Some(second * 1_000_000_000))
+                .expect("the frame is encoded")
+        })
+        .map(|packet| packet.frame_type == FrameType::Idr)
+        .collect();
+    assert_eq!(which_are_idrs, [true, false, true, false, true]);
+}
+
 /// With no header before every IDR, the first IDR stalling leaves the
 /// header to the IDR that opens the group after it: the first packet handed
 /// out starts a stream a decoder can open.
@@ -415,8 +448,8 @@ fn the_first_idr_handed_out_after_the_first_one_stalled_carries_the_header() {
             height: PICTURE_HEIGHT,
             fps: 30,
             codec: Codec::H264,
-            preset: Preset::Medium,
-            streaming: true,
+            preset: Preset::BenchmarkCqp18,
+            encoder_use: EncoderUse::LiveStream,
             idr_interval_secs: 1,
             prepend_header_to_idr: Some(false),
             ..SimpleEncoderConfig::default()

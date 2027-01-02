@@ -125,6 +125,12 @@ pub enum ProjectRepositoryRefusal {
          nor a path inside the project, as `color/studio.ocio`"
     )]
     OcioIsNotAnOcioName { ocio: String },
+    /// A binding of a control to an input names a control there is none of.
+    #[error("the external control binding {binding} does not read: {why}")]
+    ExternalControlBindingDoesNotRead { binding: Uuid, why: &'static str },
+    /// No binding of the project has the UUID.
+    #[error("the project holds no external control binding {0}")]
+    NoSuchExternalControlBinding(Uuid),
     #[error(
         "there is no OpenColorIO file at `{ocio}` in the project `{}`",
         project_directory.display()

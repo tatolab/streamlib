@@ -7,7 +7,7 @@ use crate::VideoError;
 use crate::vk_video_encoder::vk_video_gop_structure::{FrameType as GopFrameType, GopPosition};
 
 use super::SimpleEncoder;
-use super::config::{EncodePacket, FrameType};
+use super::config::{EncodePacket, FrameType, SimpleEncoderConfig};
 
 /// Entry in the B-frame reorder buffer.
 pub(crate) struct ReorderEntry {
@@ -39,7 +39,7 @@ impl SimpleEncoder {
         }
         unsafe {
             let display_pts = self.frame_counter;
-            let frame_type = self.decide_frame_type();
+            let frame_type = self.decide_frame_type(timestamp_ns);
 
             if frame_type == FrameType::B {
                 // Buffer the B-frame — it needs a future reference that hasn't
@@ -105,10 +105,19 @@ impl SimpleEncoder {
         Ok(packets)
     }
 
-    /// Decide the frame type for the current frame using the GOP structure.
-    pub(crate) fn decide_frame_type(&mut self) -> FrameType {
-        // Check force_idr override
-        if self.force_idr_flag {
+    /// Decide the frame type for the frame of time `timestamp_ns`: an IDR when one is asked for or
+    /// due by the clock, and what the GOP structure says otherwise.
+    pub(crate) fn decide_frame_type(&mut self, timestamp_ns: Option<i64>) -> FrameType {
+        let an_idr_is_due = self.idrs_by_the_clock.one_is_due_at(timestamp_ns);
+        let frame_type = self.frame_type_of_the_next_in_the_group(an_idr_is_due);
+        if frame_type == FrameType::Idr {
+            self.idrs_by_the_clock.one_is_encoded_at(timestamp_ns);
+        }
+        frame_type
+    }
+
+    fn frame_type_of_the_next_in_the_group(&mut self, an_idr_is_due: bool) -> FrameType {
+        if self.force_idr_flag || an_idr_is_due {
             self.force_idr_flag = false;
             // Reset GOP state for new IDR sequence
             self.gop_state = Default::default();
@@ -132,5 +141,51 @@ impl SimpleEncoder {
             GopFrameType::B => FrameType::B,
             _ => FrameType::P,
         }
+    }
+}
+
+const NANOSECONDS_PER_SECOND: i64 = 1_000_000_000;
+
+/// When a live stream's next IDR is due by its frames' own times. Counted in frames alone, the
+/// IDRs of a stream slower than the rate its encoder was told come too far apart.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct IdrsByTheClock {
+    /// The interval asked for less half a frame, so that times rounded to the nanosecond put no
+    /// IDR a frame late; `None` for an encode whose IDRs are counted in frames alone.
+    shortest_interval_ns: Option<i64>,
+    last_idr_at_ns: Option<i64>,
+}
+
+impl IdrsByTheClock {
+    pub(crate) fn of(config: &SimpleEncoderConfig) -> Self {
+        Self {
+            shortest_interval_ns: config.encoder_use.is_live().then(|| {
+                i64::from(config.idr_interval_secs)
+                    .saturating_mul(NANOSECONDS_PER_SECOND)
+                    .saturating_sub(
+                        NANOSECONDS_PER_SECOND / i64::from(config.fps.max(1)).saturating_mul(2),
+                    )
+            }),
+            last_idr_at_ns: None,
+        }
+    }
+
+    /// Whether the frame at `timestamp_ns` is an interval or more past the last IDR. Times that
+    /// went back, as when a source starts over, are counted from there on.
+    pub(crate) fn one_is_due_at(&mut self, timestamp_ns: Option<i64>) -> bool {
+        let (Some(shortest_interval_ns), Some(last_idr_at_ns), Some(now_ns)) =
+            (self.shortest_interval_ns, self.last_idr_at_ns, timestamp_ns)
+        else {
+            return false;
+        };
+        if now_ns < last_idr_at_ns {
+            self.last_idr_at_ns = Some(now_ns);
+            return false;
+        }
+        now_ns.saturating_sub(last_idr_at_ns) >= shortest_interval_ns
+    }
+
+    pub(crate) fn one_is_encoded_at(&mut self, timestamp_ns: Option<i64>) {
+        self.last_idr_at_ns = timestamp_ns;
     }
 }

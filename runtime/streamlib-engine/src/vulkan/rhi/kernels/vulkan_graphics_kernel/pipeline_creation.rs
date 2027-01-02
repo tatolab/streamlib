@@ -10,8 +10,7 @@ use vulkanalia::vk;
 
 use crate::core::rhi::{
     ColorBlendState, DepthStencilState, GraphicsBindingSpec, GraphicsDynamicState,
-    GraphicsKernelDescriptor, GraphicsPipelineState, GraphicsShaderStage, GraphicsStage,
-    TextureFormat, VertexInputState,
+    GraphicsPipelineState, GraphicsShaderStage, GraphicsStage, TextureFormat, VertexInputState,
 };
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::KernelDescriptorPoolKind;
@@ -28,28 +27,28 @@ use super::pipeline_state_conversions::{
     vertex_attribute_format_to_vk, vertex_input_rate_to_vk,
 };
 
+/// The words of a shader's `bytes`.
+pub(super) fn spirv_words_of(bytes: &[u8]) -> Vec<u32> {
+    let words = bytes.as_chunks::<4>().0;
+    words.iter().map(|word| u32::from_le_bytes(*word)).collect()
+}
+
 pub(super) fn create_shader_modules(
     device: &vulkanalia::Device,
-    descriptor: &GraphicsKernelDescriptor<'_>,
+    stages: &[GraphicsStage<'_>],
+    label: &str,
 ) -> Result<Vec<(GraphicsShaderStage, vk::ShaderModule)>> {
-    let mut out: Vec<(GraphicsShaderStage, vk::ShaderModule)> =
-        Vec::with_capacity(descriptor.stages.len());
-    for stage in descriptor.stages {
-        let spirv: Vec<u32> = stage
-            .spv
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-            .collect();
+    let mut out: Vec<(GraphicsShaderStage, vk::ShaderModule)> = Vec::with_capacity(stages.len());
+    for stage in stages {
+        let spirv = spirv_words_of(stage.spv);
         let info = vk::ShaderModuleCreateInfo::builder().code(&spirv).build();
         match unsafe { device.create_shader_module(&info, None) } {
             Ok(m) => out.push((stage.stage, m)),
             Err(e) => {
                 destroy_shader_modules(device, &out);
                 return Err(Error::GpuError(format!(
-                    "Graphics kernel '{}': failed to create {:?} shader module: {e}",
-                    descriptor.label, stage.stage
+                    "Graphics kernel '{label}': failed to create {:?} shader module: {e}",
+                    stage.stage
                 )));
             }
         }
@@ -92,10 +91,9 @@ pub(super) fn create_descriptor_set_layout(
 
 pub(super) fn create_pipeline_layout(
     device: &vulkanalia::Device,
-    set_layout: vk::DescriptorSetLayout,
+    set_layouts: &[vk::DescriptorSetLayout],
     push: crate::core::rhi::GraphicsPushConstants,
 ) -> Result<vk::PipelineLayout> {
-    let set_layouts = [set_layout];
     let push_ranges: Vec<vk::PushConstantRange> = if push.size > 0 {
         vec![
             vk::PushConstantRange::builder()
@@ -108,7 +106,7 @@ pub(super) fn create_pipeline_layout(
         Vec::new()
     };
     let info = vk::PipelineLayoutCreateInfo::builder()
-        .set_layouts(&set_layouts)
+        .set_layouts(set_layouts)
         .push_constant_ranges(&push_ranges)
         .build();
     unsafe { device.create_pipeline_layout(&info, None) }

@@ -516,7 +516,8 @@ def left_about(street: Street):
     metal = street.of("Metal")
     for side in (-1, 1):
         x = side * (CURB + 0.3)
-        for a, b in ((14.0, 5.6), (-11.5, -25.0), (-30, -48)):
+        # Open where people cross the road.
+        for a, b in ((14.0, 5.6), (-12.6, -25.0), (-30, -32.4), (-35.9, -48)):
             count = max(2, round((a - b) / 1.5))
             for z in np.linspace(a, b, count):
                 metal.tube([(x, CURB_HEIGHT, z), (x, 1.05, z)], 0.028, 8)
@@ -726,6 +727,14 @@ def build(downloads: Path):
         place.Set(Gf.Vec3d(*at), code)
         turn.Set(Gf.Vec3f(*turned), code)
         focus.Set(focused, code)
+    # A camera on the footbridge that watches the street before it, as a city's do.
+    watch = UsdGeom.Camera.Define(stage, "/Street/Watch")
+    watch.CreateFocalLengthAttr(0.24)
+    watch.CreateHorizontalApertureAttr(0.36)
+    watch.CreateVerticalApertureAttr(0.2025)
+    watch.CreateClippingRangeAttr(Gf.Vec2f(0.05, 260))
+    watch.AddTranslateOp().Set(Gf.Vec3d(2.6, 5.2, -25.3))
+    watch.AddRotateXYZOp().Set(Gf.Vec3f(-17, 189, 0))
     street.write()
     dress_the_street()
 

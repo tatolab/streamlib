@@ -17,7 +17,7 @@ use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 use crate::vulkan::rhi::{
     HostVulkanDevice, HostVulkanQueueSubmissionsSnapshot, HostVulkanQueueSubmissionsUsingAResource,
-    HostVulkanTimelineSemaphore, PassCountingItsRays, VulkanAccess, VulkanBufferLike,
+    HostVulkanTimelineSemaphore, PassCountingInItsShader, VulkanAccess, VulkanBufferLike,
     VulkanComputeKernel, VulkanGraphicsKernel, VulkanStage, WhatASubmissionUses,
 };
 
@@ -30,10 +30,11 @@ mod command_recorder_dispatch_and_submission;
 mod command_recorder_gpu_timing;
 mod command_recorder_mip_chain;
 mod command_recorder_offscreen_draw;
-mod command_recorder_ray_counts;
+mod command_recorder_shader_counts;
 mod command_recorder_submission_with_others;
 mod command_recorder_work_counts;
 mod command_recorder_work_known_while_recording;
+mod recorder_objects_used_again;
 mod rhi_command_recorder_handle;
 #[cfg(test)]
 mod tests;
@@ -46,9 +47,11 @@ pub(crate) use command_recorder_submission_with_others::{
     ARecordingSubmittedWithOthers, submit_each_recording_with_the_others,
 };
 pub(crate) use command_recorder_work_counts::{
-    DrawsOfAPass, MeshCountedInAPass, PassesToCount, WhatAPassWasGiven,
+    DrawsOfAPass, MeshCountedInAPass, NumberToldInAPass, PassesToCount, WhatAPassWasGiven,
 };
 pub(crate) use command_recorder_work_known_while_recording::WorkKnownWhileRecording;
+use recorder_objects_used_again::RecorderObjects;
+pub(crate) use recorder_objects_used_again::RecorderObjectsUsedAgain;
 pub use rhi_command_recorder_handle::RhiCommandRecorder;
 
 /// A kernel a recording recorded, kept by the recorder until the recording's
@@ -282,49 +285,14 @@ impl RhiCommandRecorderInner {
     ) -> Result<Self> {
         let device = vulkan_device.device().clone();
 
-        let pool_info = vk::CommandPoolCreateInfo::builder()
-            .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER)
-            .queue_family_index(queue_family_index)
-            .build();
-        let command_pool =
-            unsafe { device.create_command_pool(&pool_info, None) }.map_err(|e| {
-                Error::GpuError(format!(
-                    "RhiCommandRecorder '{label}': vkCreateCommandPool failed: {e}"
-                ))
-            })?;
-
-        let alloc_info = vk::CommandBufferAllocateInfo::builder()
-            .command_pool(command_pool)
-            .level(vk::CommandBufferLevel::PRIMARY)
-            .command_buffer_count(1)
-            .build();
-        let buffers = match unsafe { device.allocate_command_buffers(&alloc_info) } {
-            Ok(b) => b,
-            Err(e) => {
-                unsafe { device.destroy_command_pool(command_pool, None) };
-                return Err(Error::GpuError(format!(
-                    "RhiCommandRecorder '{label}': vkAllocateCommandBuffers failed: {e}"
-                )));
-            }
-        };
-        let command_buffer = buffers[0];
-
-        // Starts unsignaled — first `begin()` sees no submission in
-        // flight and skips the fence wait.
-        let fence_info = vk::FenceCreateInfo::builder()
-            .flags(vk::FenceCreateFlags::empty())
-            .build();
-        let completion_fence = match unsafe { device.create_fence(&fence_info, None) } {
-            Ok(f) => f,
-            Err(e) => {
-                unsafe {
-                    device.destroy_command_pool(command_pool, None);
-                }
-                return Err(Error::GpuError(format!(
-                    "RhiCommandRecorder '{label}': vkCreateFence failed: {e}"
-                )));
-            }
-        };
+        let RecorderObjects {
+            queue_family_index,
+            command_pool,
+            command_buffer,
+            completion_fence,
+        } = vulkan_device
+            .recorder_objects_used_again
+            .take(&device, label, queue_family_index)?;
 
         Ok(Self {
             label: label.to_string(),
@@ -479,7 +447,7 @@ impl Drop for RhiCommandRecorderInner {
     fn drop(&mut self) {
         unsafe {
             // Wait only for THIS recorder's own GPU work to drain before
-            // freeing its command-buffer / fence. `device_wait_idle()`
+            // handing on its command buffer and fence. `device_wait_idle()`
             // would serialize the entire device — a classic Vulkan
             // anti-pattern that wedges hot paths whose recorders drop
             // at frame rate (the tone-mapper's `apply_with_layouts`
@@ -488,24 +456,33 @@ impl Drop for RhiCommandRecorderInner {
             // the recorder either never submitted (no fence to wait on)
             // or has already waited at `begin()` / `submit_and_wait()`
             // time, and the fence is signaled.
-            match self.submission_in_flight {
-                SubmissionInFlight::None => {}
+            let is_done_with = match self.submission_in_flight {
+                SubmissionInFlight::None => true,
                 SubmissionInFlight::SignalingTheFence => {
-                    let _ = self
-                        .device
-                        .wait_for_every_fence_timed(&[self.completion_fence], u64::MAX);
+                    self.device
+                        .wait_for_every_fence_timed(&[self.completion_fence], u64::MAX)
+                        .is_ok()
+                        && self.device.reset_fences(&[self.completion_fence]).is_ok()
                 }
-                SubmissionInFlight::WaitedOutOnTheQueueCompletionTimeline => {
-                    let _ = self
-                        .vulkan_device
-                        .wait_for_every_queue_submission_in_snapshot(
-                            &self.latest_submission,
-                            std::time::Duration::MAX,
-                        );
-                }
-            }
-            self.device.destroy_fence(self.completion_fence, None);
-            self.device.destroy_command_pool(self.command_pool, None);
+                SubmissionInFlight::WaitedOutOnTheQueueCompletionTimeline => self
+                    .vulkan_device
+                    .wait_for_every_queue_submission_in_snapshot(
+                        &self.latest_submission,
+                        std::time::Duration::MAX,
+                    )
+                    .is_ok(),
+            };
+            let objects = RecorderObjects {
+                queue_family_index: self.queue_family_index,
+                command_pool: self.command_pool,
+                command_buffer: self.command_buffer,
+                completion_fence: self.completion_fence,
+            };
+            self.vulkan_device.recorder_objects_used_again.give_back(
+                &self.device,
+                objects,
+                is_done_with,
+            );
         }
         self.destroy_the_gpu_timestamps();
         self.destroy_the_work_counts();

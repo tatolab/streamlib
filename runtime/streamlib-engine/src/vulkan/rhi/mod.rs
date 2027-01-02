@@ -42,8 +42,9 @@ pub(crate) use device::vulkan_device::{
 #[cfg(test)]
 pub(crate) use device::whose_work_a_queue_submission_carries::note_a_queue_submission;
 pub(crate) use device::whose_work_a_queue_submission_carries::{
-    naming_whose_work_this_thread_submits, record_the_frames_in_flight_of_this_threads_node,
-    recorded_as_a_shader_compile, the_one_run_this_thread_submits_for,
+    locked_recording_the_wait, naming_whose_work_this_thread_submits, record_a_wait_for_a_lock,
+    record_the_frames_in_flight_of_this_threads_node, recorded_as_a_shader_compile,
+    the_one_run_this_thread_submits_for,
 };
 
 #[allow(
@@ -88,11 +89,15 @@ pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
     ARecordingSubmittedWithOthers, submit_each_recording_with_the_others,
 };
 pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
-    DrawsOfAPass, MeshCountedInAPass, OffscreenPassOfARecording, PassesToCount, WhatAPassWasGiven,
-    WholeTextureClearedTo, WorkKnownWhileRecording, one_barrier_over_the_whole_of,
+    DrawsOfAPass, MeshCountedInAPass, NumberToldInAPass, OffscreenPassOfARecording, PassesToCount,
+    WhatAPassWasGiven, WholeTextureClearedTo, WorkKnownWhileRecording,
+    one_barrier_over_the_whole_of,
 };
 pub use command_recording_and_sync::vulkan_command_recorder::{
     ImageCopyRegion, RhiCommandRecorder,
+};
+pub(crate) use kernels::pipeline_counting_in_its_shader::{
+    PassCountingInItsShader, create_the_set_layout_of_the_counts,
 };
 
 pub use frame_conversion::vulkan_offscreen_compositor::{
@@ -104,9 +109,11 @@ pub(crate) use memory_and_buffers::vulkan_pixel_buffer_pool::VulkanPixelBufferPo
 #[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 pub(crate) use kernels::a_release_while_gpu_work_is_held_back_test_fixture;
 pub(crate) use kernels::kernel_pipeline_shared_by_its_descriptor_rings::KernelOverASharedPipeline;
-pub(crate) use kernels::vulkan_compute_kernel::{
-    COMPUTE_BATCH_DESCRIPTOR_SETS, PassCountingItsRays, create_the_set_layout_of_a_ray_count,
+#[cfg(test)]
+pub(crate) use kernels::pipelines_built_beside_the_frames::{
+    hold_every_build, wait_until_none_is_building,
 };
+pub(crate) use kernels::vulkan_compute_kernel::COMPUTE_BATCH_DESCRIPTOR_SETS;
 pub use kernels::vulkan_compute_kernel::{ComputeKernelDispatch, VulkanComputeKernel};
 pub(crate) use streamlib_consumer_rhi::SampledImageReadLayout;
 

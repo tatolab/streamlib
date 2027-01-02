@@ -34,6 +34,10 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("read_project_tick", params, callOptions);
   }
 
+  read_node_contents(params, callOptions) {
+    return this.call("read_node_contents", params, callOptions);
+  }
+
   read_past_hour(params, callOptions) {
     return this.call("read_past_hour", params, callOptions);
   }
@@ -102,6 +106,10 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("total_recorded_meshes", params, callOptions);
   }
 
+  total_recorded_shader_numbers(params, callOptions) {
+    return this.call("total_recorded_shader_numbers", params, callOptions);
+  }
+
   compare_recordings(params, callOptions) {
     return this.call("compare_recordings", params, callOptions);
   }
@@ -140,6 +148,34 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
 
   subscribe_recording_changes(params = {}, callOptions) {
     return this.call("subscribe_recording_changes", params, callOptions);
+  }
+
+  list_external_controls(params = {}, callOptions) {
+    return this.call("list_external_controls", params, callOptions);
+  }
+
+  learn_external_control(params = {}, callOptions) {
+    return this.call("learn_external_control", params, callOptions);
+  }
+
+  set_external_control_binding(params, callOptions) {
+    return this.call("set_external_control_binding", params, callOptions);
+  }
+
+  remove_external_control_binding(params, callOptions) {
+    return this.call("remove_external_control_binding", params, callOptions);
+  }
+
+  set_osc_listening(params, callOptions) {
+    return this.call("set_osc_listening", params, callOptions);
+  }
+
+  report_external_control_move(params, callOptions) {
+    return this.call("report_external_control_move", params, callOptions);
+  }
+
+  set_remote_events(params, callOptions) {
+    return this.call("set_remote_events", params, callOptions);
   }
 
   list_open_projects(params = {}, callOptions) {

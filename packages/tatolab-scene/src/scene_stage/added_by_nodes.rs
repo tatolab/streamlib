@@ -4,15 +4,16 @@
 //! What nodes down the scene wire add to a stage and drive of it: objects, parts,
 //! lights, cameras and materials.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::{SceneStage, a_new_geometry_generation};
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{
-    ADDED_CAMERAS_LAYER_FILE_NAME, ADDED_LAYER_FILE_NAME, ADDED_LIGHTS_LAYER_FILE_NAME,
-    ADDED_MATERIALS_LAYER_FILE_NAME, AddedCamera, AddedLight, AddedMaterial, AddedObject,
-    DRIVEN_LAYER_FILE_NAME, DrivenPart, usda_of_the_added_cameras, usda_of_the_added_lights,
-    usda_of_the_added_materials, usda_of_the_added_objects, usda_of_the_driven_parts,
+    ADDED_CAMERAS_LAYER_FILE_NAME, ADDED_CAMERAS_PRIM_NAME, ADDED_LAYER_FILE_NAME,
+    ADDED_LIGHTS_LAYER_FILE_NAME, ADDED_LIGHTS_PRIM_NAME, ADDED_MATERIALS_LAYER_FILE_NAME,
+    AddedCamera, AddedLight, AddedMaterial, AddedObject, DRIVEN_LAYER_FILE_NAME, DrivenPart,
+    usda_of_the_added_cameras, usda_of_the_added_lights, usda_of_the_added_materials,
+    usda_of_the_added_objects, usda_of_the_driven_parts,
 };
 
 impl SceneStage {
@@ -25,16 +26,20 @@ impl SceneStage {
         parts: &[DrivenPart],
     ) -> Result<Vec<String>, SceneRefusal> {
         self.forget_the_moved_prims();
-        let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
+        let folder = self.scratch_folder();
         let added = {
             let mut converted = self.added_files.borrow_mut();
             usda_of_the_added_objects(objects, folder, &mut converted)?
         };
-        let driven = usda_of_the_driven_parts(parts, self.stage()?)?;
+        for part in parts {
+            self.take_in_what_places(&part.path)?;
+        }
+        let stage = self.stage_but_for_places_waiting()?;
+        let driven = usda_of_the_driven_parts(parts, stage)?;
         self.layers_in_memory
-            .replace(self.stage()?, folder, DRIVEN_LAYER_FILE_NAME, &driven)?;
+            .replace(stage, folder, DRIVEN_LAYER_FILE_NAME, &driven)?;
         self.layers_in_memory
-            .replace(self.stage()?, folder, ADDED_LAYER_FILE_NAME, &added.usda)?;
+            .replace(stage, folder, ADDED_LAYER_FILE_NAME, &added.usda)?;
         // An object or part moved keeps the meshes drawn and their layout; one added, let go
         // of, given another file or material, hidden or shown changes them.
         let paths = added.prims.iter().map(|(path, ..)| path.clone()).collect();
@@ -52,6 +57,7 @@ impl SceneStage {
         {
             self.geometry_generation.set(a_new_geometry_generation());
             self.forget_the_shared_prims();
+            self.forget_the_drawn_prims();
             self.added_prims.replace(drawn);
             self.instanced_prims.replace(added.instanced);
         }
@@ -63,10 +69,15 @@ impl SceneStage {
     /// each light's prim, in order.
     pub fn replace_added_lights(&self, lights: &[AddedLight]) -> Result<Vec<String>, SceneRefusal> {
         self.forget_the_moved_prims();
-        let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
+        let folder = self.scratch_folder();
         let (usda, paths) = usda_of_the_added_lights(lights)?;
+        let mut drawn = Vec::with_capacity(lights.len());
+        for (path, light) in paths.iter().zip(lights).filter(|(_, light)| light.visible) {
+            drawn.push((path.as_str(), light.type_name()?));
+        }
+        self.forget_the_drawn_prims_unless_they_add(ADDED_LIGHTS_PRIM_NAME, &drawn);
         self.layers_in_memory.replace(
-            self.stage()?,
+            self.stage_but_for_places_waiting()?,
             folder,
             ADDED_LIGHTS_LAYER_FILE_NAME,
             &usda,
@@ -82,10 +93,12 @@ impl SceneStage {
         cameras: &[AddedCamera],
     ) -> Result<Vec<String>, SceneRefusal> {
         self.forget_the_moved_prims();
-        let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
+        let folder = self.scratch_folder();
         let (usda, paths) = usda_of_the_added_cameras(cameras)?;
+        let drawn: Vec<_> = paths.iter().map(|path| (path.as_str(), "Camera")).collect();
+        self.forget_the_drawn_prims_unless_they_add(ADDED_CAMERAS_PRIM_NAME, &drawn);
         self.layers_in_memory.replace(
-            self.stage()?,
+            self.stage_but_for_places_waiting()?,
             folder,
             ADDED_CAMERAS_LAYER_FILE_NAME,
             &usda,
@@ -101,13 +114,13 @@ impl SceneStage {
         materials: &[AddedMaterial],
     ) -> Result<Vec<String>, SceneRefusal> {
         self.forget_the_moved_prims();
-        let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
+        let folder = self.scratch_folder();
         let (usda, paths) = {
             let mut converted = self.added_files.borrow_mut();
             usda_of_the_added_materials(materials, folder, &mut converted)?
         };
         self.layers_in_memory.replace(
-            self.stage()?,
+            self.stage_but_for_places_waiting()?,
             folder,
             ADDED_MATERIALS_LAYER_FILE_NAME,
             &usda,

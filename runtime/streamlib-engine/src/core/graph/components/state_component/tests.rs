@@ -441,30 +441,43 @@ fn the_failure_reason_renders_only_once_the_node_has_failed() {
 #[test]
 fn the_contents_render_as_the_node_last_reported_them_and_go_once_it_takes_them_away() {
     let state = Arc::new(ObservableNodeState::new(NodeState::Running));
-    let rendered = NodeContentsComponent(Arc::clone(&state));
-    assert_eq!(the_rendering_of(&rendered), JsonValue::Null);
-
-    let chair = NodeContentsRowOnTheWire {
-        path: "/World/Chair".into(),
-        kind: "Xform".into(),
-        properties: serde_json::json!({ "translate": [1.0, 0.0, 0.0] })
-            .as_object()
-            .cloned()
-            .unwrap(),
-        wired: Default::default(),
-        described: Default::default(),
-        also_shows: None,
+    let rendered = || {
+        let mut components = GraphNodeComponentsOnTheWire::default();
+        NodeContentsComponent(Arc::clone(&state)).render_onto(&mut components);
+        components
     };
-    state.note_the_contents_of_the_node(Some(vec![chair].into()));
-    assert_eq!(
-        the_rendering_of(&rendered),
-        serde_json::json!([
-            { "path": "/World/Chair", "kind": "Xform", "properties": { "translate": [1.0, 0.0, 0.0] } }
-        ])
-    );
+    assert_eq!(rendered(), GraphNodeComponentsOnTheWire::default());
+
+    let chair_at = |x: f64| {
+        Some(NodeContents::from(vec![NodeContentsRowOnTheWire {
+            path: "/World/Chair".into(),
+            kind: "Xform".into(),
+            properties: serde_json::json!({ "translate": [x, 0.0, 0.0] })
+                .as_object()
+                .cloned()
+                .unwrap(),
+            wired: Default::default(),
+            described: Default::default(),
+            also_shows: None,
+        }]))
+    };
+    state.note_the_contents_of_the_node(chair_at(1.0));
+    let first = rendered();
+    assert_eq!(first.contents, chair_at(1.0));
+    let held = first.contents_held.clone().expect("how much it holds");
+    assert_eq!(held.rows, 1);
+
+    // The same rows told again are the same report, so no client reads them again.
+    state.note_the_contents_of_the_node(chair_at(1.0));
+    assert_eq!(rendered(), first);
+
+    state.note_the_contents_of_the_node(chair_at(2.0));
+    let moved = rendered();
+    assert_eq!(moved.contents, chair_at(2.0));
+    assert_ne!(moved.contents_held, Some(held));
 
     state.note_the_contents_of_the_node(None);
-    assert_eq!(the_rendering_of(&rendered), JsonValue::Null);
+    assert_eq!(rendered(), GraphNodeComponentsOnTheWire::default());
 }
 
 #[test]

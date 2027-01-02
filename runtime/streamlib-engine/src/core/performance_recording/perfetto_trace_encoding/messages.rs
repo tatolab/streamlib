@@ -25,6 +25,22 @@ impl<'a> ArrowsOfAnEvent<'a> {
         }
     }
 
+    /// Of the process that made `request`, which nothing but its handling ends.
+    pub(super) fn from(request: &'a Option<MessageOnItsLink>) -> Self {
+        Self {
+            begin: request.as_slice(),
+            end: &[],
+        }
+    }
+
+    /// Of the engine's handling of `request`.
+    pub(super) fn to(request: &'a Option<MessageOnItsLink>) -> Self {
+        Self {
+            begin: &[],
+            end: request.as_slice(),
+        }
+    }
+
     pub(super) fn drawn_on(self, mut event: ProtobufMessage) -> ProtobufMessage {
         for (field, messages) in [
             (track_event_field::FLOW_IDS, self.begin),

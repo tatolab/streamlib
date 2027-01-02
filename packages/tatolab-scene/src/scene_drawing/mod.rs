@@ -23,11 +23,12 @@ mod mesh_tangents;
 mod meshes_in_instances;
 pub(crate) mod over_every_core;
 mod prim_transform;
+mod prims_drawn;
 pub(crate) mod skinning;
 mod surface_heights;
 mod texture_coordinates;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use openusd::gf::Mat4d;
@@ -43,19 +44,23 @@ pub(crate) use drawn_materials::{
     TRANSLATED_FROM_GLTF, bound_material_path, bound_preview_surface, resolved_asset_path,
     texture_feeding,
 };
-pub(crate) use drawn_meshes::is_invisible;
+pub(crate) use drawn_meshes::{
+    INVISIBLE, VISIBILITY, is_invisible, points_of_the_mesh, triangles_of_the_mesh,
+};
 pub use face_filter::{DrawnBackground, DrawnFace, HEAD_TRANSFORM};
 pub(crate) use face_filter::{FACE_ANCHOR, is_face_anchor, meters_per_unit};
 pub use materialx_source::{DrawnMaterialX, GivenMaterialXValue, MaterialXImage, MaterialXSource};
 pub(crate) use materialx_source::{attribute_giving, given_values, materialx_source_of};
-pub(crate) use mesh_tangents::{generated_tangents, tangent_perpendicular_to};
+pub(crate) use mesh_tangents::{authored_tangents, generated_tangents, tangent_perpendicular_to};
 pub use meshes_in_instances::LeftOutOfInstances;
 pub use prim_transform::PivotAndAxes;
 pub(crate) use prim_transform::{
     OrderEntry, RESET_XFORM_STACK, TRANSFORM_OPERATION_NAMESPACE, XFORM_OP_ORDER, as_it_applies,
-    is_a_transform_operation, local_transform_in_order, matrix_with_the_value, operation_matrix,
-    order_of, places_a_prim, prim_pose, transform_time_span, world_transform, world_transform_at,
+    is_a_transform_operation, local_transform_by, local_transform_in_order, matrix_with_the_value,
+    operation_matrix, order_of, places_a_prim, prim_pose, transform_time_span, world_transform,
+    world_transform_at, world_transform_by,
 };
+pub(crate) use prims_drawn::{PrimDrawn, prims_drawn};
 pub(crate) use skinning::joint_poses_of;
 pub use skinning::{DrawnSkin, INFLUENCES_PER_POINT, JOINT_POSE_NAMESPACE};
 pub use surface_heights::SurfaceHeights;
@@ -186,6 +191,9 @@ pub struct SceneDrawing {
     /// The instance each mesh inside one is placed by, the outermost, by the mesh's path: the
     /// prim an edit moves, as what is inside an instance takes none.
     pub instance_of_mesh: HashMap<String, String>,
+    /// The path of each visible prim a renderer draws that is none of `meshes` or `lights`, among them a
+    /// mesh with no faces and one inside an instance there is no room for.
+    pub drawn_as_nothing: HashSet<String>,
 }
 
 impl SceneDrawing {
@@ -238,7 +246,8 @@ pub struct DrawnMesh {
     /// none of that name, or `None` where its material reads one set alone.
     pub second_texture_coordinates: Option<Arc<[[f32; 2]]>>,
     /// Each corner's tangent, the way its texture's `s` runs, with `w` saying which way `t`
-    /// runs: the mesh's own `primvars:tangents`, or MikkTSpace's where it authors none.
+    /// runs, never straight out of the surface: the mesh's own `primvars:tangents`, or MikkTSpace's
+    /// where it authors none, or one of them straight out of the surface or of no length.
     pub tangents: Arc<[[f32; 4]]>,
     /// The index in `SceneDrawing::materials` of the material the mesh is bound to, or `None`
     /// for one drawn in its display color.
@@ -776,26 +785,21 @@ struct MeshTriangles {
     point_count: usize,
 }
 
-/// Read what a renderer draws of `stage`: every defined, active and visible mesh and USD shape, the
-/// materials and textures they read, the lights, the camera cards, camera backgrounds and head
-/// occluders, and the cameras. Each texture is decoded once into
-/// `decoded` and taken from it after, and each mesh's blend shapes and skin are read once into
+/// Read what a renderer draws of `prims`, those of `stage` that [`prims_drawn`] finds: every mesh
+/// and USD shape, the materials and textures they read, the lights, the camera cards, camera
+/// backgrounds and head occluders, and the cameras. Each texture is decoded once into `decoded`
+/// and taken from it after, and each mesh's blend shapes and skin are read once into
 /// `bound` while the stage's geometry stays at `geometry_generation`, a number no other stage's
 /// geometry has. The meshes inside instances past `most_triangles` in all are left out.
 pub(crate) fn drawing_of_the_stage(
     stage: &usd::Stage,
+    prims: &[PrimDrawn],
     decoded: &mut DecodedTextures,
     bound: &mut BoundGeometry,
     geometry_generation: u64,
     most_triangles: usize,
 ) -> Result<SceneDrawing, SceneRefusal> {
     bound.begin_a_drawing_of(geometry_generation);
-    let mut paths = Vec::new();
-    stage
-        .traverse(usd::PrimPredicate::DEFAULT_PROXIES, |path| {
-            paths.push(path.clone())
-        })
-        .map_err(SceneRefusal::stage)?;
     let mut drawing = SceneDrawing {
         up_axis: up_axis_of(stage),
         geometry_generation: Some(geometry_generation),
@@ -803,21 +807,10 @@ pub(crate) fn drawing_of_the_stage(
     };
     let mut materials = MaterialsDrawn::default();
     let mut in_instances = Vec::new();
-    for path in paths {
+    for PrimDrawn { path, type_name } in prims {
         let prim = stage.prim(path.clone()).map_err(SceneRefusal::stage)?;
-        let type_name = prim
-            .type_name()
-            .map_err(SceneRefusal::stage)?
-            .map(|token| token.as_str().to_owned())
-            .unwrap_or_default();
-        drawing.holds_a_face_anchor |= type_name == FACE_ANCHOR;
-        // A prim of a type nothing draws, such as a character's many blend shapes, is passed
-        // over before its visibility is looked up through every prim above it.
-        let is_drawn = is_drawn_as_a_mesh(&type_name) || DRAWN_TYPES.contains(&type_name.as_str());
-        if !is_drawn || drawn_meshes::is_invisible(stage, &path)? {
-            continue;
-        }
         match type_name.as_str() {
+            FACE_ANCHOR => drawing.holds_a_face_anchor = true,
             mesh if is_drawn_as_a_mesh(mesh) => {
                 let shared = meshes_in_instances::shared_path(&prim)?;
                 if shared != path.as_str() {
@@ -839,7 +832,7 @@ pub(crate) fn drawing_of_the_stage(
                 path: path.to_string(),
             }),
             "HeadOccluder" => {
-                let anchor = face_filter::face_anchor_over(stage, &path)?;
+                let anchor = face_filter::face_anchor_over(stage, path)?;
                 drawing.occluders.push(face_filter::drawn_head_occluder(
                     stage,
                     &prim,
@@ -858,7 +851,14 @@ pub(crate) fn drawing_of_the_stage(
                     .push(lights_and_camera::drawn_camera(stage, &prim)?);
             }
             light_type => {
-                if let Some(mut light) = lights_and_camera::drawn_light(stage, &prim, light_type)? {
+                let as_the_stage_has_it = lights_and_camera::LightValues {
+                    prim: &prim,
+                    said_otherwise: None,
+                };
+                let world = world_transform(stage, prim.path())?;
+                if let Some(mut light) =
+                    lights_and_camera::drawn_light(stage, &as_the_stage_has_it, light_type, world)?
+                {
                     if matches!(light.kind, DrawnLightKind::Rect { .. })
                         && let Some(resolved) = lights_and_camera::rect_light_image(&prim)
                     {
@@ -898,6 +898,14 @@ pub(crate) fn drawing_of_the_stage(
         most_triangles,
     )?;
     bound.let_go_of_normal_maps_turned_away();
+    let meshes = drawing.meshes.iter().map(|mesh| mesh.path.as_str());
+    let lights = drawing.lights.iter().map(|light| light.path.as_str());
+    let drawn: HashSet<&str> = meshes.chain(lights).collect();
+    drawing.drawn_as_nothing = (prims.iter())
+        .map(|prim| prim.path.as_str())
+        .filter(|path| !drawn.contains(path))
+        .map(str::to_owned)
+        .collect();
     Ok(drawing)
 }
 

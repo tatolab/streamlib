@@ -13,6 +13,7 @@ draws them all as the first of them."""
 
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Callable, NamedTuple
@@ -25,6 +26,7 @@ from .materialx_shaders import (
     MaterialXShaderNotGenerated,
     SceneRenderBindings,
     scene_render_fragment,
+    telling_what_it_mirrors,
 )
 from .preview_surface_materialx import (
     DOME_REFLECTION_OCCLUSION,
@@ -41,11 +43,16 @@ from .preview_surface_materialx import (
     with_a_slot_for_each_surface,
 )
 from .preview_surfaces_read_alike import read_as, shapes_read_alike
-from .scene_render_color_pass_outputs import laid_over_the_video
+from .scene_render_color_pass_outputs import beside_its_mirrored_share, laid_over_the_video
 from .scene_render_environment import SPECULAR_LEVELS
+from .scene_render_frame_passes import HDR_COLOR, SHOWN_AS_IT_ARRIVES, VIDEO_LIGHT
 from .scene_render_glass import GLASS_SLANG, showing_what_is_behind_it
 from .scene_render_shaders import SCENE_RENDER_OCCLUSION_READ_SLANG, SCENE_RENDER_SHARED_SLANG
 from .scene_render_traced_shadows_read import reading_no_traced_shadows
+
+
+#: What colors the light a document's material draws, Slang of the fragment.
+TINT_OF_A_DOCUMENT = "fragment.tint"
 
 
 class MaterialXDocument(NamedTuple):
@@ -60,16 +67,32 @@ class Matte(NamedTuple):
 
 
 class SurfaceKind(NamedTuple):
-    """What the kernel drawing a surface depends on: what its shader is written from, and whether it
-    is laid over what is behind it."""
+    """What the kernel drawing a surface depends on: what its shader is written from, whether it
+    is laid over what is behind it, and whether an opaque one writes how much of its light it mirrors."""
 
     shader: "SurfaceShape | MaterialXDocument | Matte"
     see_through: bool
+    tells_what_it_mirrors: bool = False
 
     @property
     def draws_glass(self) -> bool:
         """Whether its shader shows what is behind it bent through it."""
         return self.see_through and isinstance(self.shader, SurfaceShape) and self.shader.glass
+
+    def telling(self, what_it_mirrors: bool) -> "SurfaceKind":
+        """The kind drawing the same, which writes how much of its light it mirrors or does not; one laid
+        over what is behind it never does."""
+        return self._replace(tells_what_it_mirrors=what_it_mirrors and not self.see_through)
+
+    @property
+    def labeled(self) -> str:
+        """The surfaces of the kind in words that tell its kernels from those of every other."""
+        return f"{self.named}{' see-through' if self.see_through else ''}{' telling what they mirror' if self.tells_what_it_mirrors else ''}"
+
+    @property
+    def drawn_instead(self) -> str:
+        """How its surfaces are drawn where its shader cannot be had."""
+        return "without telling what they mirror" if self.tells_what_it_mirrors else "matte"
 
     @property
     def named(self) -> str:
@@ -82,6 +105,15 @@ class SurfaceKind(NamedTuple):
         shape = self.shader
         read = ", ".join(texture.name for texture in shape.textures)
         return f"the {shape.model} surfaces reading {f'{read} from textures' if read else 'no texture'}"
+
+
+#: What a see-through surface is drawn into: it hides a card's video behind it as it does the light.
+LAID_OVER_TARGETS = (HDR_COLOR, SHOWN_AS_IT_ARRIVES, VIDEO_LIGHT)
+
+
+def targets_of(kind: SurfaceKind) -> "tuple[str, ...]":
+    """The targets the surfaces of `kind` are drawn into: the light alone, but for what they tell beside."""
+    return LAID_OVER_TARGETS if kind.see_through else LAID_OVER_TARGETS[: 2 if kind.tells_what_it_mirrors else 1]
 
 
 def shader_of(row: "dict[str, Any]") -> "SurfaceShape | MaterialXDocument":
@@ -118,7 +150,7 @@ class DocumentsAlike:
     wrote the same shader for. A value that changes what is written keeps its document apart."""
 
     def __init__(self) -> None:
-        self._first: "dict[tuple[str, str, bool], SurfaceKind]" = {}
+        self._first: "dict[tuple[str, str, bool, bool], SurfaceKind]" = {}
         self._drawn_as: "dict[SurfaceKind, SurfaceKind]" = {}
 
     def drawn_as(self, kind: SurfaceKind) -> SurfaceKind:
@@ -128,7 +160,7 @@ class DocumentsAlike:
     def written(self, kind: SurfaceKind, shader: GeneratedMaterialShader) -> SurfaceKind:
         """The kind `kind`, whose shader `shader` is, is drawn as from now on."""
         if kind not in self._drawn_as and isinstance(kind.shader, MaterialXDocument):
-            written = (shader.pixel_source, shader.vertex_data_struct, kind.see_through)
+            written = (shader.pixel_source, shader.vertex_data_struct, *kind[1:])
             self._drawn_as[kind] = self._first.setdefault(written, kind)
         return self.drawn_as(kind)
 
@@ -145,8 +177,24 @@ def generated_shader(kind: SurfaceKind) -> GeneratedMaterialShader:
     )
 
 
+def generated_in_ms(kind: SurfaceKind) -> "tuple[GeneratedMaterialShader, float]":
+    """The `generated_shader` of `kind`, and how many milliseconds writing it took."""
+    started = time.perf_counter()
+    shader = generated_shader(kind)
+    return shader, (time.perf_counter() - started) * 1000.0
+
+
 def surface_fragment(kind: SurfaceKind, shader: GeneratedMaterialShader, bindings: SceneRenderBindings) -> str:
     """The Scene Render fragment stage of `shader`, that of `kind`, bound as `bindings` says."""
+    fragment = light_fragment(kind, shader, bindings)
+    if kind.see_through:
+        return laid_over_the_video(reading_no_traced_shadows(fragment))
+    return beside_its_mirrored_share(fragment) if kind.tells_what_it_mirrors else fragment
+
+
+def light_fragment(kind: SurfaceKind, shader: GeneratedMaterialShader, bindings: SceneRenderBindings) -> str:
+    """The fragment stage of `surface_fragment` that returns the light alone, leaving how much of it is mirrored
+    in `mirrored_share` where its `kind` tells."""
     if isinstance(kind.shader, MaterialXDocument):
         fragment = scene_render_fragment(
             shader,
@@ -154,11 +202,11 @@ def surface_fragment(kind: SurfaceKind, shader: GeneratedMaterialShader, binding
             SCENE_RENDER_SHARED_SLANG,
             bindings,
             entry_lines=SLOT_ENTRY_LINE,
-            tint="fragment.tint",
+            tint=TINT_OF_A_DOCUMENT,
         )
     else:
         fragment = preview_surface_fragment(shader, bindings, kind.draws_glass)
-    return laid_over_the_video(reading_no_traced_shadows(fragment)) if kind.see_through else fragment
+    return telling_what_it_mirrors(fragment) if kind.tells_what_it_mirrors else fragment
 
 
 def preview_surface_fragment(

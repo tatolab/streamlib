@@ -5,15 +5,18 @@
 //! drawing after one reads and lays out no mesh again.
 
 use std::collections::{BTreeMap, HashSet};
+use std::path::Path;
 
 use openusd::{sdf, vt};
 
 use crate::gltf_scene_layer::BLEND_SHAPE_WEIGHT_NAMESPACE;
+use crate::scene_drawing::lights_and_camera::says_how_a_light_shines;
 use crate::scene_drawing::{
-    HEAD_TRANSFORM, JOINT_POSE_NAMESPACE, TRANSFORM_OPERATION_NAMESPACE, XFORM_OP_ORDER,
-    places_a_prim,
+    HEAD_TRANSFORM, JOINT_POSE_NAMESPACE, TRANSFORM_OPERATION_NAMESPACE, VISIBILITY,
+    XFORM_OP_ORDER, places_a_prim,
 };
 use crate::scene_refusal::SceneRefusal;
+use crate::scene_stage_layers::layer_path;
 
 /// The fields of a spec that list the specs under it, each compared as a spec itself.
 const CHILDREN_FIELDS: [&str; 2] = [PRIM_CHILDREN_FIELD, "propertyChildren"];
@@ -24,10 +27,12 @@ const SPECIFIER_FIELD: &str = "specifier";
 
 const CONNECTIONS_FIELD: &str = "connectionPaths";
 
-const VALUE_TYPE_FIELD: &str = "typeName";
+const VALUE_FIELD: &str = "default";
+
+pub(super) const VALUE_TYPE_FIELD: &str = "typeName";
 
 /// The fields of an attribute that holds one value, whatever the time.
-const FIELDS_OF_ONE_VALUE: [&str; 4] = ["custom", "default", VALUE_TYPE_FIELD, "variability"];
+const FIELDS_OF_ONE_VALUE: [&str; 4] = ["custom", VALUE_FIELD, VALUE_TYPE_FIELD, "variability"];
 
 /// The value types of an input that can name the primvar a texture is laid over a mesh by.
 const NAME_VALUE_TYPES: [&str; 2] = ["string", "token"];
@@ -106,6 +111,30 @@ impl LayerOpinions {
         })
     }
 
+    /// Those of the layer file at `path`, or `None` where it does not open.
+    pub(super) fn of_the_file(path: &Path) -> Result<Option<Self>, SceneRefusal> {
+        match sdf::Layer::open(layer_path(path)?) {
+            Ok(layer) => Self::of(&layer).map(Some),
+            Err(_) => Ok(None),
+        }
+    }
+
+    /// The value `attribute` of the prim at `path` has whatever the time, where the layer says it.
+    pub(super) fn value_of(&self, path: &str, attribute: &str) -> Option<&vt::Value> {
+        self.field_of(path, attribute, VALUE_FIELD)
+    }
+
+    /// The type of value the layer declares `attribute` of the prim at `path` to hold.
+    pub(super) fn value_type_of(&self, path: &str, attribute: &str) -> Option<&vt::Value> {
+        self.field_of(path, attribute, VALUE_TYPE_FIELD)
+    }
+
+    fn field_of(&self, path: &str, attribute: &str, field: &str) -> Option<&vt::Value> {
+        (self.of_each_spec.get(&format!("{path}.{attribute}"))?)
+            .fields
+            .get(field)
+    }
+
     /// Whether the prims both `self` and `other` list are in one order.
     fn lists_prims_in_the_order_of(&self, other: &Self) -> bool {
         self.child_prims_of_each_spec.iter().all(|(path, names)| {
@@ -132,7 +161,7 @@ impl LayerOpinions {
 
     /// Whether every opinion that is not in both `self` and `other`, or differs between them, is
     /// of an attribute that [`leaves_the_geometry_as_it_is`], an order of transform operations,
-    /// or an `over` that says nothing itself, and the prims both list are in one order.
+    /// a prim's visibility, or an `over` that says nothing itself, and the prims both list are in one order.
     pub(super) fn differs_in_no_geometry_from(&self, other: &Self) -> bool {
         self.lists_prims_in_the_order_of(other)
             && (self.specs_differing_from(other))
@@ -140,8 +169,8 @@ impl LayerOpinions {
     }
 
     /// Each attribute that is not in both `self` and `other`, or differs between them, as
-    /// `(prim, attribute)`, where each is one that [`places_a_prim`] and holds one value, and
-    /// nothing else differs but an `over` that says nothing itself; `None` where anything else does.
+    /// `(prim, attribute)`, where each is one that [`places_a_prim`], its visibility or how a light shines and holds one
+    /// value, and nothing else differs but an `over` that says nothing itself; `None` where anything else does.
     pub(super) fn places_differing_from(&self, other: &Self) -> Option<Vec<(String, String)>> {
         if !self.lists_prims_in_the_order_of(other) {
             return None;
@@ -149,7 +178,11 @@ impl LayerOpinions {
         let mut places = Vec::new();
         for (path, mut specs) in self.specs_differing_from(other) {
             match path.rsplit_once('.') {
-                Some((prim, attribute)) if places_a_prim(attribute) => {
+                Some((prim, attribute))
+                    if places_a_prim(attribute)
+                        || attribute == VISIBILITY
+                        || says_how_a_light_shines(attribute) =>
+                {
                     if !specs.all(SpecOpinions::holds_one_value) {
                         return None;
                     }
@@ -179,7 +212,7 @@ impl SpecOpinions {
         match self.kind {
             Some(sdf::SpecType::Attribute) => {
                 path.rsplit_once('.').is_some_and(|(_, attribute)| {
-                    attribute == XFORM_OP_ORDER
+                    [XFORM_OP_ORDER, VISIBILITY].contains(&attribute)
                         || (leaves_the_geometry_as_it_is(attribute)
                             && !self.can_name_texture_coordinates())
                 })

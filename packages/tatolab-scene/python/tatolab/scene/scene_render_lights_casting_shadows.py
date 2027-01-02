@@ -126,8 +126,8 @@ def sun_reaching_the_scene(sun: DomeSun, dome_radiance: "Sequence[float]") -> fl
 def meshes_measured_at(textures: Any) -> "numpy.ndarray":
     """The middle of each mesh of `textures` and half as far as its box reaches, a row each, at
     most `MOST_MESHES_MEASURED_AT` of them."""
-    spheres = numpy.frombuffer(textures.mesh_spheres, dtype="<f4").reshape(-1, 4)
-    return spheres[:: max(math.ceil(len(spheres) / MOST_MESHES_MEASURED_AT), 1)].astype(numpy.float64)
+    spheres = _native.mesh_spheres(textures, MOST_MESHES_MEASURED_AT)
+    return numpy.frombuffer(spheres, dtype="<f4").reshape(-1, 4).astype(numpy.float64)
 
 
 def counting_for(
@@ -139,25 +139,14 @@ def counting_for(
     is as bright as its power over its distance squared, no nearer than half a mesh's own size.
     A distant light outshines every other, and none is measured beside it. Then the same of the
     mesh each sends the largest share of what the brightest there does."""
-    reaching = numpy.zeros((len(lights) + len(suns), len(meshes)))
     near = [at for at, light in enumerate(lights) if light.kind != DISTANT]
-    if near:
-        # The squares of the distances, from the middle of the lights for their numbers to stay small.
-        places = numpy.array([lights[at].position for at in near])
-        middle = places.mean(axis=0)
-        places, middles = places - middle, meshes[:, :3] - middle
-        apart = (places**2).sum(axis=1)[:, None] + (middles**2).sum(axis=1) - 2.0 * places @ middles.T
-        no_nearer = numpy.maximum(0.5 * meshes[:, 3], 1e-3) ** 2
-        reaching[near] = numpy.array([lights[at].power for at in near])[:, None] / numpy.maximum(apart, no_nearer)
-    for number, sun in enumerate(suns):
-        reaching[len(lights) + number] = sun_reaching_the_scene(sun, dome_radiance)
-    brightest = numpy.maximum(reaching.max(axis=0, initial=0.0), 1e-30)
-    of_the_brightest = reaching / brightest
-    shares = of_the_brightest.mean(axis=1)
-    counts = [math.inf if light.kind == DISTANT else share for light, share in zip(lights, shares, strict=False)] + [
-        *shares[len(lights) :]
-    ]
-    return counts, of_the_brightest.max(axis=1, initial=0.0).tolist()
+    told = numpy.array([(*lights[at].position, lights[at].power) for at in near], dtype="<f8").tobytes()
+    from_the_suns = [sun_reaching_the_scene(sun, dome_radiance) for sun in suns]
+    shares, most = _native.shares_of_the_brightest(told, from_the_suns, meshes.astype("<f8").tobytes())
+    counts, nearby = [math.inf] * len(lights), [0.0] * len(lights)
+    for at, share, of_the_brightest in zip(near, shares, most):
+        counts[at], nearby[at] = share, of_the_brightest
+    return counts + shares[len(near) :], nearby + most[len(near) :]
 
 
 def casting_shadows(

@@ -959,7 +959,9 @@ jobs:
           workspaces: |
             . -> target
             packages/streamlib-h264 -> target
+            packages/tatolab-mp4 -> target
             packages/tatolab-scene -> target
+            packages/tatolab-world -> target
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.2
@@ -1093,6 +1095,11 @@ jobs:
             (cd "packages/$module" && "$GITHUB_WORKSPACE/sdk/streamlib-python-wheel/.venv/bin/python" -m pytest tests -v)
           done
 
+      # The NDI source against a stand-in for NDI's library, which this repository never ships.
+      - name: tatolab-networkvideo suite
+        working-directory: packages/tatolab-networkvideo
+        run: PYTHONPATH=python "$GITHUB_WORKSPACE/sdk/streamlib-python-wheel/.venv/bin/python" -m pytest tests -v
+
       # The model nodes' reading of a model's answer into what each node hands
       # on, and the models themselves on a CPU: MediaPipe's landmarker and
       # segmenter, RAFT and the segmenter's graph in torch. torch and
@@ -1118,6 +1125,33 @@ jobs:
           VIRTUAL_ENV="$PWD/.venv" uvx maturin@1.9.6 develop
           .venv/bin/python -m mypy.stubtest tatolab.scene._native
           .venv/bin/python -m pytest tests -v
+
+      # The World node's rigid bodies in Rust, and its node over this checkout's Scene
+      # module with stand-in pins.
+      - name: tatolab-world crate tests, stubs and suite
+        working-directory: packages/tatolab-world
+        run: |
+          cargo test --locked
+          cargo clippy --locked --all-targets -- -D warnings
+          uv venv --python 3.12 .venv
+          VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy typing_extensions -e ../../sdk/tatolab-sdk
+          (cd ../tatolab-scene && VIRTUAL_ENV="$OLDPWD/.venv" uvx maturin@1.9.6 develop)
+          VIRTUAL_ENV="$PWD/.venv" uvx maturin@1.9.6 develop
+          .venv/bin/python -m mypy.stubtest tatolab.world._world_native
+          .venv/bin/python -m pytest tests -v
+
+      # The MP4 writer in Rust, and its node over a real link, on the lend the unit carries.
+      - name: tatolab-mp4 crate tests, stubs and suite
+        working-directory: packages/tatolab-mp4
+        run: |
+          cargo test --locked --lib
+          cargo clippy --locked --lib --all-targets -- -D warnings
+          uv venv --python 3.12 .venv
+          VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy typing_extensions -e ../../sdk/tatolab-sdk
+          VIRTUAL_ENV="$PWD/.venv" uvx maturin@1.9.6 develop
+          .venv/bin/python -m mypy.stubtest tatolab.mp4._mp4_native
+          PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
+            .venv/bin/python -m pytest tests -v
 
       - name: Driver-search tests against the lend
         run: |
@@ -1272,11 +1306,13 @@ jobs:
             packages/tatolab-camera -> target
             packages/tatolab-microphone -> target
             packages/tatolab-moq -> target
+            packages/tatolab-mp4 -> target
             packages/tatolab-opus -> target
             packages/tatolab-rive -> target
             packages/tatolab-scene -> target
             packages/tatolab-speaker -> target
             packages/tatolab-virtualcamera -> target
+            packages/tatolab-world -> target
 
       - name: Cache the Slang compiler build
         uses: actions/cache@v6
@@ -1607,6 +1643,7 @@ jobs:
             packages/streamlib-webrtc -> target
             packages/tatolab-microphone -> target
             packages/tatolab-speaker -> target
+            packages/tatolab-mp4 -> target
             packages/tatolab-opus -> target
 
       # Both forms, in debug: as users run it, and with the machine directories
@@ -1771,6 +1808,29 @@ jobs:
         working-directory: packages/tatolab-speaker
         run: |
           .venv/bin/python -m mypy.stubtest tatolab.speaker._speaker_native
+          PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
+            .venv/bin/python -m pytest tests/ -v
+
+      - name: "Extension: build tatolab-mp4 into a venv holding tatolab-sdk"
+        working-directory: packages/tatolab-mp4
+        run: |
+          uv venv --python 3.12 .venv
+          VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy typing_extensions
+          VIRTUAL_ENV="$PWD/.venv" uv pip install "$RUNNER_TEMP"/tatolab-sdk-dist/*.whl
+          VIRTUAL_ENV="$PWD/.venv" uvx maturin@1.9.6 develop
+
+      - name: "Extension: tatolab-mp4 crate tests and clippy"
+        working-directory: packages/tatolab-mp4
+        env:
+          PYO3_PYTHON: ${{ steps.setup-python.outputs.python-path }}
+        run: |
+          cargo test --locked --lib
+          cargo clippy --locked --lib --all-targets -- -D warnings
+
+      - name: "Extension: tatolab-mp4 stubs and tests"
+        working-directory: packages/tatolab-mp4
+        run: |
+          .venv/bin/python -m mypy.stubtest tatolab.mp4._mp4_native
           PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
             .venv/bin/python -m pytest tests/ -v
 

@@ -601,12 +601,15 @@ class TheWorkspacesModuleProjects(unittest.TestCase):
                 "tatolab-h265",
                 "tatolab-microphone",
                 "tatolab-moq",
+                "tatolab-mp4",
+                "tatolab-networkvideo",
                 "tatolab-opus",
                 "tatolab-rive",
                 "tatolab-scene",
                 "tatolab-speaker",
                 "tatolab-virtualcamera",
                 "tatolab-webrtc",
+                "tatolab-world",
             ],
         )
 
@@ -626,11 +629,13 @@ class TheWorkspacesModuleProjects(unittest.TestCase):
                 "packages/tatolab-camera",
                 "packages/tatolab-microphone",
                 "packages/tatolab-moq",
+                "packages/tatolab-mp4",
                 "packages/tatolab-opus",
                 "packages/tatolab-rive",
                 "packages/tatolab-scene",
                 "packages/tatolab-speaker",
                 "packages/tatolab-virtualcamera",
+                "packages/tatolab-world",
             ],
         )
 

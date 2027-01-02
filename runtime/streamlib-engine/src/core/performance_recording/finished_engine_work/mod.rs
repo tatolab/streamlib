@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use super::finished_node_run::TickOfARecordedRun;
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
+use super::requests_to_the_engine::HandledRequest;
 use crate::core::media_clock::MediaClock;
 
 /// A thread of this process as the operating system tells it from the others that run, which gives
@@ -39,8 +40,17 @@ pub(crate) enum EngineWork {
     WaitOnTheGraphicsCard,
     /// A shader compiled, or a pipeline of them made, by its name.
     ShaderCompile(String),
-    /// Work handed to the graphics card, as the device's submission of this number.
-    Submission(u64),
+    /// Work handed to the graphics card.
+    Submission {
+        /// The device's number of it.
+        number: u64,
+        /// What its work is.
+        named: String,
+    },
+    /// A request the node made from a process of its own.
+    RequestHandled(HandledRequest),
+    /// A thread blocked until another let go of the lock of this name.
+    WaitForALock(&'static str),
     /// How many of the node's frames the graphics card had once its latest was handed over.
     FramesInFlight(u32),
 }

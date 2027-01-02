@@ -15,7 +15,7 @@ import numpy
 import pytest
 from scene_render_frame_program_stand_in import FrameDroppedStandIn
 from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render, kernel_labeled, the_room
-from tatolab.scene import scene_render, scene_render_instances
+from tatolab.scene import scene_render, scene_render_cameras_drawn, scene_render_instances
 from tatolab.scene.instances import copies_numbers, scene_with_the_copies
 from tatolab.scene.scene_render_instances import FLOATS_PER_ROW, MOST_INSTANCED_OBJECTS, instance_rows
 from tatolab.scene.scene_render_push_constants import push_constants
@@ -236,6 +236,7 @@ def test_copies_nearer_and_farther_than_the_scene_are_within_the_depths_both_vie
         return push_constants(textures, view, *rest, **named)
 
     monkeypatch.setattr(scene_render, "push_constants", noting_the_depths)
+    monkeypatch.setattr(scene_render_cameras_drawn, "push_constants", noting_the_depths)
     states.waiting.append(with_dots(str(room), tmp_path, [[0, 0, 120], [0, 0, -240]]))
     each_frame(ctx)
     assert len(depths) == 3, "the picture's, and the editor view's two parts"
@@ -251,7 +252,9 @@ def test_the_box_of_the_copies_holds_each_at_its_size_mirrored_ones_too():
     numbers, _, _ = copies_numbers(
         2, numpy.array([[0, 0, 0], [10, 0, 0]], numpy.float32), numpy.array([[1, 1, 1], [-3, 2, 1]], numpy.float32), None
     )
-    box = scene_render_instances.box_of_the_copies(ObjectCopies("Dots", numbers), ((0, -1, 0), (1, 1, 2)))
+    of_each = scene_render_instances.box_of_each_copy(ObjectCopies("Dots", numbers), ((0, -1, 0), (1, 1, 2)))
+    assert of_each.tolist() == [[[0, -1, 0], [1, 1, 2]], [[7, -2, 0], [10, 2, 2]]]
+    box = scene_render_instances.box_of_the_copies(of_each)
     assert box == ((0, -2, 0), (10, 2, 2))
     assert scene_render_instances.box_around([box, ((-5, 0, 0), (0, 0, 9))]) == ((-5, -2, 0), (10, 2, 9))
     assert scene_render_instances.box_around([]) is None

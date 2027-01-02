@@ -11,14 +11,8 @@ use super::*;
 #[test]
 fn a_viewer_of_a_fused_node_splits_the_running_group_until_it_closes() {
     let mut comp = the_chain_placed_and_running();
-    assert!(a_viewer_began_reading_the_image_of(
-        &mut comp.graph,
-        &comp.blur
-    ));
-    assert!(!a_viewer_began_reading_the_image_of(
-        &mut comp.graph,
-        &comp.blur
-    ));
+    a_viewer_began_reading_the_image_of(&mut comp.graph, &comp.blur);
+    a_viewer_began_reading_the_image_of(&mut comp.graph, &comp.blur);
     let placed_anew = the_shader_node_islands_a_live_edit_places_anew(
         &comp.graph,
         &[],
@@ -54,10 +48,7 @@ fn a_viewer_of_a_fused_node_splits_the_running_group_until_it_closes() {
         .expect("the last viewer closed");
     // A viewer that opens again soon after finds blur out of its group, needing no placement,
     // and the close before it is no close for good.
-    assert!(a_viewer_began_reading_the_image_of(
-        &mut comp.graph,
-        &comp.blur
-    ));
+    a_viewer_began_reading_the_image_of(&mut comp.graph, &comp.blur);
     assert!(!was_placed_fused_into_the_island_of_another(
         &comp.graph,
         &comp.blur
@@ -119,16 +110,10 @@ fn a_viewer_of_a_fused_node_splits_the_running_group_until_it_closes() {
 #[test]
 fn a_close_before_the_viewers_were_counted_anew_confirms_none_after() {
     let mut comp = the_chain_placed_and_running();
-    assert!(a_viewer_began_reading_the_image_of(
-        &mut comp.graph,
-        &comp.blur
-    ));
+    a_viewer_began_reading_the_image_of(&mut comp.graph, &comp.blur);
     let first_close = a_viewer_stopped_reading_the_image_of(&mut comp.graph, &comp.blur)
         .expect("the last viewer closed");
-    assert!(a_viewer_began_reading_the_image_of(
-        &mut comp.graph,
-        &comp.blur
-    ));
+    a_viewer_began_reading_the_image_of(&mut comp.graph, &comp.blur);
     let second_close = a_viewer_stopped_reading_the_image_of(&mut comp.graph, &comp.blur)
         .expect("the last viewer closed again");
     assert!(the_last_viewer_closed_for_good(
@@ -136,10 +121,7 @@ fn a_close_before_the_viewers_were_counted_anew_confirms_none_after() {
         &comp.blur,
         second_close
     ));
-    assert!(a_viewer_began_reading_the_image_of(
-        &mut comp.graph,
-        &comp.blur
-    ));
+    a_viewer_began_reading_the_image_of(&mut comp.graph, &comp.blur);
     let newest_close = a_viewer_stopped_reading_the_image_of(&mut comp.graph, &comp.blur)
         .expect("a viewer opened and closed after the count ended");
     assert!(!the_last_viewer_closed_for_good(
@@ -152,4 +134,21 @@ fn a_close_before_the_viewers_were_counted_anew_confirms_none_after() {
         &comp.blur,
         newest_close
     ));
+}
+
+/// Working out the kernels a viewer's islands run leaves the graph telling where each node is
+/// evaluated now, so a value set while they compile reaches the island that runs.
+///
+/// Mental-revert: counting the viewer before the kernels are compiled has the running group's
+/// host handed its values without `blur`'s, which it still evaluates.
+#[test]
+fn working_out_the_kernels_of_a_viewer_leaves_the_group_as_it_runs() {
+    let mut comp = the_chain_placed_and_running();
+    let host = the_host_of_the_shader_node_island_of(&comp.graph, &comp.blur);
+    the_kernels_of_the_islands_once_a_viewer_reads(&mut comp.graph, &comp.blur);
+    assert_eq!(host, comp.tint_again);
+    assert_eq!(
+        the_host_of_the_shader_node_island_of(&comp.graph, &comp.blur),
+        host
+    );
 }

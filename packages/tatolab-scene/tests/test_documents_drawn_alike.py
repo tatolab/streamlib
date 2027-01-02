@@ -85,7 +85,7 @@ def test_documents_that_differ_in_values_and_files_share_a_kernel_and_a_draw(tmp
 
     (drawn,) = ready_passes(a_scene_render_s_materials(gpu), gpu, drawing_of(*looks))
 
-    assert len(gpu.requests) == 1 and corners_drawn(drawn) == (0, 18)
+    assert len(gpu.requests) == 1 and corners_drawn(drawn) == [*range(18)]
     assert held_by_each_slot(drawn, looks[0], "surface_metalness") == [0.25, 1.0, 0.0]
     assert held_by_each_slot(drawn, looks[0], "color_file_image", "i") == [10, 11, 12]
 
@@ -101,7 +101,7 @@ def test_a_document_written_another_shader_is_drawn_apart(tmp_path: Path, logged
     assert len(gpu.requests) == 2 and len(drawn) == 2
     sources = [request.arguments["fragment_source"] for request in gpu.requests]
     assert sources[0] != sources[1]
-    assert sorted(corners_drawn(each)[1] for each in drawn) == [6, 12]
+    assert sorted(len(corners_drawn(each)) for each in drawn) == [6, 12]
 
 
 def test_more_materials_than_a_draw_holds_take_another_draw_of_the_same_shader(tmp_path: Path, logged):

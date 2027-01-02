@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     BackgroundWorkOfOneNode, DiagnosticKindOnTheWire, DiagnosticOnTheWire,
     DiagnosticPlaceOnTheWire, HelperProcessRestartsOnTheWire, NodeBackgroundWorkOnTheWire,
-    NodeContentsRowOnTheWire, NodeHealthOnTheWire,
+    NodeContentsHeldOnTheWire, NodeContentsRowOnTheWire, NodeHealthOnTheWire,
 };
 
 use super::GraphRenders;
@@ -31,6 +31,15 @@ use crate::core::pubsub::{LoadedProjectIdentity, RuntimeEvent};
 /// loop takes its helper's report.
 pub type NodeContents = Arc<[NodeContentsRowOnTheWire]>;
 
+/// What a node holds inside it, and the report it is of.
+#[derive(Debug, Clone)]
+pub struct NodeContentsOfOneReport {
+    /// The rows reported.
+    pub rows: NodeContents,
+    /// Names this report: no other report of any node is given the same.
+    pub revision: Arc<str>,
+}
+
 pub struct ObservableNodeState {
     current: Mutex<NodeState>,
     changed: Condvar,
@@ -43,6 +52,9 @@ pub struct ObservableNodeState {
     /// The waits before the runtime makes the node anew after a failure whose cause lies outside
     /// the graph, and since when it has run.
     retries_by_the_runtime: Mutex<RetriesByTheRuntime>,
+    /// Whether the node sets up beside one leaving in the same edit, which may still hold what
+    /// its setup takes, until the retry this earns it is taken.
+    sets_up_beside_a_node_leaving: AtomicBool,
     helper_process_restarts: Mutex<HelperProcessRestartRecord>,
     process_raising_because: Mutex<Option<String>>,
     /// Why the node, running, is not ready, in its own words, while it says
@@ -50,7 +62,7 @@ pub struct ObservableNodeState {
     not_ready_because: Mutex<Option<String>>,
     /// What the node holds inside it, as it last reported, such as a scene's prims; kept
     /// while the node lives, so a client reads it while the node is not ready too.
-    contents: Mutex<Option<NodeContents>>,
+    contents: Mutex<Option<NodeContentsOfOneReport>>,
     /// The work the node does in the background, as it last reported; what it left unfinished
     /// is forgotten once it stops, fails or restarts.
     background_work: Mutex<BackgroundWorkOfOneNode>,
@@ -94,6 +106,7 @@ impl ObservableNodeState {
             failure: Mutex::new(None),
             made_anew_so_far: AtomicU64::new(0),
             retries_by_the_runtime: Mutex::new(RetriesByTheRuntime::default()),
+            sets_up_beside_a_node_leaving: AtomicBool::new(false),
             helper_process_restarts: Mutex::new(HelperProcessRestartRecord::default()),
             process_raising_because: Mutex::new(None),
             not_ready_because: Mutex::new(None),
@@ -282,6 +295,27 @@ impl ObservableNodeState {
             retries.wait = DoublingWait::new();
         }
         retries.wait.take()
+    }
+
+    /// Note that the node sets up while a node the same edit removes still stops.
+    pub(crate) fn note_that_it_sets_up_beside_a_node_leaving(&self) {
+        self.sets_up_beside_a_node_leaving
+            .store(true, Ordering::Relaxed);
+    }
+
+    /// Whether the node, failed as it set up or started beside a node leaving, is owed one retry
+    /// once that one left, which may have held its device, its port or its file; answered once.
+    pub(crate) fn take_the_retry_a_node_leaving_beside_it_earns(&self) -> bool {
+        matches!(
+            self.failure_cause(),
+            Some(
+                NodeFailureCause::SetupRefused
+                    | NodeFailureCause::StartFailed
+                    | NodeFailureCause::DeviceRefused(_)
+            )
+        ) && self
+            .sets_up_beside_a_node_leaving
+            .swap(false, Ordering::Relaxed)
     }
 
     /// Fail the node as a placeholder, its type not described by its project's node
@@ -502,13 +536,28 @@ impl ObservableNodeState {
         (*current, self.background_work.lock().pieces().to_vec())
     }
 
-    /// Keep what the node holds inside it as it reports it, or forget it for `None`.
+    /// Keep what the node holds inside it as it reports it, or forget it for `None`. The same
+    /// rows handed on again stay the report they were.
     pub fn note_the_contents_of_the_node(&self, contents: Option<NodeContents>) {
-        *self.contents.lock() = contents;
+        let mut kept = self.contents.lock();
+        let Some(rows) = contents else {
+            *kept = None;
+            return;
+        };
+        if kept
+            .as_ref()
+            .is_some_and(|kept| Arc::ptr_eq(&kept.rows, &rows) || kept.rows == rows)
+        {
+            return;
+        }
+        *kept = Some(NodeContentsOfOneReport {
+            rows,
+            revision: cuid2::create_id().into(),
+        });
     }
 
     /// What the node holds inside it, as it last reported.
-    pub fn contents_of_the_node(&self) -> Option<NodeContents> {
+    pub fn contents_of_the_node(&self) -> Option<NodeContentsOfOneReport> {
         self.contents.lock().clone()
     }
 
@@ -654,15 +703,20 @@ impl GraphRenders<GraphNodeComponentsOnTheWire> for NodeNotReadyBecauseComponent
     }
 }
 
-/// What a node holds inside it, rendered as `contents`: its rows as it last reported them.
+/// What a node holds inside it, rendered as `contents`, its rows as it last reported them, and
+/// as `contents_held`, how many they are and the report they are of.
 pub struct NodeContentsComponent(pub Arc<ObservableNodeState>);
 
 impl GraphRenders<GraphNodeComponentsOnTheWire> for NodeContentsComponent {
     fn render_onto(&self, components: &mut GraphNodeComponentsOnTheWire) {
-        components.contents = self
-            .0
-            .contents_of_the_node()
-            .map(|contents| contents.to_vec());
+        let Some(NodeContentsOfOneReport { rows, revision }) = self.0.contents_of_the_node() else {
+            return;
+        };
+        components.contents_held = Some(NodeContentsHeldOnTheWire {
+            rows: rows.len() as u64,
+            revision: revision.to_string(),
+        });
+        components.contents = Some(rows);
     }
 }
 

@@ -15,7 +15,8 @@ use super::built_in_shapes::BuiltInShape;
 use super::mesh_parts::MeshParts;
 use super::{
     BoundGeometry, CornersReadFor, DrawnMesh, MeshTriangles, ancestors_and_self, array_of,
-    blend_shapes, bool_of, generated_tangents, meshes_in_instances, skinning, world_transform,
+    authored_tangents, blend_shapes, bool_of, generated_tangents, meshes_in_instances, skinning,
+    world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -100,12 +101,18 @@ where
     }))
 }
 
+/// The attribute that hides a prim and every prim under it.
+pub(crate) const VISIBILITY: &str = "visibility";
+
+/// What it says of a prim it hides.
+pub(crate) const INVISIBLE: &str = "invisible";
+
 /// Whether the prim at `path`, or any of its ancestors, is made invisible.
 pub fn is_invisible(stage: &usd::Stage, path: &sdf::Path) -> Result<bool, SceneRefusal> {
     for at in ancestors_and_self(path) {
         let prim = stage.prim(at).map_err(SceneRefusal::stage)?;
-        let visibility: Option<tf::Token> = prim.attribute("visibility").get().ok().flatten();
-        if visibility.as_ref().map(tf::Token::as_str) == Some("invisible") {
+        let visibility: Option<tf::Token> = prim.attribute(VISIBILITY).get().ok().flatten();
+        if visibility.as_ref().map(tf::Token::as_str) == Some(INVISIBLE) {
             return Ok(true);
         }
         let purpose: Option<tf::Token> = prim.attribute("purpose").get().ok().flatten();
@@ -282,6 +289,49 @@ impl MeshFaces {
     }
 }
 
+/// The points of `prim`, a mesh or one of USD's own shapes, in its own space.
+pub fn points_of_the_mesh(prim: &usd::Prim) -> Result<Vec<gf::Vec3f>, SceneRefusal> {
+    Ok(match BuiltInShape::of(prim)? {
+        Some(shape) => shape.faces().points,
+        None => array_of(prim, "points"),
+    })
+}
+
+/// The corners of the triangles the polygons of `prim`, a mesh or one of USD's own shapes, fan
+/// into from their first corners, in its own space. A polygon naming a point it has not is left
+/// out.
+pub fn triangles_of_the_mesh(prim: &usd::Prim) -> Result<Vec<[gf::Vec3f; 3]>, SceneRefusal> {
+    let (points, counts, indices) = match BuiltInShape::of(prim)? {
+        Some(shape) => {
+            let faces = shape.faces();
+            let indices = (0..).take(faces.points.len()).collect();
+            (faces.points, faces.corner_counts, indices)
+        }
+        None => (
+            array_of(prim, "points"),
+            array_of::<i32>(prim, "faceVertexCounts"),
+            array_of::<i32>(prim, "faceVertexIndices"),
+        ),
+    };
+    let point_at = |index: &i32| points.get(usize::try_from(*index).ok()?).copied();
+    let mut triangles = Vec::new();
+    let mut not_yet_fanned = indices.as_slice();
+    for corners in counts {
+        let corners = usize::try_from(corners).unwrap_or_default();
+        let Some((polygon, others)) = not_yet_fanned.split_at_checked(corners) else {
+            break;
+        };
+        not_yet_fanned = others;
+        let Some(polygon) = polygon.iter().map(point_at).collect::<Option<Vec<_>>>() else {
+            continue;
+        };
+        if let Some((first, rest)) = polygon.split_first() {
+            triangles.extend(rest.windows(2).map(|side| [*first, side[0], side[1]]));
+        }
+    }
+    Ok(triangles)
+}
+
 /// How many triangles the polygons of `prim`, a mesh or one of USD's own shapes, fan into, without
 /// reading a mesh's points.
 pub(super) fn triangles_of_the_faces(prim: &usd::Prim) -> Result<usize, SceneRefusal> {
@@ -394,12 +444,13 @@ fn mesh_triangles(
         }
         first_corner += count;
     }
-    // A mesh's own tangents are taken only where every corner has one; otherwise all are
-    // generated, so no surface mixes two ways of finding them.
+    // A mesh's own tangents are taken only where every corner has one that runs along the surface;
+    // otherwise all are generated, so no surface mixes two ways of finding them.
     let tangents = match corner_tangents
         .and_then(|tangents| tangents.into_iter().collect::<Option<Vec<_>>>())
+        .and_then(|authored| authored_tangents(&authored, &corner_normals))
     {
-        Some(authored) => authored.into(),
+        Some(authored) => authored,
         None => {
             let second = corner_second_coordinates.as_deref();
             let read_at = read_for.read_by_the_normal_map(&corner_coordinates, second);

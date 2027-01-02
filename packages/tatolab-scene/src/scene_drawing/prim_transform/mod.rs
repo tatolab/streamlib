@@ -242,6 +242,15 @@ pub(crate) fn local_transform_in_order(
     order: &[tf::Token],
     time: Option<usd::TimeCode>,
 ) -> Result<(Mat4d, bool), SceneRefusal> {
+    local_transform_by(order, |name| operation_matrix(prim, name, time))
+}
+
+/// The transform the operations `order` lists compose to, each having the matrix `matrix_of` names
+/// it, and whether it drops its parents' transforms.
+pub(crate) fn local_transform_by(
+    order: &[tf::Token],
+    matrix_of: impl Fn(&str) -> Result<Option<Mat4d>, SceneRefusal>,
+) -> Result<(Mat4d, bool), SceneRefusal> {
     let mut resets = false;
     let mut local = Mat4d::IDENTITY;
     // The last listed applies to a point first, so each operation goes on the left of those
@@ -253,7 +262,7 @@ pub(crate) fn local_transform_in_order(
                 local = Mat4d::IDENTITY;
             }
             OrderEntry::Operation { name, inverted } => {
-                if let Some(matrix) = operation_matrix(prim, name, time)? {
+                if let Some(matrix) = matrix_of(name)? {
                     local = as_it_applies(matrix, inverted) * local;
                 }
             }
@@ -275,6 +284,16 @@ pub(crate) fn world_transform_at(
     path: &sdf::Path,
     time: Option<usd::TimeCode>,
 ) -> Result<Mat4d, SceneRefusal> {
+    world_transform_by(stage, path, |prim| local_transform(prim, time))
+}
+
+/// [`world_transform`] with each prim's own transform, and whether that drops its parents', as
+/// `local_of` has it.
+pub(crate) fn world_transform_by(
+    stage: &usd::Stage,
+    path: &sdf::Path,
+    local_of: impl Fn(&usd::Prim) -> Result<(Mat4d, bool), SceneRefusal>,
+) -> Result<Mat4d, SceneRefusal> {
     let mut world = Mat4d::IDENTITY;
     // Nearest first, so each ancestor's transform goes on the right of what is below it, until
     // one drops the transforms above it.
@@ -283,7 +302,7 @@ pub(crate) fn world_transform_at(
         if is_face_anchor(&prim)? {
             return Ok(world * face_anchor_world(stage, &prim)?);
         }
-        let (local, resets) = local_transform(&prim, time)?;
+        let (local, resets) = local_of(&prim)?;
         world = world * local;
         if resets {
             break;

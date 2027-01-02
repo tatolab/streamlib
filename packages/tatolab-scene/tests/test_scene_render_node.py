@@ -68,7 +68,7 @@ def test_a_stage_is_drawn_into_color_and_depth_from_its_corners_vertex_and_index
     assert color_kernel.arguments["color_attachment_formats"] == ["rgba16_float", "rgba8_unorm", "rgba16_float"]
     assert depth_kernel.arguments["color_attachment_formats"] == ["r32_float", "rgba16_float", "rgba16_float"]
     vertices, instances = geometry(ctx, "vertex")
-    indices, editor_indices, *_ = geometry(ctx, "index")
+    indices, *_ = geometry(ctx, "index")
     for kernel in (color_kernel, depth_kernel):
         binding, instance_rows = kernel.arguments["vertex_input"]
         assert instance_rows["input_rate"] == "instance", "then each instance's row"
@@ -93,7 +93,6 @@ def test_a_stage_is_drawn_into_color_and_depth_from_its_corners_vertex_and_index
     assert vertices.byte_size == 6 * binding["stride"]
     assert vertices.floats()[:4] == [-1.0, 0.0, -1.0, 0.0], "the first corner, of mesh 0"
     assert numpy.frombuffer(bytes(indices.data), dtype="<u4").tolist() == [0, 1, 2, 0, 2, 5], "sharing two vertices"
-    assert bytes(editor_indices.data) == bytes(indices.data), "the editor view's, made with them"
     assert len(render.writes) == 1 and len(depth.writes) == 1
     assert ctx.ready_reports == 1
 
@@ -627,6 +626,12 @@ class RecordingStage:
         self.calls.append(("replace_overrides",))
         self.stage.replace_overrides(overrides)
 
+    def move_by_overrides(self, overrides: str) -> bool:
+        moved = self.stage.move_by_overrides(overrides)
+        if moved:
+            self.calls.append(("move_by_overrides",))
+        return moved
+
     def drive(self, prim: str, attribute: str, value: float) -> None:
         self.calls.append(("drive", prim, attribute))
         self.stage.drive(prim, attribute, value)
@@ -636,22 +641,33 @@ class RecordingStage:
         self.stage.stop_driving(prim, attribute)
 
 
-def test_a_new_override_layer_lets_go_of_each_driven_value_and_drives_it_again(tmp_path: Path):
+@pytest.mark.parametrize(
+    ("overrides", "calls"),
+    [
+        pytest.param(
+            THE_FLOOR_RAISED_AND_PAINTED,
+            [("replace_overrides",), ("stop_driving", "/World/Floor", "glow"), ("drive", "/World/Floor", "glow")],
+            id="each driven again over a layer that does more than move prims",
+        ),
+        pytest.param(THE_FLOOR_RAISED, [("move_by_overrides",)], id="each left driven by one that only moves prims"),
+    ],
+)
+def test_a_new_override_layer_keeps_each_driven_value(
+    tmp_path: Path, overrides: str, calls: "list[tuple[str, ...]]"
+):
     room = str(the_room(tmp_path))
     driven = driving("/World/Floor", ("glow", 0.5))
     opened = tatolab.scene.scene_render_opened_stage.OpenedStage(SceneState(room, "", driven))
     opened.follow(SceneState(room, "", driven))
-    recording = RecordingStage(opened.stage)
+    stage = opened.stage
+    recording = RecordingStage(stage)
     opened.stage = recording
 
-    opened.follow(SceneState(room, THE_FLOOR_RAISED, driven))
+    opened.follow(SceneState(room, overrides, driven))
 
-    assert recording.calls == [
-        ("replace_overrides",),
-        ("stop_driving", "/World/Floor", "glow"),
-        ("drive", "/World/Floor", "glow"),
-    ]
-    assert opened.state == SceneState(room, THE_FLOOR_RAISED, driven)
+    assert recording.calls == calls
+    assert opened.state == SceneState(room, overrides, driven)
+    assert stage.driven_value_of("/World/Floor", "glow") == 0.5
 
 
 def pixel_through(row: "dict[str, Any]", point: "tuple[float, float, float]") -> "tuple[float, float]":

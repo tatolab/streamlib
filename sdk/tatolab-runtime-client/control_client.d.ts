@@ -44,6 +44,10 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   read_project_tick(params: ControlOperations["read_project_tick"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_project_tick"]["result"]>;
   /**
+   * Read what a node of an open project holds inside it, such as a scene's prims.
+   */
+  read_node_contents(params: ControlOperations["read_node_contents"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_node_contents"]["result"]>;
+  /**
    * Read what nodes and wires of an open project did over the past hour, a point every ten seconds.
    */
   read_past_hour(params: ControlOperations["read_past_hour"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_past_hour"]["result"]>;
@@ -112,6 +116,10 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   total_recorded_meshes(params: ControlOperations["total_recorded_meshes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["total_recorded_meshes"]["result"]>;
   /**
+   * Total the numbers the pixel shaders of each pass of a recording told, as how many lights a pixel worked out.
+   */
+  total_recorded_shader_numbers(params: ControlOperations["total_recorded_shader_numbers"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["total_recorded_shader_numbers"]["result"]>;
+  /**
    * Compare two recordings: their pictures a second, how long each node, step and pass took in both, and the inputs and packages that differed.
    */
   compare_recordings(params: ControlOperations["compare_recordings"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["compare_recordings"]["result"]>;
@@ -151,6 +159,34 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    * Send this connection a `recordings_changed` notification each time a performance recording or their limits change.
    */
   subscribe_recording_changes(params?: ControlOperations["subscribe_recording_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_recording_changes"]["result"]>;
+  /**
+   * List the MIDI devices connected, whether OSC is listened for, and a project's bindings.
+   */
+  list_external_controls(params?: ControlOperations["list_external_controls"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_external_controls"]["result"]>;
+  /**
+   * Wait for a person to move a control, and answer which one it was.
+   */
+  learn_external_control(params?: ControlOperations["learn_external_control"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["learn_external_control"]["result"]>;
+  /**
+   * Join a MIDI control, an OSC address, a key or an event to an input or a named action.
+   */
+  set_external_control_binding(params: ControlOperations["set_external_control_binding"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_external_control_binding"]["result"]>;
+  /**
+   * Take a control off the input it moves.
+   */
+  remove_external_control_binding(params: ControlOperations["remove_external_control_binding"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["remove_external_control_binding"]["result"]>;
+  /**
+   * Turn listening for OSC messages on or off.
+   */
+  set_osc_listening(params: ControlOperations["set_osc_listening"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_osc_listening"]["result"]>;
+  /**
+   * Press or let go of a key, or send an event, in one open project.
+   */
+  report_external_control_move(params: ControlOperations["report_external_control_move"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["report_external_control_move"]["result"]>;
+  /**
+   * Turn taking a project's events from other programs on or off.
+   */
+  set_remote_events(params: ControlOperations["set_remote_events"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_remote_events"]["result"]>;
   /**
    * List every project the runtime holds, by project id, with its location and state.
    */

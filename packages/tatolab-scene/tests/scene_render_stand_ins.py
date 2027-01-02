@@ -23,6 +23,9 @@ from tatolab.sdk import Color, Transform, performance
 #: The most textures of one shape a frame program copies into that one node may hold, as the
 #: engine counts them.
 TEXTURES_A_FRAME_PROGRAM_COPIES_INTO_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE = 40
+#: The most textures of one shape one node may hold beside those and the ones a frame program declares, as
+#: the engine counts them.
+TEXTURES_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE = 16
 
 A_ROOM_WITH_A_FLOOR_USDA = """#usda 1.0
 (
@@ -151,6 +154,7 @@ class TextureStandIn:
         # Whether it was acquired as a texture a frame program copies into.
         self.copied_into_by_a_frame_program = False
         self.stays_in_the_node = False
+        self.held_by_a_frame_program = False
 
     def lock(self, read_only: bool = True) -> None:
         assert self.mip_level_count == 1 and not self.cube, "a chained texture or cube has no CPU doors"
@@ -428,6 +432,7 @@ class GpuStandIn:
         cube: bool = False,
         copied_into_by_a_frame_program: bool = False,
         stays_in_the_node: bool = False,
+        held_by_a_frame_program: bool = False,
     ) -> TextureStandIn:
         if texture_format == self.refusing:
             self.refusing = None
@@ -444,9 +449,21 @@ class GpuStandIn:
             )
             if held >= TEXTURES_A_FRAME_PROGRAM_COPIES_INTO_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE:
                 raise RuntimeError(f"every texture a frame program copies into of {shape} the node may hold is held")
+        # The engine holds a node to as many of no mip chain and no cube.
+        if mip_level_count == 1 and not cube and not (copied_into_by_a_frame_program or held_by_a_frame_program):
+            shape = (width, height, texture_format, tuple(usage))
+            held = sum(
+                (each.width, each.height, each.format, tuple(each.usage)) == shape
+                for each in self.acquired
+                if each.mip_level_count == 1 and not each.cube
+                and not (each.copied_into_by_a_frame_program or each.held_by_a_frame_program or each.closed)
+            )
+            if held >= TEXTURES_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE:
+                raise RuntimeError(f"every texture of {shape} the node may hold is held")
         texture = TextureStandIn(width, height, texture_format, usage, mip_level_count, cube)
         texture.copied_into_by_a_frame_program = copied_into_by_a_frame_program
         texture.stays_in_the_node = stays_in_the_node
+        texture.held_by_a_frame_program = held_by_a_frame_program
         self.acquired.append(texture)
         return texture
 
@@ -598,6 +615,7 @@ class ContextStandIn:
         self.motion = RecordingOutputPin()
         # What it hands a node that blurs what is out of focus.
         self.depth_in_focus, self.lens_blur = RecordingOutputPin(), RecordingOutputPin()
+        self.depth_shown = RecordingOutputPin()
         # A project holding no project file, so its color config is OCIO's ACES studio config.
         self.project_directory = "/a/project/holding/no/project/file"
 
@@ -655,6 +673,10 @@ class EditorViewInputs:
         self.pick_at = ValueInput(None)
         self.view_prim = ValueInput(None)
         self.view_copy = ValueInput(None)
+        self.ground_grid = ValueInput(False)
+        self.outlines = ValueInput(False)
+        self.through_camera = ValueInput(None)
+        self.pixels_per_point = ValueInput(1.0)
         self.editor_view = RecordingOutputPin()
 
 
@@ -682,6 +704,7 @@ def a_scene_render(
     focus_distance: "ValueInput | None" = None,
     shown_through_view: "ValueInput | None" = None,
     traces_rays: bool = False,
+    more_cameras: "ValueInput | None" = None,
 ) -> "tuple[Any, ContextStandIn, StatesArriving, RecordingOutputPin, RecordingOutputPin]":
     ctx, states, render, depth = ContextStandIn(), StatesArriving(), RecordingOutputPin(), RecordingOutputPin()
     editor = editor or EditorViewInputs()
@@ -719,13 +742,19 @@ def a_scene_render(
         pick_at=editor.pick_at,
         view_prim=editor.view_prim,
         view_copy=editor.view_copy,
+        view_ground_grid=editor.ground_grid,
+        view_outlines=editor.outlines,
+        view_through_camera=editor.through_camera,
+        view_pixels_per_point=editor.pixels_per_point,
         cards=cards or ValueInput([]),
         material_pictures=material_pictures or ValueInput([]),
+        more_cameras=more_cameras or ValueInput([]),
         face_points=face_points or StatesArriving(),
         render=render,
         scene_linear=ctx.scene_linear,
         video_mask=ctx.video_mask,
         depth=depth,
+        depth_shown=ctx.depth_shown,
         motion=ctx.motion,
         depth_in_focus=ctx.depth_in_focus,
         lens_blur=ctx.lens_blur,
@@ -798,3 +827,13 @@ def the_bound_images(ctx: ContextStandIn) -> "list[TextureStandIn]":
     """The images the color pass read last, by the index the records name them."""
     color_kernel = ctx.gpu_full_access.kernels[0]
     return color_kernel.draws[-1]["bindings"]["images"]
+
+
+def drawn_by(draw: "dict[str, Any]") -> "list[int]":
+    """The corners `draw` reads through its ranges, each as the vertex it is, in order."""
+    ranges = numpy.frombuffer(bytes(draw["index_ranges"].data), dtype="<u4").reshape(-1, 2)
+    indices = numpy.frombuffer(bytes(draw["index_buffer"].data), dtype="<u4")
+    read = ranges[draw["first_range"] :][: draw["range_count"]].tolist()
+    window = (draw.get("first_index", 0), draw.get("first_index", 0) + draw["index_count"])
+    assert all(window[0] <= first and first + count <= window[1] for first, count in read), "as the engine asks"
+    return [corner for first, count in read for corner in indices[first : first + count].tolist()]

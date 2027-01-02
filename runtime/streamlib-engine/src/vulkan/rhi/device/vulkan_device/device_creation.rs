@@ -530,9 +530,12 @@ impl HostVulkanDevice {
             served_device_features.pipeline_statistics_query == vk::TRUE;
         let samples_block_compressed_textures =
             served_device_features.texture_compression_bc == vk::TRUE;
+        let pixels_write_to_buffers =
+            served_device_features.fragment_stores_and_atomics == vk::TRUE;
         let enabled_device_features = vk::PhysicalDeviceFeatures::builder()
             .texture_compression_bc(samples_block_compressed_textures)
             .pipeline_statistics_query(counts_the_work_of_passes)
+            .fragment_stores_and_atomics(pixels_write_to_buffers)
             .shader_storage_image_read_without_format(true)
             .shader_storage_image_write_without_format(true)
             .shader_int64(number_widths.int64)
@@ -802,6 +805,7 @@ impl HostVulkanDevice {
             latest_reading_of_both_clocks: Default::default(),
             resets_queries_from_the_host,
             counts_the_work_of_passes,
+            pixels_write_to_buffers,
             shades_tiles_at_rates_of_their_own,
             samples_block_compressed_textures,
             queue_submissions_timed_for_a_recording: Default::default(),
@@ -842,6 +846,7 @@ impl HostVulkanDevice {
             resources_destroyed_once_their_submissions_complete: Default::default(),
             queue_submission_completion_timelines: Some(queue_submission_completion_timelines),
             timeline_signals_owed: Mutex::default(),
+            recorder_objects_used_again: Default::default(),
             graphics_queue_mutex: Mutex::new(()),
             transfer_queue_mutex: Mutex::new(()),
             compute_queue_mutex: Mutex::new(()),

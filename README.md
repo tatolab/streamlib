@@ -561,6 +561,7 @@ module, served from Tatolab's package index, and the core ones ride the runtime 
 |---|---|
 | `tatolab-testpattern` | `TestPatternSource`: the sample animation, for a machine with no camera. |
 | Core Nodes | A project, not a module: number nodes (`Lfo`, `Remap`, `Clamp`, `Gate`, …) compiled to native code and run inside the node that reads them, shader nodes, and the Program view. The runtime links it into every project as the import `imports/core-nodes`. |
+| `tatolab-networkvideo` | `NdiVideoSink`: a stream as an NDI® source that OBS, vMix and TouchDesigner receive on any machine of the local network. Needs the NDI runtime from [ndi.video](https://ndi.video). NDI® is a registered trademark of Vizrt NDI AB. |
 | `tatolab-virtualcamera` | `VirtualCameraSink`: a camera other applications can select, v4l2loopback or PipeWire on Linux, Tato Studio Camera on macOS and Windows. |
 
 The microphone and speaker are modules: `pip install tatolab-microphone tatolab-speaker`, then
@@ -575,6 +576,9 @@ the helper owns on Linux, VideoToolbox on macOS.
 
 Opus is a package: `uv add tatolab-opus` gives `tatolab.opus.OpusEncoder` and `OpusDecoder`,
 libopus linked statically into the wheel.
+
+To keep a show as a file, `uv add tatolab-mp4` gives `tatolab.mp4.Mp4TakeWriter`, which writes what an
+`H264Encoder` or `H265Encoder` sends to an MP4 while the project plays. A crash loses about its last second.
 
 From Python you also get compute, graphics and ray-tracing kernels written in Slang, a
 model-input tensor kernel, and the project clock every node reads as `ctx.time`.

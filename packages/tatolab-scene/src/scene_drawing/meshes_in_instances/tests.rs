@@ -11,7 +11,7 @@ use crate::drawing_textures::{
 };
 use crate::scene_drawing::{
     BoundGeometry, DecodedTextures, DrawnBlendShapes, DrawnMesh, MaterialsDrawn, SceneDrawing,
-    drawing_of_the_stage,
+    drawing_of_the_stage, prims_drawn,
 };
 use crate::scene_stage::SceneStage;
 
@@ -112,6 +112,7 @@ fn drawn_keeping(layer: &str, most_triangles: usize, bound: &mut BoundGeometry) 
     let stage = usd::Stage::open(scene.to_str().unwrap()).unwrap();
     drawing_of_the_stage(
         &stage,
+        &prims_drawn(&stage).unwrap(),
         &mut DecodedTextures::default(),
         bound,
         1,

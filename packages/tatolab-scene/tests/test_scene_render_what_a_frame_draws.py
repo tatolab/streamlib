@@ -9,12 +9,16 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
 from scene_render_stand_ins import a_scene_render, the_room
+from tatolab.scene import scene_render_what_a_frame_draws
 from tatolab.scene.scene_render_frame_passes import FramePass
 from tatolab.scene.scene_render_frame_program import Counts, FramePlan
 from tatolab.scene.scene_render_in_view import RangesInView
+from tatolab.scene.scene_render_laid_over import Place, RangesLaidOver
 from tatolab.scene.scene_render_what_a_frame_draws import draw_calls_and_triangles
 from tatolab.scene.scene_state import AddedLight, SceneState
+from test_preview_surfaces_through_materialx import SURFACES_USDA
 from test_scene_render_in_view import ALONG_MINUS_Z, IN_ITS_BOX, StandInGpu, meshes_of
 
 
@@ -50,6 +54,35 @@ def test_a_pass_of_ranges_makes_a_draw_of_each_stretch_left_in_view():
     assert draw_calls_and_triangles(FramePlan([whole, behind_alone]), [RangesInView(), ranges]) == (2, 3), (
         "the first two meshes in one draw, the last in another, and none of the one behind the camera"
     )
+
+
+def test_a_place_see_through_meshes_are_laid_over_in_makes_a_draw_of_each_stretch_of_its_own():
+    nearer, farther = Place(0, 0, None, [(3, 3), (6, 6), (0, 3)]), Place(0, 0, None, [(12, 3)])
+    ranges = RangesLaidOver()
+    ranges.take_up(StandInGpu(), [(0, 3), (3, 3), (6, 6), (12, 3)], 30, [farther, nearer], [(6, 3)])
+
+    passes = [a_pass(index_ranges=ranges.buffer, draw_counts=place.counts) for place in (farther, nearer)]
+
+    assert draw_calls_and_triangles(FramePlan(passes), [ranges]) == (1 + 2, 1 + 4)
+    assert draw_calls_and_triangles(FramePlan([a_pass(**ranges.far_sides())]), [ranges]) == (1, 1)
+
+
+def test_a_frame_is_counted_with_the_ranges_its_see_through_surfaces_are_drawn_by(tmp_path: Path):
+    scene = tmp_path / "surfaces.usda"
+    scene.write_text(SURFACES_USDA)
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(str(scene)))
+    counted: "list[Any]" = []
+
+    def counting(plan: FramePlan, in_view: Any) -> "tuple[int, int]":
+        counted.append(in_view)
+        return draw_calls_and_triangles(plan, in_view)
+
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(scene_render_what_a_frame_draws, "draw_calls_and_triangles", counting)
+        each_frame(ctx)
+
+    assert any(isinstance(each, RangesLaidOver) and each.buffer is not None for each in counted[0])
 
 
 def test_each_frame_reports_what_it_drew_beside_its_passes(tmp_path: Path):

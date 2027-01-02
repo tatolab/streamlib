@@ -33,6 +33,11 @@ impl HostVulkanDevice {
         self.counts_the_work_of_passes
     }
 
+    /// Whether the shader of a draw's pixels writes to a buffer, as one that counts does.
+    pub(crate) fn pixels_write_to_buffers(&self) -> bool {
+        self.pixels_write_to_buffers
+    }
+
     /// Whether a draw shades each tile of its picture at a rate read from a
     /// texture; where not, it shades every pixel.
     pub(crate) fn shades_tiles_at_rates_of_their_own(&self) -> bool {

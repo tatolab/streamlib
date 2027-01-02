@@ -29,6 +29,9 @@ impl RuntimeOperations for ControlPlaneRouterStubRuntime {
     fn to_json_async(&self) -> BoxFuture<'_, Result<serde_json::Value>> {
         Box::pin(async { Ok(serde_json::json!({})) })
     }
+    fn to_json_with_what_each_node_holds_async(&self) -> BoxFuture<'_, Result<serde_json::Value>> {
+        self.to_json_async()
+    }
     fn to_json(&self) -> Result<serde_json::Value> {
         Ok(serde_json::json!({}))
     }
@@ -53,7 +56,15 @@ const DELETED_GRAPH_MUTATION_ROUTES: &[(&str, &str)] = &[
 ];
 
 fn control_plane_router_over(runtime: ControlPlaneRouterStubRuntime) -> Router {
-    build_router(Arc::new(runtime), CancellationToken::new()).local_api_socket_router
+    build_router(
+        Arc::new(runtime),
+        crate::external_controls_of_this_runtime::ExternalControlsOfThisRuntime::new(
+            Default::default(),
+            CancellationToken::new(),
+        ),
+        CancellationToken::new(),
+    )
+    .local_api_socket_router
 }
 
 /// A default stub runtime, for tests that build the router themselves.

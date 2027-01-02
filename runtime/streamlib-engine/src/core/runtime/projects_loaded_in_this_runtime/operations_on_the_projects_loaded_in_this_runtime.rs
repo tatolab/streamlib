@@ -12,8 +12,9 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     AddRecordingMarkerToolResult, AudioCaptureDeviceKindOnTheWire, AudioCaptureDeviceOnTheWire,
     BeatAsAPresenterFindsIt, DescribeRuntimeToolResult, ListAudioCaptureDevicesToolResult,
     ListSamplesToolResult, ListVideoCaptureDevicesToolResult, LivePerformanceMeasuredOnTheWire,
-    PicturesFinishedOnTheWire, ReadPastHourToolResult, ReadProjectTickToolResult,
-    StartRecordingToolResult, StopRecordingToolResult, VideoCaptureDeviceOnTheWire,
+    PicturesFinishedOnTheWire, ReadNodeContentsToolResult, ReadPastHourToolResult,
+    ReadProjectTickToolResult, StartRecordingToolResult, StopRecordingToolResult,
+    VideoCaptureDeviceOnTheWire,
 };
 
 use crate::core::NodeDescriptor;
@@ -113,6 +114,14 @@ pub trait OperationsOnTheProjectsLoadedInThisRuntime: Send + Sync {
         tick: i64,
         beat_epoch: u64,
     ) -> Result<ReadProjectTickToolResult>;
+
+    /// What the node of the UUID `node`, of the loaded project `project_id`, holds inside it, as
+    /// it last reported.
+    fn contents_of_a_node(
+        &self,
+        project_id: &str,
+        node: Uuid,
+    ) -> Result<ReadNodeContentsToolResult>;
 
     /// The node types the project `project_id` names resolves: a loaded project's
     /// native ones, the views its project brings and the ones described in its
@@ -385,6 +394,15 @@ impl OperationsOnTheProjectsLoadedInThisRuntime for Runner {
     ) -> Result<ReadProjectTickToolResult> {
         self.loaded_project_of_the_id(project_id)
             .map(|loaded_project| loaded_project.what_ran_in_the_tick(tick, beat_epoch))
+    }
+
+    fn contents_of_a_node(
+        &self,
+        project_id: &str,
+        node: Uuid,
+    ) -> Result<ReadNodeContentsToolResult> {
+        self.loaded_project_of_the_id(project_id)?
+            .what_a_node_holds(node)
     }
 
     fn past_hour_of_a_project(

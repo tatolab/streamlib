@@ -31,6 +31,7 @@ fn logged_answering(op: &str, result: &'static str) -> Vec<String> {
     });
     let queued = QueuedEscalateRequest {
         request: serde_json::json!({ "op": op, "request_id": "r", "label": "paint" }),
+        bytes: 64,
         asked_for_at: Instant::now()
             .checked_sub(WAITED_IN_THE_QUEUE)
             .expect("the machine has been up for a minute"),
