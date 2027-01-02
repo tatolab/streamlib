@@ -199,11 +199,9 @@ fn a_recording_is_renamed_kept_exported_and_deleted() {
 
     let copy = state_directory.path().join("copy.pftrace");
     let exported = saved.export(&recording_id, &copy).unwrap();
-    assert_eq!(
-        std::fs::read(&copy).unwrap(),
-        std::fs::read(&kept.recording.path).unwrap()
-    );
-    assert_eq!(exported.bytes, kept.recording.bytes);
+    let in_the_copy = std::fs::read(&copy).unwrap();
+    assert!(in_the_copy.ends_with(&std::fs::read(&kept.recording.path).unwrap()));
+    assert_eq!(exported.bytes, in_the_copy.len() as u64);
     assert!(exported.notice.contains("private"), "{}", exported.notice);
     assert!(
         saved.export(&recording_id, &copy).is_err(),

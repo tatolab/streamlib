@@ -42,7 +42,8 @@ pub(crate) use device::vulkan_device::{
 #[cfg(test)]
 pub(crate) use device::whose_work_a_queue_submission_carries::note_a_queue_submission;
 pub(crate) use device::whose_work_a_queue_submission_carries::{
-    locked_recording_the_wait, naming_whose_work_this_thread_submits, record_a_wait_for_a_lock,
+    for_those_this_thread_works_for, locked_recording_the_wait,
+    naming_whose_work_this_thread_submits, record_a_wait_for_a_lock,
     record_the_frames_in_flight_of_this_threads_node, recorded_as_a_shader_compile,
     the_one_run_this_thread_submits_for,
 };
@@ -111,7 +112,7 @@ pub(crate) use kernels::a_release_while_gpu_work_is_held_back_test_fixture;
 pub(crate) use kernels::kernel_pipeline_shared_by_its_descriptor_rings::KernelOverASharedPipeline;
 #[cfg(test)]
 pub(crate) use kernels::pipelines_built_beside_the_frames::{
-    hold_every_build, wait_until_none_is_building,
+    build_beside_the_frames, hold_every_build, wait_until_none_is_building,
 };
 pub(crate) use kernels::vulkan_compute_kernel::COMPUTE_BATCH_DESCRIPTOR_SETS;
 pub use kernels::vulkan_compute_kernel::{ComputeKernelDispatch, VulkanComputeKernel};

@@ -7,8 +7,8 @@ use crate::core::performance_recording::blocks_and_values_of_a_node::{
 };
 use crate::core::performance_recording::finished_engine_work::EngineWork;
 use crate::core::performance_recording::recording_read_into_memory::tests::{
-    a_block_or_value, a_recording_of, a_run, a_run_with_messages, beat, counted_passes,
-    engine_work, lasting, messages_lost, passes_of, sent_outside_a_run,
+    a_block_or_value, a_recording_of, a_run, a_run_with_messages, a_shader_build, beat,
+    counted_passes, engine_work, lasting, messages_lost, passes_of, sent_outside_a_run,
 };
 use crate::core::performance_recording::requests_to_the_engine::{
     HandledRequest, RequestToTheEngine,
@@ -113,7 +113,7 @@ fn a_wait_and_what_is_of_its_own_node_do_not_run_at_the_same_time() {
             a_run(0, on, 0, 100),
             a_block_or_value("sort", on, 10, lasting(80, HowABlockEnded::Finished)),
             engine_work(EngineWork::WaitOnTheGraphicsCard, 20, 5),
-            engine_work(EngineWork::ShaderCompile("bloom.slang".to_owned()), 20, 5),
+            engine_work(a_shader_build("bloom.slang"), 20, 5),
             a_block_or_value("sort", on, 30, lasting(10, HowABlockEnded::Finished)),
             messages_lost(4, 40),
         ],

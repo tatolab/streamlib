@@ -147,12 +147,7 @@ impl PerformanceRecordingsOfThisRuntime {
                 under_way.recording_id
             )));
         }
-        let recording_id = format!(
-            "{}-{}",
-            cast_exposed_name_to_url_safe(&what_it_is_of.comp_name)
-                .unwrap_or_else(|_| "project".into()),
-            cuid2::create_id()
-        );
+        let recording_id = an_id_for_a_recording_of(&what_it_is_of.comp_name);
         let recorder = self.recorder_of_the_project(&project_id);
         recorder.name_each_node_anew(name_of_the_node);
         let recording = PerformanceRecordingWrittenToItsFile::start(
@@ -244,4 +239,13 @@ impl PerformanceRecordingsOfThisRuntime {
                 .end_and_wait_until_it_is_saved(WhyARecordingEndedOnTheWire::RuntimeShutDown);
         }
     }
+}
+
+/// An id no other recording has, for one of a comp called `comp_name`.
+pub(super) fn an_id_for_a_recording_of(comp_name: &str) -> String {
+    format!(
+        "{}-{}",
+        cast_exposed_name_to_url_safe(comp_name).unwrap_or_else(|_| "project".into()),
+        cuid2::create_id()
+    )
 }

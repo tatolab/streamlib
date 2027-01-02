@@ -6,6 +6,7 @@ use std::time::Duration;
 use super::finished_node_run::TickOfARecordedRun;
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
 use super::requests_to_the_engine::HandledRequest;
+use super::shader_builds_under_way::ShaderBuildOfARecording;
 use crate::core::media_clock::MediaClock;
 
 /// A thread of this process as the operating system tells it from the others that run, which gives
@@ -38,8 +39,8 @@ impl ThreadOfThisProcess {
 pub(crate) enum EngineWork {
     /// A thread blocked until the graphics card finished something.
     WaitOnTheGraphicsCard,
-    /// A shader compiled, or a pipeline of them made, by its name.
-    ShaderCompile(String),
+    /// A shader compiled, or a pipeline of them made.
+    ShaderBuild(ShaderBuildOfARecording),
     /// Work handed to the graphics card.
     Submission {
         /// The device's number of it.

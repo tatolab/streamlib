@@ -19,7 +19,7 @@ use crate::control_operation_requests::{
     DescribeNodeTypesRequest, DescribeRuntimeRequest, DiscoverRequest,
     DuplicateProjectBeforeChangeRequest, DuplicateProjectRequest, ExportRecordingRequest,
     FindRecordedBlockRequest, GraphRequest, ImportAssetRequest, ImportGraphGeneratorRequest,
-    ImportProjectRequest, LearnExternalControlRequest, ListAssetsRequest,
+    ImportProjectRequest, ImportRecordingRequest, LearnExternalControlRequest, ListAssetsRequest,
     ListAudioCaptureDevicesRequest, ListCompsRequest, ListDependenciesRequest,
     ListExternalControlsRequest, ListLatePicturesRequest, ListNodeTypesRequest,
     ListOpenProjectsRequest, ListPinTypesRequest, ListProjectFilesRequest,
@@ -96,10 +96,10 @@ pub use pending_changes::{
 };
 pub use performance_recordings::{
     AddRecordingMarker, ChangeRecording, ChangeRecordingLimits, CompareRecordings, DeleteRecording,
-    ExportRecording, FindRecordedBlock, ListLatePictures, ListRecordedLogLines, ListRecordedRuns,
-    ListRecordings, QueryRecording, ReadRecordedBlock, ReadRecordingPictures, ReadRecordingStretch,
-    StartRecording, StopRecording, SubscribeRecordingChanges, TotalRecordedBlocks,
-    TotalRecordedMeshes, TotalRecordedRunsByNode, TotalRecordedShaderNumbers,
+    ExportRecording, FindRecordedBlock, ImportRecording, ListLatePictures, ListRecordedLogLines,
+    ListRecordedRuns, ListRecordings, QueryRecording, ReadRecordedBlock, ReadRecordingPictures,
+    ReadRecordingStretch, StartRecording, StopRecording, SubscribeRecordingChanges,
+    TotalRecordedBlocks, TotalRecordedMeshes, TotalRecordedRunsByNode, TotalRecordedShaderNumbers,
 };
 pub use project_actions::{
     CancelProjectAction, DescribeProjectAction, ReportPresentation, SetProjectClockScale,
@@ -120,7 +120,7 @@ pub const CONTROL_CONTRACT_VERSION: u32 = 7;
 
 /// The contract's revision: raised by an addition, or by a break of a version no release has
 /// served yet, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 60;
+pub const CONTROL_CONTRACT_REVISION: u32 = 61;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,
@@ -155,6 +155,7 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<ListRecordings>(),
     ControlOperationDeclaration::of::<ChangeRecording>(),
     ControlOperationDeclaration::of::<ExportRecording>(),
+    ControlOperationDeclaration::of::<ImportRecording>(),
     ControlOperationDeclaration::of::<DeleteRecording>(),
     ControlOperationDeclaration::of::<ListRecordedRuns>(),
     ControlOperationDeclaration::of::<TotalRecordedRunsByNode>(),
@@ -305,6 +306,8 @@ pub enum ControlOperationCall {
     ChangeRecording(ChangeRecordingRequest),
     /// An `export_recording` call.
     ExportRecording(ExportRecordingRequest),
+    /// An `import_recording` call.
+    ImportRecording(ImportRecordingRequest),
     /// A `delete_recording` call.
     DeleteRecording(DeleteRecordingRequest),
     /// A `list_recorded_runs` call.
@@ -584,6 +587,9 @@ impl ControlOperationCall {
             }
             ExportRecording::METHOD_NAME => {
                 the_request_of::<ExportRecording>(params).map(Self::ExportRecording)
+            }
+            ImportRecording::METHOD_NAME => {
+                the_request_of::<ImportRecording>(params).map(Self::ImportRecording)
             }
             DeleteRecording::METHOD_NAME => {
                 the_request_of::<DeleteRecording>(params).map(Self::DeleteRecording)

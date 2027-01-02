@@ -4,7 +4,7 @@
 //! `tatolab recordings`: the performance recordings the machine's runtime saved, listed, and one
 //! of them renamed, kept, exported, deleted, or asked what is in it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use clap::Subcommand;
@@ -14,11 +14,11 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     CellOfARecordingQuery, ChangeRecordingLimitsToolResult, ChangeRecordingToolResult,
-    DeleteRecordingToolResult, ExportRecordingToolResult, ListRecordedRunsToolResult,
-    ListRecordingsToolResult, MOST_ROWS_A_RECORDING_ANSWERS, QueryRecordingToolResult,
-    RecordingLimits, SavedRecordingOnTheWire, TotalRecordedMeshesToolResult,
-    TotalRecordedRunsByNodeToolResult, TotalRecordedShaderNumbersToolResult,
-    WhyARecordingEndedOnTheWire,
+    DeleteRecordingToolResult, ExportRecordingToolResult, ImportRecordingToolResult,
+    ListRecordedRunsToolResult, ListRecordingsToolResult, MOST_ROWS_A_RECORDING_ANSWERS,
+    QueryRecordingToolResult, RecordingLimits, SavedRecordingOnTheWire,
+    TotalRecordedMeshesToolResult, TotalRecordedRunsByNodeToolResult,
+    TotalRecordedShaderNumbersToolResult, WhyARecordingEndedOnTheWire,
 };
 
 use two_recordings_compared::rendered_comparison;
@@ -33,8 +33,8 @@ mod two_recordings_compared;
 
 const BYTES_PER_GIGABYTE: f64 = 1e9;
 
-/// The runtime answers an export once the whole copy is on its disk.
-const LONGEST_EXPORT: Duration = Duration::from_secs(600);
+/// The runtime answers an export or an import once the whole copy is on its disk.
+const LONGEST_COPY_OF_A_RECORDING: Duration = Duration::from_secs(600);
 
 /// The runtime kills a question of a recording before this.
 const LONGEST_QUESTION: Duration = Duration::from_secs(90);
@@ -65,6 +65,15 @@ pub(crate) enum SavedRecordingsSubcommand {
         recording: String,
         /// The new file.
         file: PathBuf,
+    },
+    /// Save a recording's file, as `tatolab recordings export` wrote it here or on another machine,
+    /// among the recordings, and print its id.
+    Import {
+        /// The file.
+        file: PathBuf,
+        /// The name it takes: the file's without its extension by default.
+        #[arg(long)]
+        name: Option<String>,
     },
     /// Delete a recording for good, a kept one too.
     Delete {
@@ -194,25 +203,34 @@ pub(crate) fn list_or_change_the_saved_recordings(
             set_whether_it_is_kept(recording, false)?
         }
         Some(SavedRecordingsSubcommand::Export { recording, file }) => {
-            let file = std::path::absolute(&file).map_err(|failure| {
-                TatolabCommandFailure::refused(format!(
-                    "{} names no file: {failure}",
-                    file.display()
-                ))
-            })?;
-            let file = file.into_os_string().into_string().map_err(|file| {
-                TatolabCommandFailure::refused(format!("{} is not UTF-8", file.display()))
-            })?;
             let exported: ExportRecordingToolResult = call_answered_within(
-                LONGEST_EXPORT,
+                LONGEST_COPY_OF_A_RECORDING,
                 "export_recording",
-                [("recording_id", recording.into()), ("to", file.into())],
+                [
+                    ("recording_id", recording.into()),
+                    ("to", absolute_path_of(&file)?.into()),
+                ],
             )?;
             format!(
                 "Exported {} into {}. {}\n",
                 rendered_bytes(exported.bytes),
                 exported.path.display(),
                 exported.notice
+            )
+        }
+        Some(SavedRecordingsSubcommand::Import { file, name }) => {
+            let ImportRecordingToolResult { recording } = call_answered_within(
+                LONGEST_COPY_OF_A_RECORDING,
+                "import_recording",
+                [
+                    ("from", absolute_path_of(&file)?.into()),
+                    ("name", name.into()),
+                ],
+            )?;
+            format!(
+                "Imported {} as {}\n",
+                printable(&recording.name),
+                recording.recording_id
             )
         }
         Some(SavedRecordingsSubcommand::Delete { recording }) => {
@@ -333,6 +351,16 @@ pub(crate) fn list_or_change_the_saved_recordings(
 
 pub(crate) fn every_recording() -> Result<ListRecordingsToolResult, TatolabCommandFailure> {
     call("list_recordings", [])
+}
+
+/// `file` from the root of its disk, as the runtime, which runs in another folder, is told it.
+fn absolute_path_of(file: &Path) -> Result<String, TatolabCommandFailure> {
+    let file = std::path::absolute(file).map_err(|failure| {
+        TatolabCommandFailure::refused(format!("{} names no file: {failure}", file.display()))
+    })?;
+    file.into_os_string()
+        .into_string()
+        .map_err(|file| TatolabCommandFailure::refused(format!("{} is not UTF-8", file.display())))
 }
 
 fn set_whether_it_is_kept(

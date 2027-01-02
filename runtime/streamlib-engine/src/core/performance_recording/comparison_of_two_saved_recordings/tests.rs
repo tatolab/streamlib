@@ -8,7 +8,8 @@ use crate::core::performance_recording::WhatARecordingIsOf;
 use crate::core::performance_recording::blocks_and_values_of_a_node::HowABlockEnded;
 use crate::core::performance_recording::finished_events_awaiting_their_file::FinishedEventOfARecording;
 use crate::core::performance_recording::recording_read_into_memory::tests::{
-    a_block_or_value, a_recording_of, a_run, beat, counted_passes, lasting, passes_of,
+    a_block_or_value, a_recording_of, a_run, a_shader_build, beat, counted_passes, engine_work,
+    lasting, passes_of,
 };
 use crate::core::performance_recording::saved_performance_recordings::tests::a_recording_made_of;
 use crate::core::performance_recording::tests::{recordings_saved_in, the_show};
@@ -704,4 +705,33 @@ fn a_pass_that_drew_the_same_in_both_joins_one_that_did_not_and_shares_a_materia
             ),
         ]
     );
+}
+
+/// Fail-without-fix: a comparison says nothing of a recording in which the driver was building all
+/// through, which makes every node slower.
+#[test]
+fn how_long_each_side_was_building_shaders_counts_builds_at_once_one_time() {
+    let builds = |from_to: &[(u64, u64)]| {
+        let builds: Vec<_> = from_to
+            .iter()
+            .map(|(at_ns, elapsed_ns)| engine_work(a_shader_build("glow"), *at_ns, *elapsed_ns))
+            .collect();
+        shader_builds_of(&a_recording_of(&builds, 5_000))
+    };
+    for (from_to, build_count, under_way_ns) in [
+        (&[][..], 0, 0),
+        (&[(100, 50), (200, 30)], 2, 80),
+        // One for two nodes, on the row of each.
+        (&[(100, 50), (100, 50)], 1, 50),
+        (&[(100, 500), (200, 30), (550, 100)], 3, 550),
+    ] {
+        assert_eq!(
+            builds(from_to),
+            ShaderBuildsOfARecording {
+                build_count,
+                under_way_ns
+            },
+            "{from_to:?}"
+        );
+    }
 }

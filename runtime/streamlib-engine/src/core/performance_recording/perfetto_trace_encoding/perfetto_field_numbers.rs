@@ -19,6 +19,9 @@ pub(in super::super) mod trace_packet_field {
     pub(in super::super::super) const SEQUENCE_FLAGS: u64 = 13;
     pub(in super::super::super) const TRACE_PACKET_DEFAULTS: u64 = 59;
     pub(in super::super::super) const TRACK_DESCRIPTOR: u64 = 60;
+    /// No field of Perfetto's, which passes over one it does not know: what Tatolab keeps beside a
+    /// recording, as JSON, in a file it was exported into.
+    pub(in super::super::super) const PUT_THERE_BY_AN_EXPORT: u64 = 50_000;
 }
 
 /// `TracePacketDefaults`.

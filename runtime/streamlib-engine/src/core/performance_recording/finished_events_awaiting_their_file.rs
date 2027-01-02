@@ -127,6 +127,11 @@ impl FinishedEventsAwaitingTheirFile {
         self
     }
 
+    /// When the recording began, on the machine's monotonic clock.
+    pub(super) fn recording_began_at_ns(&self) -> u64 {
+        self.recording_began_at_ns
+    }
+
     /// What the recording asks for of the card's work.
     pub(super) fn graphics_work(&self) -> GraphicsWorkToCount {
         GraphicsWorkToCount {

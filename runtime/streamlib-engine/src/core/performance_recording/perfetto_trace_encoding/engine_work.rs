@@ -24,7 +24,7 @@ impl TrackOfEngineWork {
         let FinishedEngineWork { row, thread, .. } = *finished;
         match finished.work {
             EngineWork::WaitOnTheGraphicsCard => Self::Waits(row, thread),
-            EngineWork::ShaderCompile(_) => Self::ShaderCompiles(row, thread),
+            EngineWork::ShaderBuild(_) => Self::ShaderCompiles(row, thread),
             EngineWork::Submission { .. } => Self::Submissions(row),
             EngineWork::RequestHandled(_) => Self::RequestsHandled(row, thread),
             EngineWork::WaitForALock(_) => Self::WaitsForLocks(row, thread),
@@ -87,6 +87,17 @@ impl PerfettoTraceEncoder {
             .into_iter()
             .flat_map(facts_of_the_tick)
             .collect();
+        if let EngineWork::ShaderBuild(build) = &finished.work {
+            facts.extend(build.began_before_the_recording.map(|before| {
+                (
+                    FactName::BeganBeforeTheRecordingNs,
+                    FactValue::Unsigned(before.as_nanos() as u64),
+                )
+            }));
+            if build.is_unfinished {
+                facts.push((FactName::Unfinished, FactValue::Unsigned(1)));
+            }
+        }
         let slice_named = |name| SliceOfARecording {
             track,
             name,
@@ -98,8 +109,9 @@ impl PerfettoTraceEncoder {
             EngineWork::WaitOnTheGraphicsCard => {
                 self.names.append_a_slice(file_bytes, slice_named("wait"));
             }
-            EngineWork::ShaderCompile(name) => {
-                self.names.append_a_slice(file_bytes, slice_named(name));
+            EngineWork::ShaderBuild(build) => {
+                self.names
+                    .append_a_slice(file_bytes, slice_named(&build.name));
             }
             EngineWork::WaitForALock(lock) => {
                 self.names.append_a_slice(file_bytes, slice_named(lock));

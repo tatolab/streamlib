@@ -386,6 +386,10 @@ impl ControlOperationDispatcher {
                 .export_recording(request)
                 .await
                 .map(ControlOperationAnswer::ExportRecording),
+            ControlOperationCall::ImportRecording(request) => self
+                .import_recording(request)
+                .await
+                .map(|imported| ControlOperationAnswer::ImportRecording(Box::new(imported))),
             ControlOperationCall::DeleteRecording(request) => self
                 .delete_recording(request)
                 .await

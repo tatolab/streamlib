@@ -9,9 +9,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde_json::Value;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    CompareRecordingsToolResult, ComparedInputValues, ComparedPictures,
+    CompareRecordingsToolResult, ComparedInputValues, ComparedPictures, ComparedShaderBuilds,
     ComparedTimesOfRecordedBlocks, InputValueThatDiffers, KindOfARecordedRow, PackageOfARecording,
-    PackageThatDiffers, PicturesOfANodeTogether, TimesOfRecordedBlocks, WorkOfAGraphicsPass,
+    PackageThatDiffers, PicturesOfANodeTogether, ShaderBuildsOfARecording, TimesOfRecordedBlocks,
+    WorkOfAGraphicsPass,
 };
 
 use super::one_block_of_a_saved_recording::{
@@ -23,7 +24,7 @@ use super::recording_read_into_memory::{RecordingInMemory, TickOfABlock};
 use super::stretch_of_a_saved_recording::PartOfARecording;
 use super::totals_of_a_saved_recording::{
     BlocksTogether, blocks_taken_together, first_of_each_name,
-    the_longest_each_after_what_it_is_inside_of,
+    the_longest_each_after_what_it_is_inside_of, time_any_of_them_covers,
 };
 use super::work_counted_in_a_pass::{
     median_pixel_shader_runs_for_each_million_pixels, median_work_of, pixels_drawn_into,
@@ -67,9 +68,36 @@ impl SavedPerformanceRecordings {
             pictures: pictures_compared(&a, &b, &nodes),
             times,
             more_times,
+            shader_builds: Some(ComparedShaderBuilds {
+                a: shader_builds_of(&a),
+                b: shader_builds_of(&b),
+            }),
             input_values,
             packages_that_differ,
         })
+    }
+}
+
+fn shader_builds_of(recording: &RecordingInMemory) -> ShaderBuildsOfARecording {
+    let mut builds: Vec<_> = recording
+        .rows
+        .iter()
+        .filter(|row| row.kind == KindOfARecordedRow::ShaderCompiles)
+        .flat_map(|row| row.blocks_by_depth.iter().flatten())
+        .map(|build| {
+            (
+                build.began_after_ns,
+                build.ended_after_ns(),
+                &*recording.names[build.name as usize],
+            )
+        })
+        .collect();
+    builds.sort_unstable();
+    // One for several nodes is on the row of each.
+    builds.dedup();
+    ShaderBuildsOfARecording {
+        build_count: builds.len() as u32,
+        under_way_ns: time_any_of_them_covers(builds.iter().map(|(from, to, _)| (*from, *to))),
     }
 }
 

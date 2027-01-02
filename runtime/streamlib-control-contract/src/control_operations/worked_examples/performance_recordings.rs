@@ -133,9 +133,16 @@ pub(in crate::control_operations) const EXPORT_RECORDING: ControlOperationExampl
                 "recording_id": RECORDING,
                 "path": "/home/ada/before-the-fix.pftrace",
                 "bytes": 48_213,
-                "notice": "The file names the project, its comp and each node that ran, private ones too, and this machine's graphics device: whoever is handed it can read them.",
+                "notice": "The file names the project, its comp and each node that ran, private ones too, the packages they come from with the folder of each installed from one, and this machine's graphics device: whoever is handed it can read them.",
             })
         }),
+        refusal: None,
+    };
+
+pub(in crate::control_operations) const IMPORT_RECORDING: ControlOperationExample =
+    ControlOperationExample {
+        params: || json!({ "from": "/home/ada/before-the-fix.pftrace" }),
+        answer: Some(|| json!({ "recording": the_recording("before-the-fix", false) })),
         refusal: None,
     };
 
@@ -407,6 +414,10 @@ pub(in crate::control_operations) const COMPARE_RECORDINGS: ControlOperationExam
                         },
                     },
                 ],
+                "shader_builds": {
+                    "a": { "build_count": 3, "under_way_ns": 2_410_300_112_u64 },
+                    "b": { "build_count": 0, "under_way_ns": 0 },
+                },
                 "more_times": true,
                 "input_values": {
                     "that_differ": [

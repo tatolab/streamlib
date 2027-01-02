@@ -9,18 +9,14 @@ use crate::core::performance_recording::finished_node_run::{
     TickOfARecordedRun, WhatARecordedTickCounts,
 };
 use crate::core::performance_recording::recording_read_into_memory::tests::{
-    a_recording_of, a_run, beat, engine_work, passes_of,
+    a_recording_of, a_run, a_shader_build, beat, engine_work, passes_of,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::WhatARecordedTickCountsOnTheWire;
 
 /// A node that finishes a picture every 100 ns on ticks 0 to 7, but for that of tick 4, which a
 /// shader compile holds up to 180 ns after the one before, and the next, 20 ns after it.
 fn a_show_with_one_late_picture() -> Vec<FinishedEventOfARecording> {
-    let mut events = vec![engine_work(
-        EngineWork::ShaderCompile("glow".into()),
-        395,
-        90,
-    )];
+    let mut events = vec![engine_work(a_shader_build("glow"), 395, 90)];
     for tick in 0..8_u64 {
         let on = beat(tick as i64);
         let began = tick * 100;
@@ -209,7 +205,7 @@ fn no_more_than_the_few_that_ran_the_longest_are_named() {
     ];
     events.extend((0..20_u64).map(|nth| {
         engine_work(
-            EngineWork::ShaderCompile(format!("shader {nth}")),
+            a_shader_build(&format!("shader {nth}")),
             20 + nth * 30,
             10 + nth,
         )

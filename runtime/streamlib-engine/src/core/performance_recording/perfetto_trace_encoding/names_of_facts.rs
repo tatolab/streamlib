@@ -31,6 +31,10 @@ pub(in crate::core::performance_recording) enum FactName {
     WaitedForItsTurnNs,
     AnsweredAfterNs,
     MovedByAtMostNs,
+    /// Of a shader build that was under way as the recording began.
+    BeganBeforeTheRecordingNs,
+    /// On a shader build that was under way as the recording ended.
+    Unfinished,
     Raised,
     ItsProcessDied,
     Channel,
@@ -76,6 +80,8 @@ impl FactName {
             Self::WaitedForItsTurnNs => "waited_for_its_turn_ns",
             Self::AnsweredAfterNs => "answered_after_ns",
             Self::MovedByAtMostNs => "moved_by_at_most_ns",
+            Self::BeganBeforeTheRecordingNs => "began_before_the_recording_ns",
+            Self::Unfinished => "unfinished",
             Self::Raised => "raised",
             Self::ItsProcessDied => "its_process_died",
             Self::Channel => "channel",

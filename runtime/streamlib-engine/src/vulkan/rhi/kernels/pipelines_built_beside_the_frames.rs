@@ -12,6 +12,7 @@ use std::sync::LazyLock;
 use parking_lot::Mutex;
 
 use crate::core::logging::carrying_this_threads_project_log_route_entry;
+use crate::vulkan::rhi::for_those_this_thread_works_for;
 
 /// One pipeline to build.
 type Build = Box<dyn FnOnce() + Send>;
@@ -35,13 +36,14 @@ struct Builds {
 }
 
 /// Run `build` on a thread of its own, or after those asked for before it where as many as may
-/// are building. What it logs goes to the log of this thread's project.
-pub(super) fn build_beside_the_frames(build: impl FnOnce() + Send + 'static) {
+/// are building. What it logs goes to the log of this thread's project, and what it builds is the
+/// work of those this thread works for.
+pub(crate) fn build_beside_the_frames(build: impl FnOnce() + Send + 'static) {
     let mut builds = BUILDS.lock();
     builds
         .waiting
         .push_back(Box::new(carrying_this_threads_project_log_route_entry(
-            build,
+            for_those_this_thread_works_for(build),
         )));
     if builds.threads >= *MOST_BUILT_AT_ONCE {
         return;
