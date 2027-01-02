@@ -204,7 +204,10 @@ fn timestamps_are_written_around_later_submissions_once_the_earlier_ones_complet
     });
     assert_eq!(lost, 0);
     assert_eq!(
-        slices.iter().filter(|slice| slice.name == "again").count(),
+        slices
+            .iter()
+            .filter(|slice| slice.track_name == "graphics card" && slice.name == "again")
+            .count(),
         SUBMISSIONS
     );
     let made: usize = device
