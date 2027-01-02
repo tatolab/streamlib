@@ -15,8 +15,12 @@ use serde::{Deserialize, Serialize};
 const BOBS_PER_SECOND: Real = 1.8;
 const BOB_LOST: Real = 0.45;
 
-/// How much harder a tire holds than the body it carries rubs.
+/// How hard a tire holds for each unit of its body's friction.
 const TIRE_GRIP_PER_FRICTION: Real = 2.4;
+
+/// How hard the frame of a body on wheels rubs for each unit of its friction: little, so it slides
+/// off what it drove onto rather than hanging there with its wheels in the air.
+pub(crate) const FRAME_RUB_PER_FRICTION: Real = 0.2;
 
 /// A wheel as it is put on a body: where its middle is from the body's middle, along the body's
 /// own axes, and its radius.

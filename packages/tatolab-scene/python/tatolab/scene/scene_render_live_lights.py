@@ -34,8 +34,8 @@ _FIRST_MARK = 64
 AREA_LIGHT_TEXTURE_EXTENT = (_LIVE_LIGHT_SIDE * 3 // 2, _FIRST_SLOT_ROW + _LIVE_LIGHT_SIDE * MOST_LIVE_LIGHTS)
 #: A mark holds its number in two parts, each exact in a 16-bit float.
 _MARK_SPLIT = 1024
-#: The binding a picture is read through while it is blurred down.
-LIVE_LIGHT_BINDING = "live_light_picture"
+#: The binding the pictures are read through while they are blurred down, an array of them by slot.
+LIVE_LIGHT_BINDING = "live_light_pictures"
 
 _LAYOUT_SLANG = f"""
 static const uint MOST_LIVE_LIGHTS = {MOST_LIVE_LIGHTS}u;
@@ -96,28 +96,31 @@ float3 live_light_mean(int slot) {{
 }}
 """
 
-#: `uint slot;`, the slot a picture is drawn into.
+#: `uint count;`, how many slots are drawn. One draw fills them all: each texel's many reads, one
+#: after another, take the GPU about as long for one picture as for eight side by side.
 _PICTURE_PUSH_CONSTANT_FORMAT = "<I"
 _PICTURE_SLANG = _LAYOUT_SLANG + f"""
-struct Settings {{ uint slot; }};
+struct Settings {{ uint count; }};
 [[vk::push_constant]] ConstantBuffer<Settings> settings;
-[[vk::binding(0, 0)]] Sampler2D {LIVE_LIGHT_BINDING};
+[[vk::binding(0, 0)]] Sampler2D {LIVE_LIGHT_BINDING}[MOST_LIVE_LIGHTS];
 
 float to_linear(float value) {{
     return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4);
 }}
 
-// The mean of the picture over the part of it the texel at `position` stands for.
+// The mean of its slot's picture over the part of it the texel at `position` stands for.
 float4 main(float4 position : SV_Position) : SV_Target0 {{
+    uint slot = uint(max(position.y - {_FIRST_SLOT_ROW}.0, 0.0) / LIVE_LIGHT_SIDE);
+    if (slot >= settings.count) discard;
     for (uint level = 0u; level < LIVE_LIGHT_LEVELS; level++) {{
         float side = LIVE_LIGHT_SIDE / float(1u << level);
-        float2 at = position.xy - live_light_level_at(settings.slot, level);
+        float2 at = position.xy - live_light_level_at(slot, level);
         if (any(at < 0.0) || any(at >= side)) continue;
         uint reads = level == 0u ? 8u : 16u;
         float3 sum = float3(0.0, 0.0, 0.0);
         for (uint read = 0u; read < reads * reads; read++) {{
             float2 off = (float2(float(read % reads), float(read / reads)) + 0.5) / float(reads);
-            float3 texel = {LIVE_LIGHT_BINDING}.SampleLevel((floor(at) + off) / side, 0.0).rgb;
+            float3 texel = {LIVE_LIGHT_BINDING}[NonUniformResourceIndex(slot)].SampleLevel((floor(at) + off) / side, 0.0).rgb;
             sum += float3(to_linear(texel.r), to_linear(texel.g), to_linear(texel.b));
         }}
         return float4(sum / float(reads * reads), 1.0);
@@ -172,18 +175,12 @@ class LiveLights:
         numbers = [number + 1 for _, number in shining]
         self._marked.data = struct.pack(_MARKS_PUSH_CONSTANT_FORMAT, *numbers, *[0] * (MOST_LIVE_LIGHTS - len(numbers)))
         into = {"color_targets": [held], "extent": AREA_LIGHT_TEXTURE_EXTENT, "vertex_count": 3, "keep": [held]}
-        return [
-            FramePass("live lights", self._marks, {"bindings": {}, "push_constants": self._marked, **into}),
-            *(
-                FramePass(
-                    "live lights",
-                    self._picture,
-                    {
-                        "bindings": {LIVE_LIGHT_BINDING: picture},
-                        "push_constants": struct.pack(_PICTURE_PUSH_CONSTANT_FORMAT, slot),
-                        **into,
-                    },
-                )
-                for slot, (picture, _) in enumerate(shining)
-            ),
-        ]
+        marked = FramePass("live lights", self._marks, {"bindings": {}, "push_constants": self._marked, **into})
+        if not shining:
+            return [marked]
+        pictures = {
+            "bindings": {LIVE_LIGHT_BINDING: [picture for picture, _ in shining]},
+            "push_constants": struct.pack(_PICTURE_PUSH_CONSTANT_FORMAT, len(shining)),
+            **into,
+        }
+        return [marked, FramePass("live lights", self._picture, pictures)]
