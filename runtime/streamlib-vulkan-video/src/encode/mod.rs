@@ -196,6 +196,7 @@ pub struct SimpleEncoder {
     pub(crate) gop_state: GopState,
     pub(crate) frame_counter: u64,
     pub(crate) force_idr_flag: bool,
+    pub(crate) idrs_by_the_clock: gop::IdrsByTheClock,
 
     // B-frame reorder buffer
     pub(crate) reorder_buffer: Vec<ReorderEntry>,

@@ -32,7 +32,7 @@ from tatolab.networkvideo.ndi_runtime_library import (
     open_ndi_library,
     places_the_ndi_library_may_be,
 )
-from tatolab.networkvideo.uyvy_picture import color_metadata_of, ndi_picture_color_of
+from tatolab.networkvideo.uyvy_picture import color_metadata_of
 
 
 class StandInNdiLibrary:
@@ -267,10 +267,7 @@ def test_a_pause_leaves_the_stated_rate_as_it_was():
     assert set(after_the_pause) == {(25, 1)}
 
 
-def test_luma_is_weighed_by_the_matrix_of_the_pictures_size_and_the_metadata_names_it():
-    assert ndi_picture_color_of(720, 576).ndi_matrix == "bt_601"
-    high_definition = ndi_picture_color_of(1280, 720)
-    assert high_definition.ndi_matrix == "bt_709"
-    assert color_metadata_of(ColorInfo(primaries="bt709", transfer="srgb"), high_definition) == (
-        b'<ndi_color_info primaries="bt_709" transfer="bt_709" matrix="bt_709" />'
+def test_the_metadata_names_the_pictures_primaries_and_the_one_matrix_it_is_sent_with():
+    assert color_metadata_of(ColorInfo(primaries="bt2020", transfer="srgb")) == (
+        b'<ndi_color_info primaries="bt_2020" transfer="bt_709" matrix="bt_709" />'
     )

@@ -59,11 +59,13 @@ from . import _native
 from .light import linear_light_of
 from .scene_render_area_lights import AreaLightTable
 from .scene_render_lights_at_hand import LightsAtHand
+from .scene_render_ground_grid import GROUND_GRID_DESCRIPTION, GroundGrid
 from .scene_render_haze import HAZE_COLOR_DESCRIPTION, HAZE_DESCRIPTION, Haze
 from .scene_render_images import IMAGE_SAMPLERS, IMAGES_BINDING, ImageKernels, drawn_without
 from .scene_render_dome_suns import DomeSuns
 from .scene_render_environment import EnvironmentKernels, EnvironmentLight
 from .scene_render_face_points import FacePoints
+from .scene_render_depth_shown import DEPTH_SHOWN_DESCRIPTION, DepthShown
 from .scene_render_finish import DRAWN_SIZE_DESCRIPTION, PictureFinish
 from .scene_render_card_shadows import CardShadows
 from .scene_render_copies_shadows import CopiesShadows
@@ -89,9 +91,9 @@ from .scene_render_frame_passes import (
     SURFACE_MOTION,
     VIDEO_LIGHT,
     VIDEO_LIGHT_FORMAT,
+    VIDEO_MASK_DESCRIPTION,
     VIDEO_MASK_FORMAT,
     FinishedLight,
-    FramePass,
     PassTargets,
     ProgramTargets,
     create_tone_map_kernel,
@@ -118,6 +120,7 @@ from .scene_render_opened_stage import OpenedStage
 from .scene_render_description import SCENE_RENDER_DESCRIPTION, SCENE_RENDER_REMOVED_INPUTS
 from .scene_render_uploaded_drawing import UploadedDrawing
 from .scene_render_motion import (
+    MOTION_DESCRIPTION,
     MOTION_FORMAT,
     SCENE_RENDER_DEPTH_AND_MOTION_FRAGMENT_SLANG,
     SCENE_RENDER_DEPTH_AND_MOTION_VERTEX_SLANG,
@@ -132,6 +135,7 @@ from .scene_render_bounce import BOUNCED_LIGHT_DESCRIPTION, BouncedLight
 from .scene_render_material_pictures import MaterialPicture, MaterialPictures, PicturesDownTheWire, materials_pictured
 from .scene_render_materialx import MaterialXMaterials
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
+from .scene_render_outlines import OUTLINES_DESCRIPTION, SceneOutlines
 from .scene_render_shading_rates import SHADING_BY_NEED_DESCRIPTION, ShadingRates
 from .scene_render_shadows import SHADOW_ATLAS_FORMAT, Shadows
 from .scene_render_shadow_tiles import TilesInTurns
@@ -141,15 +145,15 @@ from .scene_render_what_a_frame_draws import report_what_the_frame_drew
 from .scene_render_timings import report_how_the_frame_was_handed_over, time_the_frame_is_for
 from .scene_render_shaders import (
     SCENE_RENDER_COLOR_FRAGMENT_SLANG,
-    SCENE_RENDER_PICK_FRAGMENT_SLANG,
     SCENE_RENDER_PUSH_CONSTANT_SIZE,
     SCENE_RENDER_VERTEX_SLANG,
 )
 from .scene_render_shadow_shaders import SCENE_RENDER_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_VERTEX_SLANG
 from .scene_render_card_images import CameraCardImages, CardImages, card_slots_of, cards_not_drawn
-from .scene_render_instances import CopiesDrawn, mesh_and_copy_drawn_at
+from .scene_render_instances import CopiesDrawn
 from .scene_render_cameras import CAMERA_DESCRIPTION, DEPTH_IN_FOCUS_DESCRIPTION, FOCUS_DISTANCE_DESCRIPTION, LENS_BLUR_DESCRIPTION, CamerasOfTheScene
 from .scene_render_lights_seen import LightsSeen
+from .scene_render_pick_pass import PickPass
 from .scene_render_picked import PickedInTheView
 from .scene_render_particles_numbers import ParticlesOfAFrame, any_fall_in_the_open
 from .scene_render_push_constants import push_constants
@@ -162,9 +166,9 @@ from .scene_render_targets import (
     DEPTH_HANDED_ON_USAGE,
     DEPTH_TEXTURE_FORMAT,
     DRAWN_AND_SAMPLED_USAGE,
-    PICK_TEXTURE_FORMAT,
     RENDER_TEXTURE_FORMAT,
     SCENE_LINEAR_COLOR,
+    SCENE_LINEAR_DESCRIPTION,
     SCENE_LINEAR_FORMAT,
     SCENE_RENDER_COLOR,
     VERTEX_INPUT,
@@ -345,6 +349,18 @@ def SceneRender(
         ]
         | None
     ] = Input(None),
+    view_ground_grid: Input[Annotated[bool, Description(GROUND_GRID_DESCRIPTION)]] = Input(False),
+    view_outlines: Input[Annotated[bool, Description(OUTLINES_DESCRIPTION)]] = Input(False),
+    view_through_camera: Input[
+        Annotated[str, Description("The path of the scene's camera the view camera stands at, which the editor view does not outline.")] | None
+    ] = Input(None),
+    view_pixels_per_point: Input[
+        Annotated[
+            float,
+            NumberRange(minimum=0.5, maximum=8.0),
+            Description("How many of the editor view's pixels one point of the screen it is shown on is, which its lines are as wide by."),
+        ]
+    ] = Input(1.0),
     cards: PinGroup[CameraCardImages],
     material_pictures: PinGroup[MaterialPicture],
     face_points: InputPin[
@@ -371,11 +387,7 @@ def SceneRender(
         Annotated[
             Texture,
             TexturePixelFormats(SCENE_LINEAR_FORMAT),
-            Description(
-                "The same picture before it is tone mapped: the light reaching the camera, scaled "
-                "by `exposure`, in 16-bit float, named as Linear Rec.709. Link it to an Output "
-                "transform to take it to a display through an OCIO view"
-            ),
+            Description(SCENE_LINEAR_DESCRIPTION),
             Label("Scene linear"),
         ]
     ],
@@ -383,12 +395,7 @@ def SceneRender(
         Annotated[
             Texture,
             TexturePixelFormats(VIDEO_MASK_FORMAT),
-            Description(
-                "How much of each pixel of `scene_linear` is a camera card's or background's "
-                "video: 1 where only video shows, 0 on the set, in between on soft edges. Link it "
-                "to a node that treats the set's light alone, as a glow that leaves the presenter "
-                "as they are"
-            ),
+            Description(VIDEO_MASK_DESCRIPTION),
             Label("Video mask"),
         ]
     ],
@@ -402,15 +409,14 @@ def SceneRender(
             Label("Depth"),
         ]
     ],
+    depth_shown: OutputPin[
+        Annotated[Texture, TexturePixelFormats(DEPTH_TEXTURE_FORMAT), Description(DEPTH_SHOWN_DESCRIPTION), Label("Depth shown")]
+    ],
     motion: OutputPin[
         Annotated[
             Texture,
             TexturePixelFormats(MOTION_FORMAT),
-            Description(
-                "How far each pixel moved since the last frame, in pixels, red to the right and green "
-                "down, as an Optical flow node hands it on: what moved in the scene and the camera's "
-                "own motion, 0 right after a cut. Link it to a node that blurs or follows what moves"
-            ),
+            Description(MOTION_DESCRIPTION),
             Label("Motion"),
         ]
     ],
@@ -457,7 +463,7 @@ def SceneRender(
         "vertex_source": SCENE_RENDER_VERTEX_SLANG,
         "push_constant_size": SCENE_RENDER_PUSH_CONSTANT_SIZE,
         "vertex_input": VERTEX_INPUT,
-        "depth_test": "less",
+        "depth_test": "greater",
         "cull_mode": "none",
         "samplers": IMAGE_SAMPLERS,
     }
@@ -478,12 +484,7 @@ def SceneRender(
             "vertex_input": depth_vertex_input(VERTEX_INPUT),
         },
     )
-    pick_kernel = ctx.gpu_full_access.create_graphics_kernel(
-        color_attachment_formats=[PICK_TEXTURE_FORMAT],
-        fragment_source=SCENE_RENDER_PICK_FRAGMENT_SLANG,
-        label="scene-render-pick",
-        **kernel_arguments,
-    )
+    pick_pass = PickPass(ctx.gpu_full_access, kernel_arguments)
     # What a picture's light is drawn into before the tone map: its depth attachment, the light,
     # the share of it shown as it arrives and that video's light.
     light_targets = {
@@ -517,7 +518,7 @@ def SceneRender(
     tone_map_kernel = create_tone_map_kernel(ctx.gpu_full_access, RENDER_TEXTURE_FORMAT)
     dome_suns, copies_together = DomeSuns(), CopiesSubmittedTogether()
     casts_shadows = {
-        **kernel_arguments,
+        **kernel_arguments, "depth_test": "less",
         "color_attachment_formats": [SHADOW_ATLAS_FORMAT],
         "vertex_source": SCENE_RENDER_SHADOW_VERTEX_SLANG,
         "fragment_source": SCENE_RENDER_SHADOW_FRAGMENT_SLANG,
@@ -542,7 +543,6 @@ def SceneRender(
     video_mask_ring = NodeOutputTextureRing(VIDEO_MASK_FORMAT, DRAWN_AND_SAMPLED_USAGE)
     depth_ring = NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)
     editor_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
-    pick_target: Any = None
     # The editor view's size the GPU last refused a depth target at, which the node warned about.
     editor_size_refused: "tuple[int, int] | None" = None
     picked, lights_seen, scene_cameras = PickedInTheView(), LightsSeen(), CamerasOfTheScene()
@@ -557,6 +557,7 @@ def SceneRender(
     card_images = CardImages()
     pictures, pictures_down_the_wire = MaterialPictures(), PicturesDownTheWire()
     instanced_copies, labels = CopiesDrawn(), SceneLabels(ctx.gpu_full_access)
+    ground_grid, outlines = GroundGrid(ctx.gpu_full_access), SceneOutlines(ctx.gpu_full_access)
     # The stage camera's frame, declared once as a frame program and run each frame from what
     # that frame changes, which exports its pictures through the rings.
     frame_program = SceneFrameProgram("scene render")
@@ -565,6 +566,7 @@ def SceneRender(
         scene_shadows, copies_shadows, card_shadows, area_light_table, scene_motion, occlusion, scene_reflections, bounced, traced_light, finish, wrap, ShadingRates(ctx.gpu_limited_access, traced_light.shadows.served), Haze(ctx.gpu_full_access), materialx, instanced_copies, labels, cards_through_the_view,
         environment_light, frame_targets, ProgramExport(render_ring), ProgramExport(scene_linear_ring),
         ProgramExport(video_mask_ring), ProgramExport(depth_ring),
+        DepthShown(NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)),
     )
     # What every draw of this frame takes, and which image slot each card draws from.
     drawn_this_frame: "dict[str, Any]" = {}
@@ -652,43 +654,6 @@ def SceneRender(
                 warned_missing.add(missing)
                 log.warning(f"Scene Render draws without {missing}")
 
-    def mesh_drawn_at(
-        gpu: Any,
-        view_size: "tuple[int, int]",
-        constants: bytes,
-        pick: Vector3,
-        draw_arguments: "dict[str, Any]",
-    ) -> "tuple[str | None, int | None]":
-        """The path of the mesh the pick pass draws at `pick`'s pixel of the editor view, drawn
-        with `draw_arguments` as the color pass draws it there, and which copy of an instanced
-        object it is, from 0; `None` for each where none is. Raises `RuntimeError` when the GPU
-        refuses the pick target."""
-        nonlocal pick_target
-        if pick_target is None or (pick_target.width, pick_target.height) != view_size:
-            target = gpu.acquire_texture(*view_size, PICK_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE, stays_in_the_node=True)
-            if pick_target is not None:
-                pick_target.close()
-            pick_target = target
-        draw_the_passes(
-            gpu,
-            instanced_copies.with_the_copies(
-                FramePass(
-                    "pick",
-                    pick_kernel,
-                    {
-                        **draw_arguments,
-                        "color_targets": [pick_target],
-                        "extent": view_size, "push_constants": constants,
-                        "depth_target": editor_targets[DEPTH_ATTACHMENT],
-                    },
-                )
-            ),
-        )
-        index, copy = mesh_and_copy_drawn_at(pick_target, pick)
-        if index < 0:
-            return None, None
-        return drawing_textures.path_of_mesh(index), copy
-
     def placement_of(path: "str | None") -> "dict[str, Any]":
         """The prim at `path` with its pivot and axes as the open stage places it; `None` for
         each where `path` names no prim with a transform of its own."""
@@ -734,6 +699,15 @@ def SceneRender(
             "bindings": {**drawn_this_frame["bindings"], "face_points": held_face_points.binding_in_a_pass_list(gpu)},
             "index_buffer": uploaded.index_buffer_for("editor indices", drawing_textures, view),
         }
+        lights = lights_seen.reported(drawing_textures, placement_of)
+        cameras = scene_cameras.reported(
+            drawing_textures, (width.get(), height.get()), scene_cameras.looked_through(drawing_textures, camera.get()), placement_of
+        )
+        if view_outlines.get():
+            outlines.take_up(gpu, lights, cameras, view_prim.get(), view_through_camera.get())
+        else:
+            outlines.clear()
+        pixels_per_point = view_pixels_per_point.get()
         target = editor_ring.next_texture_for_this_frame(gpu, *view_size)
         draw_the_passes(
             gpu,
@@ -751,15 +725,33 @@ def SceneRender(
                     (FinishedLight.drawn_into(editor_targets), editor_targets[HDR_COLOR], 0.0),
                     environment_light.backdrop(gpu, view),
                 ),
+                *(
+                    ground_grid.passes(view, view_size, drawing_textures.z_up, pixels_per_point, target, editor_targets[DEPTH_ATTACHMENT])
+                    if view_ground_grid.get() else []
+                ),
+                *outlines.passes(view, view_size, pixels_per_point, target, editor_targets[DEPTH_ATTACHMENT]),
                 *labels.editor_view_passes(gpu, view, view_size, target, editor_targets[DEPTH_ATTACHMENT]),
             ],
         )
         editor_view.write(TextureToWrite.of_texture(target, SCENE_RENDER_COLOR), timestamp_ns=time_the_frame_is_for(ctx))
         nodes = opened.prims_of_the_nodes if opened is not None else []
+
+        def prim_drawn_at(point: Vector3) -> "tuple[str | None, int | None]":
+            """The path of the mesh drawn at the pixel `point` of the view, or of the light or
+            camera whose outline is, and which copy of an instanced object it is, from 0; `None`
+            for each where none is."""
+            depth = editor_targets[DEPTH_ATTACHMENT]
+            index, copy = pick_pass.drawn_at(
+                gpu, point, {**draw_arguments, "extent": view_size, "push_constants": constants, "depth_target": depth},
+                instanced_copies, lambda picks: outlines.pick_passes(view, view_size, pixels_per_point, picks, depth),
+            )
+            if index < 0:
+                return (None if index == -1 else outlines.path_numbered(-1 - index)), None
+            return drawing_textures.path_of_mesh(index), copy
+
         try:
             picked.take_up(
-                pick_at.get(), (view_prim.get(), view_copy.get()), instanced_copies, nodes,
-                lambda point: mesh_drawn_at(gpu, view_size, constants, point, draw_arguments),
+                pick_at.get(), (view_prim.get(), view_copy.get()), instanced_copies, nodes, prim_drawn_at
             )
         except RuntimeError as refusal:
             log.warning(f"Scene Render cannot pick in its editor view: {refusal}")
@@ -769,10 +761,8 @@ def SceneRender(
             "width": view_size[0],
             "height": view_size[1],
             "nodes": nodes,
-            "lights": lights_seen.reported(drawing_textures, placement_of),
-            "cameras": scene_cameras.reported(
-                drawing_textures, (width.get(), height.get()), scene_cameras.looked_through(drawing_textures, camera.get()), placement_of
-            ),
+            "lights": lights,
+            "cameras": cameras,
         }
         picked_now = picked.reported(instanced_copies, placement_of)
         if picked_now is not None:
@@ -893,7 +883,7 @@ def SceneRender(
             # The copies cast their shadows where they are now.
             scene_shadows.copies_stale |= instanced_copies.take_up(gpu, drawing_textures, opened.state.added, card_images.copies_drawn)
             labels.take_up(drawing_textures, opened.state.added, card_images.copies_drawn)
-            copies_shadows.take_up(gpu, instanced_copies, scene_shadows)
+            copies_shadows.take_up(gpu, drawing_textures, instanced_copies, scene_shadows)
             # A project's own shadows are read from the atlas, for every light.
             shadows_traced = materialx.matte.own_shader.kernel is None
             wanted |= traced_light.follow(gpu, drawing_textures, drawn_from["vertex_buffers"][0], instanced_copies, shadows.get(), shadows_traced, bounced_light.get(), reflections.get(), any_fall_in_the_open(newest.particles, drawing_textures.z_up))
@@ -912,6 +902,8 @@ def SceneRender(
                 FrameMeasured(view, extent, (opened.state.source, through), played_camera.time_code),
                 length_across(opened.framed),
             )
+            in_focus, blur = scene_cameras.focus(drawing_textures, picture_extent, through, view, focus_distance.get())
+            wanted |= {DepthShown.PART} if blur > 0 else set()
             frame_before = scene_motion.bindings(*uploaded.records_before(gpu), materialx.numbers_of(drawing_textures, pictures.materials_shown_anew()))
         frame_inputs = FrameInputs(
             extent, picture_extent, view, drawing_textures, draw_arguments, frame_before, constants, card_slots, held_face_points.count, lit_by,
@@ -986,7 +978,8 @@ def SceneRender(
         )
         depth.write(TextureToWrite.of_texture(frame_program.exported(depth_ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx))
         motion.write(TextureToWrite.of_texture(frame_program.exported(scene_motion.ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx))
-        in_focus, blur = scene_cameras.focus(drawing_textures, picture_extent, through, view, focus_distance.get())
+        shown_by = frame_parts.depth_shown.ring if frame_parts.depth_shown.handed_on else depth_ring
+        depth_shown.write(TextureToWrite.of_texture(frame_program.exported(shown_by), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx))
         depth_in_focus.write(in_focus)
         lens_blur.write(blur)
         if seen_from is None:

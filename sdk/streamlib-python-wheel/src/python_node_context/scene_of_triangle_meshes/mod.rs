@@ -25,6 +25,9 @@ use crate::python_node_context::kernels::PythonAccelerationStructureHandle;
 /// `float32`s, then its mesh and its mask, each a `uint32`.
 const PLACED_MESH_BYTES: usize = 56;
 
+/// The bytes the box around a mesh takes: two corners of three `float32`s.
+const BOX_BYTES: usize = 24;
+
 /// Refuse `placed` unless it is a whole number of placed meshes, and at least
 /// one.
 fn refuse_unless_placed_meshes(placed: &[u8]) -> PyResult<()> {
@@ -36,6 +39,19 @@ fn refuse_unless_placed_meshes(placed: &[u8]) -> PyResult<()> {
         )));
     }
     Ok(())
+}
+
+/// Refuse `boxes` unless it is empty or holds one for each of `mesh_count`
+/// meshes.
+fn refuse_unless_boxes_of(boxes: &[u8], mesh_count: usize) -> PyResult<()> {
+    if boxes.is_empty() || boxes.len() == BOX_BYTES * mesh_count {
+        return Ok(());
+    }
+    Err(PyValueError::new_err(format!(
+        "`boxes` holds {} byte(s), and {mesh_count} mesh(es) take {BOX_BYTES} each: the lowest and \
+         then the highest corner of the box around a mesh's corners, three float32s each",
+        boxes.len()
+    )))
 }
 
 /// The placed meshes of `placed` that differ from those in their places in
@@ -127,9 +143,11 @@ pub(crate) fn build_scene_of_triangle_meshes_through_the_helper_process_exchange
     position_offset: u32,
     label: &str,
     built_again: &[u32],
+    boxes: &[u8],
 ) -> PyResult<PythonAccelerationStructureHandle> {
     refuse_corners_no_build_reads(vertices)?;
     refuse_unless_placed_meshes(placed)?;
+    refuse_unless_boxes_of(boxes, meshes.len())?;
     let corners: Vec<u32> = meshes
         .iter()
         .flat_map(|(first_vertex, vertex_count)| [*first_vertex, *vertex_count])
@@ -146,6 +164,7 @@ pub(crate) fn build_scene_of_triangle_meshes_through_the_helper_process_exchange
             (
                 &encode_little_endian_u32_hex(&corners),
                 &encode_little_endian_u32_hex(built_again),
+                &encode_lowercase_hex(boxes),
             ),
             &encode_lowercase_hex(placed),
         )?,

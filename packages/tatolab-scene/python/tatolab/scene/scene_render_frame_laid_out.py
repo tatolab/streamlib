@@ -7,7 +7,7 @@ frame's pictures out after them, each enable flag's state, and which part of the
 texture the program holds.
 
 The parts a frame may be drawn without are its ambient occlusion, its reflections, its
-anti-aliasing, its light wrap and its coarser shading, each held by the program while it is drawn; a part whose
+anti-aliasing, its light wrap, its coarser shading and the depth of what its mirrors show, each held by the program while it is drawn; a part whose
 textures the engine could not hold is laid out without for that frame.
 """
 
@@ -19,6 +19,7 @@ from typing import Any
 from .materialx_shaders import PIXEL_UNIFORM_BUFFER
 from .scene_render_area_lights import AreaLightTable
 from .scene_render_card_images import CardLanding
+from .scene_render_depth_shown import DepthShown
 from .scene_render_finish import PictureFinish
 from .scene_render_frame_passes import (
     CARD_LIGHT,
@@ -49,6 +50,7 @@ from .scene_render_haze import Haze
 from .scene_render_particles import ParticlesDrawn
 from .scene_render_particles_numbers import ParticlesOfAFrame
 from .scene_render_labels import SceneLabels
+from .scene_render_lights_at_hand import MOST_LIGHTS_AT_HAND
 from .scene_render_light_wrap import LightWrap
 from .scene_render_motion import SceneMotion
 from .scene_render_bounce import BouncedLight
@@ -143,6 +145,7 @@ class FrameParts:
     scene_linear: ProgramExport
     video_mask: ProgramExport
     depth: ProgramExport
+    depth_shown: DepthShown
     materialx_values: "ValuesAWireChanges" = field(default_factory=lambda: ValuesAWireChanges())
     particles: ParticlesDrawn = field(default_factory=ParticlesDrawn)
     # The color pass's constants for each of its two parts, the same markers every frame, so the
@@ -155,12 +158,13 @@ class FrameParts:
         owned.update({name: AmbientOcclusion.PART for name in self.occlusion.targets.names()})
         owned.update({name: SceneReflections.PART for name in (*self.reflections.names(), *self.traced.reflections.names())})
         owned.update({name: BouncedLight.PART for name in (*self.bounced.names(), *self.traced.bounce.names())})
-        owned.update({name: TracedShadows.PART for name in self.traced.shadows.names()})
+        owned.update({name: TracedShadows.PART for name in (*self.traced.shadows.names(), *(self.traced.landing.names() if self.traced.landing else ()))})
         finish = self.finish
         owned.update({texture.name: PictureFinish.ANTI_ALIASING for texture in finish.anti_aliasing_textures})
         owned.update({texture.name: LightWrap.PART for texture in self.wrap.steps})
         owned.update({name: Haze.PART for name in self.haze.names()})
         owned[self.particles.covered.told.name] = ParticlesDrawn.PART
+        owned.update({name: DepthShown.PART for name in self.depth_shown.names()})
         owned[self.shading_rates.rates.name] = ShadingRates.PART
         return owned
 
@@ -179,6 +183,8 @@ class FrameParts:
             self.wrap.refused(extent, reason)
         elif part == Haze.PART:
             self.haze.refused(extent, reason)
+        elif part == DepthShown.PART:
+            self.depth_shown.refused(extent, reason)
         elif part == ShadingRates.PART:
             self.shading_rates.refused(extent, reason)
         elif part == ParticlesDrawn.PART:
@@ -194,6 +200,7 @@ class FrameParts:
         self.motion.drawn()
         self.copies.drawn()
         self.traced.drawn(TracedShadows.PART in drawn_with, BouncedLight.PART in drawn_with)
+        self.depth_shown.drawn(DepthShown.PART in drawn_with)
         for part, drawn_as in (
             (SceneReflections.PART, self.reflections),
             (BouncedLight.PART, self.bounced),
@@ -308,6 +315,7 @@ def editor_view_light_passes(
     ambient occlusion, reflections or bounced light, and without the depth of what is behind glass."""
     copies, surfaces = parts.copies, parts.materialx.in_the_editor_view
     parts.materialx.plan(gpu, surfaces, textures, view, copies.of_each_object)
+    parts.materialx.surfaces.values_built_in.leave_the_lamps_in(())
     nothing_reflected = parts.reflections.binding(gpu)
     drawn = surfaces.passes(
         gpu, draw_arguments, targets, extent, constants[0],
@@ -363,15 +371,20 @@ def lay_out_the_frame(
         finish.let_go_of_the_light_kept()
     scene_bindings = {**frame.draw_arguments["bindings"], **frame.lit_by}
     hazed = Haze.PART in drawn_with
-    reflection_passes, traced = (
-        reflections.passes(
-            targets, extent, view, before, finish.anti_aliases_this_frame,
-            parts.traced.reflections.of_a_frame(
-                targets, extent, view, before, scene_bindings, frame.constants, frame.haze if hazed else (0.0, (0.0, 0.0, 0.0))
-            ),
+    reflection_passes, traced, by_rays, how_far = [], False, None, None
+    if SceneReflections.PART in drawn_with:
+        by_rays = parts.traced.reflections.of_a_frame(
+            targets, extent, view, before, scene_bindings, frame.constants, frame.haze if hazed else (0.0, (0.0, 0.0, 0.0))
         )
-        if SceneReflections.PART in drawn_with
-        else ([], False)
+        how_far = parts.depth_shown.kept_by_the_march(gpu) if DepthShown.PART in drawn_with else None
+        reflection_passes, traced = reflections.passes(
+            targets, extent, view, before, finish.anti_aliases_this_frame, by_rays, how_far
+        )
+    handed_on_nearness = targets[NEARNESS] if rebuilt_at is None else finish.enlarged_nearness
+    shown_passes, shown_copies = (
+        parts.depth_shown.passes(gpu, targets, view, handed_on_nearness, None if by_rays is None else by_rays.rays_met, traced)
+        if how_far is not None and reflection_passes
+        else ([], [])
     )
     bounce_passes, bounced = (
         parts.bounced.passes(
@@ -391,6 +404,7 @@ def lay_out_the_frame(
         else []
     )
     surfaces, copies = parts.materialx.in_the_picture, parts.copies
+    parts.materialx.surfaces.tell_what_they_mirror = {DepthShown.PART, SceneReflections.PART} <= drawn_with
     parts.materialx.plan(gpu, surfaces, frame.textures, view, copies.of_each_object)
     # The color pass draws in two parts around the passes drawing the opaque surfaces, the second in
     # turns with those drawing the see-through ones.
@@ -432,6 +446,10 @@ def lay_out_the_frame(
         )
         surface_draw_arguments = {**scene_draw_arguments, "shading_rates": parts.shading_rates.rates}
     parts.materialx_values.begin_a_frame()
+    they_land = traces and parts.traced.finds_every_shadow and len(frame.textures.lights) <= MOST_LIGHTS_AT_HAND
+    landing = parts.traced.landing if they_land else None
+    built_in = parts.materialx.surfaces.values_built_in
+    built_in.leave_the_lamps_in(tuple(landing.left.held.values()) if landing is not None else ())
     surface_passes = with_wired_values_per_frame(
         surfaces.passes(
             gpu, surface_draw_arguments, targets, whole, color_constants, {**frame.lit_by, **found_ahead}, view[1],
@@ -440,6 +458,11 @@ def lay_out_the_frame(
         ),
         parts.materialx_values,
     )
+    if landing is not None and built_in.lamps_are_left:
+        read = {**scene_bindings, **found_ahead, **parts.traced.shadows.seen}
+        lands = landing.passes(read, targets, parts.traced.shadows.halvings, constants)
+        surface_passes[surfaces.opaque_drawn:surfaces.opaque_drawn] = lands
+        surface_passes.insert(0, landing.leaving_nothing(whole))
     haze_passes = parts.haze.passes(targets, extent, view, frame.haze, scene_bindings, constants) if hazed else []
     # Planned first, as the passes drawing them read which are covered.
     covering_passes = parts.particles.covered.passes(
@@ -447,7 +470,7 @@ def lay_out_the_frame(
     )
     # Over the finished light, as they are gone too soon for the anti-aliasing to follow.
     particle_passes = parts.particles.passes(
-        gpu, frame.particles, targets, finished_light.light, targets[NEARNESS] if rebuilt_at is None else finish.enlarged_nearness,
+        gpu, frame.particles, targets, finished_light.light, handed_on_nearness,
         frame.picture_extent, view, frame.haze[0] if hazed else 0.0, scene_bindings, constants,
     )
     tone_mapped = tone_map_pass(
@@ -518,6 +541,7 @@ def lay_out_the_frame(
         ),
         *surface_passes,
         *haze_passes,
+        *shown_passes,
         *anti_aliasing_passes,
         *particle_passes,
         *wrap_passes,
@@ -549,13 +573,14 @@ def lay_out_the_frame(
     drawn |= {TracedShadows.PART} if traces else set()
     drawn |= {LightWrap.PART} if wrapped else set()
     drawn |= {Haze.PART} if hazed else set()
+    drawn |= {DepthShown.PART} if shown_passes else set()
     drawn |= {ShadingRates.PART} if coarser else set()
     return FramePlan(
         passes,
         # The cards' newest frames, landed ahead of the passes that read them.
         copies_before=frame.card_landing.copies,
         # Copied out: the next frame's reflections and bounce read the light, and other processes the depth.
-        copies_after=[*light_kept, FrameCopy(targets[NEARNESS] if rebuilt_at is None else finish.enlarged_nearness, parts.depth, COPY_OUT)],
+        copies_after=[*light_kept, FrameCopy(handed_on_nearness, parts.depth, COPY_OUT), *shown_copies],
         extent=extent,
         picture_extent=rebuilt_at,
         enabled={

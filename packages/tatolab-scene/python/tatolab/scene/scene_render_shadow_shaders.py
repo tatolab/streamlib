@@ -29,6 +29,11 @@ _THROUGH_THE_VIEW_SLANG = """    float4 at = float4(world, 1.0);
     output.camera_depth = (view.flags & FLAG_ORTHOGRAPHIC) != 0u
                         ? view.near + output.clip_position.z * (view.far - view.near)
                         : output.clip_position.w;
+    // The depth tested runs from 1 at near to 0 at far: a float is finest near 0, so surfaces
+    // millimeters apart stay apart far off.
+    output.clip_position.z = (view.flags & FLAG_ORTHOGRAPHIC) != 0u
+                           ? 1.0 - output.clip_position.z
+                           : view.near * (view.far - output.camera_depth) / (view.far - view.near);
     return output;
 }"""
 _MAIN_SIGNATURE_SLANG = "VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {"

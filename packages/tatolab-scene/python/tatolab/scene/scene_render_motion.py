@@ -44,6 +44,11 @@ from .scene_render_instances import WHERE_THE_FRAME_BEFORE_HAD_EACH_COPY
 
 #: The motion's format: across in red and down in green, as Optical flow hands its own on.
 MOTION_FORMAT = "rg16_float"
+MOTION_DESCRIPTION = (
+    "How far each pixel moved since the last frame, in pixels, red to the right and green "
+    "down, as an Optical flow node hands it on: what moved in the scene and the camera's "
+    "own motion, 0 right after a cut. Link it to a node that blurs or follows what moves"
+)
 #: The format the depth and normals pass leaves the surfaces' motion in: that, then in blue 1 where the
 #: surface is drawn with a material a live picture of which changed this frame, and 0 elsewhere.
 SURFACE_MOTION_FORMAT = "rgba16_float"
@@ -130,10 +135,10 @@ SCENE_RENDER_DEPTH_AND_MOTION_VERTEX_SLANG = _replaced(
 """,
     ),
     (
-        """                        : output.clip_position.w;
+        """                           : view.near * (view.far - output.camera_depth) / (view.far - view.near);
     return output;
 }""",
-        f"""                        : output.clip_position.w;
+        f"""                           : view.near * (view.far - output.camera_depth) / (view.far - view.near);
     output.clip_now = output.clip_position;
     output.clip_before = output.clip_position;
     if (before_settings.w > 0.5) {{

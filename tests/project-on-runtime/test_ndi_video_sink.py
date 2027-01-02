@@ -28,17 +28,15 @@ A_LATE_PICTURE = 30
 PICTURES_TIMEOUT_SECONDS = 60.0
 
 
-def uyvy_of_the_ramps(
-    width: int, height: int, red_weight: float, blue_weight: float
-) -> numpy.ndarray:
-    """The ramps as limited-range UYVY, chroma sited on each pair's left pixel."""
+def uyvy_of_the_ramps(width: int, height: int) -> numpy.ndarray:
+    """The ramps as limited-range BT.709 UYVY, chroma sited on each pair's left pixel."""
     y, x = numpy.mgrid[0:height, 0:width]
     red, green, blue = (x * 7 % 256) / 255, (y * 3 % 256) / 255, ((x * 5 + y) % 256) / 255
-    luma = red_weight * red + (1 - red_weight - blue_weight) * green + blue_weight * blue
+    luma = 0.2126 * red + 0.7152 * green + 0.0722 * blue
     picture = numpy.empty((height, width * 2))
     picture[:, 1::2] = 16 + 219 * luma
-    blue_difference = (blue - luma) / (2 * (1 - blue_weight))
-    red_difference = (red - luma) / (2 * (1 - red_weight))
+    blue_difference = (blue - luma) / 1.8556
+    red_difference = (red - luma) / 1.5748
     for byte, difference in ((0, blue_difference), (2, red_difference)):
         before = numpy.concatenate([difference[:, :1], difference[:, :-1]], axis=1)
         sited = 0.25 * before[:, 0::2] + 0.5 * difference[:, 0::2] + 0.25 * difference[:, 1::2]
@@ -67,10 +65,10 @@ def ndi_stand_in(tmp_path: Path) -> "dict[str, str | None]":
 
 @pytest.mark.requires_gpu
 @pytest.mark.parametrize(
-    ("project", "extent", "matrix", "red_weight", "blue_weight"),
+    ("project", "extent"),
     [
-        (standard_definition_ramps_sent_over_ndi, STANDARD_DEFINITION, "bt_601", 0.299, 0.114),
-        (high_definition_ramps_sent_over_ndi, HIGH_DEFINITION, "bt_709", 0.2126, 0.0722),
+        (standard_definition_ramps_sent_over_ndi, STANDARD_DEFINITION),
+        (high_definition_ramps_sent_over_ndi, HIGH_DEFINITION),
     ],
 )
 def test_each_picture_reaches_ndi_as_uyvy_at_its_extent_and_rate(
@@ -79,9 +77,6 @@ def test_each_picture_reaches_ndi_as_uyvy_at_its_extent_and_rate(
     tmp_path: Path,
     project: "Callable[..., None]",
     extent: "tuple[int, int]",
-    matrix: str,
-    red_weight: float,
-    blue_weight: float,
 ):
     tatolabd = start_tatolabd_running_project(project, extra_environment=ndi_stand_in)
     await_file(tmp_path / f"picture-{A_LATE_PICTURE + 1}.uyvy")
@@ -89,7 +84,7 @@ def test_each_picture_reaches_ndi_as_uyvy_at_its_extent_and_rate(
     tatolabd.await_clean_exit()
 
     sent_width = extent[0] - 1
-    expected = uyvy_of_the_ramps(sent_width, extent[1], red_weight, blue_weight)
+    expected = uyvy_of_the_ramps(sent_width, extent[1])
     for index in (0, 1, A_LATE_PICTURE):
         sent = numpy.fromfile(tmp_path / f"picture-{index}.uyvy", numpy.uint8)
         difference = numpy.abs(sent.reshape(expected.shape) - expected)
@@ -97,7 +92,7 @@ def test_each_picture_reaches_ndi_as_uyvy_at_its_extent_and_rate(
     facts, metadata = (tmp_path / f"picture-{A_LATE_PICTURE}.txt").read_text().split("\n")
     width, height, rate, pixel_format = facts.split()
     assert (int(width), int(height), pixel_format) == (sent_width, extent[1], "UYVY")
-    assert metadata == f'<ndi_color_info primaries="bt_709" transfer="bt_709" matrix="{matrix}" />'
+    assert metadata == '<ndi_color_info primaries="bt_709" transfer="bt_709" matrix="bt_709" />'
     numerator, denominator = map(int, rate.split("/"))
     assert 10 < numerator / denominator < 26
     assert (tmp_path / "destroyed").exists(), "the source is taken off the network at the stop"

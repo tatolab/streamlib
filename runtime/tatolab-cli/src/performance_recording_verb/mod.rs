@@ -24,22 +24,43 @@ use crate::verb_standard_output::{
 
 const BETWEEN_TWO_LOOKS_AT_WHETHER_IT_ENDED: Duration = Duration::from_secs(2);
 
-/// `tatolab record [PROJECT] --seconds SECONDS [--count-graphics-work] [--count-each-mesh]`:
-/// record the project for `seconds`, wait for as long, and print where the runtime saved the recording and what it holds.
+/// What `tatolab record` asks the runtime to count of the graphics card's work.
+#[derive(Debug, clap::Args)]
+pub(crate) struct GraphicsWorkToAskFor {
+    /// Count what the graphics card does in each pass too, such as the triangles drawn and how
+    /// often its shaders ran, which slows the card a little.
+    #[arg(long = "count-graphics-work")]
+    count_graphics_work: bool,
+    /// Count each mesh of a pass by itself as well, which `tatolab recordings meshes` prints,
+    /// for the passes of a node that names its meshes. It slows the card much more: take times
+    /// from another recording.
+    #[arg(long = "count-each-mesh")]
+    count_each_mesh: bool,
+    /// Add up the numbers the pixel shaders of a pass tell as well, which `tatolab recordings
+    /// shader-numbers` prints, as how many lights a pixel worked out. It slows the card more:
+    /// take times from another recording. The first time, shaders are built for it as the project
+    /// runs, and each is counted only once it is: record again if any is missing.
+    #[arg(long = "count-shader-numbers")]
+    count_shader_numbers: bool,
+}
+
+/// `tatolab record [PROJECT] --seconds SECONDS`: record the project for `seconds`, counting `count`,
+/// wait for as long, and print where the runtime saved the recording and what it holds.
 pub(crate) fn record_an_open_project(
     project_argument: Option<&str>,
     seconds: u32,
-    count_graphics_work: bool,
-    count_each_mesh: bool,
+    count: GraphicsWorkToAskFor,
 ) -> Result<u8, TatolabCommandFailure> {
     let project = project_id_the_project_argument_names_on_the_running_runtime(project_argument)?;
     let mut start_arguments = project_tool_arguments(&project);
     start_arguments.insert("seconds".to_owned(), seconds.into());
-    if count_graphics_work {
-        start_arguments.insert("count_graphics_work".to_owned(), true.into());
-    }
-    if count_each_mesh {
-        start_arguments.insert("count_each_mesh".to_owned(), true.into());
+    let asked_for = [
+        ("count_graphics_work", count.count_graphics_work),
+        ("count_each_mesh", count.count_each_mesh),
+        ("count_shader_numbers", count.count_shader_numbers),
+    ];
+    for (argument, _) in asked_for.iter().filter(|(_, asked)| *asked) {
+        start_arguments.insert((*argument).to_owned(), true.into());
     }
     let started: StartRecordingToolResult = call_one_tool_reading_its_result(
         "start_recording",
@@ -53,10 +74,15 @@ pub(crate) fn record_an_open_project(
     )) {
         return standard_output_closed_or_failed(write_failure);
     }
-    if (count_graphics_work || count_each_mesh) && !started.counts_graphics_work {
+    if asked_for.iter().any(|(_, asked)| *asked) && !started.counts_graphics_work {
         write_verb_standard_error(
             "The recording counts no graphics work: the card does not count it, or no project has \
              started on the card yet.\n",
+        );
+    } else if count.count_shader_numbers && !started.counts_shader_numbers {
+        write_verb_standard_error(
+            "The recording counts no numbers its shaders tell: the card's pixel shaders can't \
+             write them down.\n",
         );
     }
     wait_until_it_ends_or_was_recorded_for(

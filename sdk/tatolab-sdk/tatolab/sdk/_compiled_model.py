@@ -133,7 +133,8 @@ class CompiledModel:
         self._tolerance = tolerance
         self._cache_directory = cache_directory
         self._input_forms = [_form_of(tensor) for tensor in example_inputs]
-        self._example_inputs = tuple(example_inputs)
+        # Each a tensor of its own, as an export takes one tensor given twice for a single input.
+        self._example_inputs = tuple(tensor.clone() for tensor in example_inputs)
         # The modules' own tables of weights, read at each call, where walking the modules anew
         # would take a large model a millisecond.
         self._weight_tables = [

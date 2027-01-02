@@ -24,6 +24,9 @@ pub struct StartRecordingToolResult {
     /// Whether it counts each mesh of a pass by itself too.
     #[serde(default)]
     pub counts_each_mesh: bool,
+    /// Whether it adds up the numbers the shaders of a pass tell too.
+    #[serde(default)]
+    pub counts_shader_numbers: bool,
 }
 
 /// The `stop_recording` operation's result: a recording that ended, saved whole.
@@ -153,6 +156,10 @@ pub struct SavedRecordingOnTheWire {
     /// Whether it counts each mesh of a pass by itself too, which `total_recorded_meshes` answers.
     #[serde(default)]
     pub counts_each_mesh: bool,
+    /// Whether it adds up the numbers the shaders of a pass tell too, which
+    /// `total_recorded_shader_numbers` answers.
+    #[serde(default)]
+    pub counts_shader_numbers: bool,
     /// When it began, in milliseconds since 1970 began, UTC.
     pub began_at_unix_ms: u64,
     /// Its file, on the runtime's machine.

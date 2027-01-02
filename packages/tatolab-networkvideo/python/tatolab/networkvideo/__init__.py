@@ -38,11 +38,9 @@ from .ndi_runtime_library import open_ndi_library
 from .ndi_sender import NdiSender
 from .uyvy_picture import (
     HIGH_DYNAMIC_RANGE_TRANSFERS,
-    LUMA_WEIGHTS_BYTE_COUNT,
     UYVY_KERNEL_SLANG,
     UyvyPictures,
     color_metadata_of,
-    ndi_picture_color_of,
 )
 
 __all__ = ["NdiVideoSink"]
@@ -92,8 +90,7 @@ class NdiVideoSending:
             performance.report_value(PICTURES_NOBODY_WATCHED, self._nobody_watched)
             return
         pictures = self._pictures_of(gpu_limited_access, width, frame.height)
-        picture_color = ndi_picture_color_of(width, frame.height)
-        rows = pictures.convert(gpu_limited_access, kernel, frame, picture_color)
+        rows = pictures.convert(gpu_limited_access, kernel, frame)
         rows_address = rows.base_address
         if rows_address is None:
             rows.unlock()
@@ -104,7 +101,7 @@ class NdiVideoSending:
             width=width,
             height=frame.height,
             frame_rate=frame_rate,
-            metadata=color_metadata_of(frame.color, picture_color),
+            metadata=color_metadata_of(frame.color),
         )
         pictures.now_read(rows)
         self._sent += 1
@@ -175,7 +172,6 @@ def NdiVideoSink(
     kernel = computed(
         lambda: kernel_gpu.create_compute_kernel(
             source=UYVY_KERNEL_SLANG,
-            push_constant_size=LUMA_WEIGHTS_BYTE_COUNT,
             bindings={"picture": "sampled_texture", "uyvy_pairs": "storage_image"},
         )
     )

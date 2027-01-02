@@ -295,7 +295,8 @@ pub(crate) fn the_change_feed_of_the_project(
     media_facts_read.retain(|(read_at, _)| is_asked_for(*read_at));
     let mut refused = project_actions_refused.the_refused_actions_newest_first(project);
     refused.retain(|(refused_at, _)| is_asked_for(*refused_at));
-    let undo_state_of_each_transaction = project_repository.the_undo_state_of_each_transaction()?;
+    let undo_state_of_each_transaction =
+        project_repository.the_undo_state_of_each_of(&applied_transactions)?;
     Ok(ProjectTransactionsResourceContents {
         project: project.to_string(),
         project_directory: project_repository.project_directory().to_path_buf(),

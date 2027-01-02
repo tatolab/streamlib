@@ -171,6 +171,8 @@ pub struct HostVulkanDevice {
     resets_queries_from_the_host: bool,
     /// Whether the device counts what each pass does.
     counts_the_work_of_passes: bool,
+    /// Whether the shader of a draw's pixels writes to a buffer.
+    pixels_write_to_buffers: bool,
     /// Whether a draw shades each tile of its picture at a rate read from a
     /// texture.
     shades_tiles_at_rates_of_their_own: bool,
