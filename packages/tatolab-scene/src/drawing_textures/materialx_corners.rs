@@ -4,6 +4,7 @@
 //! The corners of the meshes a drawing draws through MaterialX, gathered by their material.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use super::surface_corners::{CornersDrawn, SurfaceCorners};
 use crate::scene_drawing::{DrawnMaterialX, DrawnMesh, SceneDrawing};
@@ -16,7 +17,7 @@ pub struct MaterialXCorners {
     /// The material prim's path.
     pub path: String,
     /// What it draws through.
-    pub materialx: DrawnMaterialX,
+    pub materialx: Arc<DrawnMaterialX>,
     /// The corners of its meshes.
     pub corners: SurfaceCorners,
 }
@@ -43,7 +44,7 @@ pub(super) fn note_the_materialx_corners(
         .or_insert_with(|| MaterialXCorners {
             material,
             path: drawn_material.path.clone(),
-            materialx: materialx.clone(),
+            materialx: Arc::new(materialx.clone()),
             corners: SurfaceCorners::default(),
         })
         .corners

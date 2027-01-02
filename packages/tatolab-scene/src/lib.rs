@@ -13,8 +13,10 @@ mod scene_files_for_python;
 pub mod scene_refusal;
 pub mod scene_stage;
 pub mod scene_stage_layers;
+mod shadow_choices_for_python;
 pub mod sound_files;
 mod sounds_for_python;
+pub mod sounds_mixed;
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -863,17 +865,6 @@ impl PyDrawingTextures {
         self.textures.bounds.map(py_bounds)
     }
 
-    /// Where each mesh the bounds take in stands, as four little-endian float32s: the middle of
-    /// its box in the stage's space, and half the box's diagonal.
-    #[getter]
-    fn mesh_spheres<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
-        let spheres: Vec<u8> = (self.textures.mesh_spheres())
-            .flatten()
-            .flat_map(f32::to_le_bytes)
-            .collect();
-        PyBytes::new(python, &spheres)
-    }
-
     /// What a picture `width` by `height` pixels looks through, as `(clip_columns, eye,
     /// forward, near, far, orthographic)`: the sixteen numbers of the four columns that take a
     /// point to Vulkan's clip space, where the camera is, which way it looks, the depths it
@@ -991,6 +982,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("JOINT_POSE_NAMESPACE", scene_drawing::JOINT_POSE_NAMESPACE)?;
     bytes_handed_to_python::add_to(module)?;
     scene_files_for_python::add_to(module)?;
+    shadow_choices_for_python::add_to(module)?;
     sounds_for_python::add_to(module)?;
     module.add_class::<PySceneStage>()?;
     module.add_class::<PyDrawingTextures>()?;

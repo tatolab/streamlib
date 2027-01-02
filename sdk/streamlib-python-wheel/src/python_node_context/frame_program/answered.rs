@@ -44,6 +44,7 @@ use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 use crate::python_helper_scheduling_loop::{
     AFrameAnswered, note_a_picture_left_undrawn, note_the_answer_to_a_frame,
 };
+use crate::python_node_link_data_access::async_task_running_while_recorded;
 
 /// How a refusal names a resource a declaration named by `named_by`: a
 /// surface by its id, a texture the engine holds by its kind and name.
@@ -354,9 +355,10 @@ impl PythonFrameProgram {
         // Asked as the tick is sent: this node may have written a frame since it
         // named it.
         let exchange_client = self.exchange_client()?;
+        let async_task = async_task_running_while_recorded(python);
         let ran = Exchanged::around(|| {
             python.detach(|| {
-                channel.run_a_tick(|written| {
+                channel.run_a_tick(async_task, |written| {
                     delta.write_into(written, tick, arena, imported);
                     name_what_each_import_holds(written, imported, exchange_client);
                 })

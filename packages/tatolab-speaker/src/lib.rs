@@ -11,6 +11,7 @@ mod audio_block_draining;
 mod audio_samples_awaiting_playback_ring;
 mod channels_block_to_play;
 mod figures_of_the_playback;
+mod sound_at_the_devices_pace;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

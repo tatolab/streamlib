@@ -71,6 +71,8 @@ impl Read for SocketReadCountingEachByte {
 /// An escalate request as a worker takes it off its queue.
 pub(super) struct QueuedEscalateRequest {
     pub(super) request: serde_json::Value,
+    /// How many bytes it took on the socket.
+    pub(super) bytes: u64,
     /// When the reader read it.
     pub(super) asked_for_at: Instant,
 }
@@ -320,7 +322,7 @@ fn reader_loop(
                 parent_side
                     .bytes_read_from_the_subprocess
                     .count_as_a_request(frame_bytes);
-                if !escalate_worker_queue.queue_or_refuse(msg, parent_side) {
+                if !escalate_worker_queue.queue_or_refuse(msg, frame_bytes, parent_side) {
                     break;
                 }
                 continue;
@@ -329,7 +331,7 @@ fn reader_loop(
                 parent_side
                     .bytes_read_from_the_subprocess
                     .count_as_a_request(frame_bytes);
-                if !kernel_build_worker_queue.queue_or_refuse(msg, parent_side) {
+                if !kernel_build_worker_queue.queue_or_refuse(msg, frame_bytes, parent_side) {
                     break;
                 }
                 continue;
@@ -338,7 +340,7 @@ fn reader_loop(
                 parent_side
                     .bytes_read_from_the_subprocess
                     .count_as_a_request(frame_bytes);
-                if !waiting_for_room_queue.queue_or_refuse(msg, parent_side) {
+                if !waiting_for_room_queue.queue_or_refuse(msg, frame_bytes, parent_side) {
                     break;
                 }
                 continue;
@@ -362,16 +364,18 @@ fn reader_loop(
 }
 
 impl QueueToOneWorker {
-    /// Queue `request`, refusing it with an answer when the queue is full;
+    /// Queue `request` of `bytes`, refusing it with an answer when the queue is full;
     /// `false` once the helper is given up on.
     fn queue_or_refuse(
         &self,
         request: serde_json::Value,
+        bytes: u64,
         parent_side: &ParentSideOfOneSubprocessBridgeSharedByItsThreads,
     ) -> bool {
         let worker = self.worker_named_in_a_refusal;
         match self.tx.try_send(QueuedEscalateRequest {
             request,
+            bytes,
             asked_for_at: Instant::now(),
         }) {
             Ok(()) => true,
@@ -475,39 +479,63 @@ pub(super) fn answer_each_queued_request_in_order(
     escalate_request_dispatch: &EscalateRequestDispatch,
     an_answer_made_after_the_give_up: AnAnswerMadeAfterTheGiveUp,
 ) {
-    for QueuedEscalateRequest {
-        request,
-        asked_for_at,
-    } in queued_requests
-    {
+    for queued in queued_requests {
         if parent_side.the_subprocess_was_given_up_on() {
             continue;
         }
-        let Some(answer) = escalate_request_dispatch(&request) else {
-            continue;
-        };
-        if matches!(
-            an_answer_made_after_the_give_up,
-            AnAnswerMadeAfterTheGiveUp::ReleasesACountedKernelItRegistered
-        ) && parent_side.the_subprocess_was_given_up_on()
-        {
-            if a_build_registers_a_counted_kernel(&request) {
-                release_the_kernel_an_unanswered_build_registered(
-                    &answer,
+        parent_side.recorded_as_handling_a_request(
+            &queued.request,
+            queued.bytes,
+            queued.asked_for_at,
+            || {
+                answer_a_queued_request(
+                    what_the_thread_is,
+                    &queued,
                     parent_side,
                     escalate_request_dispatch,
+                    an_answer_made_after_the_give_up,
                 );
-            }
-            continue;
-        }
-        log_a_graphics_kernel_that_is_ready(&request, &answer, asked_for_at);
-        if let Err(write_failure) = parent_side.write_frame_or_give_up_on_the_subprocess(&answer) {
-            tracing::warn!(
-                "[{}] its bridge's {what_the_thread_is} failed to write an answer: {}",
-                parent_side.node_run_id,
-                write_failure
+            },
+        );
+    }
+}
+
+/// Dispatch one request queued and write its answer.
+fn answer_a_queued_request(
+    what_the_thread_is: &str,
+    QueuedEscalateRequest {
+        request,
+        asked_for_at,
+        bytes: _,
+    }: &QueuedEscalateRequest,
+    parent_side: &ParentSideOfOneSubprocessBridgeSharedByItsThreads,
+    escalate_request_dispatch: &EscalateRequestDispatch,
+    an_answer_made_after_the_give_up: AnAnswerMadeAfterTheGiveUp,
+) {
+    let Some(answer) = escalate_request_dispatch(request) else {
+        return;
+    };
+    if matches!(
+        an_answer_made_after_the_give_up,
+        AnAnswerMadeAfterTheGiveUp::ReleasesACountedKernelItRegistered
+    ) && parent_side.the_subprocess_was_given_up_on()
+    {
+        if a_build_registers_a_counted_kernel(request) {
+            release_the_kernel_an_unanswered_build_registered(
+                &answer,
+                parent_side,
+                escalate_request_dispatch,
             );
         }
+        return;
+    }
+    log_a_graphics_kernel_that_is_ready(request, &answer, *asked_for_at);
+    if let Err(write_failure) = parent_side.write_frame_or_give_up_on_the_subprocess(&answer) {
+        tracing::warn!(
+            "[{}] its bridge's {what_the_thread_is} failed to write an answer: {}",
+            parent_side.node_run_id,
+            write_failure
+        );
     }
 }
 
@@ -599,35 +627,44 @@ fn native_escalate_worker_loop(
         parent_side
             .bytes_read_from_the_subprocess
             .count_as_a_request(request_bytes);
-        let answer = match classify_an_incoming_subprocess_frame(&request) {
-            IncomingSubprocessFrame::EscalateRequestAwaitingAnAnswer
-                if request["op"] == ESCALATE_OP_DECLARING_A_FRAME_PROGRAM =>
-            {
-                Some(refusal_of_an_escalate_request(
-                    &request,
-                    format!(
-                        "the native escalate socket does not carry \
+        let answer_it = || {
+            let answer = match classify_an_incoming_subprocess_frame(&request) {
+                IncomingSubprocessFrame::EscalateRequestAwaitingAnAnswer
+                    if request["op"] == ESCALATE_OP_DECLARING_A_FRAME_PROGRAM =>
+                {
+                    Some(refusal_of_an_escalate_request(
+                        &request,
+                        format!(
+                            "the native escalate socket does not carry \
                          {ESCALATE_OP_DECLARING_A_FRAME_PROGRAM}: a node's pass lists run in \
                          the order its bridge's own socket carries them"
-                    ),
-                ))
-            }
-            IncomingSubprocessFrame::EscalateRequestAwaitingAnAnswer
-            | IncomingSubprocessFrame::EscalateRequestBuildingAKernel => {
-                escalate_request_dispatch(&request)
-            }
-            _ => Some(refusal_of_an_escalate_request(
-                &request,
-                "the native escalate socket carries escalate requests that wait on an answer, \
+                        ),
+                    ))
+                }
+                IncomingSubprocessFrame::EscalateRequestAwaitingAnAnswer
+                | IncomingSubprocessFrame::EscalateRequestBuildingAKernel => {
+                    escalate_request_dispatch(&request)
+                }
+                _ => Some(refusal_of_an_escalate_request(
+                    &request,
+                    "the native escalate socket carries escalate requests that wait on an answer, \
                  and nothing else"
-                    .to_string(),
-            )),
+                        .to_string(),
+                )),
+            };
+            let Some(answer) = answer else {
+                return Ok(());
+            };
+            log_a_graphics_kernel_that_is_ready(&request, &answer, asked_for_at);
+            write_frame(&mut writer, &answer)
         };
-        let Some(answer) = answer else {
-            continue;
-        };
-        log_a_graphics_kernel_that_is_ready(&request, &answer, asked_for_at);
-        if let Err(write_failure) = write_frame(&mut writer, &answer) {
+        let answered = parent_side.recorded_as_handling_a_request(
+            &request,
+            request_bytes,
+            asked_for_at,
+            answer_it,
+        );
+        if let Err(write_failure) = answered {
             tracing::warn!(
                 "[{node_run_id}] native escalate worker failed to write an answer: \
                  {write_failure}"

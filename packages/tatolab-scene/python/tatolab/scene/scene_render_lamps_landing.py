@@ -295,14 +295,15 @@ class LampsLanding:
             {"bindings": {}, "color_targets": [self.left[name] for name in LEFT_BINDINGS], "extent": extent, "vertex_count": 3},
         )
 
-    def passes(self, bindings: "dict[str, Any]", targets: Any, halvings: int, constants: Any) -> "list[FramePass]":
+    def passes(self, bindings: "dict[str, Any]", targets: Any, halvings: int, constants: Any, rates: Any) -> "list[FramePass]":
         """The passes adding to the light in `targets` what the lights land on what the opaque surfaces
         drawn there left, of a picture halved `halvings` times for its rays; `bindings` what the
-        surfaces and the passes finding the traced shadows read, `constants` the block they read."""
+        surfaces and the passes finding the traced shadows read, `constants` the block they read, `rates`
+        how many pixels of each part of the picture are lit at once, as the surfaces were, or `None` for one."""
         few = self._few.setdefault(
             halvings,
             tuple(
-                ProgramTexture(name, format, tuple(DRAWN_AND_READ_USAGE), halvings, False)
+                ProgramTexture(name, format, tuple(DRAWN_AND_READ_USAGE), halvings + 1, False)
                 for names, format in ((FEW_BINDINGS, "rgba32_float"), (REST_BINDINGS, "rgba16_float"))
                 for name in names
             ),
@@ -330,6 +331,6 @@ class LampsLanding:
         # Both added to: a surface leaving its lamps' light draws none of the share it mirrors itself.
         light = [targets[HDR_COLOR], targets[SHOWN_AS_IT_ARRIVES]]
         return [
-            drawing(FEW_LIGHTS_PART, self._few_lights, list(few), ExtentOf(halvings)),
-            drawing(LANDING_PART, self._landing, light, ExtentOf(), keep=light),
+            drawing(FEW_LIGHTS_PART, self._few_lights, list(few), ExtentOf(halvings + 1)),
+            drawing(LANDING_PART, self._landing, light, ExtentOf(), keep=light, **({} if rates is None else {"shading_rates": rates})),
         ]

@@ -3,8 +3,8 @@
 
 """The shaders adding a scene's rect and disk lights up for what its opaque surfaces left of them.
 
-A surface deep in a scene of many lights is reached by most of them and lit by a few. So at each pixel
-the shadows are traced at, one pass works out what every light at hand sends each way the surface
+A surface deep in a scene of many lights is reached by most of them and lit by a few. So once
+for a few pixels beside each other, one pass works out what every light at hand sends each way the surface
 there sends light on, and keeps the few that matter; at each pixel of the picture a second adds those
 up by the surface's own bumps, and takes what the rest send from the first.
 """
@@ -118,6 +118,10 @@ bool left_at(int2 pixel) {{
     return true;
 }}
 
+// The pixels each way that share one finding of the lights, and the one of them it is found for.
+int found_each_way() {{ return 2 * int(pixels_each_way); }}
+int2 found_for(int2 at) {{ return min(at * found_each_way() + found_each_way() / 2, int2(picture_size) - 1); }}
+
 static float3 along_the_view;
 static float depth_there;
 
@@ -139,7 +143,7 @@ float3x3 turned_to(uint way) {{
 """
 )
 
-#: Finds, for each pixel the shadows are traced at, which lights are worth adding up each way, 24 of
+#: Finds, once for each two pixels each way the shadows are traced at, which lights are worth adding up each way, 24 of
 #: them a channel, and what the rest send, with the depth of the surface it is for, below 0 where none is.
 FEW_LIGHTS_FRAGMENT_SLANG = (
     _LANDING_SLANG
@@ -162,7 +166,7 @@ FewLights main(float4 position : SV_Position) {{
     FewLights found;
     found.few = found.more = found.rest_mirrored = float4(0.0, 0.0, 0.0, 0.0);
     found.rest_scattered = float4(0.0, 0.0, 0.0, -1.0);
-    int2 pixel = stands_for(int2(position.xy));
+    int2 pixel = found_for(int2(position.xy));
     begin_at(pixel);
     if (!left_at(pixel)) return found;
     traced_faces = EVERY_FACE_TRACED;
@@ -278,31 +282,54 @@ float3 landing(uint way, uint2 to_add, float3 rest) {{
     return whole + traced * traced_shares[way == 0u ? 0 : 1];
 }}
 
+// How far apart the normals of two surfaces may be for the lights worth adding for one to be the other's.
+float how_far_bent_alike(uint way, float roughness) {{ return way == 0u ? 0.25 : 0.02 + 0.4 * roughness; }}
+
 Landed main(float4 position : SV_Position) {{
     Landed landed;
     landed.light = landed.shown_as_it_arrives = float4(0.0, 0.0, 0.0, 0.0);
     int2 pixel = int2(position.xy);
     begin_at(pixel);
     traced_shadows_reach(position, depth_there);
-    int2 at = min(pixel / int(pixels_each_way), traced_size() - 1);
-    float4 rest_scattered = {REST_BINDINGS[0]}.Load(int3(at, 0)), rest_mirrored = {REST_BINDINGS[1]}.Load(int3(at, 0));
-    // On one plane with it: the lights of a wall are not those of a rail a hand's breadth ahead of it.
-    float3 apart = point_at(stands_for(at), rest_scattered.a) - lit_position;
-    bool found = rest_scattered.a > 0.0 && abs(dot(apart, lit_surface_normal)) <= 0.002 * depth_there + 0.005;
-    found = left_at(stands_for(at)) && found;
-    float3 found_facing[WAYS] = facing;
-    float found_rough[WAYS] = rough;
-    bool found_on[WAYS] = {{any(sends_on[0] > 0.0), any(sends_on[1] > 0.0), any(sends_on[2] > 0.0)}};
     if (!left_at(pixel)) {{
         landed.shown_as_it_arrives.g = share_mirrored(pixel, 0.0, 0.0);
         if (landed.shown_as_it_arrives.g <= 0.0) discard;
         return landed;
     }}
+    float3 own_sends_on[WAYS] = sends_on;
+    float3 own_facing[WAYS] = facing;
+    float own_rough[WAYS] = rough;
+    float own_reflections_found = reflections_found;
+    uint first_way = any(sends_on[0] > 0.0) ? 0u : 1u;
+    // The lights found nearest the pixel, or for a surface more like its own of the three beside.
+    int each_way = found_each_way();
+    int2 last = max(int2(picture_size) / each_way, 1) - 1, own_cell = min(pixel / each_way, last), at = own_cell;
+    int2 beside = select(pixel - own_cell * each_way >= each_way / 2, 1, -1);
+    float4 by_the_rest = float4(0.0, 0.0, 0.0, -1.0);
+    bool found = false;
+    for (uint cell = 0u; cell < 4u && !found; cell++) {{
+        at = own_cell + int2(int(cell & 1u), int(cell >> 1u)) * beside;
+        if (any(at < 0) || any(at > last)) continue;
+        by_the_rest = {REST_BINDINGS[0]}.Load(int3(at, 0));
+        // On one plane with it: the lights of a wall are not those of a rail a hand's breadth ahead of it.
+        float3 apart = point_at(found_for(at), by_the_rest.a) - lit_position;
+        if (by_the_rest.a <= 0.0 || abs(dot(apart, lit_surface_normal)) > 0.002 * depth_there + 0.005) continue;
+        found = left_at(found_for(at)) && any(sends_on[first_way] > 0.0)
+             && length(facing[first_way] - own_facing[first_way]) < how_far_bent_alike(first_way, own_rough[first_way]);
+    }}
+    float4 mirrored_of_the_rest = {REST_BINDINGS[1]}.Load(int3(at, 0));
+    float3 found_facing[WAYS] = facing;
+    float found_rough[WAYS] = rough;
+    bool found_on[WAYS] = {{any(sends_on[0] > 0.0), any(sends_on[1] > 0.0), any(sends_on[2] > 0.0)}};
+    sends_on = own_sends_on;
+    facing = own_facing;
+    rough = own_rough;
+    reflections_found = own_reflections_found;
     // What lies behind glass or a cut-out, whose normal is the one held.
-    if (traced_faces == NO_FACE_TRACED) lit_surface_normal = facing[any(sends_on[0] > 0.0) ? 0 : 1];
+    if (traced_faces == NO_FACE_TRACED) lit_surface_normal = facing[first_way];
     uint3 few = held_in({FEW_BINDINGS[0]}.Load(int3(at, 0))), more = held_in({FEW_BINDINGS[1]}.Load(int3(at, 0)));
     uint2 few_of[WAYS] = {{few.xy, uint2(few.z, more.x), more.yz}};
-    float3 rest_of[WAYS] = {{rest_scattered.rgb, rest_mirrored.rgb, rest_mirrored.aaa}};
+    float3 rest_of[WAYS] = {{by_the_rest.rgb, mirrored_of_the_rest.rgb, mirrored_of_the_rest.aaa}};
     float3 light = float3(0.0, 0.0, 0.0);
     float light_mirrored = 0.0;
     [loop]
@@ -310,8 +337,8 @@ Landed main(float4 position : SV_Position) {{
         if (all(sends_on[way] <= 0.0)) continue;
         // A surface bent or polished away from the one they were found for may be lit by any other,
         // and where no share was traced each light has a shadow of its own.
-        float off = way == 0u ? 0.25 : 0.02 + 0.4 * rough[way];
-        bool alike = found && traced_faces != NO_FACE_TRACED && found_on[way] && length(facing[way] - found_facing[way]) < off
+        bool alike = found && traced_faces != NO_FACE_TRACED && found_on[way]
+                  && length(facing[way] - found_facing[way]) < how_far_bent_alike(way, rough[way])
                   && abs(rough[way] - found_rough[way]) < 0.1;
         uint2 to_add = few_of[way];
         if (!alike) {{

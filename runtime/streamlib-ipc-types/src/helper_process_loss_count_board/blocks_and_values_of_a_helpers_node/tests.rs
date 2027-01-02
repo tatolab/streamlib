@@ -7,9 +7,9 @@ use super::*;
 use crate::HelperProcessLossCountBoardKey;
 
 #[test]
-fn a_block_or_value_is_six_eight_byte_fields_then_six_u32s_under_its_pinned_name() {
+fn a_block_or_value_is_six_eight_byte_fields_then_six_u32s_and_a_u64_under_its_pinned_name() {
     type Entry = HelperProcessBlockOrValueOfItsNode;
-    assert_eq!((size_of::<Entry>(), align_of::<Entry>()), (72, 8));
+    assert_eq!((size_of::<Entry>(), align_of::<Entry>()), (80, 8));
     assert_eq!(
         [
             offset_of!(Entry, at_monotonic_ns),
@@ -23,9 +23,10 @@ fn a_block_or_value_is_six_eight_byte_fields_then_six_u32s_under_its_pinned_name
             offset_of!(Entry, lane),
             offset_of!(Entry, what_it_is),
             offset_of!(Entry, its_thread_processor_time_was_measured),
-            offset_of!(Entry, reserved),
+            offset_of!(Entry, bytes_of_its_request),
+            offset_of!(Entry, number_of_its_request),
         ],
-        [0, 8, 16, 24, 32, 40, 48, 52, 56, 60, 64, 68]
+        [0, 8, 16, 24, 32, 40, 48, 52, 56, 60, 64, 68, 72]
     );
     assert_eq!(
         // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
@@ -39,7 +40,7 @@ fn a_page_of_blocks_and_values_is_its_counts_then_those_under_its_pinned_name() 
     type Page = HelperProcessBlocksAndValuesPageBoardEntry;
     assert_eq!(
         (size_of::<Page>(), align_of::<Page>()),
-        (16 + 72 * BLOCKS_AND_VALUES_A_BOARD_PAGE_HOLDS, 8)
+        (16 + 80 * BLOCKS_AND_VALUES_A_BOARD_PAGE_HOLDS, 8)
     );
     assert_eq!(
         [

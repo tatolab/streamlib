@@ -20,6 +20,7 @@ from typing import Any, Mapping
 
 import numpy
 
+from . import _native
 from .scene_render_frame_passes import FramePass
 from .scene_render_copies_shadows import NEAREST_CASTER_BLEND, TILE_FRAGMENT_SLANG, TILE_VERTEX_SLANG, VERTICES_PER_TILE
 from .scene_render_in_view import MeshesShown
@@ -44,6 +45,8 @@ _LEFT_OUT_FROM = 1.0 / 8.0
 TEXELS_ACROSS_FROM = 4
 #: How many frames a mesh or a tile's view stays as it is before it is taken to stand still.
 STILL_AFTER = 30
+#: The texels of a tile's view that say what it sees: all but how near and far it draws.
+_TEXELS_BOUNDING_A_VIEW = [0, 1, 3, 4]
 #: The bytes a range takes: its first index and how many, each a `uint32`.
 _RANGE_BYTES = 8
 
@@ -59,13 +62,6 @@ def flag_of(tile: int) -> str:
 def still_flag_of(tile: int) -> str:
     """The enable flag that runs the passes drawing what stands still in `tile`."""
     return f"still shadow tile {tile}"
-
-
-def _planes_of(tiles: "numpy.ndarray") -> "numpy.ndarray":
-    """The planes bounding what each view of `tiles`, its texels, sees, a point on the inner side of
-    one where the plane times it is not negative: its four sides, then what lies ahead of the light."""
-    across, up, far, ahead = tiles[:, 0], tiles[:, 1], tiles[:, 3], tiles[:, 4]
-    return numpy.stack([far + across, far - across, far + up, far - up, ahead], axis=1).astype(numpy.float64)
 
 
 class TilesInTurns:
@@ -111,8 +107,8 @@ class TilesInTurns:
         # would have were its view a little wider.
         self._stood: "tuple[numpy.ndarray, ...] | None" = None
         self._saw = self._saw_beside = numpy.zeros((0, 0), bool)
-        # The planes bounding the views they were looked at through.
-        self._looked_through = numpy.zeros((0, 5, 4))
+        # What bounds the views they were looked at through.
+        self._looked_through = numpy.zeros((0, len(_TEXELS_BOUNDING_A_VIEW), 4), numpy.float32)
         # The ranges: where they start, how many indices each draws, and which each tile's draw.
         self._ranges_of: "tuple[Any, tuple[int, int], int] | None" = None
         self._firsts = self._counts = numpy.zeros(0, numpy.int64)
@@ -275,46 +271,33 @@ class TilesInTurns:
         """Whether each tile sees each mesh, and whether it would were its view a little wider; after
         the meshes, whether it draws the see-through ones, which it always does. Those `moved` since the
         last look, and the tiles whose view did, are looked at again, and with `None` all are."""
-        planes = _planes_of(self._laid_out)
-        if moved is None or self._looked_through.shape != planes.shape:
-            self._saw, self._saw_beside = self._seen_by(meshes, slice(None), planes)
+        views = self._laid_out[:, _TEXELS_BOUNDING_A_VIEW]
+        if moved is None or self._looked_through.shape != views.shape:
+            self._saw, self._saw_beside = self._seen_by(meshes, slice(None))
         else:
-            turned = (self._looked_through != planes).any(axis=(1, 2))
+            turned = (self._looked_through != views).any(axis=(1, 2))
             # Written into copies: what was seen before is still read.
             self._saw, self._saw_beside = self._saw.copy(), self._saw_beside.copy()
             if moved.any():
                 which = numpy.append(moved, False)
-                for held, now in zip((self._saw, self._saw_beside), self._seen_by(meshes, moved, planes)):
+                for held, now in zip((self._saw, self._saw_beside), self._seen_by(meshes, moved)):
                     held[:, which] = now[:, :-1]
             if turned.any():
-                self._saw[turned], self._saw_beside[turned] = self._seen_by(meshes, slice(None), planes[turned], turned)
-        self._looked_through = planes
+                self._saw[turned], self._saw_beside[turned] = self._seen_by(meshes, slice(None), turned)
+        self._looked_through = views
         return self._saw, self._saw_beside
 
-    def _seen_by(
-        self, meshes: MeshesShown, which: Any, planes: "numpy.ndarray", tiles: Any = slice(None)
-    ) -> "tuple[numpy.ndarray, numpy.ndarray]":
-        """What `_sees` says of the meshes `which` picks and the `tiles` whose views `planes` bound."""
-        reaches = meshes.reach(planes.reshape(-1, 4), which).reshape(-1, *planes.shape[:2])
-        ahead = numpy.maximum(reaches[:, :, 4:], 0.0)
-        # A view whose sides run along each other widens by a share of itself instead.
-        perspective = (self._laid_out[tiles, 5, 1] > 0.5)[:, None]
-        wider = _WIDER_ONCE_WRITTEN * numpy.where(perspective, ahead, 1.0)
-        sides = numpy.array([1.0, 1.0, 1.0, 1.0, 0.0])
-        small = self._too_small(meshes, which, tiles)
-        return (
-            meshes.drawn_where((reaches < 0.0).any(axis=2) | small, which).T,
-            meshes.drawn_where((reaches + wider * sides < 0.0).any(axis=2) | small, which).T,
-        )
-
-    def _too_small(self, meshes: MeshesShown, which: Any, tiles: Any) -> "numpy.ndarray":
-        """Whether each mesh `which` picks reaches across less than `TEXELS_ACROSS_FROM` texels of each of
-        the `tiles`, where that tile takes turns."""
-        views, middles, halves = self._laid_out[tiles].astype(float), meshes.middles[which], meshes.halves[which]
+    def _seen_by(self, meshes: MeshesShown, which: Any, tiles: Any = slice(None)) -> "tuple[numpy.ndarray, numpy.ndarray]":
+        """What `_sees` says of the meshes `which` picks and the `tiles`."""
         # A tile is two wide where what is seen is one far ahead.
-        reaches_across = numpy.maximum(*(halves @ numpy.abs(views[:, side, :3]).T for side in (0, 1)))
-        far_ahead = middles @ views[:, 3, :3].T + views[:, 3, 3]
-        return self._takes_turns[tiles] & (reaches_across * SHADOW_TILE_SIZE < TEXELS_ACROSS_FROM * far_ahead)
+        least_across = self._takes_turns[tiles] * (TEXELS_ACROSS_FROM / SHADOW_TILE_SIZE)
+        boxes, shown = numpy.hstack((meshes.middles[which], meshes.halves[which])), meshes.shown[which]
+        seen = _native.meshes_tiles_see(
+            self._laid_out[tiles].tobytes(), least_across.tolist(), boxes.tobytes(), shown.tobytes(), _WIDER_ONCE_WRITTEN
+        )
+        told = numpy.full((len(least_across), len(shown) + 1), 3, numpy.uint8)
+        told[:, :-1] = numpy.frombuffer(seen, numpy.uint8).reshape(len(least_across), len(shown))
+        return (told & 1).astype(bool), (told & 2).astype(bool)
 
     def _write_the_ranges(
         self, gpu: Any, meshes: MeshesShown, whole: "tuple[int, int]", corners: int, sees: Any, beside: Any
