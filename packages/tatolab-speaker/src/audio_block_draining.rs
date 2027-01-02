@@ -57,7 +57,7 @@ impl AudioBlockDraining {
     pub(crate) fn drain_until_stopped(self) {
         let mut underrun_bytes_last_reported = 0u64;
         let mut consecutive_failed_reads = 0u64;
-        let mut pace = PaceOfTheDevice::default();
+        let mut pace = PaceOfTheDevice::of(self.playback_stream_format);
         let mut stretching =
             StretchedSound::of_channels(self.playback_stream_format.channels as usize);
         while self.is_draining.load(Ordering::Acquire) {
@@ -96,12 +96,13 @@ impl AudioBlockDraining {
                     match to_play {
                         Ok(interleaved_samples) => {
                             drop(message);
+                            let stretch = pace.stretch_for(
+                                self.samples_awaiting_playback.take_lowest_left_byte_count(),
+                                interleaved_samples.len(),
+                            );
                             let interleaved_sample_bytes = sample_bytes_in(
                                 self.playback_stream_format.sample_format,
-                                &stretching.stretched_by(
-                                    self.stretch_for(&mut pace, interleaved_samples.len()),
-                                    &interleaved_samples,
-                                ),
+                                &stretching.stretched_by(stretch, &interleaved_samples),
                             );
                             // The wait is this speaker pacing itself against
                             // its own ring. A producer outrunning it loses
@@ -143,22 +144,6 @@ impl AudioBlockDraining {
                 }
             }
         }
-    }
-
-    /// How much to stretch a block of `interleaved_sample_count`: none until playback has begun.
-    fn stretch_for(&self, pace: &mut PaceOfTheDevice, interleaved_sample_count: usize) -> f64 {
-        let format = self.playback_stream_format;
-        let samples_a_second = f64::from(format.sample_rate) * f64::from(format.channels);
-        let bytes_a_second = samples_a_second * format.sample_format.bytes_per_sample() as f64;
-        self.samples_awaiting_playback
-            .sound_waiting()
-            .map_or(0.0, |waiting| {
-                pace.stretch_for(
-                    waiting.byte_count as f64 / bytes_a_second,
-                    waiting.device_period_byte_count as f64 / bytes_a_second,
-                    interleaved_sample_count as f64 / samples_a_second,
-                )
-            })
     }
 
     /// The host refused to say whether the playback is still served.

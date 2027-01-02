@@ -1,7 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::time::Duration;
+use std::collections::VecDeque;
+
+use tatolab_module_sdk::ModuleHostAudioSampleFormat;
 
 use super::*;
 use crate::audio_samples_awaiting_playback_ring::{
@@ -9,103 +11,223 @@ use crate::audio_samples_awaiting_playback_ring::{
 };
 
 const RATE: f64 = 48_000.0;
+/// The samples of each window the speaker's port hands on.
 const BLOCK: usize = 480;
-const SETTLES: f64 = 5.0;
+/// How many windows the port and its link hold before the oldest is lost.
+const WINDOWS_THE_PORT_HOLDS: usize = 148;
+/// What it takes to start, and for blocks and periods to slip past each other once.
+const STARTS: f64 = 5.0;
+const SETTLES: f64 = 1_200.0;
+/// The format the runs are in, one channel of two bytes, small enough to run hours of.
+const PLAYED: ModuleHostAudioStreamFormat = ModuleHostAudioStreamFormat {
+    sample_rate: 48_000,
+    channels: 1,
+    sample_format: ModuleHostAudioSampleFormat::I16,
+};
 
-/// How a device whose clock runs `device_faster_by` millionths faster than the graph's fared.
-struct Fared {
-    gaps: usize,
-    most_waiting_seconds: f64,
-}
-
-/// Hours of playback through the ring itself in virtual time, one byte a sample, each block
-/// coming up to 5 ms late as a node that looks every 5 ms sends it. What is counted comes after
-/// `settles_in_seconds`.
-fn after_hours_of(
+#[derive(Clone, Copy, Debug)]
+struct Run {
+    /// How many millionths faster than the graph's the device's clock runs.
     device_faster_by: f64,
     period: usize,
+    /// How many samples the source sends at once.
+    sent_at_once: usize,
+    /// The source sends up to this late.
+    late_by_seconds: f64,
     hours: f64,
-    settles_in_seconds: f64,
     follows: bool,
-) -> Fared {
-    let ring = AudioSamplesAwaitingPlaybackRing::with_byte_capacity(16 * BLOCK);
-    let mut pace = PaceOfTheDevice::default();
-    let device_period = period as f64 / RATE / (1.0 + device_faster_by * 1e-6);
-    let (mut block_at, mut device_at, mut blocks, mut owed) = (0.0, 0.0137, 0_u64, 0.0);
-    let mut taken = vec![0_u8; period];
+}
+
+#[derive(Debug, Default)]
+struct Fared {
+    gaps_while_settling: usize,
+    gaps: usize,
+    most_waiting_seconds: f64,
+    windows_lost: usize,
+}
+
+/// A run of playback in virtual time, through the ring and a port's queue ahead of it.
+fn played(run: Run) -> Fared {
+    let ring = AudioSamplesAwaitingPlaybackRing::with_byte_capacity(16 * BLOCK * 2);
+    let mut pace = PaceOfTheDevice::of(PLAYED);
+    let device_period = run.period as f64 / RATE / (1.0 + run.device_faster_by * 1e-6);
+    let (mut sent_at, mut device_at, mut sent, mut owed) = (0.0, 0.0137, 0_u64, 0.0);
+    let mut taken = vec![0_u8; run.period * 2];
+    let silence = vec![0_u8; BLOCK * 4];
+    let (mut unframed, mut queued) = (0, 0_usize);
+    let mut port: VecDeque<()> = VecDeque::new();
+    let mut handing_on = 0_usize;
     let mut dice = 1_u64;
-    let mut fared = Fared {
-        gaps: 0,
-        most_waiting_seconds: 0.0,
-    };
-    while device_at < hours * 3_600.0 {
-        if block_at <= device_at {
-            let stretch = match ring.sound_waiting() {
-                Some(waiting) if follows => pace.stretch_for(
-                    waiting.byte_count as f64 / RATE,
-                    waiting.device_period_byte_count as f64 / RATE,
-                    BLOCK as f64 / RATE,
-                ),
-                _ => 0.0,
-            };
-            owed += BLOCK as f64 * (1.0 + stretch);
-            let _ = ring.hand_off_for_playback(&vec![0; owed as usize], Duration::ZERO, || false);
-            owed = owed.fract();
-            blocks += 1;
+    let mut fared = Fared::default();
+    while device_at < run.hours * 3_600.0 {
+        if sent_at <= device_at {
+            unframed += run.sent_at_once;
+            while unframed >= BLOCK {
+                unframed -= BLOCK;
+                port.push_back(());
+                if port.len() > WINDOWS_THE_PORT_HOLDS {
+                    port.pop_front();
+                    fared.windows_lost += 1;
+                }
+            }
+            sent += 1;
             dice = dice
                 .wrapping_mul(6_364_136_223_846_793_005)
                 .wrapping_add(1_442_695_040_888_963_407);
-            let late = (dice >> 40) as f64 / f64::from(1 << 24) * 0.005;
-            block_at = blocks as f64 * BLOCK as f64 / RATE + late;
+            let late = (dice >> 40) as f64 / f64::from(1 << 24) * run.late_by_seconds;
+            sent_at = sent as f64 * run.sent_at_once as f64 / RATE + late;
         } else {
             if let FilledDevicePeriod::Playing {
                 silent_byte_count,
                 still_queued_byte_count,
             } = ring.fill_one_device_period(&mut taken)
-                && device_at > settles_in_seconds
             {
-                fared.gaps += usize::from(silent_byte_count > 0);
-                fared.most_waiting_seconds = fared
-                    .most_waiting_seconds
-                    .max((still_queued_byte_count + period) as f64 / RATE);
+                queued = still_queued_byte_count;
+                let gap = usize::from(silent_byte_count > 0);
+                if device_at <= SETTLES {
+                    fared.gaps_while_settling += gap * usize::from(device_at > STARTS);
+                } else {
+                    fared.gaps += gap;
+                    let waiting = (queued + handing_on) / 2 + port.len() * BLOCK + run.period;
+                    fared.most_waiting_seconds =
+                        fared.most_waiting_seconds.max(waiting as f64 / RATE);
+                }
             }
             device_at += device_period;
         }
+        // What the drain thread does: one window at a time, waiting for room in the ring.
+        loop {
+            let now = handing_on.min(16 * BLOCK * 2 - queued);
+            let _ =
+                ring.hand_off_for_playback(&silence[..now], std::time::Duration::ZERO, || false);
+            queued += now;
+            handing_on -= now;
+            if handing_on > 0 || port.pop_front().is_none() {
+                break;
+            }
+            let lowest = ring.take_lowest_left_byte_count();
+            let stretch = if run.follows {
+                pace.stretch_for(lowest, BLOCK)
+            } else {
+                0.0
+            };
+            owed += BLOCK as f64 * (1.0 + stretch);
+            handing_on = owed as usize * 2;
+            owed = owed.fract();
+        }
     }
     fared
+}
+
+const AN_HOUR: Run = Run {
+    device_faster_by: 0.0,
+    period: 1024,
+    sent_at_once: 480,
+    late_by_seconds: 0.005,
+    hours: 1.0,
+    follows: true,
+};
+
+fn assert_steady(run: Run) {
+    let fared = played(run);
+    // A period, a send and how late it may come, each at once, and what is left at the lowest.
+    let most = (run.period + run.sent_at_once + BLOCK) as f64 / RATE + run.late_by_seconds + 0.040;
+    assert!(
+        fared.gaps == 0
+            && fared.gaps_while_settling <= 20
+            && fared.windows_lost == 0
+            && fared.most_waiting_seconds < most,
+        "{run:?}: {fared:?}, and at most {most} s should wait"
+    );
 }
 
 #[test]
 fn a_device_on_another_clock_plays_for_hours_with_no_gap_and_no_growing_delay() {
     for device_faster_by in [-500.0, -50.0, 0.0, 50.0, 500.0] {
         for period in [128, 1024, 2048] {
-            let fared = after_hours_of(device_faster_by, period, 1.0, SETTLES, true);
-            let named = format!("{device_faster_by} millionths, periods of {period}");
-            assert_eq!(fared.gaps, 0, "{named}");
-            let most = period as f64 / RATE * 2.0 + 0.030;
-            assert!(
-                fared.most_waiting_seconds < most,
-                "{named}: {} s waited",
-                fared.most_waiting_seconds
-            );
+            assert_steady(Run {
+                device_faster_by,
+                period,
+                ..AN_HOUR
+            });
         }
     }
 }
 
 #[test]
-fn a_device_left_to_its_own_clock_plays_gaps_or_falls_behind() {
-    assert!(after_hours_of(50.0, 1024, 2.0, 0.0, false).gaps > 300);
-    assert!(after_hours_of(-50.0, 1024, 2.0, 0.0, false).most_waiting_seconds > 0.14);
+fn a_source_that_sends_much_at_once_plays_with_no_gap() {
+    for (sent_at_once, period) in [
+        (1024, 128),
+        (1024, 512),
+        (2048, 480),
+        (2880, 1024),
+        (4096, 1024),
+    ] {
+        for device_faster_by in [0.0, 50.0] {
+            assert_steady(Run {
+                device_faster_by,
+                period,
+                sent_at_once,
+                ..AN_HOUR
+            });
+        }
+    }
 }
 
 #[test]
-fn a_stall_is_made_up_at_no_more_than_the_most_it_stretches() {
-    let mut pace = PaceOfTheDevice::default();
-    for waiting in [0.0, 5.0] {
+fn a_device_that_takes_half_the_ring_at_once_loses_nothing() {
+    for device_faster_by in [-50.0, 0.0, 50.0] {
+        assert_steady(Run {
+            device_faster_by,
+            period: 4096,
+            ..AN_HOUR
+        });
+    }
+}
+
+#[test]
+fn a_device_left_to_its_own_clock_plays_gaps_or_falls_behind() {
+    let left = Run {
+        hours: 2.0,
+        follows: false,
+        ..AN_HOUR
+    };
+    let faster = played(Run {
+        device_faster_by: 50.0,
+        ..left
+    });
+    assert!(faster.gaps > 300, "{faster:?}");
+    let slower = played(Run {
+        device_faster_by: -50.0,
+        ..left
+    });
+    assert!(slower.most_waiting_seconds > 0.3, "{slower:?}");
+}
+
+#[test]
+fn the_lowest_left_is_read_in_the_streams_own_format() {
+    let stereo_f32 = ModuleHostAudioStreamFormat {
+        sample_rate: 48_000,
+        channels: 2,
+        sample_format: ModuleHostAudioSampleFormat::F32,
+    };
+    // 15 ms left is 10 more than should be: 48 samples a millisecond, each of two channels of four bytes.
+    let stretch = PaceOfTheDevice::of(stereo_f32).stretch_for(Some(15 * 48 * 8), BLOCK * 2);
+    assert!(
+        (stretch + 0.010 * MADE_UP_EACH_SECOND).abs() < 1e-6,
+        "{stretch}"
+    );
+}
+
+#[test]
+fn a_stall_is_made_up_at_the_most_it_stretches_and_teaches_nothing_of_the_clock() {
+    for (left_seconds, most) in [(-1.0, MOST_STRETCH), (1.0, -MOST_STRETCH)] {
+        let mut pace = PaceOfTheDevice::of(PLAYED);
         for _ in 0..1_000 {
-            let stretch = pace.stretch_for(waiting, 0.021, 0.01);
-            assert!(stretch.abs() <= MOST_STRETCH, "{stretch}");
+            let left = (left_seconds * RATE * 2.0) as i64;
+            assert_eq!(pace.stretch_for(Some(left), BLOCK), most);
         }
+        assert_eq!(pace.learned_stretch, 0.0);
     }
 }
 

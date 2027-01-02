@@ -1,72 +1,111 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Plays what the graph sends at the pace the device plays it.
-//!
-//! A device counts its 48,000 samples a second by its own crystal, and the graph counts them by
-//! another clock. Two such clocks differ by up to about a hundred millionths, a third of a second
-//! an hour. Left alone, a faster device uses up the queue and then plays a gap every few seconds
-//! for good, and a slower one lets the sound fall further and further behind the picture. So the
-//! sound is stretched or squeezed by what keeps the queue as long as it should be, which is far
-//! too little to hear.
+//! Plays what the graph sends at the pace the device plays it: the sound is stretched or squeezed,
+//! too little to hear, by what keeps a little of it queued at the lowest the queue gets.
 
 use std::f64::consts::PI;
+
+use tatolab_module_sdk::ModuleHostAudioStreamFormat;
 
 /// The most a sound is stretched or squeezed: a thirtieth of a semitone, more than any two working
 /// clocks differ by.
 const MOST_STRETCH: f64 = 0.002;
 
-/// How much of the queue's error is made up each second. Slow enough that the steps the queue moves
-/// in, a block in and a period out, are not heard as a wobble.
+/// How much should be left of the queue at its lowest, to begin with. The lowest already has in it
+/// how late blocks come, how many come at once, and how much the device takes.
+const LEFT_AT_THE_LOWEST_SECONDS: f64 = 0.005;
+
+/// How much more should be left each time the device runs dry: blocks and periods that slip past
+/// each other move the lowest by a whole one of them in a step.
+const MORE_LEFT_ONCE_DRY_SECONDS: f64 = 0.005;
+/// The most that should be left, however often it runs dry.
+const MOST_LEFT_AT_THE_LOWEST_SECONDS: f64 = 0.035;
+
+/// The lowest is the least of the last one to two of these.
+const LOWEST_SEEN_OVER_SECONDS: f64 = 1.0;
+
+/// How much of the queue's error is made up each second. Slow enough that the steps the lowest
+/// moves in are not heard as a wobble.
 const MADE_UP_EACH_SECOND: f64 = 0.05;
 
 /// How quickly the lasting difference between the two clocks is learned, each second of error a
 /// second: a quarter of the square of the above, where it settles without swinging.
 const LEARNED_EACH_SECOND: f64 = MADE_UP_EACH_SECOND * MADE_UP_EACH_SECOND / 4.0;
 
-/// How long the queue's length is averaged over.
-const AVERAGED_OVER_SECONDS: f64 = 2.0;
-
-/// The clocks' difference is learned only while the queue is nearer than this to its length: what
-/// is further off was left by a stall, not by a clock.
+/// The clocks' difference is learned only while the lowest is nearer than this to where it should
+/// be: what is further off was left by a stall, not by a clock.
 const MOST_ERROR_LEARNED_FROM_SECONDS: f64 = 0.02;
 
-/// How much to stretch the sound, from how much of it waits.
-#[derive(Debug, Default)]
+/// How much to stretch the sound, from the least of it the device's periods leave queued.
+#[derive(Debug)]
 pub(crate) struct PaceOfTheDevice {
-    averaged_error_seconds: Option<f64>,
+    samples_a_second: f64,
+    bytes_a_second: f64,
+    /// The lowest the queue got in the stretch of time before this one, and in this one.
+    lowest_seconds: [Option<f64>; 2],
+    seconds_into_this_one: f64,
+    should_be_left_seconds: f64,
     /// What the two clocks differ by, as learned so far.
     learned_stretch: f64,
 }
 
 impl PaceOfTheDevice {
-    /// How many times as long the next `block_seconds` of sound should last, less one, while
-    /// `waiting_seconds` of it wait for a device that takes `period_seconds` at once.
+    pub(crate) fn of(format: ModuleHostAudioStreamFormat) -> Self {
+        let samples_a_second = f64::from(format.sample_rate) * f64::from(format.channels);
+        Self {
+            samples_a_second,
+            bytes_a_second: samples_a_second * format.sample_format.bytes_per_sample() as f64,
+            lowest_seconds: [None; 2],
+            seconds_into_this_one: 0.0,
+            should_be_left_seconds: LEFT_AT_THE_LOWEST_SECONDS,
+            learned_stretch: 0.0,
+        }
+    }
+
+    /// How many times as long the next block, of `interleaved_sample_count`, should last, less one,
+    /// where `lowest_left_byte_count` is the ring's own since the block before.
     pub(crate) fn stretch_for(
         &mut self,
-        waiting_seconds: f64,
-        period_seconds: f64,
-        block_seconds: f64,
+        lowest_left_byte_count: Option<i64>,
+        interleaved_sample_count: usize,
     ) -> f64 {
-        let error = seconds_that_should_wait(period_seconds, block_seconds) - waiting_seconds;
-        let share = (block_seconds / AVERAGED_OVER_SECONDS).min(1.0);
-        let averaged = self
-            .averaged_error_seconds
-            .map_or(error, |averaged| averaged + (error - averaged) * share);
-        self.averaged_error_seconds = Some(averaged);
-        if averaged.abs() < MOST_ERROR_LEARNED_FROM_SECONDS {
+        let block_seconds = interleaved_sample_count as f64 / self.samples_a_second;
+        self.seconds_into_this_one += block_seconds;
+        if self.seconds_into_this_one >= LOWEST_SEEN_OVER_SECONDS {
+            self.seconds_into_this_one = 0.0;
+            self.lowest_seconds = [self.lowest_seconds[1], None];
+        }
+        if let Some(left) = lowest_left_byte_count {
+            let left = left as f64 / self.bytes_a_second;
+            // Once for the many periods in a row that one stall leaves dry.
+            if left < 0.0
+                && self
+                    .lowest_left_seconds()
+                    .is_some_and(|lowest| lowest >= 0.0)
+            {
+                self.should_be_left_seconds = (self.should_be_left_seconds
+                    + MORE_LEFT_ONCE_DRY_SECONDS)
+                    .min(MOST_LEFT_AT_THE_LOWEST_SECONDS);
+            }
+            self.lowest_seconds[1] =
+                Some(self.lowest_seconds[1].map_or(left, |lowest| lowest.min(left)));
+        }
+        let Some(lowest) = self.lowest_left_seconds() else {
+            return self.learned_stretch;
+        };
+        let error = self.should_be_left_seconds - lowest;
+        if error.abs() < MOST_ERROR_LEARNED_FROM_SECONDS {
             self.learned_stretch = (self.learned_stretch
-                + averaged * LEARNED_EACH_SECOND * block_seconds)
+                + error * LEARNED_EACH_SECOND * block_seconds)
                 .clamp(-MOST_STRETCH, MOST_STRETCH);
         }
-        (averaged * MADE_UP_EACH_SECOND + self.learned_stretch).clamp(-MOST_STRETCH, MOST_STRETCH)
+        (error * MADE_UP_EACH_SECOND + self.learned_stretch).clamp(-MOST_STRETCH, MOST_STRETCH)
     }
-}
 
-/// How much sound should wait as a block arrives: what two periods queued before playback begins
-/// average to, and never less than the period and the block that may fall due together.
-fn seconds_that_should_wait(period_seconds: f64, block_seconds: f64) -> f64 {
-    (period_seconds * 1.5).max(period_seconds + block_seconds)
+    fn lowest_left_seconds(&self) -> Option<f64> {
+        self.lowest_seconds.into_iter().flatten().reduce(f64::min)
+    }
 }
 
 /// How many samples each stretched one is worked out from, half of them after it: a third of a
@@ -74,7 +113,7 @@ fn seconds_that_should_wait(period_seconds: f64, block_seconds: f64) -> f64 {
 const TAPS: usize = 32;
 /// How many places between two samples the filter is worked out at; between those it goes straight.
 const PLACES: usize = 256;
-/// The highest frequency kept whole, as a share of the highest the rate can hold.
+/// The middle of where the filter rolls off, as a share of the highest frequency the rate can hold.
 const KEPT_BELOW: f64 = 0.93;
 
 /// A sound stretched by a little at a time, without a step between blocks.

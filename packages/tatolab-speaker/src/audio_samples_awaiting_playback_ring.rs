@@ -42,8 +42,8 @@ struct AudioSamplesAwaitingPlayback {
     /// size is what "enough" is measured in, so the cushion is stated in the
     /// device's periods rather than guessed at from the format.
     the_cushion_has_filled: bool,
-    /// What the device last asked for; the one place its period is known on every backend.
-    device_period_byte_count: usize,
+    /// The least left after a period since this was last taken; less than nothing where one ran dry.
+    lowest_left_byte_count: Option<i64>,
 }
 
 /// What handing samples over produced.
@@ -72,13 +72,6 @@ pub enum FilledDevicePeriod {
         silent_byte_count: usize,
         still_queued_byte_count: usize,
     },
-}
-
-/// How much is queued for a device that has begun to play, and how much it takes at once.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SoundWaiting {
-    pub byte_count: usize,
-    pub device_period_byte_count: usize,
 }
 
 /// Device periods that must be queued before the first one is served.
@@ -122,7 +115,7 @@ impl AudioSamplesAwaitingPlaybackRing {
                 interleaved_sample_bytes: VecDeque::with_capacity(byte_capacity),
                 playback_has_ended: false,
                 the_cushion_has_filled: false,
-                device_period_byte_count: 0,
+                lowest_left_byte_count: None,
             }),
             room_was_made_or_playback_ended: Condvar::new(),
             byte_capacity,
@@ -199,7 +192,6 @@ impl AudioSamplesAwaitingPlaybackRing {
         interleaved_sample_bytes_to_fill: &mut [u8],
     ) -> FilledDevicePeriod {
         let mut awaiting = self.lock_samples_awaiting_playback();
-        awaiting.device_period_byte_count = interleaved_sample_bytes_to_fill.len();
         if !awaiting.the_cushion_has_filled {
             // Never more than the ring can hold: a cushion larger than the
             // capacity is one that never fills, and a device that never starts
@@ -239,10 +231,19 @@ impl AudioSamplesAwaitingPlaybackRing {
         }
         awaiting.interleaved_sample_bytes.drain(..filled);
         let still_queued_byte_count = awaiting.interleaved_sample_bytes.len();
+        let silent_byte_count = interleaved_sample_bytes_to_fill.len() - filled;
+        // A period longer than the ring runs dry however much is sent, which says nothing of pace.
+        if interleaved_sample_bytes_to_fill.len() <= self.byte_capacity {
+            let left = still_queued_byte_count as i64 - silent_byte_count as i64;
+            awaiting.lowest_left_byte_count = Some(
+                awaiting
+                    .lowest_left_byte_count
+                    .map_or(left, |lowest| lowest.min(left)),
+            );
+        }
         drop(awaiting);
         self.room_was_made_or_playback_ended.notify_one();
 
-        let silent_byte_count = interleaved_sample_bytes_to_fill.len() - filled;
         if silent_byte_count > 0 {
             interleaved_sample_bytes_to_fill[filled..].fill(0);
             self.underrun_byte_count
@@ -254,13 +255,12 @@ impl AudioSamplesAwaitingPlaybackRing {
         }
     }
 
-    /// What waits for the device now; `None` until playback has begun.
-    pub fn sound_waiting(&self) -> Option<SoundWaiting> {
-        let awaiting = self.lock_samples_awaiting_playback();
-        awaiting.the_cushion_has_filled.then(|| SoundWaiting {
-            byte_count: awaiting.interleaved_sample_bytes.len(),
-            device_period_byte_count: awaiting.device_period_byte_count,
-        })
+    /// The least that was left after any period played since this was last asked, less than nothing
+    /// by the silence of one that ran dry; `None` where none was played.
+    pub fn take_lowest_left_byte_count(&self) -> Option<i64> {
+        self.lock_samples_awaiting_playback()
+            .lowest_left_byte_count
+            .take()
     }
 
     /// Declare that nothing further will be played, releasing a caller waiting
@@ -630,5 +630,31 @@ mod tests {
 
         assert_eq!(outcome, AudioSamplesHandOffOutcome::StreamEnded);
         assert_eq!(polls, 3, "asked once per poll that found no room");
+    }
+
+    #[test]
+    fn the_lowest_left_is_the_least_since_it_was_last_taken_and_below_nothing_once_dry() {
+        let ring = AudioSamplesAwaitingPlaybackRing::with_byte_capacity(16);
+        let queue = |bytes: &[u8]| {
+            let handed = ring.hand_off_for_playback(bytes, Duration::ZERO, || false);
+            assert_eq!(handed, AudioSamplesHandOffOutcome::Queued);
+        };
+        let _ = ring.fill_one_device_period(&mut [0; 4]);
+        assert_eq!(ring.take_lowest_left_byte_count(), None);
+
+        queue(&[1; 12]);
+        let _ = ring.fill_one_device_period(&mut [0; 4]);
+        let _ = ring.fill_one_device_period(&mut [0; 4]);
+        queue(&[1; 8]);
+        let _ = ring.fill_one_device_period(&mut [0; 4]);
+        assert_eq!(ring.take_lowest_left_byte_count(), Some(4));
+        assert_eq!(ring.take_lowest_left_byte_count(), None);
+
+        let _ = ring.fill_one_device_period(&mut [0; 11]);
+        assert_eq!(ring.take_lowest_left_byte_count(), Some(-3));
+
+        // Longer than the ring: dry however much is sent.
+        let _ = ring.fill_one_device_period(&mut [0; 20]);
+        assert_eq!(ring.take_lowest_left_byte_count(), None);
     }
 }
