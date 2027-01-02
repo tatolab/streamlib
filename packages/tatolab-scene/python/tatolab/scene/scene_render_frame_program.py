@@ -474,9 +474,13 @@ def _is_as_walked(value: Any, walked: Any, alike: _PassWalked, met: "dict[int, t
     if type(walked) is not tuple:
         return type(value) is type(walked) and value == walked
     if isinstance(value, dict):
-        return len(value) == len(walked) and all(
-            name == known and _is_as_walked(each, held, alike, met, lists) for (name, each), (known, held) in zip(value.items(), walked)
-        )
+        if len(value) != len(walked):
+            return False
+        for (name, each), (known, held) in zip(value.items(), walked):
+            # Most a pass takes is known by which object it is.
+            if name != known or not (held.held is each if type(held) is _Same else _is_as_walked(each, held, alike, met, lists)):
+                return False
+        return True
     if isinstance(value, (list, tuple)):
         held = lists.walked(value)
         if held is not None:

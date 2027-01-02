@@ -12,6 +12,8 @@ shadows are drawn otherwise as well to keep those.
 
 from __future__ import annotations
 
+import copy
+from functools import cached_property
 from typing import Any
 
 import numpy
@@ -29,6 +31,9 @@ _SEEN, _HIDDEN = 0xFF, 0
 MOST_PLACED = 1 << 16
 _CORNER_BYTES = 4 * _native.DrawingTextures.FLOATS_PER_CORNER
 _TEXELS_PER_MESH = _native.DrawingTextures.TEXELS_PER_MESH
+_TEXELS_PER_MATERIAL = _native.DrawingTextures.TEXELS_PER_MATERIAL
+#: The texels of a mesh's record after its transform's four and the three that turn its normals.
+_BESIDE_ITS_TRANSFORM = slice(7, None)
 
 
 class Casters:
@@ -40,7 +45,12 @@ class Casters:
         records = numpy.frombuffer(textures.records, dtype="<f4").reshape(-1, 4)
         meshes = records[: len(first_corners) * _TEXELS_PER_MESH].reshape(-1, _TEXELS_PER_MESH, 4)
         surfaces = (meshes[:, 7, 2] == 0.0) & (numpy.rint(meshes[:, 8, 3]) == 0) & (counts >= 3)
-        solid, cut_out = _opaque(textures, records, numpy.rint(meshes[:, 7, 0]).astype(numpy.int64))
+        drawn_through = numpy.rint(meshes[:, 7, 0]).astype(numpy.int64)
+        solid, cut_out = _opaque(textures, records, drawn_through)
+        first = textures.first_material_texel
+        materials = slice(first, first + (int(drawn_through.max(initial=-1)) + 1) * _TEXELS_PER_MATERIAL)
+        # What all but `rows` and `pose` was read from: no array of it is written into again.
+        self._read_from = (_beside_the_records(textures), meshes, materials, records[materials])
         by_blend_shapes, by_a_skin = meshes[:, 9, 2] > 0.5, meshes[:, 10, 1] > 0.5
         moved_by_heights = meshes[:, 12, 0] > 0.5
         cast = surfaces & solid & ~cut_out & ~moved_by_heights
@@ -66,12 +76,46 @@ class Casters:
         #: What bends them in this drawing: the records say where each mesh's weights and joints are, and
         #: hold those of every mesh last.
         self.pose = b""
+        self._first_of_the_pose = 0
         if self.posed_corner_count:
             starts = [meshes[cast & by_blend_shapes, 9, 3], meshes[cast & by_a_skin, 10, 2]]
-            first = int(numpy.concatenate(starts).min())
-            self.pose = meshes[self.places[self.bent], 9:11].tobytes() + records[first:].tobytes()
+            self._first_of_the_pose = int(numpy.concatenate(starts).min())
+            self.pose = self._pose_in(meshes, records)
 
-    @property
+    def _pose_in(self, meshes: "numpy.ndarray", records: "numpy.ndarray") -> bytes:
+        return meshes[self.places[self.bent], 9:11].tobytes() + records[self._first_of_the_pose :].tobytes()
+
+    def moved_to(self, textures: Any) -> "Casters | None":
+        """The casters of `textures` where its meshes are these, moved or bent otherwise at most, and `None`
+        where anything else of them may differ."""
+        beside, meshes_before, materials, read_of_materials = self._read_from
+        if _beside_the_records(textures) != beside:
+            return None
+        records = numpy.frombuffer(textures.records, dtype="<f4").reshape(-1, 4)
+        meshes = records[: meshes_before.size // 4].reshape(meshes_before.shape)
+        if not _hold_the_same(meshes[:, _BESIDE_ITS_TRANSFORM], meshes_before[:, _BESIDE_ITS_TRANSFORM]):
+            return None
+        if not _hold_the_same(records[materials], read_of_materials):
+            return None
+        moved = copy.copy(self)
+        moved._read_from = (beside, meshes, materials, read_of_materials)
+        moved.rows = meshes[self.places, :4, :3].transpose(0, 2, 1)
+        if self.posed_corner_count:
+            moved.pose = self._pose_in(meshes, records)
+        return moved
+
+    @cached_property
+    def alone(self) -> "numpy.ndarray":
+        """Which of these are of no instanced object."""
+        return numpy.flatnonzero(~self.of_copies)
+
+    @cached_property
+    def told_alone(self) -> "numpy.ndarray":
+        """What is told of each of those `alone`."""
+        whole = numpy.ones((1, 3))
+        return _told(self, self.alone, whole, whole)
+
+    @cached_property
     def laid_out_as(self) -> "tuple[bytes, bytes]":
         """Which of the drawing's meshes these are, and which of them are bent."""
         return self.places.tobytes(), self.bent.tobytes()
@@ -82,12 +126,26 @@ class Casters:
         return list(zip(self.first_corners.tolist(), self.counts.tolist()))
 
 
+def _beside_the_records(textures: Any) -> "tuple[int, int, int, int, bool]":
+    """What `Casters` reads of `textures` beside its records: its vertices, which say where each mesh's
+    corners start, by their number."""
+    return (
+        textures.vertices_generation, textures.corner_count, textures.first_material_texel,
+        len(textures.instanced), bool(textures.card_shadow_casters[1]),
+    )
+
+
+def _hold_the_same(some: "numpy.ndarray", others: "numpy.ndarray") -> bool:
+    """Whether the texels of both hold the same bytes, two of a texel's floats compared at a time."""
+    return some.shape == others.shape and numpy.array_equal(some.view("<u8"), others.view("<u8"))
+
+
 def _opaque(textures: Any, records: "numpy.ndarray", materials: "numpy.ndarray") -> "tuple[numpy.ndarray, numpy.ndarray]":
     """Whether a surface of each of `materials`, by its index, below 0 for none, casts a shadow, and
     whether a texture says where, as the shadow pass draws it: from half opacity on."""
     solid, cut_out = numpy.ones(len(materials), bool), numpy.zeros(len(materials), bool)
     dressed = numpy.flatnonzero(materials >= 0)
-    record = textures.first_material_texel + materials[dressed] * _native.DrawingTextures.TEXELS_PER_MATERIAL
+    record = textures.first_material_texel + materials[dressed] * _TEXELS_PER_MATERIAL
     threshold, presence = records[record, 0], records[record, 1]
     opacity = records[record + 1 + _native.DrawingTextures.TEXELS_PER_MATERIAL_INPUT]
     by_a_texture = opacity[:, 3] > 0.5
@@ -102,11 +160,8 @@ def placed_where_they_are(casters: Casters, copies: CopiesDrawn) -> "tuple[numpy
     each of `copies`, scaled by the copy's size and moved to where it is; what is told of each beside
     that, as `TracedScene.placed_told` holds it; and whether all of them are placed, `MOST_PLACED` at
     most."""
-    alone = numpy.flatnonzero(~casters.of_copies)
-    parts = [_placed(casters.rows[alone], alone)]
-    whole = numpy.ones((1, 3))
-    told = [_told(casters, alone, whole, whole)]
-    count = len(alone)
+    parts, told = [_placed(casters.rows[casters.alone], casters.alone)], [casters.told_alone]
+    count = len(casters.alone)
     for each in copies.each_object:
         of_it = numpy.flatnonzero(
             casters.of_copies
@@ -167,10 +222,11 @@ class TracedScene:
 
     def casters_of(self, textures: Any) -> Casters:
         """The casters of `textures`, read once from it."""
-        if self._read[0] is not textures or self._read[1] is None:
-            self._read = (textures, Casters(textures))
-        assert self._read[1] is not None
-        return self._read[1]
+        drawn, casters = self._read
+        if drawn is not textures or casters is None:
+            casters = (casters.moved_to(textures) if casters is not None else None) or Casters(textures)
+            self._read = (textures, casters)
+        return casters
 
     def follow(self, gpu: Any, textures: Any, vertices: Any, copies: CopiesDrawn) -> bool:
         """Have the rays meet what `textures` draws, whose corners the geometry buffer `vertices`
