@@ -17,7 +17,7 @@ from scene_render_stand_ins import StatesArriving, ValueInput
 from tatolab.scene import _native, scene_sound
 from tatolab.scene.scene_sound import BLOCK, SceneSound
 from tatolab.scene.scene_sound_clock import SceneSoundClock
-from tatolab.scene.scene_sound_heard import SceneSoundHeard
+from tatolab.scene.scene_sound_heard import SceneSoundHeard, _Changing, _ChangingTogether
 from tatolab.scene.scene_state import AddedCamera, SceneState
 from tatolab.scene.sound_bands import SAMPLE_RATE
 from test_model_node import NamedProjectContext
@@ -191,6 +191,28 @@ def test_the_echo_goes_on_after_the_sound(tmp_path: Path):
     dry, wet = (blocks(heard_in(tmp_path, clap, echo=echo), 0.4)[:, 9600:] for echo in (0.0, 1.0))
     assert loudness(dry).max() < 1e-6 and loudness(wet).min() > 1e-3
     assert abs(numpy.corrcoef(wet)[0, 1]) < 0.5, "it comes from all around"
+
+
+def test_only_what_moves_is_looked_up_again_and_what_a_node_moved_once_more():
+    looked_up: "list[tuple[str, float]]" = []
+
+    def changing(name: str, still: bool) -> _Changing:
+        def look(seconds: float) -> Any:
+            looked_up.append((name, seconds))
+            return numpy.array([0.0 if still else seconds])
+
+        return _Changing(look, name, lambda: still)
+
+    wall, car = changing("/Wall", True), changing("/Car", False)
+    together = _ChangingTogether([wall, car], lambda found: found, (1,))
+    places = [together.at(at * 0.01) for at in range(10)]
+    assert numpy.allclose(places, [[[0.0], [at * 0.01]] for at in range(10)])
+    assert looked_up == [("/Wall", 0.0), ("/Car", 0.0), ("/Car", 0.05), ("/Car", 0.1)]
+    looked_up.clear()
+    wall.look_again()
+    together.look_again()
+    together.at(0.09)
+    assert looked_up == [("/Wall", 0.0)]
 
 
 def test_it_never_goes_past_full_scale(tmp_path: Path):
