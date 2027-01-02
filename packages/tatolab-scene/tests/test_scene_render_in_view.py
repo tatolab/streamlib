@@ -15,7 +15,7 @@ from typing import Any
 import numpy
 import pytest
 from materialx_stand_ins import StandInBuffer, StandInGpu
-from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render, kernel_labeled, matte_kernel
+from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render, drawn_by, kernel_labeled, matte_kernel
 from tatolab.scene import _native
 from tatolab.scene.scene_render_in_view import MeshesShown, RangesInView
 from tatolab.scene.scene_render_see_through import indices_of
@@ -188,13 +188,69 @@ def test_what_a_view_orders_anew_is_all_drawn_and_leaves_the_ranges_as_they_are(
     before, behind = (0.0, 0.0, -10.0, 1.0, 1.0, 1.0), (0.0, 0.0, 10.0, 1.0, 1.0, 1.0)
     meshes = meshes_of(*((3 * at, IN_ITS_BOX, box) for at, box in enumerate((behind, before, behind, before, behind))))
     gpu, ranges = StandInGpu(), RangesInView()
-    whole = (6, 6)
+    runs = [(0, 6), (6, 6), (12, 3)]
 
-    ranges.take_up(gpu, meshes, [(0, 6), whole, (12, 3)], ALONG_MINUS_Z, whole)
-
+    ranges.take_up(gpu, meshes, runs, ALONG_MINUS_Z, [(9, 3), (6, 3)])
     (buffer,) = gpu.index_buffers
-    as_ordered = [(0, 6), (9, 3), (6, 3), (12, 3)]
-    assert corners_drawn(buffer, as_ordered, ranges.which_ranges(0, 15)) == [3, 4, 5, 9, 10, 11, 6, 7, 8]
+    which = ranges.which_ranges(0, 15)
+    assert corners_drawn(buffer, runs, which) == [3, 4, 5, 9, 10, 11, 6, 7, 8]
+
+    ranges.take_up(gpu, meshes, runs, ALONG_MINUS_Z, [(6, 3), (9, 3)])
+    assert gpu.index_buffers == [buffer] and ranges.which_ranges(0, 15) == which
+    assert corners_drawn(buffer, runs, which) == [3, 4, 5, 6, 7, 8, 9, 10, 11]
+
+
+def test_another_order_writes_the_ranges_of_the_meshes_laid_over_each_other_alone():
+    ahead = (0.0, 0.0, -10.0, 1.0, 1.0, 1.0)
+    # A far wall, the background, three veils of other sizes and a simpler one of the wall, which is drawn first.
+    firsts = (0, 3, 6, 9, 15)
+    simpler = ((0.0, 18.0, 3.0, 1e-9),)
+    meshes = meshes_of(*((first, ANYWHERE if first == 3 else IN_ITS_BOX, ahead) for first in firsts), simpler=simpler)
+    runs = [(0, 6), (6, 12), (18, 3)]
+    gpu, ranges = StandInGpu(), RangesInView(nearest_first=True)
+    ranges.take_up(gpu, meshes, runs, ALONG_MINUS_Z, [(6, 3), (9, 6), (15, 3)])
+    (buffer,) = gpu.index_buffers
+    writes: "list[tuple[int, int]]" = []
+    lands = buffer.write
+
+    def noting(data: bytes, offset: int = 0) -> None:
+        writes.append((len(data), offset))
+        lands(data, offset)
+
+    buffer.write = noting  # pyright: ignore[reportAttributeAccessIssue]
+    ranges.take_up(gpu, meshes, runs, ALONG_MINUS_Z, [(15, 3), (6, 3), (9, 6)])
+
+    assert corners_drawn(buffer, runs, ranges.which_ranges(0, 21)) == [18, 19, 20, 3, 4, 5, 15, 16, 17, *range(6, 15)]
+    assert [size for size, _ in writes] == [3 * 8], "one range for each veil"
+    # The farthest two, as of a card at the first corners of the three, then the last.
+    assert corners_drawn(buffer, runs, ranges.drawn_in_turn((6, 6))) == [15, 16, 17, 6, 7, 8]
+    assert corners_drawn(buffer, runs, ranges.drawn_in_turn((12, 6))) == [*range(9, 15)]
+
+    def fails(data: bytes, offset: int = 0) -> None:
+        raise RuntimeError("the write failed")
+
+    buffer.write = fails  # pyright: ignore[reportAttributeAccessIssue]
+    with pytest.raises(RuntimeError, match="the write failed"):
+        ranges.take_up(gpu, meshes, runs, ALONG_MINUS_Z, [(6, 3), (15, 3), (9, 6)])
+    buffer.write = lands
+    ranges.take_up(gpu, meshes, runs, ALONG_MINUS_Z, [(6, 3), (15, 3), (9, 6)])
+    assert corners_drawn(buffer, runs, ranges.which_ranges(0, 21))[6:] == [6, 7, 8, 15, 16, 17, *range(9, 15)]
+
+
+def test_hiding_a_mesh_with_simpler_ones_leaves_which_ranges_a_turn_draws():
+    ahead = (0.0, 0.0, -10.0, 1.0, 1.0, 1.0)
+    simpler = ((0.0, 6.0, 3.0, 1e-9),)
+    gpu, ranges = StandInGpu(), RangesInView(nearest_first=True)
+
+    def a_turn_while(shown: int) -> "tuple[dict[str, Any], list[int]]":
+        meshes = meshes_of((0, shown, ahead), (3, IN_ITS_BOX, ahead), simpler=simpler)
+        runs = [(0, 3), (3, 3), (6, 3)]
+        ranges.take_up(gpu, meshes, runs, ALONG_MINUS_Z, [(3, 3)])
+        turn = ranges.drawn_in_turn((3, 3))
+        return turn, corners_drawn(turn["index_ranges"], runs, turn)
+
+    shown, hidden = a_turn_while(IN_ITS_BOX), a_turn_while(NOWHERE)
+    assert shown == hidden and shown[1] == [3, 4, 5], "or the frame would be declared again"
 
 
 def test_the_nearest_meshes_are_drawn_first_and_what_the_view_orders_itself_stays_last():
@@ -205,14 +261,13 @@ def test_the_nearest_meshes_are_drawn_first_and_what_the_view_orders_itself_stay
     boxes = [a_box(45.0, 45.0), a_box(20.0), a_box(20.5), a_box(5.0), a_box(3.0), a_box(30.0)]
     meshes = meshes_of(*((3 * at, IN_ITS_BOX, box) for at, box in enumerate(boxes)), (18, ANYWHERE, a_box(0.0)))
     gpu, ranges = StandInGpu(), RangesInView(nearest_first=True)
-    veils = (12, 6)
-    runs = [(0, 12), veils, (18, 3)]
+    runs = [(0, 12), (12, 6), (18, 3)]
 
-    ranges.take_up(gpu, meshes, runs, ALONG_MINUS_Z, veils)
+    ranges.take_up(gpu, meshes, runs, ALONG_MINUS_Z, [(12, 3), (15, 3)])
 
     drawn = corners_drawn(gpu.index_buffers[0], runs, ranges.which_ranges(0, 21))
     assert drawn[::3] == [9, 3, 6, 0, 12, 15, 18]
-    assert ranges.draws_and_indices(0, 6) == (4, 21), "the two beside each other are one draw, and so is all from the veils on"
+    assert ranges.draws_and_indices(0, 7) == (4, 21), "the two beside each other are one draw, and so is all from the veils on"
 
 
 def test_a_drawing_of_no_mesh_draws_every_corner():
@@ -237,15 +292,6 @@ def Mesh "Behind" {
     point3f[] points = [(0, 0, 5), (1, 0, 5), (0, 1, 5)]
 }
 """
-
-
-def drawn_by(draw: "dict[str, Any]") -> "list[int]":
-    ranges = numpy.frombuffer(bytes(draw["index_ranges"].data), dtype="<u4").reshape(-1, 2)
-    indices = numpy.frombuffer(bytes(draw["index_buffer"].data), dtype="<u4")
-    read = ranges[draw["first_range"] :][: draw["range_count"]].tolist()
-    window = (draw.get("first_index", 0), draw.get("first_index", 0) + draw["index_count"])
-    assert all(window[0] <= first and first + count <= window[1] for first, count in read), "as the engine asks"
-    return [corner for first, count in read for corner in indices[first : first + count].tolist()]
 
 
 def test_each_pass_of_the_scene_leaves_out_the_mesh_behind_the_camera(tmp_path: Path):

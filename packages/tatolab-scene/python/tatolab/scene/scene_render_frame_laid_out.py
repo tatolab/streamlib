@@ -47,6 +47,7 @@ from .scene_render_frame_program import (
     ProgramExport,
 )
 from .scene_render_haze import Haze
+from .scene_render_in_view import RangesInView
 from .scene_render_particles import ParticlesDrawn
 from .scene_render_particles_numbers import ParticlesOfAFrame
 from .scene_render_labels import SceneLabels
@@ -95,15 +96,13 @@ def color_pass(
 
 
 def cards_laid_over(
-    kernel: Any, targets: Any, extent: Any, constants: Any, draw_arguments: "dict[str, Any]"
+    kernel: Any, targets: Any, extent: Any, constants: Any, draw_arguments: "dict[str, Any]", ranges: RangesInView
 ) -> CardsLaidOver:
-    """What draws the color pass's second part through `kernel`, `constants` saying it is, of a run
-    of the scene's index buffer: the camera cards laid over the surfaces in one turn."""
+    """What draws the color pass's second part through `kernel`, `constants` saying it is, of some of
+    the `ranges` the view draws: the camera cards laid over the surfaces in one turn."""
 
     def drawn(indices: "tuple[int, int]") -> "list[FramePass]":
-        first_index, index_count = indices
-        of_the_turn = {**draw_arguments, "first_index": first_index, "index_count": index_count}
-        return [color_pass(kernel, targets, extent, constants, of_the_turn, True)]
+        return [color_pass(kernel, targets, extent, constants, {**draw_arguments, **ranges.drawn_in_turn(indices)}, True)]
 
     return drawn
 
@@ -260,6 +259,7 @@ class FrameInputs(SceneOfAFrame):
     constants: PerFrame
     # What a draw of the whole scene takes to draw what the view may see alone.
     in_view: "dict[str, Any]"
+    ranges_in_view: RangesInView
     # Whether this is the first camera drawn of the frame, whose passes land the cards' frames and draw
     # the shadows and the rest every camera reads.
     draws_what_every_camera_reads: bool = True
@@ -327,10 +327,11 @@ def editor_view_light_passes(
     draw_arguments: "dict[str, Any]",
     lit_by: "dict[str, Any]",
     in_view: "dict[str, Any]",
+    ranges_in_view: RangesInView,
 ) -> "list[FramePass]":
     """The passes drawing the light of `textures`, seen through the editor's `view`, into `targets`,
     lit by what `lit_by` binds, `constants` the color pass's for each of its two parts, and `in_view`
-    what a draw of the whole scene takes to draw what the view may see alone: without
+    what a draw of the whole scene takes to draw what the view may see alone, by `ranges_in_view`: without
     ambient occlusion, reflections or bounced light, and without the depth of what is behind glass."""
     copies, surfaces = parts.copies, parts.materialx.in_the_editor_view
     parts.materialx.plan(gpu, surfaces, textures, view, copies.of_each_object)
@@ -340,7 +341,7 @@ def editor_view_light_passes(
         gpu, draw_arguments, targets, extent, constants[0],
         {**lit_by, **parts.occlusion.binding(gpu, False), **nothing_reflected, **parts.bounced.binding(gpu), **parts.traced.shadows.binding(gpu, False)}, view[1],
         copies.of_each_object, nothing_reflected[SCENE_REFLECTIONS_NEARNESS_BINDING],
-        cards_laid_over(color_kernel, targets, extent, constants[1], draw_arguments),
+        cards_laid_over(color_kernel, targets, extent, constants[1], {**draw_arguments, **in_view}, ranges_in_view),
     )
     return [
         *copies.with_the_copies(color_pass(color_kernel, targets, extent, constants[0], {**draw_arguments, **in_view})),
@@ -473,7 +474,7 @@ def lay_out_the_frame(
         surfaces.passes(
             gpu, surface_draw_arguments, targets, whole, color_constants, {**frame.lit_by, **found_ahead}, view[1],
             copies.of_each_object, targets[NEARNESS_BEHIND_THE_GLASS if surfaces.some_glass_hides_its_depth else NEARNESS],
-            cards_laid_over(kernels.color, targets, whole, laid_over_constants, scene_draw_arguments),
+            cards_laid_over(kernels.color, targets, whole, laid_over_constants, {**scene_draw_arguments, **frame.in_view}, frame.ranges_in_view),
         ),
         parts.materialx_values,
     )

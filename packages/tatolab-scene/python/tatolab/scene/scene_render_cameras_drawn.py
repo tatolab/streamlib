@@ -68,7 +68,7 @@ from .scene_render_targets import (
 from .scene_render_shading_rates import ShadingRates
 from .scene_render_time_samples import CameraTimeSamplesPlayed
 from .scene_render_traced_light import TracedLight
-from .scene_render_uploaded_drawing import INDICES, UploadedDrawing
+from .scene_render_uploaded_drawing import THE_RENDER, UploadedDrawing
 
 
 @dataclass(frozen=True)
@@ -207,8 +207,8 @@ class CameraDrawn:
         """`apart` tells what this camera holds from what the node's others do, by its name."""
         self.parts, self._kernels, self.apart = parts, kernels, apart
         self.program = SceneFrameProgram(f"scene render{apart}", apart)
-        #: The index buffer it draws the scene through, its see-through meshes farthest from it first.
-        self.indices = f"{INDICES}{apart}"
+        #: The view it draws the uploaded scene as, its see-through meshes farthest from it first.
+        self.drawn_as = f"{THE_RENDER}{apart}"
         self.played = CameraTimeSamplesPlayed()
         self._frames_missed = 0
         # The nearness in focus this frame and how far its lens blurs, as `CamerasOfTheScene.focus` finds them.
@@ -235,14 +235,8 @@ class CameraDrawn:
         constants = PerFrame(
             push_constants(textures, view, scene.card_slots, scene.face_point_count, drawn_share=finish.drawn_share)
         )
-        if not first:
-            try:
-                seen.uploaded.hold_another_index_buffer(gpu, self.indices, textures)
-            except RuntimeError as refusal:
-                raise CameraNotDrawn(f"hold its index buffer: {refusal}") from refusal
-        indices = seen.uploaded.index_buffer_for(self.indices, textures, view)
         meshes.picture_height = picture[1]
-        in_view = seen.uploaded.in_view(gpu, self.indices, meshes, view)
+        in_view = seen.uploaded.in_view(gpu, self.drawn_as, textures, meshes, view)
         parts.motion.take_up(
             FrameMeasured(view, extent, (opened.state.source, through, self._frames_missed), self.played.time_code),
             length_across(opened.framed),
@@ -250,13 +244,13 @@ class CameraDrawn:
         return FrameInputs(
             **{
                 **vars(scene),
-                "draw_arguments": {**scene.draw_arguments, "index_buffer": indices},
                 "extent": extent,
                 "picture_extent": picture,
                 "view": view,
                 "frame_before": parts.motion.bindings(*seen.records_before, seen.materials_shown_anew),
                 "constants": constants,
                 "in_view": in_view,
+                "ranges_in_view": seen.uploaded.ranges_in_view(self.drawn_as),
                 "draws_what_every_camera_reads": first,
             }
         )
@@ -329,7 +323,7 @@ class CameraDrawn:
 
     def let_go(self, uploaded: UploadedDrawing) -> None:
         """Hold nothing more of the GPU's, as the camera is drawn no more."""
-        uploaded.let_go_of_the_index_buffer(self.indices)
+        uploaded.let_go_of_the_view(self.drawn_as)
         self.parts.labels.let_go_of(self.parts.camera)
         self.parts.materialx.mirrored_share_read_by(self.parts.camera, False)
         self.program.let_go()
