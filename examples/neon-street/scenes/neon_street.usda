@@ -79984,8 +79984,10 @@ def Xform "Street"
 
         def DomeLight "Sky"
         {
-            color3f inputs:color = (0.035, 0.06, 0.1)
+            color3f inputs:color = (0.1753, 0.1831, 0.1734)
             float inputs:intensity = 1
+            asset inputs:texture:file = @./textures/NightSky.png@
+            token inputs:texture:format = "latlong"
         }
     }
 

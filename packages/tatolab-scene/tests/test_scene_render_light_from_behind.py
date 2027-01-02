@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 from scene_render_stand_ins import EditorViewInputs, GpuStandIn, ValueInput, a_scene_render
 from tatolab.scene import SceneState, scene_render_traced_soaked_light
+from tatolab.scene.scene_render_soaked_light import SoakedLight
 from tatolab.scene.scene_render_traced_soaked_light import (
     LIGHT_BEHIND_FRAGMENT_SLANG,
     LIGHT_BEHIND_RAYS_SLANG,
@@ -25,6 +26,7 @@ from tatolab.scene.scene_render_traced_soaked_light import (
     TracedSoakedLight,
 )
 from test_scene_render_node import a_camera_at
+from test_scene_render_several_cameras import a_camera, passes_named
 from test_scene_render_soaked_light import a_document
 from test_scene_render_traced_shadows import a_room
 
@@ -95,6 +97,14 @@ def test_what_comes_through_joins_the_light_soaked_in_before_it_is_spread(tmp_pa
     assert soaked_in in thickness.dispatches[-1]["bindings"].values()
     assert tuple(thickness.dispatches[-1]["group_count"]) == (8, 4, 1), "64x32 pixels in groups of eight"
     assert to_the_light.dispatches[-1]["bindings"]["rays_met"] is thickness.dispatches[-1]["bindings"]["rays_met"]
+
+
+def test_every_camera_finds_what_comes_through_as_the_first_does(tmp_path: Path):
+    ctx = drawn_once_ready(tmp_path, traces_rays=True, more_cameras=ValueInput([a_camera("", 48, 48)]))
+    for program in ctx.gpu_limited_access.frame_programs.values():
+        names = passes_named(program)
+        assert names.count(TracedSoakedLight.PART) == 4, names
+        assert names.count(SoakedLight.PART) == 2
 
 
 def test_a_scene_light_soaks_into_nothing_of_traces_nothing_for_it(tmp_path: Path):

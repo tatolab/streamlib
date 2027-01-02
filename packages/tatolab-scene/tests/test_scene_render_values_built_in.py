@@ -173,6 +173,14 @@ def test_what_the_scene_is_without_is_left_out_until_it_gains_it(name: str, docu
     assert f"static const bool {name} = true;" in gpu.requests[2].arguments["fragment_source"]
 
 
+@pytest.mark.parametrize(("texture_format", "holds"), [("rgba16_float", True), ("rgba8_unorm_srgb", False)])
+def test_only_a_dome_s_image_brighter_than_white_has_suns_to_read(texture_format: str, holds: bool, document: Path):
+    textures = StandInTextures(document, images=IMAGES)
+    textures.environment = ("/sky", 2, 1, texture_format, [0.0] * 9)
+
+    assert ("THE_DOME_HOLDS_SUNS" not in what_it_is_without(textures)) is holds
+
+
 #: A triangle bound to no material, drawn as a Preview Surface, and a disk light where there is one.
 A_TRIANGLE_USDA = """#usda 1.0
 def Mesh "Bare"
