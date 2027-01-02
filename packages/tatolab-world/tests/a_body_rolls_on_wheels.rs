@@ -338,3 +338,60 @@ fn a_car_stands_as_high_when_gravity_changes_and_grips_by_the_ground_it_is_on() 
     };
     assert!(slows_by(0.0) < 0.7 * slows_by(0.5));
 }
+
+#[test]
+fn a_car_on_top_of_crates_backs_off_them() {
+    let mut world = a_car();
+    for (index, x) in [-0.4, 0.4].into_iter().enumerate() {
+        let crate_under_it = body(
+            &format!("crate{index}"),
+            MovedBy::Physics,
+            [0.4, 0.3, 0.4],
+            [x, 0.15, 0.0],
+            6.0,
+        );
+        world.add(&crate_under_it).unwrap();
+    }
+    world
+        .place(
+            "car",
+            &PlacedAt {
+                position: [0.0, 0.85, 0.0],
+                turn: UPRIGHT,
+            },
+        )
+        .unwrap();
+    run(&mut world, 1);
+    let hung_at = position(&world)[2];
+
+    world.drive("car", -4000.0, 0.0, 0.0).unwrap();
+    run(&mut world, 3);
+
+    let backed_off = position(&world)[2] - hung_at;
+    assert!(backed_off > 3.0, "it went {backed_off} back");
+}
+
+#[test]
+fn the_way_to_a_point_is_clear_as_far_as_a_body_nothing_moves() {
+    let mut world = a_car();
+    let wall = body(
+        "wall",
+        MovedBy::Nothing,
+        [10.0, 10.0, 1.0],
+        [0.0, 0.0, 10.5],
+        1.0,
+    );
+    world.add(&wall).unwrap();
+    let over_the_car = [0.0, 2.0, 0.0];
+    // The ball's middle stops its radius short of the wall, before the world has stepped and after.
+    for _ in 0..2 {
+        let clear = world
+            .clear_way(over_the_car, [0.0, 2.0, 20.0], 0.5)
+            .unwrap();
+        assert!((clear - 0.475).abs() < 1e-3, "{clear}");
+        world.step();
+    }
+    // A car is a body physics moves, which is in no camera's way.
+    let through_the_car = world.clear_way([0.0, 0.8, -5.0], [0.0, 0.8, 5.0], 0.1);
+    assert_eq!(through_the_car.unwrap(), 1.0);
+}

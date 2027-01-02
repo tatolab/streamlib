@@ -18,6 +18,10 @@ const BOB_LOST: Real = 0.45;
 /// How much harder a tire holds than the body it carries rubs.
 const TIRE_GRIP_PER_FRICTION: Real = 2.4;
 
+/// How much less the frame of a body on wheels rubs than its tires would, so it slides off what it
+/// drove onto rather than hanging there with its wheels in the air.
+pub(crate) const FRAME_RUB_PER_FRICTION: Real = 0.2;
+
 /// A wheel as it is put on a body: where its middle is from the body's middle, along the body's
 /// own axes, and its radius.
 #[derive(Debug, Clone, Copy, PartialEq)]

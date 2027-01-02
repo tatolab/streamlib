@@ -352,3 +352,26 @@ def step(world):
     world.action("turn").pressed.fires_at(1)
     (camera,) = world.look(2 * SECOND // 120).cameras
     assert numpy.array(camera.placement).reshape(4, 4)[:3, 3] == pytest.approx((0.0, 2.7, -6.0), abs=0.15)
+
+
+def test_a_camera_with_a_wall_behind_it_comes_in_at_once_and_goes_out_again_slowly(tmp_path: Path):
+    # The wall's near side is 3 behind the car's middle, where a camera 6 behind would be inside it.
+    scene = a_scene_file(tmp_path, a_car("Car", 0.0), a_box("Wall", (0.0, 5.0, 8.0), (40.0, 10.0, 10.0)))
+    rules = """
+def step(world):
+    car = world.bodies["Car"]
+    if world.action("out").pressed:
+        car.velocity = (0.0, 0.0, -20.0)
+"""
+    world = RunningWorld(tmp_path, scene, FLOOR, WALL, CAR, rules=rules, actions=("out",), cameras=(CHASE,))
+
+    def behind_the_car(now_ns: int) -> float:
+        shown = world.look(now_ns)
+        (camera,) = shown.cameras
+        return numpy.array(camera.placement).reshape(4, 4)[2, 3] - transform_of(shown, "/World/Car")[2, 3]
+
+    assert 2.5 < behind_the_car(0) < 3.0
+    assert 2.5 < behind_the_car(SECOND) < 3.0
+    world.action("out").pressed.fires_at(SECOND + 1)
+    assert 3.0 < behind_the_car(SECOND + SECOND // 4) < 5.5
+    assert behind_the_car(3 * SECOND) == pytest.approx(6.0, abs=0.1)

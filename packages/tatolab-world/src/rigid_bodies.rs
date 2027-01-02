@@ -6,16 +6,18 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
+use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::{
-    ActiveCollisionTypes, ActiveEvents, BroadPhaseBvh, Collider, ColliderBuilder, ColliderHandle,
-    ColliderSet, CollisionEvent, ContactPair, EventHandler, PhysicsWorld, Pose, Real, RigidBody,
-    RigidBodyActivation, RigidBodyBuilder, RigidBodyHandle, RigidBodySet, RigidBodyType, Rotation,
-    SoftBodySet, SoftBodyTearEvent, TriMeshFlags, Vector,
+    ActiveCollisionTypes, ActiveEvents, Ball, BroadPhaseBvh, CoefficientCombineRule, Collider,
+    ColliderBuilder, ColliderHandle, ColliderSet, CollisionEvent, ContactPair, EventHandler,
+    PhysicsWorld, Pose, QueryFilter, Real, RigidBody, RigidBodyActivation, RigidBodyBuilder,
+    RigidBodyHandle, RigidBodySet, RigidBodyType, Rotation, SoftBodySet, SoftBodyTearEvent,
+    TriMeshFlags, Vector,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::felt_force::FeltForce;
-use crate::wheels::{NewWheel, WheelOnItsBody, Wheels};
+use crate::wheels::{FRAME_RUB_PER_FRICTION, NewWheel, WheelOnItsBody, Wheels};
 
 /// Why the world does not take what it is asked.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -271,6 +273,8 @@ impl RigidBodies {
         let wheels = Wheels::of(handle, facing, &wheels, gravity, collider.friction());
         let weight = wheels.weight_of(collider.shape(), collider.mass());
         collider.set_mass_properties(weight);
+        collider.set_friction(collider.friction() * FRAME_RUB_PER_FRICTION);
+        collider.set_friction_combine_rule(CoefficientCombineRule::Min);
         self.named_mut(name)?.wheels = Some(wheels);
         Ok(())
     }
@@ -341,7 +345,11 @@ impl RigidBodies {
             }
             None => collider.set_mass(mass_as_moved(moved_by_physics, mass)),
         }
-        collider.set_friction(friction);
+        collider.set_friction(if named.wheels.is_some() {
+            friction * FRAME_RUB_PER_FRICTION
+        } else {
+            friction
+        });
         collider.set_restitution(bounce);
         Ok(())
     }
@@ -464,6 +472,38 @@ impl RigidBodies {
                 Some((name.clone(), placed_at_of(&between)))
             })
             .collect()
+    }
+
+    /// How much of the way `from` one point `to` another a ball of this `radius` goes before it meets
+    /// a body nothing moves, 1 for all of it.
+    pub fn clear_way(
+        &self,
+        from: [f64; 3],
+        to: [f64; 3],
+        radius: f64,
+    ) -> Result<f64, WorldRefusal> {
+        let from = finite_vector("where the way starts", from)?;
+        let to = finite_vector("where the way ends", to)?;
+        let ball = Ball::new(more_than_zero("the ball's radius", radius)?);
+        let physics = &self.now.physics;
+        let before_the_first_step =
+            (self.now.steps_taken == 0).then(|| places_of_the_colliders(physics));
+        let places = before_the_first_step
+            .as_ref()
+            .unwrap_or(&physics.broad_phase)
+            .as_query_pipeline(
+                physics.narrow_phase.query_dispatcher(),
+                &physics.bodies,
+                &physics.colliders,
+                QueryFilter::only_fixed(),
+            );
+        let met = places.cast_shape(
+            &Pose::from_translation(from),
+            to - from,
+            &ball,
+            ShapeCastOptions::with_max_time_of_impact(1.0),
+        );
+        Ok(met.map_or(1.0, |(_, met)| f64::from(met.time_of_impact)))
     }
 
     /// Put a body at `at` at once. One the rules move is carried there over the next step
