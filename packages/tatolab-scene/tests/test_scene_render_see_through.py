@@ -12,14 +12,13 @@ from types import SimpleNamespace
 
 import numpy
 import pytest
-from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render, geometry
+from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render, drawn_by, geometry
 from tatolab.scene import SceneState
 from tatolab.scene.scene_render import VERTEX_INPUT
 from tatolab.scene.scene_render_see_through import (
     INDEX_BYTES,
     LaidOverTurn,
     VertexOfEachCorner,
-    corners_in_order,
     in_at_most,
     indices_of,
     joined_runs,
@@ -129,9 +128,9 @@ def test_what_the_color_pass_lays_over_is_drawn_in_turn_with_the_preview_surface
     turns = laid_over_in_turn(in_order, panes.__contains__)
 
     assert turns == [LaidOverTurn((6, 9), [12]), LaidOverTurn((18, 6), [15, 27]), LaidOverTurn((30, 3), [])]
-    drawn_by_the_index_buffer = drawn_in(indices_of(corners_in_order(33, in_order), EACH_ITS_OWN))
-    assert [drawn_by_the_index_buffer[first] for first, _ in (turn.color for turn in turns)] == [18, 21, 30], (
-        "each turn starts at its own mesh in the index buffer"
+    one_after_another = [corner for first, count in in_order for corner in range(first, first + count)]
+    assert [one_after_another[first - 6] for first, _ in (turn.color for turn in turns)] == [18, 21, 30], (
+        "each turn starts at its own mesh among those in their order"
     )
     assert in_at_most(turns, 3) == turns
     assert in_at_most(turns, 2) == [LaidOverTurn((6, 18), [12, 15, 27]), LaidOverTurn((30, 3), [])]
@@ -144,12 +143,6 @@ def test_there_is_a_turn_however_little_is_laid_over():
     assert only_a_pane == [LaidOverTurn(None, [6])]
     a_pane_then_a_card = laid_over_in_turn([(6, 3), (9, 3)], lambda start: start == 6)
     assert in_at_most(a_pane_then_a_card, 1) == [LaidOverTurn((9, 3), [6])]
-
-
-def test_the_corners_before_the_see_through_meshes_keep_their_order_and_the_rest_follow_it():
-    assert drawn_in(indices_of(corners_in_order(6, []), EACH_ITS_OWN)) == list(range(6))
-    assert drawn_in(indices_of(corners_in_order(15, [(9, 6), (6, 3)]), EACH_ITS_OWN)) == [*range(6), *range(9, 15), *range(6, 9)]
-    assert drawn_in(indices_of(corners_in_order(12, [(6, 3), (3, 3)]), EACH_ITS_OWN)) == [*range(3), 6, 7, 8, 3, 4, 5, 9, 10, 11]
 
 
 def test_each_corner_is_drawn_as_the_vertex_it_shares():
@@ -203,14 +196,14 @@ def test_the_render_and_the_editor_view_each_draw_the_veils_farthest_from_their_
 
     color_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
     rendered, in_the_editor = color_kernel.draws
-    order = lambda draw: drawn_in(bytes(draw["index_buffer"].data))
-    assert order(rendered) == [*THE_FLOOR, 9, 10, 11, 6, 7, 8], "the far veil first, seen from the front"
-    assert order(in_the_editor) == [*THE_FLOOR, *range(6, 12)], "the near veil first, seen from behind"
+    assert drawn_by(rendered) == [*THE_FLOOR, 9, 10, 11, 6, 7, 8], "the far veil first, seen from the front"
+    assert drawn_by(in_the_editor) == [*THE_FLOOR, *range(6, 12)], "the near veil first, seen from behind"
     (depth_drawn,) = depth_kernel.draws
-    assert depth_drawn["index_buffer"] is rendered["index_buffer"]
+    assert drawn_by(depth_drawn) == drawn_by(rendered)
+    assert in_the_editor["index_buffer"] is rendered["index_buffer"], "which holds no order"
 
 
-def test_an_index_buffer_is_written_again_only_when_the_order_it_draws_in_changes(tmp_path: Path):
+def test_another_order_writes_its_ranges_and_no_index(tmp_path: Path):
     scene = tmp_path / "veils.usda"
     scene.write_text(TWO_VEILS_USDA)
     editor = EditorViewInputs()
@@ -218,46 +211,22 @@ def test_an_index_buffer_is_written_again_only_when_the_order_it_draws_in_change
     states.waiting.append(SceneState(str(scene)))
     editor.camera.value = a_camera_at((0.0, 0.5, -8.0), (0.0, 0.5, 0.0))
     each_frame(ctx)
-    rendered, in_the_editor, *_ = geometry(ctx, "index")
-    written = (rendered.writes, in_the_editor.writes)
+    color_kernel = ctx.gpu_full_access.kernels[0]
+    indices, rendered, in_the_editor = (
+        color_kernel.draws[0]["index_buffer"], *(draw["index_ranges"] for draw in color_kernel.draws)
+    )
+    buffers = (indices, rendered, in_the_editor)
+    written = [buffer.writes for buffer in buffers]
     editor.camera.value = a_camera_at((0.3, 0.5, -8.0), (0.0, 0.5, 0.0))
     each_frame(ctx)
-    unchanged = (rendered.writes, in_the_editor.writes)
+    unchanged = [buffer.writes for buffer in buffers]
     editor.camera.value = a_camera_at((0.0, 0.5, 8.0), (0.0, 0.5, 0.0))
     each_frame(ctx)
 
     assert unchanged == written, "the same order, from a camera moved a little"
-    assert in_the_editor.writes == written[1] + 1, "the order turned, with the camera"
-    assert rendered.writes == written[0]
-    assert drawn_in(bytes(in_the_editor.data)) == [*THE_FLOOR, 9, 10, 11, 6, 7, 8]
-
-
-def test_an_index_buffer_whose_write_failed_after_landing_is_written_again(tmp_path: Path):
-    scene = tmp_path / "veils.usda"
-    scene.write_text(TWO_VEILS_USDA)
-    editor = EditorViewInputs()
-    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
-    states.waiting.append(SceneState(str(scene)))
-    editor.camera.value = a_camera_at((0.0, 0.5, -8.0), (0.0, 0.5, 0.0))
-    each_frame(ctx)
-    _, in_the_editor, *_ = geometry(ctx, "index")
-    as_first_drawn = drawn_in(bytes(in_the_editor.data))
-    lands = in_the_editor.write
-
-    def lands_and_fails(data: bytes, offset: int = 0) -> None:
-        lands(data, offset)
-        raise RuntimeError("the write failed")
-
-    in_the_editor.write = lands_and_fails
-    editor.camera.value = a_camera_at((0.0, 0.5, 8.0), (0.0, 0.5, 0.0))
-    with pytest.raises(RuntimeError, match="the write failed"):
-        each_frame(ctx)
-    in_the_editor.write = lands
-    assert drawn_in(bytes(in_the_editor.data)) != as_first_drawn
-    editor.camera.value = a_camera_at((0.0, 0.5, -8.0), (0.0, 0.5, 0.0))
-    each_frame(ctx)
-
-    assert drawn_in(bytes(in_the_editor.data)) == as_first_drawn
+    assert (indices.writes, rendered.writes) == (written[0], written[1])
+    assert in_the_editor.writes > written[2], "the order turned, with the camera"
+    assert drawn_by(color_kernel.draws[-1]) == [*THE_FLOOR, 9, 10, 11, 6, 7, 8]
 
 
 def test_moving_an_object_writes_no_index_buffer_while_the_order_stays(tmp_path: Path):
@@ -274,7 +243,7 @@ def test_moving_an_object_writes_no_index_buffer_while_the_order_stays(tmp_path:
 
     assert [buffer.writes for buffer in index_buffers] == written
     assert geometry(ctx, "index") == index_buffers
-    assert drawn_in(bytes(index_buffers[0].data)) == [*THE_FLOOR, 9, 10, 11, 6, 7, 8]
+    assert drawn_by(ctx.gpu_full_access.kernels[0].draws[-1]) == [*THE_FLOOR, 9, 10, 11, 6, 7, 8]
 
 
 def test_a_drawing_whose_veils_turn_solid_is_drawn_in_the_order_it_is_laid_out(tmp_path: Path):
@@ -288,10 +257,12 @@ def test_a_drawing_whose_veils_turn_solid_is_drawn_in_the_order_it_is_laid_out(t
     each_frame(ctx)
 
     color_kernel = ctx.gpu_full_access.kernels[0]
-    assert drawn_in(bytes(color_kernel.draws[-1]["index_buffer"].data)) == [*THE_FLOOR, *range(6, 12)]
+    solid_drawn = color_kernel.draws[-1]
+    assert drawn_in(bytes(solid_drawn["index_buffer"].data)) == [*THE_FLOOR, *range(6, 12)]
+    assert sorted(drawn_by(solid_drawn)) == sorted([*THE_FLOOR, *range(6, 12)]), "each once, the nearest first"
 
 
-def test_the_pick_pass_draws_through_the_editor_views_index_buffer(tmp_path: Path):
+def test_the_pick_pass_draws_in_the_editor_views_order(tmp_path: Path):
     scene = tmp_path / "veils.usda"
     scene.write_text(TWO_VEILS_USDA)
     editor = EditorViewInputs()
@@ -303,7 +274,8 @@ def test_the_pick_pass_draws_through_the_editor_views_index_buffer(tmp_path: Pat
 
     color_kernel, _, pick_kernel = ctx.gpu_full_access.kernels[:3]
     (picked,) = pick_kernel.draws
-    assert picked["index_buffer"] is color_kernel.draws[-1]["index_buffer"]
+    assert picked["index_ranges"] is color_kernel.draws[-1]["index_ranges"]
+    assert drawn_by(picked) == [*THE_FLOOR, *range(6, 12)]
 
 
 def test_each_corner_tells_the_shaders_which_of_its_meshs_faces_it_draws():
@@ -331,5 +303,4 @@ def test_a_mesh_whose_triangles_part_is_drawn_from_the_vertices_they_hold_now(tm
     states.waiting.append(SceneState(str(parted)))
     each_frame(ctx)
 
-    held, *_ = geometry(ctx, "index")
-    assert drawn_in(bytes(held.data)) == [*range(6), 9, 10, 11, 6, 7, 8]
+    assert drawn_by(ctx.gpu_full_access.kernels[0].draws[-1]) == [*range(6), 9, 10, 11, 6, 7, 8]

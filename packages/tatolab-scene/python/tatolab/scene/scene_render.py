@@ -110,7 +110,7 @@ from .scene_render_frame_laid_out import (
 from .scene_render_frame_program import ProgramExport
 from .scene_render_opened_stage import OpenedStage
 from .scene_render_description import SCENE_RENDER_DESCRIPTION, SCENE_RENDER_REMOVED_INPUTS
-from .scene_render_uploaded_drawing import EDITOR_INDICES, UploadedDrawing
+from .scene_render_uploaded_drawing import THE_EDITOR_VIEW, UploadedDrawing
 from .scene_render_motion import (
     MOTION_DESCRIPTION,
     MOTION_FORMAT,
@@ -693,8 +693,8 @@ def SceneRender(
             **drawn_this_frame,
             # A pass list binds the points themselves, which the frame program imports.
             "bindings": {**drawn_this_frame["bindings"], "face_points": held_face_points.binding_in_a_pass_list(gpu)},
-            "index_buffer": uploaded.index_buffer_for(EDITOR_INDICES, drawing_textures, view),
         }
+        in_view = uploaded.in_view(gpu, THE_EDITOR_VIEW, drawing_textures, materialx.meshes, view)
         lights = lights_seen.reported(drawing_textures, placement_of)
         cameras = scene_cameras.reported(
             drawing_textures, (width.get(), height.get()), scene_cameras.looked_through(drawing_textures, camera.get()), placement_of
@@ -711,7 +711,7 @@ def SceneRender(
                 *editor_view_light_passes(
                     gpu, frame_kernels.color, frame_parts, editor_targets, view_size, view, drawing_textures,
                     (constants, laid_over_constants), draw_arguments, lit_by,
-                    uploaded.in_view(gpu, EDITOR_INDICES, materialx.meshes, view),
+                    in_view, uploaded.ranges_in_view(THE_EDITOR_VIEW),
                 ),
                 tone_map_pass(
                     tone_map_kernel,
@@ -738,7 +738,7 @@ def SceneRender(
             for each where none is."""
             depth = editor_targets[DEPTH_ATTACHMENT]
             index, copy = pick_pass.drawn_at(
-                gpu, point, {**draw_arguments, "extent": view_size, "push_constants": constants, "depth_target": depth},
+                gpu, point, {**draw_arguments, **in_view, "extent": view_size, "push_constants": constants, "depth_target": depth},
                 instanced_copies, lambda picks: outlines.pick_passes(view, view_size, pixels_per_point, picks, depth),
             )
             if index < 0:
@@ -944,7 +944,7 @@ def SceneRender(
                 *(
                     ranges
                     for each, _ in all_drawn
-                    for ranges in (uploaded.ranges_in_view(each.indices), each.parts.surfaces.ranges_in_view)
+                    for ranges in (uploaded.ranges_in_view(each.drawn_as), each.parts.surfaces.ranges_in_view)
                     if ranges is not None
                 ),
             ],
