@@ -528,8 +528,9 @@ impl HostVulkanDevice {
             unsafe { instance.get_physical_device_features(physical_device) };
         let counts_the_work_of_passes =
             served_device_features.pipeline_statistics_query == vk::TRUE;
+        // Off on macOS, where no picture drawn from blocks has been looked at yet.
         let samples_block_compressed_textures =
-            served_device_features.texture_compression_bc == vk::TRUE;
+            !cfg!(target_os = "macos") && served_device_features.texture_compression_bc == vk::TRUE;
         let pixels_write_to_buffers =
             served_device_features.fragment_stores_and_atomics == vk::TRUE;
         let enabled_device_features = vk::PhysicalDeviceFeatures::builder()
