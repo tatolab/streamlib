@@ -179,7 +179,10 @@ impl HostVulkanBuffer {
         destination_offset: u64,
         bytes: &[u8],
     ) -> Result<CopyIntoABufferInFlight> {
+        let trial = std::time::Instant::now();
         let staging = Self::new_transient_upload_staging_holding(&self.vulkan_device, bytes)?;
+        crate::core::trial_times::since("refill, making the staging", trial);
+        let trial = std::time::Instant::now();
         let mut recorder =
             self.record_a_write_on_the_gpu("submit_a_copy_in_of_host_bytes", |recorder| {
                 recorder.record_copy_buffer_range_to_buffer(
@@ -190,7 +193,10 @@ impl HostVulkanBuffer {
                     bytes.len() as u64,
                 )
             })?;
+        crate::core::trial_times::since("refill, recording", trial);
+        let trial = std::time::Instant::now();
         recorder.submit()?;
+        crate::core::trial_times::since("refill, submitting", trial);
         self.fail_the_write_submitted_where_a_test_asked("submit_a_copy_in_of_host_bytes")?;
         Ok(CopyIntoABufferInFlight {
             submission: recorder.latest_submission(),

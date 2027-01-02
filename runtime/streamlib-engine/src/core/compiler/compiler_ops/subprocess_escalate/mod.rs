@@ -266,9 +266,11 @@ pub(crate) fn handle_escalate_op(
         what_the_node_reaches.works_on_the_gpu.note_it_does();
     }
     if may_touch_a_one_off(&op) {
+        let trial = std::time::Instant::now();
         registry
             .frame_programs_of_the_helper()
             .have_a_tick_answered_submitted_ahead_of_a_request();
+        crate::core::trial_times::since("waiting for the tick answered", trial);
     }
     match op {
         EscalateRequest::AcquirePixelBuffer(req) => Some(acquisition::handle_acquire_pixel_buffer(
@@ -435,9 +437,12 @@ pub(crate) fn handle_escalate_op(
         EscalateRequest::CreateGeometryBuffer(req) => Some(
             graphics::handle_create_geometry_buffer(sandbox, registry, rid, req),
         ),
-        EscalateRequest::RefillGeometryBuffer(req) => Some(
-            graphics::handle_refill_geometry_buffer(sandbox, registry, rid, req),
-        ),
+        EscalateRequest::RefillGeometryBuffer(req) => Some({
+            let trial = std::time::Instant::now();
+            let done = graphics::handle_refill_geometry_buffer(sandbox, registry, rid, req);
+            crate::core::trial_times::since("refill, whole", trial);
+            done
+        }),
         EscalateRequest::NameTheMeshesOfAVertexBuffer(req) => Some(
             graphics::handle_name_the_meshes_of_a_vertex_buffer(registry, rid, req),
         ),
@@ -456,9 +461,12 @@ pub(crate) fn handle_escalate_op(
         EscalateRequest::BuildSceneOfTriangleMeshes(req) => Some(
             ray_tracing::handle_build_scene_of_triangle_meshes(sandbox, registry, rid, req),
         ),
-        EscalateRequest::PlaceTheMeshesOfAScene(req) => Some(
-            ray_tracing::handle_place_the_meshes_of_a_scene(sandbox, rid, req),
-        ),
+        EscalateRequest::PlaceTheMeshesOfAScene(req) => Some({
+            let trial = std::time::Instant::now();
+            let done = ray_tracing::handle_place_the_meshes_of_a_scene(sandbox, rid, req);
+            crate::core::trial_times::since("place, whole", trial);
+            done
+        }),
         EscalateRequest::RegisterRayTracingKernel(req) => Some(
             ray_tracing::handle_register_ray_tracing_kernel(sandbox, rid, req),
         ),

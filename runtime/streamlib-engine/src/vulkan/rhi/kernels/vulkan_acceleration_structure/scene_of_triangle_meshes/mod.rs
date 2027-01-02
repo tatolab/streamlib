@@ -691,8 +691,10 @@ impl VulkanAccelerationStructureInner {
         placed: &[MeshPlacedInAScene],
         replaced_runs: Option<&[[u32; 2]]>,
     ) -> Result<SceneBuildInFlight> {
+        let trial = std::time::Instant::now();
         let mut recorder = RhiCommandRecorder::new(&self.vulkan_device, &self.label)?;
         recorder.begin()?;
+        crate::core::trial_times::since("place, a recorder", trial);
         self.place_and_submit(recorder, placed, replaced_runs, Vec::new(), None)
     }
 
@@ -717,9 +719,13 @@ impl VulkanAccelerationStructureInner {
             Some(runs) => with_the_runs_replaced(&held.meshes, runs, placed)
                 .map_err(|wrong| refusal(&self.label, wrong))?,
         };
+        let trial = std::time::Instant::now();
         let placed =
             meshes.record_the_placing(&mut recorder, &self.label, self.handle, &meshes_placed)?;
+        crate::core::trial_times::since("place, writing the instances and recording", trial);
+        let trial = std::time::Instant::now();
         recorder.submit()?;
+        crate::core::trial_times::since("place, submitting", trial);
         *held = HeldPlaced {
             meshes: meshes_placed,
             latest: Some(placed.clone()),

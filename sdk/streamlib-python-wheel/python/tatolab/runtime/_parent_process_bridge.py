@@ -119,6 +119,25 @@ class EscalateRequestError(RuntimeError):
     """An escalate request to the parent failed — send, timeout, or refusal."""
 
 
+_TRIAL: "dict[str, list[float]]" = {}
+_TRIAL_TOLD = [time.monotonic()]
+
+
+def _trial_note(op: str, began: float) -> None:
+    now = time.monotonic()
+    _TRIAL.setdefault(op, []).append((now - began) * 1000.0)
+    if now - _TRIAL_TOLD[0] < 10.0:
+        return
+    _TRIAL_TOLD[0] = now
+    told = []
+    for name, times in sorted(_TRIAL.items()):
+        times.sort()
+        n = len(times)
+        told.append(f"{name}: {n} {sum(times) / n:.3f} {times[n // 2]:.3f} {times[n * 95 // 100]:.3f}")
+    _TRIAL.clear()
+    log.info("TRIAL as the node sees them, ms (count mean median p95): " + " | ".join(told))
+
+
 class _PendingEscalateResponse:
     """One slot per in-flight escalate request — an event and its landing pad."""
 
@@ -280,6 +299,7 @@ class ParentProcessBridge:
         one. A broken write surfaces the same way: `send` never raises, but
         the reader sees the socket's EOF and fails every in-flight request.
         """
+        trial_began = time.monotonic()
         request_id = str(uuid.uuid4())
         slot = _PendingEscalateResponse()
         with self._pending_lock:
@@ -323,6 +343,7 @@ class ParentProcessBridge:
             raise EscalateRequestError(
                 "the channel to the parent closed before the response arrived"
             )
+        _trial_note(str(op.get("op")), trial_began)
         if response.get("result") == "ok":
             return response
         raise EscalateRequestError(

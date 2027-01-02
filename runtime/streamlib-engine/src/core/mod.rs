@@ -48,6 +48,7 @@ pub mod shared_native_services;
 pub mod stable_short_id;
 pub mod supervised_child_process;
 pub mod texture;
+pub(crate) mod trial_times;
 #[cfg(unix)]
 pub mod unix_socket_path_cleared_for_bind;
 pub mod utils;

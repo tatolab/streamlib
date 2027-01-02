@@ -189,8 +189,12 @@ fn refill_geometry_buffer(
     let host_gpu_context = sandbox.host_inner();
     // The stagings of the refills that have completed, which nothing else lets
     // go of while a helper uploads a scene and draws nothing.
+    let trial = std::time::Instant::now();
     host_gpu_context.let_go_of_pass_list_holds_whose_submission_completed();
+    crate::core::trial_times::since("refill, letting go", trial);
+    let trial = std::time::Instant::now();
     let mut geometry_buffers = registry.hold_the_helper_buffers();
+    crate::core::trial_times::since("refill, lock", trial);
     let is_submitted_behind_the_draws =
         geometry_buffers.a_refill_fits_beside_those_in_flight(byte_count, |refill| {
             host_gpu_context
@@ -199,13 +203,16 @@ fn refill_geometry_buffer(
                 .unwrap_or(false)
         });
     if is_submitted_behind_the_draws {
+        let trial = std::time::Instant::now();
+        let read = bytes_read_from_the_staging(&staging, byte_count as usize)?;
+        crate::core::trial_times::since("refill, reading the staging", trial);
         return submit_a_refill_behind_the_draws(
             host_gpu_context,
             &mut geometry_buffers,
             &req.surface_id,
             &destination,
             byte_offset,
-            &bytes_read_from_the_staging(&staging, byte_count as usize)?,
+            &read,
         );
     }
     drop(geometry_buffers);
