@@ -59,9 +59,9 @@ def intervals_without_a_dropped_frame(intervals_ns: "list[int]") -> "list[int]":
 class DeclaredFrameRate:
     """The rate the frames run at, held steady for receivers that treat another as a new format.
 
-    The first second of at least three intervals states it, and ten even seconds settle it. After that only ten seconds
-    running that are all faster than it, or all slower, change it. Dropped frames and stalls
-    count for nothing.
+    The first second of at least three intervals states it, and ten even seconds settle it. After
+    that only ten seconds running that are all faster than it, or all slower, change it. Dropped
+    frames and stalls count for nothing.
     """
 
     def __init__(self) -> None:
