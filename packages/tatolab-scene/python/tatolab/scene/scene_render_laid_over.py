@@ -48,7 +48,7 @@ class Place:
     group: "int | None"
     flag: "str | None"
     corners: "list[tuple[int, int]]" = field(default_factory=list)
-    # Which of the `RangesLaidOver` draw them.
+    # Which of the `RangesLaidOver` draw them, and the indices those are among.
     counts: Counts = field(default_factory=lambda: Counts({"first_range": 0, "range_count": 0}))
     used: bool = False
 
@@ -169,51 +169,36 @@ def _doubled_up_to(needed: int) -> int:
 
 class RangesLaidOver:
     """The ranges of one view's index buffer that draw its see-through meshes, which the buffer holds
-    once each, as they are laid out: one for each of them, in the order they are laid out, whose count
-    is none where it is not drawn; then those of the far sides, farthest first, as many as there may
-    be; then those each place draws. So which ranges a draw reads stays where the order alone changes."""
+    as they are laid out: those of the far sides, farthest first, then those each place draws."""
 
     def __init__(self) -> None:
         #: The buffer holding the ranges, `None` until any are written.
         self.buffer: Any = None
         self._written: "bytes | None" = None
         self._ranges = numpy.zeros((0, 2), dtype="<u4")
-        # Where in the index buffer the meshes start, and how many indices they have.
-        self._window = (0, 0)
-        self._solid = self._far_sides = (0, 0)
+        #: The indices of every see-through mesh, as a draw names them to draw all as they are laid out.
+        self.every_mesh = {"first_index": 0, "index_count": 0}
+        self._far_sides = 0
 
     def take_up(
-        self,
-        gpu: Any,
-        corners: "list[tuple[int, int]]",
-        starts_at: int,
-        places: "list[Place]",
-        far_sides: "list[tuple[int, int]]",
-        most_far_sides: int,
+        self, gpu: Any, corners: "list[tuple[int, int]]", starts_at: int, places: "list[Place]", far_sides: "list[tuple[int, int]]"
     ) -> None:
-        """Have the ranges draw what each of `places` holds and the `far_sides`, at most
-        `most_far_sides`, each as its `(first corner, corner count)`, from an index buffer that holds
-        from `starts_at` each of `corners`, which name every see-through mesh so by its first corner."""
+        """Have the ranges draw the `far_sides` and what each of `places` holds, each as its `(first
+        corner, corner count)`, from an index buffer that holds from `starts_at` each of `corners`,
+        which name every see-through mesh so by its first corner."""
         firsts, counts = numpy.array(corners, dtype=numpy.int64).reshape(-1, 2).T
         first_indices = starts_at + numpy.cumsum(counts) - counts
-        self._window = (starts_at, int(counts.sum()))
+        self.every_mesh = {"first_index": starts_at, "index_count": int(counts.sum())}
+        self._far_sides = first_range = len(far_sides)
 
-        drawn = [mesh for place in places for mesh in place.corners]
-        ranges = numpy.zeros((len(corners) + most_far_sides + len(drawn), 2), dtype="<u4")
-        solid, farther, in_places = numpy.split(ranges, [len(corners), len(corners) + most_far_sides])
-        for meshes, into in ((far_sides, farther), (drawn, in_places)):
-            first_corners, corner_counts = numpy.array(meshes, dtype=numpy.int64).reshape(-1, 2).T
-            at = numpy.searchsorted(firsts, first_corners)
-            into[: len(meshes), 0], into[: len(meshes), 1] = first_indices[at], corner_counts
-        solid[at] = in_places
-        self._solid, self._far_sides = (0, len(corners)), (len(corners), most_far_sides)
-
-        first_range = len(corners) + most_far_sides
+        in_places = [mesh for place in places for mesh in place.corners]
+        ranges = numpy.array([*far_sides, *in_places], dtype=numpy.int64).reshape(-1, 2)
+        ranges[:, 0] = first_indices[numpy.searchsorted(firsts, ranges[:, 0])]
         for place in places:
             range_count = len(place.corners)
-            place.counts.counts = {"first_range": first_range if range_count else 0, "range_count": range_count}
+            place.counts.counts = {**self.every_mesh, "first_range": first_range if range_count else 0, "range_count": range_count}
             first_range += range_count
-        self._write(gpu, ranges)
+        self._write(gpu, ranges.astype("<u4"))
 
     def _write(self, gpu: Any, ranges: "numpy.ndarray") -> None:
         written = ranges.tobytes()
@@ -227,20 +212,9 @@ class RangesLaidOver:
             self.buffer.write(written)
         self._ranges, self._written = ranges, written
 
-    def drawn_in_a_place(self) -> "dict[str, Any]":
-        """What a place's draw takes beside the index buffer, its `Place.counts` saying which ranges."""
-        return {"index_ranges": self.buffer, "first_index": self._window[0], "index_count": self._window[1]}
-
-    def every_mesh_drawn(self) -> "dict[str, Any]":
-        """What a draw takes beside the index buffer to draw all that the places do, as it is laid out."""
-        return self._reading(self._solid)
-
     def far_sides(self) -> "dict[str, Any]":
         """What a draw takes beside the index buffer to draw the far sides, the farthest first."""
-        return self._reading(self._far_sides)
-
-    def _reading(self, ranges: "tuple[int, int]") -> "dict[str, Any]":
-        return {**self.drawn_in_a_place(), "first_range": ranges[0], "range_count": ranges[1]}
+        return {**self.every_mesh, "index_ranges": self.buffer, "first_range": 0, "range_count": self._far_sides}
 
     def draws_and_indices(self, first_range: int, range_count: int) -> "tuple[int, int]":
         """How many draws the engine makes of `range_count` of the ranges from `first_range`, and of

@@ -33,6 +33,7 @@ from tatolab.scene.preview_surfaces_read_alike import read_as, shapes_read_alike
 from tatolab.scene.scene_render_frame_program import FramePlan, ListsWalked, structure_of
 from tatolab.scene.scene_render_glass import MOST_COPIES_BEHIND_THE_GLASS
 from tatolab.scene.scene_render_laid_over import MOST_PLACES, MeshLaidOver, PlacesLaidOver, copies_of, in_parts
+from tatolab.scene.scene_render_see_through import see_through_farthest_first
 from test_preview_surfaces_through_materialx import the_surfaces
 
 
@@ -93,8 +94,8 @@ def test_each_layer_of_glass_shows_the_one_behind_it():
     )
 
 
-def a_street(tmp_path: Path, materials: int = 12, meshes: int = 40) -> "tuple[Any, list[Any]]":
-    """A drawing of `materials` see-through surfaces, leaves cut out by textures feeding other inputs
+def a_street(tmp_path: Path, materials: int = 12, meshes: int = 40, corners: int = 3) -> "tuple[Any, list[Any]]":
+    """A drawing of `materials` see-through surfaces of `meshes` meshes each, of `corners` corners, leaves cut out by textures feeding other inputs
     from one to the next and every fourth clear glass, strewn about, and views from all around it."""
     textures = the_surfaces(tmp_path).drawing_textures()
     pane = next(row for row in textures.preview_surface_materials if row["path"] == "/Looks/Glass")
@@ -116,8 +117,8 @@ def a_street(tmp_path: Path, materials: int = 12, meshes: int = 40) -> "tuple[An
             }
             kept = dict(list(fed.items())[: 1 + index % 4])
             row = {**row, "inputs": {**pane["inputs"], **kept}, "opacity": None, "glass": False}
-        row["see_through"] = [(corner + 3 * at, 3, middle) for at, middle in enumerate(middles)]
-        corner += 3 * meshes
+        row["see_through"] = [(corner + corners * at, corners, middle) for at, middle in enumerate(middles)]
+        corner += corners * meshes
         rows.append(row)
     see_through = [mesh for row in rows for mesh in row["see_through"]]
     drawing = SimpleNamespace(
@@ -166,7 +167,7 @@ def test_a_camera_turning_among_leaves_and_panes_never_changes_the_frame_program
     assert sum(map(copies_what_is_behind, passes)) == MOST_COPIES_BEHIND_THE_GLASS
     assert len(passes) <= MOST_PLACES + MOST_COPIES_BEHIND_THE_GLASS + 1
     ordered = materials.in_the_picture.ranges_laid_over.buffer
-    assert all(each.arguments["index_ranges"] is ordered for each in passes if "index_buffer" in each.arguments)
+    assert all(each.arguments["index_ranges"] is ordered for each in passes if "draw_counts" in each.arguments)
     assert not all(place.used for place in materials.in_the_picture._places.places), "some places draw nothing here"
 
 
@@ -187,9 +188,31 @@ def test_another_order_writes_the_ranges_of_the_see_through_meshes_and_no_index(
 
     meshes = 12 * 40
     assert [buffer for buffer, _ in written] == [ranges], "the indices stay as the meshes are laid out"
-    assert written[0][1] == 8 * 2 * meshes, "a range of each in the order, and of each as it is laid out"
+    assert written[0][1] == 8 * meshes, "a range of each, in the order"
     every_pass(materials, gpu, drawing, views[0])
     assert len(written) == 1, "and none for the same view again"
+
+
+def the_order_drawn(drawn: "list[Any]") -> "list[list[int]]":
+    """The corners each pass of `drawn` draws, in order."""
+    return [corners_drawn(each) for each in drawn if not copies_what_is_behind(each)]
+
+
+def test_the_far_sides_are_drawn_farthest_first_from_wherever_they_are_seen(tmp_path: Path):
+    drawing, views = a_street(tmp_path, corners=6)
+    gpu = StandInGpu()
+    materials = a_scene_render_s_materials(gpu)
+    ready_passes(materials, gpu, drawing, view=views[0])
+    panes = {first for row in drawing.preview_surface_materials if row["glass"] for first, _count, _middle in row["see_through"]}
+    orders = set()
+
+    for view in views:
+        (far_sides,) = filter(draws_far_sides, every_pass(materials, gpu, drawing, view))
+        firsts = [first for first, _ in see_through_farthest_first(drawing.see_through, view) if first in panes]
+        assert corners_drawn(far_sides) == [first + at for first in firsts for at in range(3)]
+        orders.add(tuple(firsts))
+
+    assert len(panes) == 3 * 40 and len(orders) == len(views)
 
 
 def test_ranges_whose_write_failed_are_written_again(tmp_path: Path):
@@ -198,6 +221,8 @@ def test_ranges_whose_write_failed_are_written_again(tmp_path: Path):
     materials = a_scene_render_s_materials(gpu)
     for view in views:
         ready_passes(materials, gpu, drawing, view=view)
+    drawn = the_order_drawn(drawn_by(materials, gpu, drawing, view=views[0]))
+    assert drawn != the_order_drawn(drawn_by(materials, gpu, drawing, view=views[1]))
     ranges = materials.in_the_picture.ranges_laid_over.buffer
     write = ranges.write
 
@@ -209,11 +234,7 @@ def test_ranges_whose_write_failed_are_written_again(tmp_path: Path):
         every_pass(materials, gpu, drawing, views[0])
     ranges.write = write
 
-    drawn = drawn_by(materials, gpu, drawing, view=views[0])
-
-    (solid,) = filter(draws_solid_parts, drawn)
-    lights = [each for each in drawn if each is not solid and not copies_what_is_behind(each) and not draws_far_sides(each)]
-    assert sorted(corner for each in lights for corner in corners_drawn(each)) == corners_drawn(solid) == [*range(12 * 40 * 3)]
+    assert the_order_drawn(drawn_by(materials, gpu, drawing, view=views[0])) == drawn
 
 
 def test_every_mesh_is_drawn_once_whatever_the_order_and_the_solid_parts_take_in_them_all(tmp_path: Path):

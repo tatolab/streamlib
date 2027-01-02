@@ -457,7 +457,7 @@ class SurfacesSeen:
         self._surfaces = surfaces
         # Whether its glass shows its far side, the corners of what may have one, farthest first, and its pass.
         self._shows_far_sides = shows_far_sides
-        self._far_sides, self._most_far_sides = list[tuple[int, int]](), 0
+        self._far_sides: "list[tuple[int, int]]" = []
         self._far_sides_drawn: "tuple[Any, FramePass] | None" = None
         # The index buffer every draw reads its corners from, each from where its own start, the
         # vertices they are, and the runs of corners it holds, none where they are not known.
@@ -607,7 +607,6 @@ class SurfacesSeen:
         mesh_at, groups = see_through.mesh_at, see_through.groups
         # A double-sided mesh's faces turned away are laid out first, then those turned toward the eye.
         showing = {at for at, each in enumerate(groups) if self._shows_far_sides and shows_its_far_side(each)}
-        self._most_far_sides = sum(at in showing and count >= 6 for at, _, count in mesh_at.values())
         self._far_sides = [
             (first, count // 6 * 3) for first, count in order if count >= 6 and mesh_at.get(first, (-1,))[0] in showing
         ]
@@ -709,7 +708,7 @@ class SurfacesSeen:
             self._runs_in_view = [run for draw in self._draws for run in draw.held]
             self._index_buffer_holding(gpu, [*self._runs_in_view, *self._see_through.corners], self._seen_of[0].vertex_of.vertices)
             first_index = sum(draw.index_count for draw in self._draws)
-            self.ranges_laid_over.take_up(gpu, self._see_through.corners, first_index, places, self._far_sides, self._most_far_sides)
+            self.ranges_laid_over.take_up(gpu, self._see_through.corners, first_index, places, self._far_sides)
             self._corners_written = True
         if self._draws:
             self.ranges_in_view.take_up(gpu, self._seen_of[0], self._runs_in_view, self._seen_of[1])
@@ -773,7 +772,7 @@ class SurfacesSeen:
         """The pass of `draw`: the one it had while it is drawn with the same."""
         indices = {"first_index": first_index, "index_count": draw.index_count}
         if draw.place is not None:
-            indices = self.ranges_laid_over.drawn_in_a_place()
+            indices = {"index_ranges": self.ranges_laid_over.buffer}
         elif draw.copies_of is None:
             # A copy stands elsewhere than its object's mesh, so what the view sees of that says nothing.
             indices.update(self.ranges_in_view.drawn_from(first_index, draw.index_count))
@@ -799,7 +798,7 @@ class SurfacesSeen:
         groups = self._see_through.groups if self._see_through is not None else []
         if not any(place.corners for place in self._places.places) or not any(may_be_cut_out(row) for group in groups for row in group.rows.values()):
             return None
-        indices = self.ranges_laid_over.every_mesh_drawn()
+        indices = self.ranges_laid_over.every_mesh
         made_with = (taken, self._index_buffer, indices, self._see_through)
         if self._solid_scene is None or self._solid_scene[0] != made_with:
             images = [group.images for group in groups]
