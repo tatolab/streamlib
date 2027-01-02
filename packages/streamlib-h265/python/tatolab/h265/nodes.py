@@ -104,8 +104,8 @@ def H265Encoder(
             int | None,
             NumberRange(minimum=1),
             Description(
-                "Target bitrate in bits per second. Unset: constant-QP encoding at the session's "
-                "balanced preset."
+                "Target bitrate in bits per second, which a live stream is held to. Unset: one "
+                "suited to streaming the picture's size and `fps`, 12 Mb/s for 1080p at 60."
             ),
             Label("Bitrate (bits/s)"),
         ]

@@ -108,25 +108,34 @@ fn an_encoder_goes_on_after_a_frame_larger_than_the_gpu_encodes() {
     );
 
     let encoded = frame_over("encoded", WIDTH_EVERY_GPU_ENCODES);
-    let mut sent = vec![session.encode(&encoded, false)];
-    assert_eq!(
-        session.encode(&too_wide, false).the_frame_sent,
-        refused_again,
-        "the size stays refused once another is encoded"
-    );
-    sent.push(session.encode(&encoded, false));
-    sent.push(session.collect(EncodedFramesCollected::EveryFrameInFlight));
+    let first_encoded = session.encode(&encoded, false);
+    // Each answer carries the frames finished by then, this refusal's too.
+    let refused_between = session.encode(&too_wide, false);
+    let second_encoded = session.encode(&encoded, false);
+    let collected = session.collect(EncodedFramesCollected::EveryFrameInFlight);
 
     assert_eq!(
-        [&sent[0].the_frame_sent, &sent[1].the_frame_sent],
+        refused_between.the_frame_sent, refused_again,
+        "the size stays refused once another is encoded"
+    );
+    assert_eq!(
+        [
+            &first_encoded.the_frame_sent,
+            &second_encoded.the_frame_sent
+        ],
         [&Some(Ok(VideoFrameEncodeOutcome::Submitted)); 2],
         "both frames of a size the GPU encodes are encoded"
     );
-    let sessions_minted: Vec<bool> = sent
-        .iter()
-        .flat_map(|answer| &answer.frames_encoded)
-        .map(|frame| frame.minted_a_session)
-        .collect();
+    let sessions_minted: Vec<bool> = [
+        &first_encoded,
+        &refused_between,
+        &second_encoded,
+        &collected,
+    ]
+    .into_iter()
+    .flat_map(|answer| &answer.frames_encoded)
+    .map(|frame| frame.minted_a_session)
+    .collect();
     assert_eq!(
         sessions_minted,
         [true, false],

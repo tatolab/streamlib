@@ -61,7 +61,7 @@ pub use decode::{
     SimpleDecoder, SimpleDecoderConfig,
 };
 pub use encode::{
-    Codec, ENCODES_IN_FLIGHT, EncodeFinished, EncodePacket, EncodeSubmission,
+    Codec, ENCODES_IN_FLIGHT, EncodeFinished, EncodePacket, EncodeSubmission, EncoderUse,
     FrameNotHandedToTheEncoder, FrameType, KeptUntilTheGpuIsDoneWithIt, LONGEST_A_TEARDOWN_WAITS,
     LONGEST_AN_ENCODE_IS_WAITED_FOR, Preset, SimpleEncoder, SimpleEncoderConfig,
     SourceStillReadByTheGpu,

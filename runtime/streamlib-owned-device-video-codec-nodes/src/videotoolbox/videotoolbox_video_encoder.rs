@@ -253,7 +253,7 @@ impl VideoToolboxVideoEncoder {
         let encoded_color_vui: H273ColorVui =
             color_vui_every_engine_encoder_writes(Some(frame.stated.color_vui));
         let shape = self.settings.session_shape_for_frame(
-            node_type_name,
+            self.node,
             frame.stated.width,
             frame.stated.height,
         );
@@ -265,7 +265,7 @@ impl VideoToolboxVideoEncoder {
                 height: shape.height,
                 frames_per_second: shape.frames_per_second,
                 keyframe_interval_seconds: shape.keyframe_interval_seconds,
-                bitrate_bps: self.settings.bitrate_bps,
+                bitrate_bps: shape.bitrate_bps,
                 color_vui: encoded_color_vui,
             })
             .map_err(|mint_failure| {

@@ -29,9 +29,10 @@ use streamlib_consumer_rhi::{
     VulkanTextureLike as _, VulkanVideoCodecDirection,
 };
 use streamlib_vulkan_video::{
-    Codec, KeptUntilTheGpuIsDoneWithIt, Preset, RgbaPixelBufferProducedInAnotherProcess,
-    RgbaPixelBufferVideoEncoder, RgbaTextureProducedInAnotherProcess, SimpleEncoder,
-    SimpleEncoderConfig, VideoError, VulkanVideoCodecDevice,
+    Codec, EncoderUse, KeptUntilTheGpuIsDoneWithIt, Preset,
+    RgbaPixelBufferProducedInAnotherProcess, RgbaPixelBufferVideoEncoder,
+    RgbaTextureProducedInAnotherProcess, SimpleEncoder, SimpleEncoderConfig, VideoError,
+    VulkanVideoCodecDevice,
 };
 use tatolab_module_sdk::module_host_payload_descriptor::IMAGE_FRAME_GPU_POOL_SLOT_TIMELINE_VALUE_OFFSET;
 use tatolab_module_sdk::module_host_table_abi::{
@@ -151,8 +152,8 @@ fn h264_encoder_on(encode_device: &Arc<OwnedVulkanVideoCodecDevice>, side: u32) 
             height: side,
             fps: 30,
             codec: Codec::H264,
-            preset: Preset::Medium,
-            streaming: true,
+            preset: Preset::BenchmarkCqp18,
+            encoder_use: EncoderUse::LiveStream,
             idr_interval_secs: 1,
             prepend_header_to_idr: Some(true),
             ..SimpleEncoderConfig::default()
