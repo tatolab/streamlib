@@ -108,6 +108,11 @@ class TracedBounce:
         """The name the program holds each of its textures under."""
         return _Held(0).names()
 
+    @property
+    def surfaces(self) -> "TracedSurfaces | None":
+        """What this frame's rays meet, where they are traced."""
+        return self._surfaces
+
     def follow(self, surfaces: "TracedSurfaces | None") -> None:
         """Find this frame's bounced light on `surfaces`, or where that is `None` none of it."""
         self._surfaces = surfaces
