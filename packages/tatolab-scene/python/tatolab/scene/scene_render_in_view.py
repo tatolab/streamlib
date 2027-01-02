@@ -260,6 +260,9 @@ class RangesInView:
             steps = meshes.nearest_first(view[1])[self._meshes]
             from_the_laid_over = slice(self._laid_over.start if laid_over else len(steps), None)
             steps[from_the_laid_over][self._steps[from_the_laid_over] == 0] = numpy.inf
+            # A hidden mesh's simpler ones, which draw nothing, stay ahead as they are while it is shown, so
+            # the first range of those laid over each other stays too, which each turn's draw is declared with.
+            steps[(self._steps > 0) & numpy.isinf(steps)] = numpy.finfo(float).max
             # Sorted stably, which leaves those laid over each other together and in their order.
             order = numpy.argsort(steps, kind="stable")
         ranges = numpy.empty((len(self._meshes), 2), dtype="<u4")

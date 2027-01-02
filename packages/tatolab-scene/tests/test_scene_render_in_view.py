@@ -196,6 +196,22 @@ def test_another_order_writes_the_ranges_of_the_meshes_laid_over_each_other_alon
     assert corners_drawn(buffer, runs, ranges.which_ranges(0, 21))[6:] == [6, 7, 8, 15, 16, 17, *range(9, 15)]
 
 
+def test_hiding_a_mesh_with_simpler_ones_leaves_which_ranges_a_turn_draws():
+    ahead = (0.0, 0.0, -10.0, 1.0, 1.0, 1.0)
+    simpler = ((0.0, 6.0, 3.0, 1e-9),)
+    gpu, ranges = StandInGpu(), RangesInView(nearest_first=True)
+
+    def a_turn_while(shown: int) -> "tuple[dict[str, Any], list[int]]":
+        meshes = meshes_of((0, shown, ahead), (3, IN_ITS_BOX, ahead), simpler=simpler)
+        runs = [(0, 3), (3, 3), (6, 3)]
+        ranges.take_up(gpu, meshes, runs, ALONG_MINUS_Z, [(3, 3)])
+        turn = ranges.drawn_in_turn((3, 3))
+        return turn, corners_drawn(turn["index_ranges"], runs, turn)
+
+    shown, hidden = a_turn_while(IN_ITS_BOX), a_turn_while(NOWHERE)
+    assert shown == hidden and shown[1] == [3, 4, 5], "or the frame would be declared again"
+
+
 def test_the_nearest_meshes_are_drawn_first_and_what_the_view_orders_itself_stays_last():
     def a_box(ahead: float, long: float = 1.0) -> "tuple[float, ...]":
         return (0.0, 0.0, -ahead, 1.0, 1.0, long)

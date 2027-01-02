@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """The GPU buffers and textures a Scene Render draws one drawing from: its vertices, its index
-buffers, its records and deformations textures and its images."""
+buffer, its records and deformations textures and its images."""
 
 from __future__ import annotations
 
