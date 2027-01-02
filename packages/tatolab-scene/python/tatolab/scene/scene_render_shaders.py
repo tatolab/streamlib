@@ -875,15 +875,10 @@ struct DepthAndNormal {
 
 DepthAndNormal main(VertexToFragment fragment) {
     take_the_texture_coordinates(fragment, drawn_share());
-    discard_what_is_not_drawn(fragment);
     // A card's shadow is how light falls, a background is behind everything, and an occluder
     // is not seen: none is something drawn at a depth.
-    if (!stands_in_the_scene(fragment)) discard;
     // A surface mostly see-through is the depth of what shows through it.
     float opacity = blended_opacity(fragment);
-    if (opacity < 0.5) discard;
-    if ((view.flags & FLAG_WHAT_IS_BEHIND_THE_GLASS) != 0u && opacity < 1.0 && !fades_all_of_its_light(fragment)
-        && texel_of(records, input_texel(material_record(fragment.material), 1)).w < 0.5) discard;
     float ahead = max(fragment.camera_depth, 1e-6);
     DepthAndNormal result;
     // Nearness, 1 at near and 0 at far, linear in inverse distance as a depth model's, for
