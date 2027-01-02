@@ -230,6 +230,10 @@ class RangesInView:
         # Which meshes the ranges the buffer holds draw, how many indices, and the order it holds the
         # ranges in, or `None` for a buffer that holds none of these ranges.
         self._written: "tuple[numpy.ndarray, int, Any] | None" = None
+        # Which ranges of the buffer hold an index, and added up over those up to each, their indices, and how
+        # many do not follow the one before in the index buffer, from the second on. `None` until
+        # `draws_and_indices` asks for what the buffer holds now.
+        self._added_up: "tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray] | None" = None
         # The corners the index buffer holds, and the meshes' first corners, the ranges are laid out
         # from, then each range's mesh, how many steps simpler it is, first index and count.
         self._laid_out_from: "tuple[Any, list[tuple[int, int]], tuple[int, int] | None, int] | None" = None
@@ -258,6 +262,7 @@ class RangesInView:
             self._lay_out(*laid_out_from)
             self._laid_out_from = laid_out_from
             self._written = None
+            self._added_up = None
         if laid_over and laid_over != self._in_order:
             self._order_anew(laid_over)
         if not len(self._meshes):
@@ -286,6 +291,7 @@ class RangesInView:
         written = ranges[order].tobytes()
         # Not known until the write lands, so one that fails is written again.
         self._written = None
+        self._added_up = None
         if self.buffer is None or self.buffer.byte_size < len(written):
             self.buffer = gpu.create_geometry_buffer(written.ljust(2 * len(written), b"\0"), ["index"])
         else:
@@ -302,6 +308,7 @@ class RangesInView:
         self._first_indices[self._laid_over] = self._laid_over_at + firsts - firsts.min()
         self._counts[self._laid_over] = counts
         self._in_order = laid_over
+        self._added_up = None
         if self._written is None:
             return
         # Not known until the write lands, so one that fails has every range written again.
@@ -339,9 +346,21 @@ class RangesInView:
         written, one for those that follow each other in the index buffer, and of how many indices."""
         if self._written is None:
             return 0, 0
-        drawn, _, order = self._written
-        ranges = numpy.stack([self._first_indices, self._counts * drawn], axis=1)[order]
-        return draws_and_indices_of(ranges[first_range : first_range + range_count])
+        if self._added_up is None:
+            drawn, _, order = self._written
+            firsts, counts = self._first_indices[order], (self._counts * drawn)[order]
+            (holding,) = numpy.nonzero(counts)
+            begins, held = firsts[holding], counts[holding]
+            ends = begins + held
+            apart = numpy.cumsum(begins[1:] != ends[:-1])
+            self._added_up = holding, numpy.cumsum(held), apart
+        holding, indices, apart = self._added_up
+        first, end = numpy.searchsorted(holding, [first_range, first_range + range_count]).tolist()
+        if first == end:
+            return 0, 0
+        # How many of them up to the last follow no other, less those up to the first.
+        alone = (int(apart[end - 2]) if end > 1 else 0) - (int(apart[first - 1]) if first else 0)
+        return 1 + alone, int(indices[end - 1]) - (int(indices[first - 1]) if first else 0)
 
     def _lay_out(
         self, pieces: Pieces, runs: "list[tuple[int, int]]", whole: "tuple[int, int] | None", laid_over: int
