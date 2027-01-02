@@ -106,6 +106,10 @@ fn an_override_layer_that_only_moves_prims_names_each_attribute_that_moves_one()
             "/World/Bench.xformOpOrder".to_owned(),
         ])
     );
+    assert_eq!(
+        moved_from("", &of("Bench", "token visibility = \"invisible\"")),
+        Some(vec!["/World/Bench.visibility".to_owned()])
+    );
 }
 
 #[test]
@@ -122,7 +126,10 @@ fn an_override_layer_written_otherwise_with_the_same_places_moves_nothing() {
 #[test]
 fn an_override_layer_that_does_more_than_move_prims_names_none() {
     for overrides in [
-        of("Bench", "token visibility = \"invisible\""),
+        of(
+            "Bench",
+            "token visibility.timeSamples = { 0: \"invisible\" }",
+        ),
         of("Bench", &format!("{AT_TWO}\n        token note = \"x\"")),
         of(
             "Bench",

@@ -1286,7 +1286,10 @@
         "material_pictures.2.material": "/Street/Looks/SignTicker",
         "material_pictures.2.input": "emissiveColor",
         "material_pictures.3.material": "/Street/Looks/SignGirder",
-        "material_pictures.3.input": "emissiveColor"
+        "material_pictures.3.input": "emissiveColor",
+        "more_cameras.0.camera": "/Street/Watch",
+        "more_cameras.0.width": 640,
+        "more_cameras.0.height": 360
       },
       "name": "scene_render",
       "studio": {

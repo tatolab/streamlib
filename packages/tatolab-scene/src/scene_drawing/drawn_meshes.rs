@@ -101,12 +101,18 @@ where
     }))
 }
 
+/// The attribute that hides a prim and every prim under it.
+pub(crate) const VISIBILITY: &str = "visibility";
+
+/// What it says of a prim it hides.
+pub(crate) const INVISIBLE: &str = "invisible";
+
 /// Whether the prim at `path`, or any of its ancestors, is made invisible.
 pub fn is_invisible(stage: &usd::Stage, path: &sdf::Path) -> Result<bool, SceneRefusal> {
     for at in ancestors_and_self(path) {
         let prim = stage.prim(at).map_err(SceneRefusal::stage)?;
-        let visibility: Option<tf::Token> = prim.attribute("visibility").get().ok().flatten();
-        if visibility.as_ref().map(tf::Token::as_str) == Some("invisible") {
+        let visibility: Option<tf::Token> = prim.attribute(VISIBILITY).get().ok().flatten();
+        if visibility.as_ref().map(tf::Token::as_str) == Some(INVISIBLE) {
             return Ok(true);
         }
         let purpose: Option<tf::Token> = prim.attribute("purpose").get().ok().flatten();

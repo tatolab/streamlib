@@ -6,11 +6,12 @@
 //! records take its new transforms, its joints' and its blend shapes' weights, and the bounds and
 //! the see-through meshes' middles, the Preview Surface copies included, follow it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use openusd::gf::{Mat4d, Range3d, Vec3d};
 
+use super::drawn_grid_kind::{DRAWN_ONCE, number_of_no_object};
 use super::glow_a_light_stands_on::GlowToStandOn;
 use super::light_records::{
     FIRST_PLACED_LIGHT_TEXEL, PLACED_LIGHT_TEXELS, TEXELS_PER_LIGHT, placed_light_texels,
@@ -31,6 +32,8 @@ pub struct PrimsMoved {
     pub weights: HashMap<String, Vec<f32>>,
     /// Each of `LENS_ATTRIBUTES` of a camera.
     pub lenses: HashMap<String, [f32; LENS_ATTRIBUTES.len()]>,
+    /// Whether each mesh and light is hidden.
+    pub hidden: HashMap<String, bool>,
 }
 
 /// Where a draw of the scene shows a mesh record's grid.
@@ -66,13 +69,20 @@ pub struct PlacedRecord {
     /// which a move of that prim sets alone: false for a camera card, a background, a face or an
     /// instanced object's mesh, which a drawing of the stage places.
     pub moves_with_its_prim: bool,
-    /// Where a draw of the scene shows it.
+    /// Where a draw of the scene shows it while it is not hidden.
     pub shown: ShownWhere,
+    /// Whether it was hidden since it was laid out: its record leaves it to the draws of an instanced
+    /// object's copies, none of which draws its corners.
+    pub is_hidden: bool,
     /// Its index among the see-through meshes, for one drawn see-through.
     pub see_through: Option<usize>,
     /// How it glows, which a light laid over it stands in for; `None` where it does not.
     pub glow: Option<GlowToStandOn>,
 }
+
+/// The texel of a mesh's record that ends in the number of the instanced object it is of, from 1, or
+/// 0 for one a draw of the scene draws.
+const TEXEL_OF_THE_INSTANCED_OBJECT: usize = 10;
 
 /// How much of its size a move may take from a mesh or give it and leave it as large.
 const AS_LARGE_WITHIN: f64 = 1e-6;
@@ -90,9 +100,10 @@ fn is_as_large(one: &Mat4d, other: &Mat4d) -> bool {
 }
 
 impl PlacedRecord {
-    /// The box its corners fill in the stage's space, or `None` for a grid with none.
+    /// The box its corners fill in the stage's space, or `None` for a grid with none, or a hidden one.
     fn placed_bounds(&self) -> Option<Range3d> {
-        (!self.local_bounds.is_empty()).then(|| self.local_bounds.transformed(self.world))
+        (!self.local_bounds.is_empty() && !self.is_hidden)
+            .then(|| self.local_bounds.transformed(self.world))
     }
 
     /// What it adds to the drawing's bounds: its placed box where the bounds take it in, else
@@ -138,6 +149,27 @@ pub(super) fn records_by_path(mesh_paths: &[String]) -> HashMap<String, Vec<usiz
 }
 
 impl DrawingTextures {
+    /// The path of each light hidden since it was laid out.
+    pub fn hidden_lights(&self) -> Vec<String> {
+        (self.lights.iter().zip(&self.placed_lights))
+            .filter(|(_, placed)| placed.is_hidden)
+            .map(|((path, _), _)| path.clone())
+            .collect()
+    }
+
+    /// Whether `hidden` has any mesh or light shown that this holds no record of, though there is
+    /// something of it to draw: one hidden as this was laid out.
+    fn lacks_any_shown(&self, hidden: &HashMap<String, bool>) -> bool {
+        if hidden.is_empty() {
+            return false;
+        }
+        let lights = self.lights.iter().map(|(path, _)| path);
+        let held: HashSet<&String> = (self.mesh_paths.iter().chain(lights))
+            .chain(&*self.drawn_as_nothing)
+            .collect();
+        (hidden.iter()).any(|(path, is_hidden)| !is_hidden && !held.contains(path))
+    }
+
     /// Each instanced object's prim, its meshes' first corner and how many they have, in
     /// `instanced`'s order.
     pub fn instanced_corners(&self) -> Vec<(String, usize, usize)> {
@@ -174,7 +206,9 @@ impl DrawingTextures {
             .map(|(grid, placed)| {
                 let (shown, shown_in) = match placed.box_shown_in() {
                     Some(shown_in) => (ShownWhere::InItsBox, shown_in),
-                    None if placed.shown == ShownWhere::Nowhere => (ShownWhere::Nowhere, [0.0; 6]),
+                    None if placed.is_hidden || placed.shown == ShownWhere::Nowhere => {
+                        (ShownWhere::Nowhere, [0.0; 6])
+                    }
                     None => (ShownWhere::Anywhere, [0.0; 6]),
                 };
                 (grid.corners.start, shown, placed.pose, shown_in)
@@ -219,7 +253,7 @@ impl DrawingTextures {
     /// This drawing with each mesh, light and camera `prims` moves at its world transform there, and
     /// each mesh in the pose and each camera with the lens there: its records' transforms, joints and weights, the bounds and the
     /// see-through middles as a drawing of the stage lays them out. `None` where a record of one of those meshes does
-    /// not move with its prim alone, one of those lights changes size, or what a face anchor holds
+    /// not move with its prim alone, one of those lights changes size, no light is left showing, or what a face anchor holds
     /// moves with a camera.
     pub fn with_prims_moved(&self, prims: &PrimsMoved) -> Option<Self> {
         let PrimsMoved {
@@ -227,6 +261,7 @@ impl DrawingTextures {
             joints,
             weights,
             lenses,
+            hidden,
         } = prims;
         if self.mesh_paths.len() != self.placed_records.len() {
             return None;
@@ -245,7 +280,6 @@ impl DrawingTextures {
                 [camera.focal_length, camera.f_stop, camera.focus_distance] = *lens;
             }
         }
-        let mut bounds = Range3d::EMPTY;
         let (records, _) = moved.records.texels.as_chunks_mut::<4>();
         for (index, ((path, _), placed)) in
             (self.lights.iter().zip(&mut moved.placed_lights)).enumerate()
@@ -261,26 +295,52 @@ impl DrawingTextures {
                 let beside = std::array::from_fn(|texel| written[texel][3]);
                 written.copy_from_slice(&placed_light_texels(placed, beside));
             }
+            if let Some(&is_hidden) = hidden.get(path) {
+                let first = self.first_light_texel + index * TEXELS_PER_LIGHT;
+                let record = records.get_mut(first..)?.first_chunk_mut()?;
+                placed.hide_or_show(is_hidden, record);
+            }
+        }
+        if self.lacks_any_shown(hidden) {
+            return None;
+        }
+        // Where no light is left a layout lights the scene otherwise.
+        if !hidden.is_empty()
+            && !moved.placed_lights.is_empty()
+            && moved.placed_lights.iter().all(|light| light.is_hidden)
+        {
+            return None;
         }
         // Found by the prims that move: a large scene has thousands of records and few of them move.
-        let paths = (worlds.keys())
-            .chain(joints.keys().filter(|path| !worlds.contains_key(*path)))
-            .chain(
-                (weights.keys())
-                    .filter(|path| !worlds.contains_key(*path) && !joints.contains_key(*path)),
-            );
+        let paths: HashSet<&String> = (worlds.keys())
+            .chain(weights.keys())
+            .chain(joints.keys())
+            .chain(hidden.keys())
+            .collect();
         let records_moved = paths
+            .into_iter()
             .filter_map(|path| Some((path, self.records_of_meshes.get(path)?)))
             .flat_map(|(path, of_the_mesh)| of_the_mesh.iter().map(move |record| (path, *record)));
         for (path, record) in records_moved {
             let placed = moved.placed_records.get_mut(record)?;
-            if let Some(world) = worlds.get(path) {
-                let is_divided_as_it_was = !placed.has_heights || is_as_large(&placed.world, world);
-                if !placed.moves_with_its_prim || !is_divided_as_it_was {
+            let first = record * TEXELS_PER_MESH;
+            let (world, is_hidden) = (worlds.get(path), hidden.get(path));
+            if (world.is_some() || is_hidden.is_some()) && !placed.moves_with_its_prim {
+                return None;
+            }
+            if let Some(&is_hidden) = is_hidden {
+                placed.is_hidden = is_hidden;
+                records.get_mut(first + TEXEL_OF_THE_INSTANCED_OBJECT)?[3] = if is_hidden {
+                    number_of_no_object(self.instanced.len())
+                } else {
+                    DRAWN_ONCE
+                };
+            }
+            if let Some(world) = world {
+                if placed.has_heights && !is_as_large(&placed.world, world) {
                     return None;
                 }
                 placed.world = *world;
-                let first = record * TEXELS_PER_MESH;
                 let written = records.get_mut(first..first + TRANSFORM_TEXELS)?;
                 let after_the_normal_rows = std::array::from_fn(|row| written[4 + row][3]);
                 written.copy_from_slice(&transform_texels(world, after_the_normal_rows));
@@ -290,7 +350,6 @@ impl DrawingTextures {
                 && let Some(grid) = self.vertices.grids.get(record)
                 && let Some(posed) = &grid.posed
             {
-                let first = record * TEXELS_PER_MESH;
                 write_the_pose(records, first, weights, joints)?;
                 let held = PoseHeld::of(records, first)?;
                 placed.local_bounds = posed.bounds(&grid.local_bounds, &held);
@@ -300,9 +359,6 @@ impl DrawingTextures {
                 moved.see_through.get_mut(index)?.middle = placed.middle();
             }
         }
-        bounds = (moved.placed_records.iter()).fold(bounds, |bounds, placed| {
-            bounds.union(placed.framed_bounds())
-        });
         // A material's see-through meshes are copies of the drawing's, each found by its
         // first corner, so they stand where the drawing's do.
         let middles: HashMap<usize, [f64; 3]> = moved
@@ -323,7 +379,11 @@ impl DrawingTextures {
                 mesh.middle = *middles.get(&mesh.first_corner)?;
             }
         }
-        bounds = bounds.union(self.reached_by_the_cards);
+        let bounds = (moved.placed_records.iter())
+            .map(PlacedRecord::framed_bounds)
+            .fold(self.reached_by_the_cards, |bounds, placed| {
+                bounds.union(placed)
+            });
         moved.bounds = (!bounds.is_empty()).then_some(bounds);
         moved.stand_the_lights_again(self);
         Some(moved)

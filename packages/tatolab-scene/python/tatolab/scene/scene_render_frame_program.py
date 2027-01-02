@@ -675,8 +675,15 @@ class SceneFrameProgram:
     again from each plan whose structure differs from the one declared, and run each frame from
     the plan's marked values."""
 
-    def __init__(self, name: str) -> None:
-        self._name = name
+    def __init__(self, name: str, apart: str = "") -> None:
+        """`apart` follows the name of each temporal history the program holds: the engine holds those
+        of a node's programs by their names, and no two of them share one."""
+        self._name, self._histories_apart = name, apart
+        #: What follows the name of each texture a frame draws anew: the programs of one node whose
+        #: pictures are of one size draw through the same ones, and another's are held beside them.
+        self.textures_apart = ""
+        # Each name the engine holds a texture under, and the one the plan gives it.
+        self._held_as: "dict[str, str]" = {}
         self._program: Any = None
         self._structure: "tuple[Any, ...] | None" = None
         # What the declaration made of each marked value, in the order the plans name them, and
@@ -710,6 +717,7 @@ class SceneFrameProgram:
         if self._program is None:
             self._program = gpu.frame_program(self._name)
         structure, marked = structure_of(plan, self._lists)
+        structure = (*structure, self.textures_apart)
         self._value_bytes = marked.bytes_laid_out
         if structure != self._structure:
             refused = self._structure_refused
@@ -738,6 +746,7 @@ class SceneFrameProgram:
             resource = refusal.refused_resource
             if resource is None:
                 raise
+            resource = self._held_as.get(resource, resource)
             raise ProgramTextureRefused(
                 plan.owners.get(resource), resource, refusal.reason
             ) from refusal
@@ -799,11 +808,27 @@ class SceneFrameProgram:
         """The frame the latest frame exported through `ring`."""
         return self._program.exported(ring)
 
+    def let_go(self) -> None:
+        """Have the engine hold none of the program's textures any more, until a plan is run again."""
+        if self._structure is not None:
+            self._structure = None
+            with self._program.declare(extent=None):
+                pass
+            # What a declaration replaces is let go of as the first frame after it runs.
+            with self._program.frame():
+                pass
+
     def _declare(self, plan: FramePlan, marked: _Marked) -> None:
         textures = sorted(marked.textures, key=lambda texture: getattr(texture, "made", -1))
         self._set = {}
         with self._program.declare(extent=plan.extent) as declaration:
             held: "dict[int, Any]" = {}
+
+            def name_of(texture: ProgramTexture) -> str:
+                name = texture.name + (self._histories_apart if texture.history else self.textures_apart)
+                self._held_as[name] = texture.name
+                return name
+
             imports: "list[tuple[ProgramImport, Any]]" = []
             for texture in textures:
                 if isinstance(texture, ProgramImport):
@@ -824,16 +849,16 @@ class SceneFrameProgram:
                 elif texture.of_the_picture and plan.picture_extent is not None:
                     make = declaration.temporal_history if texture.history else declaration.transient
                     held[id(texture)] = make(
-                        texture.name, *_shifted(plan.picture_extent, texture.shift), texture.texture_format,
+                        name_of(texture), *_shifted(plan.picture_extent, texture.shift), texture.texture_format,
                         list(texture.usage),
                     )
                 elif texture.history:
                     held[id(texture)] = declaration.temporal_history_of_the_extent(
-                        texture.name, texture.texture_format, list(texture.usage), shift=texture.shift
+                        name_of(texture), texture.texture_format, list(texture.usage), shift=texture.shift
                     )
                 else:
                     held[id(texture)] = declaration.transient_of_the_extent(
-                        texture.name, texture.texture_format, list(texture.usage), shift=texture.shift
+                        name_of(texture), texture.texture_format, list(texture.usage), shift=texture.shift
                     )
             values: "dict[int, Any]" = {}
             choices: "list[Any]" = []
