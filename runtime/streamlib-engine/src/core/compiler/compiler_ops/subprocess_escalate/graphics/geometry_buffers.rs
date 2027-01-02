@@ -29,6 +29,7 @@ use super::super::handle_lifecycle::{
     RegisteredHandle,
 };
 use super::super::pass_lists::DrawCountsForOneTick;
+use super::bytes_read_from_mapped_memory::bytes_read_from_mapped_memory;
 use super::helper_buffers_rewritten_once_unread::hold_the_helper_buffers_once_no_submission_reads_their_geometry;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
@@ -288,13 +289,10 @@ fn bytes_read_from_the_staging(staging: &PixelBuffer, byte_count: usize) -> Resu
             "the staging pixel buffer has no host mapping to copy from".to_string(),
         ));
     }
-    let mut staged = vec![0; byte_count];
     // SAFETY: `source` maps `plane_size(0)` bytes, at least `byte_count` as
-    // checked above, and `staged` is a separate host allocation of
-    // `byte_count` bytes. The copy is a raw one because the helper may still
-    // be writing the staging's pages: what it copies is whatever they hold.
-    unsafe { std::ptr::copy_nonoverlapping(source.cast_const(), staged.as_mut_ptr(), byte_count) };
-    Ok(staged)
+    // checked above. The helper may still write them: what is read is whatever
+    // they hold.
+    Ok(unsafe { bytes_read_from_mapped_memory(source.cast_const().cast(), byte_count) })
 }
 
 fn parse_byte_count(what: &str, count: &str) -> Result<u64> {
@@ -795,22 +793,45 @@ fn check_every_index_names_a_vertex_the_buffers_hold(
     })
 }
 
+/// How many indices are compared at once with the vertices a draw may name.
+const INDICES_COMPARED_AT_ONCE: usize = 4096;
+
 /// The position, value and vertex of the first index in `index_bytes` that,
 /// offset by `vertex_offset`, names no vertex below `vertices_readable`.
-fn first_index_naming_no_vertex<const N: usize, I: Into<u64>>(
+pub(super) fn first_index_naming_no_vertex<const N: usize, I: Copy + Ord + Into<u64>>(
     index_bytes: &[u8],
-    decode: fn([u8; N]) -> I,
+    decode: impl Fn([u8; N]) -> I,
     vertex_offset: i32,
     vertices_readable: u64,
 ) -> Option<(usize, u64, i64)> {
-    index_bytes
-        .as_chunks::<N>()
-        .0
-        .iter()
-        .enumerate()
-        .find_map(|(position, bytes)| {
-            let index: u64 = decode(*bytes).into();
-            let vertex = index as i64 + i64::from(vertex_offset);
-            (vertex < 0 || vertex as u64 >= vertices_readable).then_some((position, index, vertex))
-        })
+    let vertex_named_by = |index: I| {
+        let index: u64 = index.into();
+        index as i64 + i64::from(vertex_offset)
+    };
+    let holds = |vertex: i64| vertex >= 0 && (vertex as u64) < vertices_readable;
+    let indices = index_bytes.as_chunks::<N>().0;
+    // The smallest and the largest of many are found at once, each on its own only where
+    // one of those names no vertex.
+    let (many_at, many) =
+        indices
+            .chunks(INDICES_COMPARED_AT_ONCE)
+            .enumerate()
+            .find(|(_, many)| {
+                let first = decode(many[0]);
+                let (smallest, largest) =
+                    many.iter().fold((first, first), |(least, most), bytes| {
+                        let index = decode(*bytes);
+                        (least.min(index), most.max(index))
+                    });
+                !(holds(vertex_named_by(smallest)) && holds(vertex_named_by(largest)))
+            })?;
+    many.iter().enumerate().find_map(|(position, bytes)| {
+        let index = decode(*bytes);
+        let vertex = vertex_named_by(index);
+        (!holds(vertex)).then_some((
+            many_at * INDICES_COMPARED_AT_ONCE + position,
+            index.into(),
+            vertex,
+        ))
+    })
 }

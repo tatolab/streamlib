@@ -22,8 +22,7 @@ where it is, as the camera hears it. Nothing leaves the GPU.
 | `motion_blur`, `bloom`, `output_transform`, `color_grade`, `rgb_split`, `film_finish` | core nodes | The finish, in this order. |
 | `glitch` | `Action` (core nodes) | How far `rgb_split` tears the colors apart, which a key and an event move. |
 | `street_sound` | `SceneSound` (`tatolab-scene`) | Plays the sounds placed in the scene as `/Street/Shot` hears them. |
-| `speaker` | `SpeakerSink` (`tatolab-speaker`) | Plays `street_sound` on the default speakers. |
-| `preview` | Preview | Shows `film_finish`'s result. |
+| `preview` | Audio Video Preview (core nodes) | Shows `film_finish`'s result and plays `street_sound` on the default sound output, as loud as its Monitor slider says. |
 
 `play` on `scene` also moves the camera. Turn it off and all of the street stands
 still, seen from its near end.
@@ -65,7 +64,7 @@ into crates and cones stacked in the other's way, seen from behind the first. Pr
 
 | Node | Type | What it does here |
 | --- | --- | --- |
-| `take_the_wheel` | `TakeTheWheel` (`nodes/driving.py`) | Starts the World and looks and listens from behind the first car, or stops it and goes back to `/Street/Shot`. |
+| `take_the_wheel` | `TakeTheWheel` (`nodes/driving.py`) | Starts the World and looks and listens from behind the first car, or stops it and goes back to `/Street/Shot`. While driving, Motion Blur's shutter is open a third as long. |
 | `first_gas`, `first_back`, `first_left`, `first_right`, `first_brake`, and five more from `second_gas` on | `Action` | What each player does. Press and let go of one, or move its `move_to` from 0 to 1 to push it part of the way. |
 | `world` | `World` (`tatolab-world`) | Moves the cars, the crates and the cones by physics and by `rules/drive.py`, which keeps the score: 10 for each thing sent flying. Its `reset` puts everything back. |
 | `first_car`, `second_car` | `Body` (`tatolab-world`) | `/Street/Moving/CarAhead` and `/Street/Moving/CarComing`, on their own wheels. |

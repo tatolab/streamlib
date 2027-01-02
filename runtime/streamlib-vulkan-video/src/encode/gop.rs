@@ -159,7 +159,7 @@ pub(crate) struct IdrsByTheClock {
 impl IdrsByTheClock {
     pub(crate) fn of(config: &SimpleEncoderConfig) -> Self {
         Self {
-            shortest_interval_ns: config.streaming.then(|| {
+            shortest_interval_ns: config.encoder_use.is_live().then(|| {
                 i64::from(config.idr_interval_secs)
                     .saturating_mul(NANOSECONDS_PER_SECOND)
                     .saturating_sub(

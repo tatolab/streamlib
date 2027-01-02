@@ -95,16 +95,21 @@ pub(super) fn a_list_copying_out_of(
     frame_program_of(batch)
 }
 
+/// How long the GPU is held back for an answer that is to come meanwhile: it lets go as the
+/// answer comes, so a machine busy with other tests gets the time it needs.
+const HELD_BACK_UNTIL_ANSWERED_OR_FOR: Duration = Duration::from_secs(10);
+
 /// How long an answer is given to arrive once the GPU is let go.
 const ANSWERED_ONCE_LET_GO_WITHIN: Duration = Duration::from_secs(10);
 
 /// What `run` answers on a thread of its own, started once the GPU is held
 /// back behind `gate` and `before_it` has run: the answer that arrived while
-/// the GPU was held back for [`HELD_BACK_FOR`], or else the one that arrived
+/// the GPU was held back, for at most `held_back_for`, or else the one that arrived
 /// once it was let go.
 pub(super) fn answered_while_held_back_or_once_let_go<Answer: Send>(
     host_device: &crate::vulkan::rhi::HostVulkanDevice,
     gate: &HostVulkanTimelineSemaphore,
+    held_back_for: Duration,
     before_it: impl FnOnce(),
     run: impl FnOnce() -> Answer + Send,
 ) -> (Option<Answer>, Option<Answer>) {
@@ -116,7 +121,7 @@ pub(super) fn answered_while_held_back_or_once_let_go<Answer: Send>(
         scope.spawn(move || {
             let _ = answer_sent.send(run());
         });
-        let answered_while_held_back = answer.recv_timeout(HELD_BACK_FOR).ok();
+        let answered_while_held_back = answer.recv_timeout(held_back_for).ok();
         gpu.let_go();
         let once_let_go = answered_while_held_back.is_none().then(|| {
             answer
@@ -213,6 +218,7 @@ fn a_wait_for_the_reads_of_a_pixel_buffer_is_answered_once_the_gpu_has_copied_ou
     let (answered_while_held_back, once_let_go) = answered_while_held_back_or_once_let_go(
         &host_device,
         &gate,
+        HELD_BACK_FOR,
         || {
             let filling = answered(
                 &sandbox,
@@ -307,6 +313,7 @@ fn a_write_back_into_a_pixel_buffer_lands_only_after_a_copy_out_of_it_held_back_
         answered_while_held_back_or_once_let_go(
             &host_device,
             &gate,
+            HELD_BACK_FOR,
             || {
                 let filling = answered(
                     &sandbox,
@@ -437,6 +444,7 @@ fn a_retained_programs_tick_copying_out_of_a_pixel_buffer_is_answered_at_its_sub
     let (answered_while_held_back, _) = answered_while_held_back_or_once_let_go(
         &program.host_device,
         &program.gate,
+        HELD_BACK_UNTIL_ANSWERED_OR_FOR,
         || {},
         || {
             let answered = program.tick();
@@ -475,6 +483,7 @@ fn a_write_of_a_pixel_buffer_a_tick_still_reads_waits_for_its_copy() {
     let (waited_while_held_back, once_let_go) = answered_while_held_back_or_once_let_go(
         &program.host_device,
         &program.gate,
+        HELD_BACK_FOR,
         || {
             assert_eq!(
                 program.tick().outcome(),
@@ -531,6 +540,7 @@ fn a_tick_copying_out_of_more_pixel_buffers_than_an_answer_names_is_answered_onc
     let (answered_while_held_back, once_let_go) = answered_while_held_back_or_once_let_go(
         &program.host_device,
         &program.gate,
+        HELD_BACK_FOR,
         || {},
         || program.tick(),
     );

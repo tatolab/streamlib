@@ -61,6 +61,7 @@ mod canvas_group_and_note_tests;
 mod collapsed_selection_and_placed_comp_tests;
 mod connection_wire_tests;
 mod constant_typed_by_its_pin_type_tests;
+mod contents_of_a_node_read_on_their_own_tests;
 mod convert_node_inserted_on_a_link_tests;
 mod convert_node_inside_a_placed_comp_tests;
 mod device_taken_over_live_tests;

@@ -241,8 +241,9 @@ pub struct FrameProgramDelta {
     /// slot may read the frame before the one `imported` names, so a copy of any
     /// frame made at an earlier count is not known to hold its pixels.
     pub writes_of_brought_frames: u64,
-    /// Zero; it keeps `arena` at a multiple of 16 bytes.
-    pub reserved: u64,
+    /// The number that joins the helper's wait for this tick's answer to the engine's handling of
+    /// it in a recording; zero while the project is not recorded.
+    pub number_as_a_request: u64,
     /// The per-frame values and selector choices, at the offsets the layout
     /// names.
     pub arena: [u8; FRAME_PROGRAM_DELTA_ARENA_BYTES],
@@ -266,7 +267,7 @@ impl FrameProgramDelta {
             imported: [FrameProgramDeltaImportedSlot::NONE; FRAME_PROGRAM_DELTA_IMPORTED_SLOTS],
             message_that_brought_each_import: [0; FRAME_PROGRAM_DELTA_IMPORTED_SLOTS],
             writes_of_brought_frames: 0,
-            reserved: 0,
+            number_as_a_request: 0,
             arena: [0; FRAME_PROGRAM_DELTA_ARENA_BYTES],
         }
     }

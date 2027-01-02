@@ -450,6 +450,7 @@ impl RgbToNv12Converter {
         compute_queue: vk::Queue,
         encode_queue_family: u32,
         codec_flag: vk::VideoCodecOperationFlagsKHR,
+        tuning_mode: vk::VideoEncodeTuningModeKHR,
         slot_count: usize,
     ) -> Result<Self, VideoError> {
         unsafe {
@@ -490,8 +491,7 @@ impl RgbToNv12Converter {
                 .std_profile_idc(vk::video::STD_VIDEO_H264_PROFILE_IDC_HIGH);
             let mut h265_profile = vk::VideoEncodeH265ProfileInfoKHR::builder()
                 .std_profile_idc(vk::video::STD_VIDEO_H265_PROFILE_IDC_MAIN);
-            let mut encode_usage = vk::VideoEncodeUsageInfoKHR::builder()
-                .tuning_mode(vk::VideoEncodeTuningModeKHR::LOW_LATENCY);
+            let mut encode_usage = vk::VideoEncodeUsageInfoKHR::builder().tuning_mode(tuning_mode);
             let mut profile_info = vk::VideoProfileInfoKHR::builder()
                 .video_codec_operation(codec_flag)
                 .chroma_subsampling(vk::VideoChromaSubsamplingFlagsKHR::_420)

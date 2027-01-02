@@ -451,10 +451,13 @@ fn frame_program_worker_loop(
                 }
             };
             let ticked = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                (ticking.frame_program_tick_dispatch)(delta, &mut |answered| {
-                    if !parent_side.the_subprocess_was_given_up_on() {
-                        answer_now(as_the_worker_answers(answered));
-                    }
+                parent_side.recorded_as_handling_a_tick(delta, |is_answered| {
+                    (ticking.frame_program_tick_dispatch)(delta, &mut |answered| {
+                        if !parent_side.the_subprocess_was_given_up_on() {
+                            answer_now(as_the_worker_answers(answered));
+                            is_answered();
+                        }
+                    })
                 })
             }));
             if parent_side.the_subprocess_was_given_up_on() {

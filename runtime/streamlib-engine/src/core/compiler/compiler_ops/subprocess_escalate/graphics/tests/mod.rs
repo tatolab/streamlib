@@ -160,11 +160,13 @@ mod an_import_of_a_frame_of_either_kind_tests;
 mod an_indexed_draw_reading_index_ranges_tests;
 mod batches_held_back_under_test;
 mod binding_planner_tests;
+mod bytes_read_from_mapped_memory_tests;
 #[cfg(target_os = "linux")]
 mod concurrent_helper_draw_batch_tests;
 mod depth_tested_draw_tests;
 mod depth_tested_mesh_draw_tests;
 mod draws_sharing_a_rendering_scope_tests;
+mod first_index_naming_no_vertex_tests;
 #[cfg(target_os = "linux")]
 mod frame_program_ticks_on_and_off_the_beat_measured_tests;
 #[cfg(target_os = "linux")]

@@ -44,6 +44,10 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   read_project_tick(params: ControlOperations["read_project_tick"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_project_tick"]["result"]>;
   /**
+   * Read what a node of an open project holds inside it, such as a scene's prims.
+   */
+  read_node_contents(params: ControlOperations["read_node_contents"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_node_contents"]["result"]>;
+  /**
    * Read what nodes and wires of an open project did over the past hour, a point every ten seconds.
    */
   read_past_hour(params: ControlOperations["read_past_hour"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_past_hour"]["result"]>;

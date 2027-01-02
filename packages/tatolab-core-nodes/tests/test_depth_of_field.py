@@ -114,6 +114,12 @@ def test_a_picture_waits_for_its_own_depth(running_node):
     assert running_node.program.frames[-1].named == {"picture": "picture 2", "depth": "depth 2"}
 
 
+def test_the_gpu_waits_for_the_picture_and_its_depth_rather_than_read_another_s(running_node):
+    running_node.run(1, 1)
+    (frame,) = running_node.program.frames
+    assert frame.waits_for == set(frame.named) == {"picture", "depth"}
+
+
 def test_a_picture_drawn_from_another_frame_s_depth_is_not_handed_on_but_drawn_again(running_node):
     running_node.run(1, 1)
     running_node.program.reads_instead = {"depth": "depth 1"}

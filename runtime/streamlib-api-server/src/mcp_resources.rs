@@ -39,7 +39,7 @@ pub(crate) async fn read_resource(
 ) -> Result<ReadResourceResult, McpError> {
     let rendering = match uri {
         LIVE_GRAPH_RESOURCE_URI => serde_json::to_string_pretty(
-            &machine_wide_graph_json(operations_on_the_loaded_projects)
+            &machine_wide_graph_json(operations_on_the_loaded_projects, false)
                 .await
                 .map_err(|e| McpError::internal_error(format!("graph export failed: {e}"), None))?,
         ),

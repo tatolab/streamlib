@@ -1329,6 +1329,7 @@ dependencies = [
     { name = "tatolab-h265" },
     { name = "tatolab-microphone" },
     { name = "tatolab-moq" },
+    { name = "tatolab-networkvideo" },
     { name = "tatolab-opus" },
     { name = "tatolab-scene" },
     { name = "tatolab-speaker" },
@@ -1360,6 +1361,7 @@ requires-dist = [
     { name = "tatolab-h265", directory = "../../packages/streamlib-h265" },
     { name = "tatolab-microphone", directory = "../../packages/tatolab-microphone" },
     { name = "tatolab-moq", directory = "../../packages/tatolab-moq" },
+    { name = "tatolab-networkvideo", editable = "../../packages/tatolab-networkvideo" },
     { name = "tatolab-opus", directory = "../../packages/tatolab-opus" },
     { name = "tatolab-scene", directory = "../../packages/tatolab-scene" },
     { name = "tatolab-speaker", directory = "../../packages/tatolab-speaker" },
@@ -1455,6 +1457,20 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "tatolab-sdk", specifier = ">=0.68.82" }]
+
+[[package]]
+name = "tatolab-networkvideo"
+version = "0.68.82"
+source = { editable = "../../packages/tatolab-networkvideo" }
+dependencies = [
+    { name = "tatolab-sdk" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "tatolab-sdk", specifier = ">=0.68.82" }]
+
+[package.metadata.requires-dev]
+test = [{ name = "pytest", specifier = ">=7.0" }]
 
 [[package]]
 name = "tatolab-opus"

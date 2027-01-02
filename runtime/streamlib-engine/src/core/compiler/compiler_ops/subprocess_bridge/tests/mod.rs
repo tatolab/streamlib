@@ -182,6 +182,7 @@ mod graphics_kernels_built_logged;
 mod lifecycle_commands_to_one_subprocess;
 mod link_delivery_to_a_subprocess_past_its_setup_command;
 mod reader_and_escalate_workers;
+mod requests_handled_recorded;
 
 pub(crate) use frame_program_worker_tests::{
     BridgeWithAFrameProgramChannel, FrameProgramWorkerUnderTest,

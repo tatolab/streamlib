@@ -43,6 +43,7 @@ use crate::core::runtime::{
 use crate::core::{Error, Result};
 
 mod contents_edit_of_a_running_node;
+mod contents_of_a_node;
 mod input_values_set_live;
 mod live_graph_edits;
 pub(crate) use live_graph_edits::InputValueSetOnANode;
@@ -569,10 +570,18 @@ impl LoadedProjectInThisRuntime {
             .scope_reading(|graph| graph.traversal().v(()).iter().count())
     }
 
-    /// This comp's running graph as drawn, the graph every edit and check reads.
+    /// This comp's running graph as drawn, the graph every edit and check reads: without what
+    /// each node holds inside it, which no edit reads and a big scene lists tens of thousands of.
     pub fn to_json(&self) -> Result<serde_json::Value> {
-        serde_json::to_value(self.the_running_graph_rendered())
-            .map_err(|_| Error::GraphError("Unable to serialize graph".into()))
+        let mut rendered = self.the_running_graph_rendered();
+        leave_out_what_each_node_holds(&mut rendered.nodes);
+        the_json_of(&rendered)
+    }
+
+    /// This comp's running graph as drawn, each node with what it holds inside it, as `graph`
+    /// answers it.
+    pub fn to_json_with_what_each_node_holds(&self) -> Result<serde_json::Value> {
+        the_json_of(&self.the_running_graph_rendered())
     }
 
     /// This comp's running graph, rendered as `graph` answers it.
@@ -736,6 +745,22 @@ pub(crate) fn what_a_panic_said(panic_payload: &(dyn std::any::Any + Send)) -> &
 struct ValueOfAGraphInputRendered {
     current_value: Option<serde_json::Value>,
     saved_value: Option<serde_json::Value>,
+}
+
+fn the_json_of(rendered: &crate::core::json_schema::GraphResponse) -> Result<serde_json::Value> {
+    serde_json::to_value(rendered)
+        .map_err(|_| Error::GraphError("Unable to serialize graph".into()))
+}
+
+/// Take out of `nodes`, and of the nodes each comp and fragment among them holds, what each holds
+/// inside it.
+fn leave_out_what_each_node_holds(nodes: &mut [crate::core::json_schema::GraphNodeOutput]) {
+    for node in nodes {
+        node.components.contents = None;
+        if let Some(fragment) = &mut node.fragment {
+            leave_out_what_each_node_holds(&mut fragment.nodes);
+        }
+    }
 }
 
 /// What `graph` renders of the `value` input of each top-level `GraphInput` of `graph`, by node

@@ -842,6 +842,7 @@ impl HostVulkanDevice {
             resources_destroyed_once_their_submissions_complete: Default::default(),
             queue_submission_completion_timelines: Some(queue_submission_completion_timelines),
             timeline_signals_owed: Mutex::default(),
+            recorder_objects_used_again: Default::default(),
             graphics_queue_mutex: Mutex::new(()),
             transfer_queue_mutex: Mutex::new(()),
             compute_queue_mutex: Mutex::new(()),
