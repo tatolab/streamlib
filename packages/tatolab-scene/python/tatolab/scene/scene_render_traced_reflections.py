@@ -112,6 +112,11 @@ class TracedReflections:
         """The name the program holds each of its textures under."""
         return _Held(0).names()
 
+    @property
+    def surfaces(self) -> "TracedSurfaces | None":
+        """What this frame's rays meet, where they are traced."""
+        return self._surfaces
+
     def follow(self, surfaces: "TracedSurfaces | None") -> None:
         """Find what this frame's march does not on `surfaces`, or where that is `None` nothing."""
         self._surfaces = surfaces

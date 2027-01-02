@@ -35,10 +35,9 @@ HELD_TEXTURE_USAGE = [*COPIED_INTO_AND_SAMPLED_USAGE, "copy_src"]
 #: The name the records the last frame drawn read are held under.
 RECORDS_BEFORE = "records before"
 
-#: The views a drawing is drawn through: the render's, and the editor view's, which its pick pass
-#: draws through too.
+#: The views a drawing is always drawn through: the first camera's, and the editor view's, which its
+#: pick pass draws through too.
 THE_RENDER, THE_EDITOR_VIEW = "render", "editor view"
-VIEWS = (THE_RENDER, THE_EDITOR_VIEW)
 
 
 class UploadedDrawing:
@@ -66,8 +65,8 @@ class UploadedDrawing:
         self._vertex_of = VertexOfEachCorner()
         # The vertex buffer whose meshes are named, and the drawing it holds them of.
         self._named: "tuple[Any, Any] | None" = None
-        # The ranges of the index buffer that each of the `VIEWS` draws.
-        self._in_view = {name: RangesInView(nearest_first=True, as_they_are=name != THE_RENDER) for name in VIEWS}
+        # The ranges of the index buffer that each view draws, by the view's name.
+        self._in_view = {THE_EDITOR_VIEW: RangesInView(nearest_first=True, as_they_are=True)}
         # What the records are of, and their bytes, as uploaded last and as the last frame drawn
         # read them.
         self._records_now: "tuple[Any, bytes] | None" = None
@@ -193,10 +192,10 @@ class UploadedDrawing:
         self._named = (vertex_buffer, textures)
 
     def in_view(self, gpu: Any, name: str, textures: Any, meshes: MeshesShown, view: Any) -> "dict[str, Any]":
-        """What a draw of the whole index buffer takes beside it, for the one of `VIEWS` `name`, to draw
-        only what `view` may see of `meshes`, those of `textures`, uploaded last, and every see-through
-        one, farthest from `view`'s eye first."""
-        ranges, corners = self._in_view[name], len(self._vertex_of.vertices)
+        """What a draw of the whole index buffer takes beside it, for the view `name`, to draw only
+        what `view` may see of `meshes`, those of `textures`, uploaded last, and every see-through one,
+        farthest from `view`'s eye first. The view keeps its ranges until `let_go_of_the_view`."""
+        ranges, corners = self._in_view.setdefault(name, RangesInView(nearest_first=True)), len(self._vertex_of.vertices)
         laid_over = see_through_farthest_first(textures.see_through, view)
         first = min((start for start, _ in laid_over), default=0)
         end = first + sum(count for _, count in laid_over)
@@ -204,9 +203,13 @@ class UploadedDrawing:
         ranges.take_up(gpu, meshes, runs, view, laid_over)
         return {**ranges.drawn_from(0, corners), "index_count": corners}
 
-    def ranges_in_view(self, name: str) -> RangesInView:
-        """The ranges `in_view` draws the index buffer by for `name`."""
-        return self._in_view[name]
+    def ranges_in_view(self, name: str) -> "RangesInView | None":
+        """The ranges `in_view` draws the index buffer by for `name`; `None` where no frame of it was."""
+        return self._in_view.get(name)
+
+    def let_go_of_the_view(self, name: str) -> None:
+        """Keep the ranges of the view `name` no more; the engine frees them once no draw reads them."""
+        self._in_view.pop(name, None)
 
     def records_before(self, gpu: Any) -> "tuple[Any, bool]":
         """A texture as large as the records' for a draw to bind beside them, and whether it holds

@@ -102,6 +102,7 @@ class MaterialXMaterials:
         self.in_the_editor_view = SurfacesSeen(self.surfaces, shows_far_sides=False, as_they_are=True)
         #: Where the meshes of the drawing drawn stand, which each view draws those it sees of.
         self.meshes = MeshesShown()
+        self._cameras_reading_what_is_mirrored: "set[str]" = set()
         # The path and the index of each material of the drawing they were last read from.
         self._numbered: "list[tuple[str, int]]" = []
         self._numbered_of: Any = None
@@ -125,6 +126,16 @@ class MaterialXMaterials:
         turns = max(DRAWS_OF_ONE_KERNEL_IN_A_BATCH - 1 - len(copies), 1)
         self.meshes.take_up(textures)
         seen.plan(gpu, self.surfaces.see_through, view, copies, turns, self.meshes)
+
+    def seen_by_another_camera(self) -> SurfacesSeen:
+        """The same surfaces as one more of the scene's cameras sees them."""
+        return SurfacesSeen(self.surfaces)
+
+    def mirrored_share_read_by(self, camera: str, read: bool) -> None:
+        """Whether the frames of `camera` read how much of its light each surface mirrors, or no longer
+        do: the surfaces, which every camera draws through, tell it while any of them does."""
+        (self._cameras_reading_what_is_mirrored.add if read else self._cameras_reading_what_is_mirrored.discard)(camera)
+        self.surfaces.tell_what_they_mirror = bool(self._cameras_reading_what_is_mirrored)
 
     def placed_again(self, before: Any, now: Any) -> None:
         """`now`, drawn from now on, is the drawing `before` with some of its meshes, lights or cameras
