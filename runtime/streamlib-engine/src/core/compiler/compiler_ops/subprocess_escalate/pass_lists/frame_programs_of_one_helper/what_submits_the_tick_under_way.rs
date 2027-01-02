@@ -12,8 +12,10 @@ use std::time::Duration;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::HasAReservedWriteSubmitted;
 
 /// How often a request looks again whether the tick let go of what it waits
-/// for.
-const LOOKS_AGAIN_EVERY: Duration = Duration::from_millis(1);
+/// for. A tick is submitted within a fraction of a millisecond of being asked
+/// for, and a node makes several such requests in one frame, so a longer sleep
+/// costs each frame most of its length for every one of them.
+const LOOKS_AGAIN_EVERY: Duration = Duration::from_micros(50);
 
 /// What submits the compile of the latest tick the helper's worker ran.
 #[derive(Default)]
