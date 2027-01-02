@@ -469,6 +469,122 @@ export interface NodeOfOneTickOnTheWire {
 }
 
 /**
+ * `read_node_contents`' params.
+ */
+export interface ReadNodeContentsRequest {
+  /**
+   * The open project, by the project id `list_open_projects` and `graph` report; refused when
+   * it is not loaded.
+   */
+  project_id: string;
+  /**
+   * The node, by the id `graph` lists it under, one inside a comp the project places too.
+   */
+  node: string;
+}
+
+/**
+ * The `read_node_contents` operation's result.
+ */
+export interface ReadNodeContentsToolResult {
+  /**
+   * The report the rows are of, as `contents_held` names it in `graph`; null for a node that
+   * reports none.
+   */
+  revision: string | null;
+  /**
+   * What the node holds inside it, as it last reported, parents before their children.
+   */
+  contents: Array<NodeContentsRowOnTheWire>;
+}
+
+/**
+ * One thing a node holds inside it, such as a prim of a scene.
+ */
+export interface NodeContentsRowOnTheWire {
+  /**
+   * Where it sits among the node's contents, `/`-separated from the top, such as
+   * `/World/Chair`; a row's parent is the row whose path is its own less the last part.
+   */
+  path: string;
+  /**
+   * What kind of thing it is, in the node's own words, such as `Xform` or `Mesh`; empty
+   * where the node names none.
+   */
+  kind: string;
+  /**
+   * Its properties a client shows and edits, by name, such as `translate`; empty where it
+   * has none.
+   */
+  properties?: { [key: string]: unknown };
+  /**
+   * Its properties a wire into the node drives, by name, each with the element of the
+   * node's input that drives it; empty where a wire drives none.
+   */
+  wired?: { [key: string]: WiredPropertyOnTheWire };
+  /**
+   * What a client shows each of its properties as, by name; empty where the node describes
+   * none, and a property it leaves out is shown by its value alone.
+   */
+  described?: { [key: string]: PropertyDescriptionOnTheWire };
+  /**
+   * The path of another row whose properties a client shows with this one's, such as the
+   * material an object of a scene is drawn with.
+   */
+  also_shows?: string | null;
+}
+
+/**
+ * Where the wire driving a node's contents row's property comes in: an element of one of the
+ * node's pin groups, such as a Material's `inputs`.
+ */
+export interface WiredPropertyOnTheWire {
+  /**
+   * The node's input the wire comes in on, by name, such as `inputs`.
+   */
+  input: string;
+  /**
+   * Which element of that input, from 0.
+   */
+  element: number;
+}
+
+/**
+ * What a client shows a property of a node's contents row as.
+ */
+export interface PropertyDescriptionOnTheWire {
+  /**
+   * What a person reads it as, such as `Specular Roughness`.
+   */
+  label: string;
+  /**
+   * What kind of value it takes.
+   */
+  kind: PropertyKindOnTheWire;
+  /**
+   * What it is shown among, such as `Specular`; absent where it belongs to no group.
+   */
+  group?: string | null;
+  /**
+   * The value it has until one is set, in the shape its value takes.
+   */
+  default?: unknown;
+  /**
+   * The least a control for it goes to, for each of its numbers.
+   */
+  minimum?: number | null;
+  /**
+   * The most a control for it goes to, for each of its numbers.
+   */
+  maximum?: number | null;
+}
+
+/**
+ * What kind of value a property of a node's contents row takes.
+ */
+export type PropertyKindOnTheWire = "number" | "integer" | "toggle" | "color" | "vector" | "image";
+
+/**
  * `read_past_hour`'s params.
  */
 export interface ReadPastHourRequest {
@@ -3634,6 +3750,11 @@ export interface GraphRequest {
    * The comp whose own level to export, by the asset UUID `list_comps` answers, or as `<project id>/<comp UUID>` when two open copies of a project hold it, or an open project's whole graph, by the project id `list_open_projects` reports, each comp it places with its nodes. Omit it for every open project's graph under the machine's name.
    */
   comp?: string | null;
+  /**
+   * Whether to leave out what each node holds inside it, its `components.contents`, which
+   * `read_node_contents` answers; false when absent.
+   */
+  without_contents?: boolean;
 }
 
 /**
@@ -4119,9 +4240,15 @@ export interface GraphNodeComponentsOnTheWire {
   graph_variable?: GraphVariableOnTheWire | null;
   /**
    * What the node holds inside it, as it last reported: a scene's prims, say, one row each,
-   * parents before their children; absent on a node that reports none.
+   * parents before their children; absent on a node that reports none, and from a graph asked
+   * for `without_contents`.
    */
   contents?: Array<NodeContentsRowOnTheWire> | null;
+  /**
+   * How much the node holds inside it and which report of it that is, for a client that reads
+   * the rows themselves with `read_node_contents`; absent on a node that reports none.
+   */
+  contents_held?: NodeContentsHeldOnTheWire | null;
   /**
    * The work the node does in the background while it runs, as it last reported, in the order
    * each piece last began; absent on a node that reports none. Work the node left unfinished
@@ -4410,90 +4537,19 @@ export interface GraphVariableOnTheWire {
 }
 
 /**
- * One thing a node holds inside it, such as a prim of a scene.
+ * How much a node holds inside it, and which report of it that is.
  */
-export interface NodeContentsRowOnTheWire {
+export interface NodeContentsHeldOnTheWire {
   /**
-   * Where it sits among the node's contents, `/`-separated from the top, such as
-   * `/World/Chair`; a row's parent is the row whose path is its own less the last part.
+   * How many rows the node's contents are.
    */
-  path: string;
+  rows: number | bigint;
   /**
-   * What kind of thing it is, in the node's own words, such as `Xform` or `Mesh`; empty
-   * where the node names none.
+   * The report the rows are of: another once the node reports other rows, and never one it
+   * had before.
    */
-  kind: string;
-  /**
-   * Its properties a client shows and edits, by name, such as `translate`; empty where it
-   * has none.
-   */
-  properties?: { [key: string]: unknown };
-  /**
-   * Its properties a wire into the node drives, by name, each with the element of the
-   * node's input that drives it; empty where a wire drives none.
-   */
-  wired?: { [key: string]: WiredPropertyOnTheWire };
-  /**
-   * What a client shows each of its properties as, by name; empty where the node describes
-   * none, and a property it leaves out is shown by its value alone.
-   */
-  described?: { [key: string]: PropertyDescriptionOnTheWire };
-  /**
-   * The path of another row whose properties a client shows with this one's, such as the
-   * material an object of a scene is drawn with.
-   */
-  also_shows?: string | null;
+  revision: string;
 }
-
-/**
- * Where the wire driving a node's contents row's property comes in: an element of one of the
- * node's pin groups, such as a Material's `inputs`.
- */
-export interface WiredPropertyOnTheWire {
-  /**
-   * The node's input the wire comes in on, by name, such as `inputs`.
-   */
-  input: string;
-  /**
-   * Which element of that input, from 0.
-   */
-  element: number;
-}
-
-/**
- * What a client shows a property of a node's contents row as.
- */
-export interface PropertyDescriptionOnTheWire {
-  /**
-   * What a person reads it as, such as `Specular Roughness`.
-   */
-  label: string;
-  /**
-   * What kind of value it takes.
-   */
-  kind: PropertyKindOnTheWire;
-  /**
-   * What it is shown among, such as `Specular`; absent where it belongs to no group.
-   */
-  group?: string | null;
-  /**
-   * The value it has until one is set, in the shape its value takes.
-   */
-  default?: unknown;
-  /**
-   * The least a control for it goes to, for each of its numbers.
-   */
-  minimum?: number | null;
-  /**
-   * The most a control for it goes to, for each of its numbers.
-   */
-  maximum?: number | null;
-}
-
-/**
- * What kind of value a property of a node's contents row takes.
- */
-export type PropertyKindOnTheWire = "number" | "integer" | "toggle" | "color" | "vector" | "image";
 
 /**
  * One piece of work a node does in the background, as the node last reported it.
@@ -10712,6 +10768,12 @@ export interface ControlContractComponents {
   ReadProjectTickRequest: ReadProjectTickRequest;
   ReadProjectTickToolResult: ReadProjectTickToolResult;
   NodeOfOneTickOnTheWire: NodeOfOneTickOnTheWire;
+  ReadNodeContentsRequest: ReadNodeContentsRequest;
+  ReadNodeContentsToolResult: ReadNodeContentsToolResult;
+  NodeContentsRowOnTheWire: NodeContentsRowOnTheWire;
+  WiredPropertyOnTheWire: WiredPropertyOnTheWire;
+  PropertyDescriptionOnTheWire: PropertyDescriptionOnTheWire;
+  PropertyKindOnTheWire: PropertyKindOnTheWire;
   ReadPastHourRequest: ReadPastHourRequest;
   ReadPastHourToolResult: ReadPastHourToolResult;
   PointsOfThePastHourOnTheWire: PointsOfThePastHourOnTheWire;
@@ -10904,10 +10966,7 @@ export interface ControlContractComponents {
   GraphInterfacePortOnTheWire: GraphInterfacePortOnTheWire;
   GraphInterfacePortDirectionOnTheWire: GraphInterfacePortDirectionOnTheWire;
   GraphVariableOnTheWire: GraphVariableOnTheWire;
-  NodeContentsRowOnTheWire: NodeContentsRowOnTheWire;
-  WiredPropertyOnTheWire: WiredPropertyOnTheWire;
-  PropertyDescriptionOnTheWire: PropertyDescriptionOnTheWire;
-  PropertyKindOnTheWire: PropertyKindOnTheWire;
+  NodeContentsHeldOnTheWire: NodeContentsHeldOnTheWire;
   NodeBackgroundWorkOnTheWire: NodeBackgroundWorkOnTheWire;
   NodeBackgroundWorkStateOnTheWire: NodeBackgroundWorkStateOnTheWire;
   GraphFragmentOnTheWire: GraphFragmentOnTheWire;
@@ -11268,6 +11327,17 @@ export interface ControlOperations {
   read_project_tick: {
     params: ReadProjectTickRequest;
     result: ReadProjectTickToolResult;
+  };
+  /**
+   * Read what a node of an open project holds inside it, such as a scene's prims.
+   *
+   * Read what the node `node`, by its graph `id`, of the open project `project_id` holds inside it, such as a scene's prims: the rows `graph` lists as its `components.contents`, parents before their children, with the `revision` they are of. `graph` read with `without_contents` gives each node's `revision` in its `components.contents_held`, so a client reads the rows again only once that is another than the one it read. A node that reports none answers no rows and a null `revision`. Refused for a project not open or a node it does not hold.
+   *
+   * Since contract version 7, experimental.
+   */
+  read_node_contents: {
+    params: ReadNodeContentsRequest;
+    result: ReadNodeContentsToolResult;
   };
   /**
    * Read what nodes and wires of an open project did over the past hour, a point every ten seconds.
@@ -11668,7 +11738,7 @@ export interface ControlOperations {
   /**
    * Export a comp's graph, an open project's, or every open project's, with each node's and link's state.
    *
-   * Export a graph as JSON: given a comp's asset UUID as `comp`, that comp's own level; given a project id, the open project's root, each comp it places as a node of `kind` `fragment` holding the comp's own nodes and links; with the project it runs in as `project_id`, its nodes by name with their types, the values their graph document holds for their inputs (`input_values`) and their ports, each input with the `value` it reads while unlinked and `value_comes_from`, where that value comes from: `live`, `saved` or `default`, or `wire` with no `value` when a link feeds it, and `takes_a_wire`, whether a link may end at it as `connect` rules: false for an input of a type no message carries, a pin group's count, and every input its node is handed on a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable`; a port whose pin type is exact names it as `pin_type`, with its `flow`, and a port whose pin states annotations, such as its `range` and the `control` that sets it, carries them as `annotations`, a top-level Graph Input's `value` input those its other inputs state. Its links by node and port, each link between two typed pins with `free_conversion` `true` where the input reads the output as its own type at no cost and the `warnings` that judgment gave, with each node's and link's live state and counters beside them, and this machine's name (`machine`), the first part of `<machine>/<project id>/<node>/<port>`. A fragment — a graph generator's stored output — renders as one node of `kind` `fragment` whose ports are its Graph Input and Output nodes' and whose `fragment` holds its own nodes and links, a fragment inside it rendered the same way; its nodes run under their path of names, `look/soft/blur`. A node that keeps a state carries its `health` in its `components` (`healthy`, `not_ready`, `raising` or `failed`) with the `diagnostics` behind it, left out while it has none; a fragment's own node carries neither. Each project's graph carries its `condition`, as `list_open_projects` answers it. Without `comp`, `{machine, projects}` holds every open project's graph.
+   * Export a graph as JSON: given a comp's asset UUID as `comp`, that comp's own level; given a project id, the open project's root, each comp it places as a node of `kind` `fragment` holding the comp's own nodes and links; with the project it runs in as `project_id`, its nodes by name with their types, the values their graph document holds for their inputs (`input_values`) and their ports, each input with the `value` it reads while unlinked and `value_comes_from`, where that value comes from: `live`, `saved` or `default`, or `wire` with no `value` when a link feeds it, and `takes_a_wire`, whether a link may end at it as `connect` rules: false for an input of a type no message carries, a pin group's count, and every input its node is handed on a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable`; a port whose pin type is exact names it as `pin_type`, with its `flow`, and a port whose pin states annotations, such as its `range` and the `control` that sets it, carries them as `annotations`, a top-level Graph Input's `value` input those its other inputs state. Its links by node and port, each link between two typed pins with `free_conversion` `true` where the input reads the output as its own type at no cost and the `warnings` that judgment gave, with each node's and link's live state and counters beside them, and this machine's name (`machine`), the first part of `<machine>/<project id>/<node>/<port>`. A fragment — a graph generator's stored output — renders as one node of `kind` `fragment` whose ports are its Graph Input and Output nodes' and whose `fragment` holds its own nodes and links, a fragment inside it rendered the same way; its nodes run under their path of names, `look/soft/blur`. A node that keeps a state carries its `health` in its `components` (`healthy`, `not_ready`, `raising` or `failed`) with the `diagnostics` behind it, left out while it has none; a fragment's own node carries neither. Each project's graph carries its `condition`, as `list_open_projects` answers it. A node that holds things inside it, such as a scene's prims, lists them as `contents` in its `components`, with `contents_held`, how many `rows` they are and the `revision` they are of; pass `without_contents` `true` to leave `contents` out, tens of thousands of rows in a big scene, and read one node's with `read_node_contents`. Without `comp`, `{machine, projects}` holds every open project's graph.
    *
    * Since contract version 1, experimental.
    */
@@ -12607,7 +12677,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 59;
+export declare const CONTROL_CONTRACT_REVISION: 60;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

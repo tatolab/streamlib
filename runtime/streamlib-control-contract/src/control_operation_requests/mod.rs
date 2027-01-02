@@ -36,8 +36,8 @@ pub use dependency_requests::{
 pub use discovery_and_subscription_requests::{
     DescribeRuntimeRequest, DiscoverRequest, GRAPH_COMP_ARGUMENT_DESCRIPTION, GraphRequest,
     ListAudioCaptureDevicesRequest, ListOpenProjectsRequest, ListVideoCaptureDevicesRequest,
-    LogsRequest, ReadPastHourRequest, ReadProjectChangesRequest, ReadProjectTickRequest,
-    SubscribeFinishedPicturesRequest, SubscribeGraphChangesRequest,
+    LogsRequest, ReadNodeContentsRequest, ReadPastHourRequest, ReadProjectChangesRequest,
+    ReadProjectTickRequest, SubscribeFinishedPicturesRequest, SubscribeGraphChangesRequest,
     SubscribeInputValueChangesRequest, SubscribeLivePerformanceRequest,
     SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
     SubscribeProjectLogRecordsRequest,

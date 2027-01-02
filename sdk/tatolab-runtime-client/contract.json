@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 59
+    "x-contract-revision": 60
   },
   "methods": [
     {
@@ -386,6 +386,66 @@
         "name": "read_project_tick_result",
         "schema": {
           "$ref": "#/components/schemas/ReadProjectTickToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation"
+    },
+    {
+      "name": "read_node_contents",
+      "summary": "Read what a node of an open project holds inside it, such as a scene's prims.",
+      "description": "Read what the node `node`, by its graph `id`, of the open project `project_id` holds inside it, such as a scene's prims: the rows `graph` lists as its `components.contents`, parents before their children, with the `revision` they are of. `graph` read with `without_contents` gives each node's `revision` in its `components.contents_held`, so a client reads the rows again only once that is another than the one it read. A node that reports none answers no rows and a null `revision`. Refused for a project not open or a node it does not hold.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ReadNodeContentsRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "read_node_contents_result",
+        "schema": {
+          "$ref": "#/components/schemas/ReadNodeContentsToolResult"
         }
       },
       "errors": [
@@ -3728,7 +3788,7 @@
     {
       "name": "graph",
       "summary": "Export a comp's graph, an open project's, or every open project's, with each node's and link's state.",
-      "description": "Export a graph as JSON: given a comp's asset UUID as `comp`, that comp's own level; given a project id, the open project's root, each comp it places as a node of `kind` `fragment` holding the comp's own nodes and links; with the project it runs in as `project_id`, its nodes by name with their types, the values their graph document holds for their inputs (`input_values`) and their ports, each input with the `value` it reads while unlinked and `value_comes_from`, where that value comes from: `live`, `saved` or `default`, or `wire` with no `value` when a link feeds it, and `takes_a_wire`, whether a link may end at it as `connect` rules: false for an input of a type no message carries, a pin group's count, and every input its node is handed on a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable`; a port whose pin type is exact names it as `pin_type`, with its `flow`, and a port whose pin states annotations, such as its `range` and the `control` that sets it, carries them as `annotations`, a top-level Graph Input's `value` input those its other inputs state. Its links by node and port, each link between two typed pins with `free_conversion` `true` where the input reads the output as its own type at no cost and the `warnings` that judgment gave, with each node's and link's live state and counters beside them, and this machine's name (`machine`), the first part of `<machine>/<project id>/<node>/<port>`. A fragment — a graph generator's stored output — renders as one node of `kind` `fragment` whose ports are its Graph Input and Output nodes' and whose `fragment` holds its own nodes and links, a fragment inside it rendered the same way; its nodes run under their path of names, `look/soft/blur`. A node that keeps a state carries its `health` in its `components` (`healthy`, `not_ready`, `raising` or `failed`) with the `diagnostics` behind it, left out while it has none; a fragment's own node carries neither. Each project's graph carries its `condition`, as `list_open_projects` answers it. Without `comp`, `{machine, projects}` holds every open project's graph.",
+      "description": "Export a graph as JSON: given a comp's asset UUID as `comp`, that comp's own level; given a project id, the open project's root, each comp it places as a node of `kind` `fragment` holding the comp's own nodes and links; with the project it runs in as `project_id`, its nodes by name with their types, the values their graph document holds for their inputs (`input_values`) and their ports, each input with the `value` it reads while unlinked and `value_comes_from`, where that value comes from: `live`, `saved` or `default`, or `wire` with no `value` when a link feeds it, and `takes_a_wire`, whether a link may end at it as `connect` rules: false for an input of a type no message carries, a pin group's count, and every input its node is handed on a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable`; a port whose pin type is exact names it as `pin_type`, with its `flow`, and a port whose pin states annotations, such as its `range` and the `control` that sets it, carries them as `annotations`, a top-level Graph Input's `value` input those its other inputs state. Its links by node and port, each link between two typed pins with `free_conversion` `true` where the input reads the output as its own type at no cost and the `warnings` that judgment gave, with each node's and link's live state and counters beside them, and this machine's name (`machine`), the first part of `<machine>/<project id>/<node>/<port>`. A fragment — a graph generator's stored output — renders as one node of `kind` `fragment` whose ports are its Graph Input and Output nodes' and whose `fragment` holds its own nodes and links, a fragment inside it rendered the same way; its nodes run under their path of names, `look/soft/blur`. A node that keeps a state carries its `health` in its `components` (`healthy`, `not_ready`, `raising` or `failed`) with the `diagnostics` behind it, left out while it has none; a fragment's own node carries neither. Each project's graph carries its `condition`, as `list_open_projects` answers it. A node that holds things inside it, such as a scene's prims, lists them as `contents` in its `components`, with `contents_held`, how many `rows` they are and the `revision` they are of; pass `without_contents` `true` to leave `contents` out, tens of thousands of rows in a big scene, and read one node's with `read_node_contents`. Without `comp`, `{machine, projects}` holds every open project's graph.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -11916,6 +11976,193 @@
         ],
         "description": "What a node did in one tick of its project's clock."
       },
+      "ReadNodeContentsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "The open project, by the project id `list_open_projects` and `graph` report; refused when\nit is not loaded."
+          },
+          "node": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The node, by the id `graph` lists it under, one inside a comp the project places too."
+          }
+        },
+        "required": [
+          "project_id",
+          "node"
+        ],
+        "description": "`read_node_contents`' params."
+      },
+      "ReadNodeContentsToolResult": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The report the rows are of, as `contents_held` names it in `graph`; null for a node that\nreports none."
+          },
+          "contents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeContentsRowOnTheWire"
+            },
+            "description": "What the node holds inside it, as it last reported, parents before their children."
+          }
+        },
+        "required": [
+          "revision",
+          "contents"
+        ],
+        "description": "The `read_node_contents` operation's result."
+      },
+      "NodeContentsRowOnTheWire": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Where it sits among the node's contents, `/`-separated from the top, such as\n`/World/Chair`; a row's parent is the row whose path is its own less the last part."
+          },
+          "kind": {
+            "type": "string",
+            "description": "What kind of thing it is, in the node's own words, such as `Xform` or `Mesh`; empty\nwhere the node names none."
+          },
+          "properties": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Its properties a client shows and edits, by name, such as `translate`; empty where it\nhas none."
+          },
+          "wired": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/WiredPropertyOnTheWire"
+            },
+            "description": "Its properties a wire into the node drives, by name, each with the element of the\nnode's input that drives it; empty where a wire drives none."
+          },
+          "described": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PropertyDescriptionOnTheWire"
+            },
+            "description": "What a client shows each of its properties as, by name; empty where the node describes\nnone, and a property it leaves out is shown by its value alone."
+          },
+          "also_shows": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The path of another row whose properties a client shows with this one's, such as the\nmaterial an object of a scene is drawn with."
+          }
+        },
+        "required": [
+          "path",
+          "kind"
+        ],
+        "description": "One thing a node holds inside it, such as a prim of a scene."
+      },
+      "WiredPropertyOnTheWire": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "string",
+            "description": "The node's input the wire comes in on, by name, such as `inputs`."
+          },
+          "element": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "Which element of that input, from 0."
+          }
+        },
+        "required": [
+          "input",
+          "element"
+        ],
+        "description": "Where the wire driving a node's contents row's property comes in: an element of one of the\nnode's pin groups, such as a Material's `inputs`."
+      },
+      "PropertyDescriptionOnTheWire": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "What a person reads it as, such as `Specular Roughness`."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PropertyKindOnTheWire",
+            "description": "What kind of value it takes."
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is shown among, such as `Specular`; absent where it belongs to no group."
+          },
+          "default": {
+            "description": "The value it has until one is set, in the shape its value takes."
+          },
+          "minimum": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The least a control for it goes to, for each of its numbers."
+          },
+          "maximum": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The most a control for it goes to, for each of its numbers."
+          }
+        },
+        "required": [
+          "label",
+          "kind"
+        ],
+        "description": "What a client shows a property of a node's contents row as."
+      },
+      "PropertyKindOnTheWire": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "number",
+            "description": "One number."
+          },
+          {
+            "type": "string",
+            "const": "integer",
+            "description": "One whole number."
+          },
+          {
+            "type": "string",
+            "const": "toggle",
+            "description": "`true` or `false`."
+          },
+          {
+            "type": "string",
+            "const": "color",
+            "description": "Three linear Rec. 709 components, red, green and blue, or four with an alpha."
+          },
+          {
+            "type": "string",
+            "const": "vector",
+            "description": "Two, three or four numbers."
+          },
+          {
+            "type": "string",
+            "const": "image",
+            "description": "`{\"texture\": <file>}`: a picture."
+          }
+        ],
+        "description": "What kind of value a property of a node's contents row takes."
+      },
       "ReadPastHourRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -17758,6 +18005,11 @@
               "null"
             ],
             "description": "The comp whose own level to export, by the asset UUID `list_comps` answers, or as `<project id>/<comp UUID>` when two open copies of a project hold it, or an open project's whole graph, by the project id `list_open_projects` reports, each comp it places with its nodes. Omit it for every open project's graph under the machine's name."
+          },
+          "without_contents": {
+            "type": "boolean",
+            "description": "Whether to leave out what each node holds inside it, its `components.contents`, which\n`read_node_contents` answers; false when absent.",
+            "default": false
           }
         },
         "description": "`graph`'s params."
@@ -20059,7 +20311,18 @@
             "items": {
               "$ref": "#/components/schemas/NodeContentsRowOnTheWire"
             },
-            "description": "What the node holds inside it, as it last reported: a scene's prims, say, one row each,\nparents before their children; absent on a node that reports none."
+            "description": "What the node holds inside it, as it last reported: a scene's prims, say, one row each,\nparents before their children; absent on a node that reports none, and from a graph asked\nfor `without_contents`."
+          },
+          "contents_held": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeContentsHeldOnTheWire"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How much the node holds inside it and which report of it that is, for a client that reads\nthe rows themselves with `read_node_contents`; absent on a node that reports none."
           },
           "background_work": {
             "type": "array",
@@ -20569,148 +20832,25 @@
         },
         "description": "The graph variable a variable's node, or a link with an end on one, stands for."
       },
-      "NodeContentsRowOnTheWire": {
+      "NodeContentsHeldOnTheWire": {
         "type": "object",
         "properties": {
-          "path": {
-            "type": "string",
-            "description": "Where it sits among the node's contents, `/`-separated from the top, such as\n`/World/Chair`; a row's parent is the row whose path is its own less the last part."
-          },
-          "kind": {
-            "type": "string",
-            "description": "What kind of thing it is, in the node's own words, such as `Xform` or `Mesh`; empty\nwhere the node names none."
-          },
-          "properties": {
-            "type": "object",
-            "additionalProperties": true,
-            "description": "Its properties a client shows and edits, by name, such as `translate`; empty where it\nhas none."
-          },
-          "wired": {
-            "type": "object",
-            "additionalProperties": {
-              "$ref": "#/components/schemas/WiredPropertyOnTheWire"
-            },
-            "description": "Its properties a wire into the node drives, by name, each with the element of the\nnode's input that drives it; empty where a wire drives none."
-          },
-          "described": {
-            "type": "object",
-            "additionalProperties": {
-              "$ref": "#/components/schemas/PropertyDescriptionOnTheWire"
-            },
-            "description": "What a client shows each of its properties as, by name; empty where the node describes\nnone, and a property it leaves out is shown by its value alone."
-          },
-          "also_shows": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The path of another row whose properties a client shows with this one's, such as the\nmaterial an object of a scene is drawn with."
-          }
-        },
-        "required": [
-          "path",
-          "kind"
-        ],
-        "description": "One thing a node holds inside it, such as a prim of a scene."
-      },
-      "WiredPropertyOnTheWire": {
-        "type": "object",
-        "properties": {
-          "input": {
-            "type": "string",
-            "description": "The node's input the wire comes in on, by name, such as `inputs`."
-          },
-          "element": {
+          "rows": {
             "type": "integer",
-            "format": "uint32",
+            "format": "uint64",
             "minimum": 0,
-            "description": "Which element of that input, from 0."
+            "description": "How many rows the node's contents are."
+          },
+          "revision": {
+            "type": "string",
+            "description": "The report the rows are of: another once the node reports other rows, and never one it\nhad before."
           }
         },
         "required": [
-          "input",
-          "element"
+          "rows",
+          "revision"
         ],
-        "description": "Where the wire driving a node's contents row's property comes in: an element of one of the\nnode's pin groups, such as a Material's `inputs`."
-      },
-      "PropertyDescriptionOnTheWire": {
-        "type": "object",
-        "properties": {
-          "label": {
-            "type": "string",
-            "description": "What a person reads it as, such as `Specular Roughness`."
-          },
-          "kind": {
-            "$ref": "#/components/schemas/PropertyKindOnTheWire",
-            "description": "What kind of value it takes."
-          },
-          "group": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "What it is shown among, such as `Specular`; absent where it belongs to no group."
-          },
-          "default": {
-            "description": "The value it has until one is set, in the shape its value takes."
-          },
-          "minimum": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double",
-            "description": "The least a control for it goes to, for each of its numbers."
-          },
-          "maximum": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double",
-            "description": "The most a control for it goes to, for each of its numbers."
-          }
-        },
-        "required": [
-          "label",
-          "kind"
-        ],
-        "description": "What a client shows a property of a node's contents row as."
-      },
-      "PropertyKindOnTheWire": {
-        "oneOf": [
-          {
-            "type": "string",
-            "const": "number",
-            "description": "One number."
-          },
-          {
-            "type": "string",
-            "const": "integer",
-            "description": "One whole number."
-          },
-          {
-            "type": "string",
-            "const": "toggle",
-            "description": "`true` or `false`."
-          },
-          {
-            "type": "string",
-            "const": "color",
-            "description": "Three linear Rec. 709 components, red, green and blue, or four with an alpha."
-          },
-          {
-            "type": "string",
-            "const": "vector",
-            "description": "Two, three or four numbers."
-          },
-          {
-            "type": "string",
-            "const": "image",
-            "description": "`{\"texture\": <file>}`: a picture."
-          }
-        ],
-        "description": "What kind of value a property of a node's contents row takes."
+        "description": "How much a node holds inside it, and which report of it that is."
       },
       "NodeBackgroundWorkOnTheWire": {
         "type": "object",

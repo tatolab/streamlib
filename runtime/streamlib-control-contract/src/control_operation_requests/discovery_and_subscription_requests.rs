@@ -41,6 +41,10 @@ pub struct GraphRequest {
     /// The comp or open project whose graph to export; every open project's when absent.
     #[schemars(description = GRAPH_COMP_ARGUMENT_DESCRIPTION)]
     pub comp: Option<String>,
+    /// Whether to leave out what each node holds inside it, its `components.contents`, which
+    /// `read_node_contents` answers; false when absent.
+    #[serde(default)]
+    pub without_contents: bool,
 }
 
 /// `discover`'s params.
@@ -118,6 +122,17 @@ pub struct ReadProjectChangesRequest {
     /// Without it, the newest 64 are read.
     #[serde(default)]
     pub since_unix_ms: Option<u64>,
+}
+
+/// `read_node_contents`' params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadNodeContentsRequest {
+    /// The open project, by the project id `list_open_projects` and `graph` report; refused when
+    /// it is not loaded.
+    pub project_id: String,
+    /// The node, by the id `graph` lists it under, one inside a comp the project places too.
+    pub node: Uuid,
 }
 
 /// `read_project_tick`'s params.

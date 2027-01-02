@@ -22,9 +22,13 @@ pub(crate) struct NodeContentsReports {
 }
 
 impl NodeContentsReports {
-    /// Keep `contents`, or forget them for `None`.
+    /// Keep `contents`, or forget them for `None`. Rows the same as those kept leave the kept
+    /// list in place, so no client reads them again.
     pub(crate) fn record(&self, contents: Option<NodeContents>) {
-        *self.contents.lock() = contents;
+        let mut kept = self.contents.lock();
+        if *kept != contents {
+            *kept = contents;
+        }
     }
 
     /// What the node holds inside it, as its helper last reported.
