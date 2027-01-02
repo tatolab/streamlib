@@ -241,10 +241,17 @@ def every_pass(
     )
 
 
-def corners_drawn(drawn: Any) -> "tuple[int, int]":
-    """Where in the index buffer `drawn` draws from this frame, and how many corners."""
+def corners_drawn(drawn: Any) -> "list[int]":
+    """The corners `drawn` draws this frame, in order, through the ranges it names where it does."""
     arguments = plainly(drawn.arguments)
-    return arguments["first_index"], arguments["index_count"]
+    held, window = arguments["index_buffer"], (arguments["first_index"], arguments["index_count"])
+    if "index_ranges" not in arguments:
+        return [*held.indices(*window)]
+    read = arguments["index_ranges"].indices(2 * arguments["first_range"], 2 * arguments["range_count"])
+    ranges = [*zip(read[::2], read[1::2])]
+    end = sum(window)
+    assert all(window[0] <= first and first + count <= end for first, count in ranges if count), "as the engine asks"
+    return [corner for first, count in ranges for corner in held.indices(first, count)]
 
 
 def values_of_the_draw(drawn: Any) -> bytes:
