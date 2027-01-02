@@ -3,7 +3,9 @@
 
 """What Scene Render's color pass writes to each of its three targets, and the Slang that writes
 it: the light, the share of it that is a camera card's video, and that video's own light, so the
-passes after it keep the set's light apart from the video."""
+passes after it keep the set's light apart from the video. Beside the video's share, in green, goes how
+much of an opaque surface's light it mirrors, which says how far away what the pixel shows is, while the
+camera's lens blurs by that."""
 
 from __future__ import annotations
 
@@ -65,14 +67,36 @@ _ENTRY_POINT_DRAWING_LIGHT = re.compile(
 )
 
 
+def _called_by_another(source: str) -> str:
+    """`source`, a fragment stage returning the light it draws, as a function `light_drawn`."""
+    light_only, entries = _ENTRY_POINT_DRAWING_LIGHT.subn("float4 light_drawn(VertexToFragment fragment)", source)
+    if entries != 1:
+        raise ValueError("the fragment stage has no one entry point returning the light it draws")
+    return light_only
+
+
+def beside_its_mirrored_share(source: str) -> str:
+    """`source`, a fragment stage returning the light of an opaque surface and leaving the share of it
+    that is mirrored in `mirrored_share`, writing both: none of it is video."""
+    return f"""{_called_by_another(source)}
+struct DrawnOpaque {{
+    float4 light : SV_Target0;
+    float4 shown_as_it_arrives : SV_Target1;
+}};
+DrawnOpaque main(VertexToFragment fragment) {{
+    DrawnOpaque result;
+    result.light = light_drawn(fragment);
+    result.shown_as_it_arrives = float4(0.0, mirrored_share, 0.0, 1.0);
+    return result;
+}}
+"""
+
+
 def laid_over_the_video(source: str) -> str:
     """`source`, a fragment stage returning the light of a see-through surface, premultiplied by its
     coverage in alpha, laid over the camera cards behind it as over the set: it hides as much of
     their video as of the light."""
-    light_only, entries = _ENTRY_POINT_DRAWING_LIGHT.subn("float4 light_drawn(VertexToFragment fragment)", source)
-    if entries != 1:
-        raise ValueError("the fragment stage has no one entry point returning the light it draws")
-    return f"""{light_only}
+    return f"""{_called_by_another(source)}
 {COLOR_PASS_OUTPUTS_SLANG}
 Drawn main(VertexToFragment fragment) {{
     float4 seen = light_drawn(fragment);

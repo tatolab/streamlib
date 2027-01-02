@@ -24,6 +24,12 @@ pub(in crate::core::performance_recording) enum FactName {
     EndedBecause,
     GraphicsClockOffByAtMostNs,
     Submission,
+    /// How long the call that handed a submission to the card took.
+    TookNs,
+    /// Of a request to the engine.
+    Bytes,
+    WaitedForItsTurnNs,
+    AnsweredAfterNs,
     MovedByAtMostNs,
     Raised,
     ItsProcessDied,
@@ -65,6 +71,10 @@ impl FactName {
             Self::EndedBecause => "ended_because",
             Self::GraphicsClockOffByAtMostNs => "graphics_clock_off_by_at_most_ns",
             Self::Submission => "submission",
+            Self::TookNs => "took_ns",
+            Self::Bytes => "bytes",
+            Self::WaitedForItsTurnNs => "waited_for_its_turn_ns",
+            Self::AnsweredAfterNs => "answered_after_ns",
             Self::MovedByAtMostNs => "moved_by_at_most_ns",
             Self::Raised => "raised",
             Self::ItsProcessDied => "its_process_died",

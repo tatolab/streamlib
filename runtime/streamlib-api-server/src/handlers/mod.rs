@@ -117,9 +117,10 @@ async fn health() -> &'static str {
 
 /// Every loaded comp's graph under the machine's name: what the `graph` operation and the
 /// `streamlib://graph` resource answer when no comp is named. A comp unloaded while this
-/// renders is left out.
+/// renders is left out. `without_contents` leaves out what each node holds inside it.
 pub(crate) async fn machine_wide_graph_json(
     operations_on_the_loaded_projects: &Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
+    without_contents: bool,
 ) -> Result<Value> {
     let mut comp_graphs = Vec::new();
     for project_id in operations_on_the_loaded_projects.ids_of_the_loaded_projects() {
@@ -130,7 +131,13 @@ pub(crate) async fn machine_wide_graph_json(
             Err(Error::NotFound(_)) => continue,
             Err(other) => return Err(other),
         };
-        comp_graphs.push(project_runtime_operations.to_json_async().await?);
+        comp_graphs.push(if without_contents {
+            project_runtime_operations.to_json_async().await?
+        } else {
+            project_runtime_operations
+                .to_json_with_what_each_node_holds_async()
+                .await?
+        });
     }
     give_the_comp_graphs_their_condition(operations_on_the_loaded_projects, &mut comp_graphs)
         .await?;

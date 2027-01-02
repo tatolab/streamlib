@@ -29,13 +29,14 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     ProjectActionQueuedToolResult, ProjectCodeCheckResult, ProjectFileTransactionToolResult,
     ProjectSettingsTransactionToolResult, ProjectTransactionOnTheWire,
     ProjectTransactionsResourceContents, QueryRecordingToolResult, ReadAssetPreviewToolResult,
-    ReadPastHourToolResult, ReadProjectFileToolResult, ReadProjectTickToolResult,
-    ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult,
-    RemoveProjectToolResult, ReportExternalControlMoveToolResult, ReportPresentationToolResult,
-    SetNodeTypeGroupToolResult, SetOscListeningToolResult, SetProjectClockScaleToolResult,
-    SetProjectTimeHeldToolResult, SetRemoteEventsToolResult, StartRecordingToolResult,
-    StopRecordingToolResult, TotalRecordedBlocksToolResult, TotalRecordedMeshesToolResult,
-    TotalRecordedRunsByNodeToolResult, UpdateDependencyToolResult,
+    ReadNodeContentsToolResult, ReadPastHourToolResult, ReadProjectFileToolResult,
+    ReadProjectTickToolResult, ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult,
+    ReadRecordingStretchToolResult, RemoveProjectToolResult, ReportExternalControlMoveToolResult,
+    ReportPresentationToolResult, SetNodeTypeGroupToolResult, SetOscListeningToolResult,
+    SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult, SetRemoteEventsToolResult,
+    StartRecordingToolResult, StopRecordingToolResult, TotalRecordedBlocksToolResult,
+    TotalRecordedMeshesToolResult, TotalRecordedRunsByNodeToolResult,
+    TotalRecordedShaderNumbersToolResult, UpdateDependencyToolResult,
 };
 
 /// What a registered operation answers when it is not refused; it serializes as the result it
@@ -59,6 +60,8 @@ pub(crate) enum ControlOperationAnswer {
     SubscribeFinishedPictures(SubscribeFinishedPicturesResult),
     /// `read_project_tick`'s.
     ReadProjectTick(ReadProjectTickToolResult),
+    /// `read_node_contents`'.
+    ReadNodeContents(ReadNodeContentsToolResult),
     /// `read_past_hour`'s.
     ReadPastHour(ReadPastHourToolResult),
     /// `subscribe_project_action_changes`'.
@@ -91,6 +94,8 @@ pub(crate) enum ControlOperationAnswer {
     TotalRecordedBlocks(TotalRecordedBlocksToolResult),
     /// `total_recorded_meshes`'.
     TotalRecordedMeshes(TotalRecordedMeshesToolResult),
+    /// `total_recorded_shader_numbers`'.
+    TotalRecordedShaderNumbers(TotalRecordedShaderNumbersToolResult),
     /// `compare_recordings`'.
     CompareRecordings(Box<CompareRecordingsToolResult>),
     /// `find_recorded_block`'s.

@@ -4,9 +4,10 @@
 //! A shader node island's program: the shader nodes one evaluator runs, the
 //! kernels the split rule cuts them into, and the Slang of each kernel.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
+use super::shader_node_island::ImageAShaderNodeReads;
 use super::shader_node_program::{
     SHADER_NODE_KERNEL_WORKGROUP_TILE_SIZE, SHADER_NODE_OUTPUT_BINDING_NAME,
     SHADER_NODE_PUSH_CONSTANT_BYTES_AT_MOST, SHADER_NODE_PUSH_CONSTANT_HEADER_WORDS,
@@ -65,6 +66,17 @@ pub(crate) struct ShaderNodeIslandKernel {
     pub(crate) members: Vec<usize>,
     pub(crate) image_arguments: Vec<ShaderNodeKernelImageArgument>,
     number_arguments: Vec<ShaderNodeKernelNumbersArgument>,
+}
+
+/// What one kernel is compiled from, for the Images it reads and the one it writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ShaderNodeKernelSource {
+    pub(crate) slang_source: String,
+    pub(crate) entry_point: String,
+    pub(crate) push_constant_byte_len: u32,
+    pub(crate) image_argument_backings: Vec<ShaderNodeImageInputBacking>,
+    /// The shader nodes it evaluates, by name, for a refusal to name.
+    pub(crate) member_names: Vec<String>,
 }
 
 /// One argument of numbers of a kernel: the input at `input_index`, in
@@ -321,6 +333,55 @@ impl ShaderNodeIslandProgram {
             .collect()
     }
 
+    /// The extent and the format of the Image each member computes, reading `images_read` at the
+    /// input ports, each of which it holds.
+    pub(crate) fn the_images_its_members_compute(
+        &self,
+        images_read: &HashMap<String, ImageAShaderNodeReads>,
+    ) -> (Vec<(u32, u32)>, Vec<TextureFormat>) {
+        let read_at = |input_port: &str| images_read.get(input_port);
+        (
+            self.output_extent_of_each_member(|input_port| {
+                read_at(input_port).map_or((0, 0), |image| image.extent)
+            }),
+            self.output_format_of_each_member(|input_port| {
+                read_at(input_port).map_or(TextureFormat::Rgba8Unorm, |image| image.format)
+            }),
+        )
+    }
+
+    /// What each kernel one evaluation runs is compiled from, reading `images_read` at the input
+    /// ports; empty when an input port's Image, or the backing of one, is not known.
+    pub(crate) fn the_kernel_sources_reading(
+        &self,
+        images_read: &HashMap<String, ImageAShaderNodeReads>,
+    ) -> Vec<ShaderNodeKernelSource> {
+        let (extents, formats) = self.the_images_its_members_compute(images_read);
+        self.kernels_under_the_split_rule(&extents)
+            .iter()
+            .enumerate()
+            .map(|(kernel_index, kernel)| {
+                let backings = kernel
+                    .image_arguments
+                    .iter()
+                    .map(|argument| match argument {
+                        ShaderNodeKernelImageArgument::ReadAt(input_port) => {
+                            images_read.get(input_port).map(|image| image.backing)
+                        }
+                        ShaderNodeKernelImageArgument::StoredOutputOf(member) => {
+                            ShaderNodeImageInputBacking::of_a_registered_texture_of(
+                                formats[*member],
+                            )
+                        }
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                let output_format = formats[kernel.output_member()];
+                Some(kernel.source(self, kernel_index, backings, output_format))
+            })
+            .collect::<Option<Vec<_>>>()
+            .unwrap_or_default()
+    }
+
     fn kernel_of(
         &self,
         kernel_output_member: usize,
@@ -459,6 +520,33 @@ impl ShaderNodeIslandKernel {
                         .any(|reflected| reflected.name.as_deref() == Some(&declaration.name))
             })
             .collect()
+    }
+
+    /// What the kernel at `kernel_index` of an evaluation of `island` is compiled from, the Image
+    /// arguments bound as `image_argument_backings` states and its output of `output_format`.
+    pub(crate) fn source(
+        &self,
+        island: &ShaderNodeIslandProgram,
+        kernel_index: usize,
+        image_argument_backings: Vec<ShaderNodeImageInputBacking>,
+        output_format: TextureFormat,
+    ) -> ShaderNodeKernelSource {
+        ShaderNodeKernelSource {
+            slang_source: self.compute_kernel_slang_source(
+                island,
+                kernel_index,
+                &image_argument_backings,
+                output_format,
+            ),
+            entry_point: Self::entry_point(kernel_index),
+            push_constant_byte_len: self.push_constant_byte_len() as u32,
+            image_argument_backings,
+            member_names: self
+                .members
+                .iter()
+                .map(|&member| island.members[member].node_name.clone())
+                .collect(),
+        }
     }
 
     /// The Slang compute kernel that evaluates each fused member once per

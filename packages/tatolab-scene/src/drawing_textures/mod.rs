@@ -52,14 +52,14 @@ use glowing_objects::glowing_parts_of;
 pub use light_records::PlacedLight;
 pub use materialx_corners::MaterialXCorners;
 use materialx_corners::note_the_materialx_corners;
-pub use moved_meshes::{PlacedRecord, PrimsMoved, ShownWhere};
+pub use moved_meshes::{LightShining, LightsShining, PlacedRecord, PrimsMoved, ShownWhere};
 use posed_meshes::{PoseHeld, joint_texels, weight_texels};
 pub use preview_surface_corners::PreviewSurfaceCorners;
 use preview_surface_corners::note_the_preview_surface_corners;
 use surface_corners::CornersDrawn;
 pub use surface_corners::{CopiedCorners, SurfaceCorners};
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -284,8 +284,12 @@ pub struct DrawingTextures {
     /// The prim path of every mesh by the index its corners name, as an editor names the one a
     /// pick pass drew; a camera card and its shadow name the card.
     pub mesh_paths: Arc<Vec<String>>,
+    /// Each mesh's records by its path, as a move of its prim places them.
+    pub(crate) records_of_meshes: Arc<HashMap<String, Vec<usize>>>,
     /// The instance each mesh inside one is placed by, by the mesh's path.
     pub instance_of_mesh: Arc<HashMap<String, String>>,
+    /// See [`SceneDrawing::drawn_as_nothing`].
+    pub drawn_as_nothing: Arc<HashSet<String>>,
     /// The prim path of every camera card, then every camera background, by its number less one,
     /// as its mesh record names it.
     pub card_paths: Vec<String>,
@@ -752,10 +756,10 @@ impl DrawingTextures {
             let GridCorners {
                 corners,
                 local_bounds,
-                posed,
                 thickness_within,
                 displacement,
                 second_coordinates_at,
+                ..
             } = grid_corners;
             let heights = heights_moving(drawing, mesh, grid_kind);
             let glows_in = glowing_parts_of(drawing, mesh, grid_kind, mesh_index);
@@ -774,6 +778,7 @@ impl DrawingTextures {
                     DrawnGridKind::Instanced { .. } => ShownWhere::Nowhere,
                     _ => ShownWhere::Anywhere,
                 },
+                is_hidden: false,
                 see_through: None,
                 glow: matches!(
                     grid_kind,
@@ -782,7 +787,7 @@ impl DrawingTextures {
                 .then(|| glow_to_stand_on(drawing, mesh, !glows_in.is_empty()))
                 .flatten(),
             };
-            if let Some(posed) = posed {
+            if let Some(posed) = &grid_corners.posed {
                 let held = PoseHeld::by(mesh);
                 placed.local_bounds = posed.bounds(local_bounds, &held);
                 placed.pose = held.number();
@@ -935,8 +940,10 @@ impl DrawingTextures {
             cameras: drawing.cameras.clone(),
             holds_a_face_anchor: drawing.holds_a_face_anchor,
             up_axis: drawing.up_axis,
+            records_of_meshes: Arc::new(moved_meshes::records_by_path(&mesh_paths)),
             mesh_paths: Arc::new(mesh_paths),
             instance_of_mesh: Arc::new(drawing.instance_of_mesh.clone()),
+            drawn_as_nothing: Arc::new(drawing.drawn_as_nothing.clone()),
             card_paths: drawing
                 .cards
                 .iter()

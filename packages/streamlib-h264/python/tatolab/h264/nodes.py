@@ -104,8 +104,8 @@ def H264Encoder(
             int | None,
             NumberRange(minimum=1),
             Description(
-                "Target bitrate in bits per second. Unset: constant-QP encoding at the session's "
-                "balanced preset."
+                "Target bitrate in bits per second, which a live stream is held to. Unset: a "
+                "constant QP of 18, at whatever bitrate that takes."
             ),
             Label("Bitrate (bits/s)"),
         ]

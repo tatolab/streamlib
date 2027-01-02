@@ -41,6 +41,7 @@ mod finished_engine_work;
 mod finished_events_awaiting_their_file;
 mod finished_graphics_passes;
 mod finished_node_run;
+mod graphics_work_to_count;
 mod late_pictures_of_a_saved_recording;
 mod log_lines_of_a_saved_recording;
 mod machine_clocks_a_recording_reads;
@@ -61,7 +62,9 @@ mod questions_of_a_saved_recording;
 mod readings_of_the_graphics_card;
 mod recording_read_into_memory;
 mod recordings_held_in_memory;
+mod requests_to_the_engine;
 mod saved_performance_recordings;
+mod shader_numbers_of_a_recording;
 mod stretch_of_a_saved_recording;
 mod threads_of_the_project_on_their_cores;
 mod totals_of_a_saved_recording;
@@ -82,10 +85,10 @@ pub(crate) use finished_graphics_passes::{
     SubmissionForARun, WhenGraphicsPassesRan, WhetherTheCardTimesASubmission,
 };
 pub(crate) use finished_node_run::{MeasuredNodeRun, measure_a_node_run, measure_when_a_node_ran};
+pub use graphics_work_to_count::GraphicsWorkToCount;
 #[cfg(windows)]
 pub(crate) use machine_clocks_a_recording_reads::processor_time_this_thread_was_counted_ns;
 pub(crate) use marks_made_without_waiting::MarksMadeWithoutWaiting;
-pub use meshes_of_a_recording::GraphicsWorkToCount;
 #[cfg(test)]
 pub(crate) use messages_of_a_node::MOST_MESSAGES_RECORDED_OF_A_RUN;
 pub(crate) use messages_of_a_node::{
@@ -107,6 +110,8 @@ pub(crate) use performance_recorder_of_one_project::{
 pub(crate) use performance_recordings_of_this_runtime::PerformanceRecordingsOfThisRuntime;
 pub use pictures_of_a_saved_recording::PicturesOfARecording;
 pub(crate) use readings_of_the_graphics_card::{FigureOfTheGraphicsCard, ReadsTheGraphicsCard};
+pub use requests_to_the_engine::RequestToTheEngine;
+pub(crate) use requests_to_the_engine::{HandledRequest, number_of_the_request};
 pub use saved_performance_recordings::{ChangeOfTheSavedRecordings, SavedPerformanceRecordings};
 pub(crate) use saved_performance_recordings::{
     InputValuesOfANodeAsARecordingBegan, WhatARecordingIsOf,

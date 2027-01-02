@@ -5,6 +5,8 @@
 
 use std::collections::BTreeSet;
 
+use streamlib_runtime_client_contract::local_api_wire_contract::KindOfARecordedRow;
+
 use super::{BlockInMemory, RecordingInMemory};
 
 /// The blocks that sent and read the messages of a recording. Each takes 16 bytes of memory for an
@@ -121,8 +123,17 @@ impl RecordingInMemory {
     pub(in crate::core::performance_recording) fn which_node_sent_to_which(
         &self,
     ) -> BTreeSet<(u32, u32)> {
-        let node_of_each_row: Vec<_> = (0..self.rows.len() as u32)
-            .map(|row| self.row_of_the_node_of(row))
+        // A node's request to the engine is an arrow too, between rows that hold no message.
+        let node_of_each_row: Vec<_> = (0..)
+            .zip(&self.rows)
+            .map(|(row, held)| {
+                matches!(
+                    held.kind,
+                    KindOfARecordedRow::Node | KindOfARecordedRow::Messages
+                )
+                .then(|| self.row_of_the_node_of(row))
+                .flatten()
+            })
             .collect();
         let nodes_at = |ends: &[EndOfAMessage]| -> Vec<u32> {
             ends.chunk_by(|one, next| one.block.row == next.block.row)

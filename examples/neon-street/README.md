@@ -17,13 +17,12 @@ where it is, as the camera hears it. Nothing leaves the GPU.
 | `scene` | `Scene` (`tatolab-scene`) | Loads `scenes/neon_street.usda` and plays its people, vehicles and swinging lanterns. |
 | `glass_signs` | `Model` (`tatolab-scene`) | Hangs `scenes/props/made/glass_signs.glb`, three pierced discs of cast glass, over the left pavement. |
 | `rain`, `manhole_steam_1` to `_4` | `Particles` (`tatolab-scene`) | Add the rain with its splashes, and the steam over four manholes. |
-| `scene_render` | `SceneRender` (`tatolab-scene`) | Draws the street at 1920×1080 through `/Street/Shot`. |
+| `scene_render` | `SceneRender` (`tatolab-scene`) | Draws the street at 1920×1080 through `/Street/Shot` and, over the same loaded scene, at 640×360 through `/Street/Watch`, a camera on the footbridge. To see that one, link `more_cameras.0.render` to `preview`. |
 | `depth_of_field` | core nodes | Blurs what the camera's lens has out of focus. |
 | `motion_blur`, `bloom`, `output_transform`, `color_grade`, `rgb_split`, `film_finish` | core nodes | The finish, in this order. |
 | `glitch` | `Action` (core nodes) | How far `rgb_split` tears the colors apart, which a key and an event move. |
 | `street_sound` | `SceneSound` (`tatolab-scene`) | Plays the sounds placed in the scene as `/Street/Shot` hears them. |
-| `speaker` | `SpeakerSink` (`tatolab-speaker`) | Plays `street_sound` on the default speakers. |
-| `preview` | Preview | Shows `film_finish`'s result. |
+| `preview` | Audio Video Preview (core nodes) | Shows `film_finish`'s result and plays `street_sound` on the default sound output, as loud as its Monitor slider says. |
 
 `play` on `scene` also moves the camera. Turn it off and all of the street stands
 still, seen from its near end.
@@ -65,17 +64,23 @@ into crates and cones stacked in the other's way, seen from behind the first. Pr
 
 | Node | Type | What it does here |
 | --- | --- | --- |
-| `take_the_wheel` | `TakeTheWheel` (`nodes/driving.py`) | Starts the World and looks and listens from behind the first car, or stops it and goes back to `/Street/Shot`. |
+| `take_the_wheel` | `TakeTheWheel` (`nodes/driving.py`) | Starts the World and looks and listens from behind the first car, or stops it and goes back to `/Street/Shot`. While driving, Motion Blur's shutter is open a third as long. |
 | `first_gas`, `first_back`, `first_left`, `first_right`, `first_brake`, and five more from `second_gas` on | `Action` | What each player does. Press and let go of one, or move its `move_to` from 0 to 1 to push it part of the way. |
 | `world` | `World` (`tatolab-world`) | Moves the cars, the crates and the cones by physics and by `rules/drive.py`, which keeps the score: 10 for each thing sent flying. Its `reset` puts everything back. |
 | `first_car`, `second_car` | `Body` (`tatolab-world`) | `/Street/Moving/CarAhead` and `/Street/Moving/CarComing`, on their own wheels. |
 | `parked_cars`, `car_farther`, `car_coming_later` | `Body` (`tatolab-world`) | The street's other cars, which stand until they are hit. |
-| `crates`, `cartons`, `cones`, `road`, `pavement`, `buildings` | `Body` (`tatolab-world`) | What they drive on and into. |
+| `crates`, `cartons`, `cones`, `road`, `pavement`, `buildings`, `railings` | `Body` (`tatolab-world`) | What they drive on and into. |
 | `chase` | `ChaseCamera` (`tatolab-world`) | The camera behind the first car. |
 | `crash` | `BodyMotion` (`tatolab-world`) | The speed of the first car and the force it feels, in g. |
 
 The keys above press the actions by their names, `gas` for the first car and `second_gas` for the second. Map a
 controller to the same names in Perform's Controls to drive with it.
+
+## Record a clip of it
+
+Add an `H264Encoder` (`tatolab-h264`) and wire `film_finish`'s `result` into its `video`. Add an `Mp4TakeWriter`
+(`tatolab-mp4`) and wire the encoder's `encoded_video` into it. Turn its `write_take` on to start a clip, and off to
+end it. The encoder works for as long as it is there, so remove both before you measure the street's speed.
 
 ## The scene
 

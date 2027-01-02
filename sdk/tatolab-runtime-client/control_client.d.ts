@@ -44,6 +44,10 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   read_project_tick(params: ControlOperations["read_project_tick"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_project_tick"]["result"]>;
   /**
+   * Read what a node of an open project holds inside it, such as a scene's prims.
+   */
+  read_node_contents(params: ControlOperations["read_node_contents"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_node_contents"]["result"]>;
+  /**
    * Read what nodes and wires of an open project did over the past hour, a point every ten seconds.
    */
   read_past_hour(params: ControlOperations["read_past_hour"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_past_hour"]["result"]>;
@@ -111,6 +115,10 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    * Total the triangles and the pixel shader runs of each mesh in each pass of a recording, the most triangles for the fewest pixels first.
    */
   total_recorded_meshes(params: ControlOperations["total_recorded_meshes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["total_recorded_meshes"]["result"]>;
+  /**
+   * Total the numbers the pixel shaders of each pass of a recording told, as how many lights a pixel worked out.
+   */
+  total_recorded_shader_numbers(params: ControlOperations["total_recorded_shader_numbers"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["total_recorded_shader_numbers"]["result"]>;
   /**
    * Compare two recordings: their pictures a second, how long each node, step and pass took in both, and the inputs and packages that differed.
    */

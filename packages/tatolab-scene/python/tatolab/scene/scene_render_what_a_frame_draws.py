@@ -12,11 +12,12 @@ from tatolab.sdk import performance
 
 from .scene_render_frame_program import FramePlan
 from .scene_render_in_view import RangesInView
+from .scene_render_laid_over import RangesLaidOver
 from .scene_render_shadow_tiles import TilesInTurns
 from .scene_state import LightKind
 
 
-def draw_calls_and_triangles(plan: FramePlan, in_view: "Sequence[RangesInView | TilesInTurns]") -> "tuple[int, int]":
+def draw_calls_and_triangles(plan: FramePlan, in_view: "Sequence[RangesInView | RangesLaidOver | TilesInTurns]") -> "tuple[int, int]":
     """The draws the GPU is handed for the passes of `plan` that run this frame, and the triangles they
     draw, a triangle drawn by several passes or as several copies counted each time. A pass drawing
     ranges makes the draws, of the triangles, those of `in_view` that wrote them left in."""
@@ -42,13 +43,13 @@ def draw_calls_and_triangles(plan: FramePlan, in_view: "Sequence[RangesInView | 
 
 
 def report_what_the_frame_drew(
-    plan: FramePlan,
+    plans: "Sequence[FramePlan]",
     lights: "Sequence[tuple[str, str]]",
-    in_view: "Sequence[RangesInView | TilesInTurns]",
+    in_view: "Sequence[RangesInView | RangesLaidOver | TilesInTurns]",
 ) -> None:
-    """Report what the frame `plan` laid out drew for the stage camera's pictures, the editor view's own
-    draws left out, lit by `lights`, each its path and its kind."""
-    draw_calls, triangles = draw_calls_and_triangles(plan, in_view)
+    """Report what the frame drew for the pictures of its cameras, each laid out in one of `plans`, the
+    editor view's own draws left out, lit by `lights`, each its path and its kind."""
+    draw_calls, triangles = map(sum, zip(*(draw_calls_and_triangles(plan, in_view) for plan in plans)))
     performance.report_value("triangles", triangles)
     performance.report_value("lights", len(lights))
     kinds = [kind for _, kind in lights]

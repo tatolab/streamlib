@@ -4,7 +4,8 @@
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     DescribeRuntimeToolResult, GraphToolResult, ListAudioCaptureDevicesToolResult,
     ListOpenProjectsToolResult, ListVideoCaptureDevicesToolResult, LogsToolResult,
-    ProjectTransactionsResourceContents, ReadPastHourToolResult, ReadProjectTickToolResult,
+    ProjectTransactionsResourceContents, ReadNodeContentsToolResult, ReadPastHourToolResult,
+    ReadProjectTickToolResult,
 };
 
 use super::worked_examples;
@@ -16,11 +17,12 @@ use crate::control_operation::{
 };
 use crate::control_operation_requests::{
     DescribeRuntimeRequest, DiscoverRequest, GraphRequest, ListAudioCaptureDevicesRequest,
-    ListOpenProjectsRequest, ListVideoCaptureDevicesRequest, LogsRequest, ReadPastHourRequest,
-    ReadProjectChangesRequest, ReadProjectTickRequest, SubscribeFinishedPicturesRequest,
-    SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
-    SubscribeLivePerformanceRequest, SubscribeProjectActionChangesRequest,
-    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
+    ListOpenProjectsRequest, ListVideoCaptureDevicesRequest, LogsRequest, ReadNodeContentsRequest,
+    ReadPastHourRequest, ReadProjectChangesRequest, ReadProjectTickRequest,
+    SubscribeFinishedPicturesRequest, SubscribeGraphChangesRequest,
+    SubscribeInputValueChangesRequest, SubscribeLivePerformanceRequest,
+    SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
+    SubscribeProjectLogRecordsRequest,
 };
 use crate::control_operation_results::{
     DiscoverResult, SubscribeFinishedPicturesResult, SubscribeGraphChangesResult,
@@ -200,6 +202,25 @@ impl ControlOperation for ReadProjectTick {
         ControlOperationAgentToolListing::ReachedThroughCallOperation;
 }
 
+/// `read_node_contents`: read what one node of an open project holds inside it.
+pub struct ReadNodeContents;
+
+impl ControlOperation for ReadNodeContents {
+    type Request = ReadNodeContentsRequest;
+    type Result = ReadNodeContentsToolResult;
+    const METHOD_NAME: &'static str = "read_node_contents";
+    const ONE_LINE_DOC: &'static str =
+        "Read what a node of an open project holds inside it, such as a scene's prims.";
+    const AGENT_USAGE_NOTE: &'static str = "Read what the node `node`, by its graph `id`, of the open project `project_id` holds inside it, such as a scene's prims: the rows `graph` lists as its `components.contents`, parents before their children, with the `revision` they are of. `graph` read with `without_contents` gives each node's `revision` in its `components.contents_held`, so a client reads the rows again only once that is another than the one it read. A node that reports none answers no rows and a null `revision`. Refused for a project not open or a node it does not hold.";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE_BUT_THE_AGENT_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::ReadsOnly;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ReachedThroughCallOperation;
+}
+
 /// `subscribe_input_value_changes`: the connection is sent each change of the value an input of
 /// some open projects reads.
 pub struct SubscribeInputValueChanges;
@@ -329,7 +350,7 @@ impl ControlOperation for Graph {
     type Result = GraphToolResult;
     const METHOD_NAME: &'static str = "graph";
     const ONE_LINE_DOC: &'static str = "Export a comp's graph, an open project's, or every open project's, with each node's and link's state.";
-    const AGENT_USAGE_NOTE: &'static str = "Export a graph as JSON: given a comp's asset UUID as `comp`, that comp's own level; given a project id, the open project's root, each comp it places as a node of `kind` `fragment` holding the comp's own nodes and links; with the project it runs in as `project_id`, its nodes by name with their types, the values their graph document holds for their inputs (`input_values`) and their ports, each input with the `value` it reads while unlinked and `value_comes_from`, where that value comes from: `live`, `saved` or `default`, or `wire` with no `value` when a link feeds it, and `takes_a_wire`, whether a link may end at it as `connect` rules: false for an input of a type no message carries, a pin group's count, and every input its node is handed on a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable`; a port whose pin type is exact names it as `pin_type`, with its `flow`, and a port whose pin states annotations, such as its `range` and the `control` that sets it, carries them as `annotations`, a top-level Graph Input's `value` input those its other inputs state. Its links by node and port, each link between two typed pins with `free_conversion` `true` where the input reads the output as its own type at no cost and the `warnings` that judgment gave, with each node's and link's live state and counters beside them, and this machine's name (`machine`), the first part of `<machine>/<project id>/<node>/<port>`. A fragment — a graph generator's stored output — renders as one node of `kind` `fragment` whose ports are its Graph Input and Output nodes' and whose `fragment` holds its own nodes and links, a fragment inside it rendered the same way; its nodes run under their path of names, `look/soft/blur`. A node that keeps a state carries its `health` in its `components` (`healthy`, `not_ready`, `raising` or `failed`) with the `diagnostics` behind it, left out while it has none; a fragment's own node carries neither. Each project's graph carries its `condition`, as `list_open_projects` answers it. Without `comp`, `{machine, projects}` holds every open project's graph.";
+    const AGENT_USAGE_NOTE: &'static str = "Export a graph as JSON: given a comp's asset UUID as `comp`, that comp's own level; given a project id, the open project's root, each comp it places as a node of `kind` `fragment` holding the comp's own nodes and links; with the project it runs in as `project_id`, its nodes by name with their types, the values their graph document holds for their inputs (`input_values`) and their ports, each input with the `value` it reads while unlinked and `value_comes_from`, where that value comes from: `live`, `saved` or `default`, or `wire` with no `value` when a link feeds it, and `takes_a_wire`, whether a link may end at it as `connect` rules: false for an input of a type no message carries, a pin group's count, and every input its node is handed on a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable`; a port whose pin type is exact names it as `pin_type`, with its `flow`, and a port whose pin states annotations, such as its `range` and the `control` that sets it, carries them as `annotations`, a top-level Graph Input's `value` input those its other inputs state. Its links by node and port, each link between two typed pins with `free_conversion` `true` where the input reads the output as its own type at no cost and the `warnings` that judgment gave, with each node's and link's live state and counters beside them, and this machine's name (`machine`), the first part of `<machine>/<project id>/<node>/<port>`. A fragment — a graph generator's stored output — renders as one node of `kind` `fragment` whose ports are its Graph Input and Output nodes' and whose `fragment` holds its own nodes and links, a fragment inside it rendered the same way; its nodes run under their path of names, `look/soft/blur`. A node that keeps a state carries its `health` in its `components` (`healthy`, `not_ready`, `raising` or `failed`) with the `diagnostics` behind it, left out while it has none; a fragment's own node carries neither. Each project's graph carries its `condition`, as `list_open_projects` answers it. A node that holds things inside it, such as a scene's prims, lists them as `contents` in its `components`, with `contents_held`, how many `rows` they are and the `revision` they are of; pass `without_contents` `true` to leave `contents` out, tens of thousands of rows in a big scene, and read one node's with `read_node_contents`. Without `comp`, `{machine, projects}` holds every open project's graph.";
     const SINCE_CONTRACT_VERSION: u32 = 1;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;

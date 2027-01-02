@@ -35,6 +35,12 @@ pub struct StartRecordingRequest {
         description = "Whether it counts, as well as each pass, each mesh a pass draws by itself, for the passes of a node that names its meshes, as the one rendering a scene does. It draws in many parts what one draw drew, so the times of such a recording are not those of the project: take them from another. Not when absent."
     )]
     pub count_each_mesh: bool,
+    /// Whether it adds up the numbers the shaders of a pass tell too.
+    #[serde(default)]
+    #[schemars(
+        description = "Whether it adds up, as well as counting each pass, the numbers the pixel shader of a pass tells, as those rendering a scene tell how many lights they work out. Such a shader does more for each pixel, so the times of such a recording are not those of the project: take them from another. Not when absent."
+    )]
+    pub count_shader_numbers: bool,
 }
 
 /// `stop_recording`'s params.
@@ -205,6 +211,31 @@ pub struct TotalRecordedMeshesRequest {
     #[serde(default)]
     #[schemars(
         description = "Only the meshes the pass of this name drew, as a total's `pass` names it; every pass's when absent."
+    )]
+    pub pass: Option<String>,
+    /// The most totals to answer.
+    #[serde(default)]
+    #[schemars(range(min = 1), description = ROWS_ARGUMENT_DESCRIPTION)]
+    pub at_most: Option<u32>,
+}
+
+/// `total_recorded_shader_numbers`' params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TotalRecordedShaderNumbersRequest {
+    /// The recording, by id.
+    #[schemars(description = RECORDING_ARGUMENT_DESCRIPTION)]
+    pub recording_id: String,
+    /// The one node whose numbers to total.
+    #[serde(default)]
+    #[schemars(
+        description = "Only the numbers of this node's passes, by its `node` or its `node_id` as a total answers them; every node's when absent."
+    )]
+    pub node: Option<String>,
+    /// The one pass whose numbers to total.
+    #[serde(default)]
+    #[schemars(
+        description = "Only the numbers of the pass of this name, as a total's `pass` names it; every pass's when absent."
     )]
     pub pass: Option<String>,
     /// The most totals to answer.

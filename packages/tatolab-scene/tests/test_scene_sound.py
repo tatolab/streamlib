@@ -17,7 +17,7 @@ from scene_render_stand_ins import StatesArriving, ValueInput
 from tatolab.scene import _native, scene_sound
 from tatolab.scene.scene_sound import BLOCK, SceneSound
 from tatolab.scene.scene_sound_clock import SceneSoundClock
-from tatolab.scene.scene_sound_heard import SceneSoundHeard
+from tatolab.scene.scene_sound_heard import SceneSoundHeard, _Changing, _ChangingTogether
 from tatolab.scene.scene_state import AddedCamera, SceneState
 from tatolab.scene.sound_bands import SAMPLE_RATE
 from test_model_node import NamedProjectContext
@@ -193,6 +193,41 @@ def test_the_echo_goes_on_after_the_sound(tmp_path: Path):
     assert abs(numpy.corrcoef(wet)[0, 1]) < 0.5, "it comes from all around"
 
 
+def test_only_what_moves_is_looked_up_again_and_what_a_node_moved_once_more():
+    looked_up: "list[tuple[str, float]]" = []
+
+    def changing(name: str, still: bool) -> _Changing:
+        def look(seconds: float) -> Any:
+            looked_up.append((name, seconds))
+            return numpy.array([0.0 if still else seconds])
+
+        return _Changing(look, name, lambda: still)
+
+    wall, car = changing("/Wall", True), changing("/Car", False)
+    together = _ChangingTogether([wall, car], lambda found: found, (1,))
+    places = [together.at(at * 0.01) for at in range(10)]
+    assert numpy.allclose(places, [[[0.0], [at * 0.01]] for at in range(10)])
+    assert looked_up == [("/Wall", 0.0), ("/Car", 0.0), ("/Car", 0.05), ("/Car", 0.1)]
+    looked_up.clear()
+    wall.look_again()
+    together.look_again()
+    together.at(0.09)
+    assert looked_up == [("/Wall", 0.0)]
+
+
+def test_a_still_sound_that_was_moved_is_heard_from_where_it_is_now(tmp_path: Path):
+    a_wav(tmp_path / "tone.wav", a_tone(300))
+    source = str(a_scene(tmp_path, a_sound("Tone", "tone.wav", "xformOp:translate = (-2, 0, 0)")))
+    stage = _native.SceneStage(source, "", str(tmp_path / "added"))
+    heard = SceneSoundHeard(stage, "/Shot", echo=0.0)
+    left, right = loudness(blocks(heard, 0.5)[:, 9600:])
+    assert left > 1.1 * right
+    stage.replace_overrides('#usda 1.0\nover "Tone" {\n double3 xformOp:translate = (2, 0, 0)\n}\n')
+    heard.moved(["/Tone"])
+    moved = loudness(blocks(heard, 1.5, begins=0.5)[:, 48000:])
+    assert moved == pytest.approx([right, left], rel=0.02)
+
+
 def test_it_never_goes_past_full_scale(tmp_path: Path):
     a_wav(tmp_path / "loud.wav", 3.9 * a_tone(100))
     sounds = [a_sound(f"Loud{at}", "loud.wav") for at in range(6)]
@@ -311,6 +346,21 @@ def test_the_node_follows_what_the_wire_moves_without_a_click(tmp_path: Path, mo
     ]
     bends = before.max() * (2 * math.pi * 300 / SAMPLE_RATE) ** 2
     assert numpy.abs(numpy.diff(numpy.concatenate([before[0, 9600:], added[0]]), 2)).max() < 3 * bends
+
+
+def test_the_node_falls_silent_as_an_edit_hides_what_sounds(tmp_path: Path):
+    a_wav(tmp_path / "tone.wav", a_tone(300))
+    source = str(a_scene(tmp_path, a_sound("Tone", "tone.wav", "xformOp:translate = (0, 0, -2)")))
+    sounding = ASceneSound()
+    sounding.states.waiting.append(SceneState(source))
+    heard = sounding.drive(0.5)
+    hidden = '#usda 1.0\nover "Tone" {\n token visibility = "invisible"\n}\n'
+
+    sounding.states.waiting.append(SceneState(source, hidden))
+    sounding.drive(1.5)
+    after = sounding.drive(0.2)
+
+    assert (loudness(after) < 0.01 * loudness(heard)).all()
 
 
 def test_the_node_hears_from_a_camera_a_wire_moves(tmp_path: Path):

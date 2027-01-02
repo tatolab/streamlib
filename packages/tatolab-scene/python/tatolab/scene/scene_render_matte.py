@@ -17,7 +17,7 @@ from .materialx_shaders import (
     SCENE_LIGHTS_SLANG,
     SceneRenderBindings,
 )
-from .scene_render_area_lights_reaching import AREA_LIGHTS_REACHING_SLANG
+from .scene_render_area_lights_reaching import AREA_LIGHTS_REACHING_SLANG, AREA_LIGHTS_TOLD_SLANG
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS, laid_over_the_video
 from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
 from .scene_render_frame_passes import HDR_COLOR_FORMAT
@@ -104,6 +104,7 @@ float3 matte_light(VertexToFragment fragment, float metal, bool lamps_reach, out
     discard_what_is_not_drawn(fragment);
     float3 base, glow;
     float3 light = matte_light(fragment, 0.0, true, base, glow);
+{AREA_LIGHTS_TOLD_SLANG}
     float opacity = blended_opacity(fragment);
     return float4(min(base * light + glow, {bindings.brightest!r}) * opacity, opacity);
 }}

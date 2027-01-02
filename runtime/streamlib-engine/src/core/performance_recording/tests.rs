@@ -319,6 +319,7 @@ pub(crate) fn the_show(project_id: &str) -> WhatARecordingIsOf {
         packages: Some(Vec::new()),
         counts_graphics_work: false,
         counts_each_mesh: false,
+        counts_shader_numbers: false,
         nodes: Vec::new(),
     }
 }
@@ -797,7 +798,7 @@ fn a_recordings_file_states_why_it_ended_in_the_words_of_the_wire() {
 }
 
 /// A project's clock on a board of its own, and that board as a helper reads it.
-pub(super) fn a_project_clock_on_a_board_its_helpers_read()
+pub(crate) fn a_project_clock_on_a_board_its_helpers_read()
 -> (Arc<ProjectClock>, ProjectClockBoardReader) {
     let clock_board_service_name = format!(
         "streamlib-test/project-clock/{}",

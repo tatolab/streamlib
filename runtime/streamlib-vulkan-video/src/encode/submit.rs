@@ -24,11 +24,7 @@ use super::encodes_in_flight::{
     record_the_bitstream_handed_to_the_host, record_the_wait_for_every_earlier_encode,
     submit_the_encode,
 };
-
-/// The rate controller's virtual buffer: a second of the stream, entered half
-/// full. A layered rate control may not leave it at zero.
-const RATE_CONTROL_VIRTUAL_BUFFER_MS: u32 = 1_000;
-const RATE_CONTROL_INITIAL_VIRTUAL_BUFFER_MS: u32 = 500;
+use super::rate_control::h265_rate_control_of_the_gop;
 
 impl SimpleEncoder {
     /// Hand one frame to the encode queue and return once it is submitted,
@@ -389,7 +385,7 @@ impl SimpleEncoder {
             // Per Vulkan spec: if the rate control mode is not DEFAULT, the
             // VkVideoEncodeRateControlInfoKHR must be included in the pNext chain
             // of VkVideoBeginCodingInfoKHR for every coding scope.
-            let rc_mode = config.rate_control_mode.to_vk_flags();
+            let rc_mode = config.rate_control.mode.to_vk_flags();
 
             // NVIDIA refuses a rate control layer at vkEndCommandBuffer, with
             // ERROR_INITIALIZATION_FAILED, unless the codec's own layer info is
@@ -398,8 +394,8 @@ impl SimpleEncoder {
             let mut h264_rate_control_layer = vk::VideoEncodeH264RateControlLayerInfoKHR::default();
             let mut h265_rate_control_layer = vk::VideoEncodeH265RateControlLayerInfoKHR::default();
             let mut rate_control_layer = vk::VideoEncodeRateControlLayerInfoKHR::builder()
-                .average_bitrate(config.average_bitrate as u64)
-                .max_bitrate(config.max_bitrate as u64)
+                .average_bitrate(config.rate_control.average_bitrate as u64)
+                .max_bitrate(config.rate_control.max_bitrate as u64)
                 .frame_rate_numerator(config.framerate_numerator)
                 .frame_rate_denominator(config.framerate_denominator);
             if is_h264 {
@@ -410,8 +406,12 @@ impl SimpleEncoder {
 
             // Per Vulkan spec: when rate_control_mode is DEFAULT or DISABLED (CQP),
             // layerCount must be 0. Only include layers for CBR/VBR modes.
-            let needs_layers = rc_mode != vk::VideoEncodeRateControlModeFlagsKHR::DEFAULT
-                && rc_mode != vk::VideoEncodeRateControlModeFlagsKHR::DISABLED;
+            let needs_layers = config.rate_control.has_a_bitrate();
+
+            // The spec requires every later begin to carry the same H.265 rate
+            // control as the session was configured with.
+            let mut h265_rate_control_info = h265_rate_control_of_the_gop(&self.gop);
+            let carries_h265_rate_control = is_h265 && needs_layers;
 
             let mut rate_control_info =
                 vk::VideoEncodeRateControlInfoKHR::builder().rate_control_mode(rc_mode);
@@ -419,8 +419,10 @@ impl SimpleEncoder {
             if needs_layers {
                 rate_control_info = rate_control_info
                     .layers(std::slice::from_ref(&rate_control_layer))
-                    .virtual_buffer_size_in_ms(RATE_CONTROL_VIRTUAL_BUFFER_MS)
-                    .initial_virtual_buffer_size_in_ms(RATE_CONTROL_INITIAL_VIRTUAL_BUFFER_MS);
+                    .virtual_buffer_size_in_ms(config.rate_control.virtual_buffer_ms)
+                    .initial_virtual_buffer_size_in_ms(
+                        config.rate_control.initial_virtual_buffer_ms,
+                    );
             }
 
             // Until the GPU has run a reset, every frame records it again.
@@ -437,8 +439,11 @@ impl SimpleEncoder {
             // is in DEFAULT mode (we change it via ControlVideoCoding below), so we
             // must NOT include rate control in Begin. Once it has run, include
             // it to match the configured state.
-            if !resets_the_session && config.rate_control_mode != RateControlMode::Default {
+            if !resets_the_session && config.rate_control.mode != RateControlMode::Default {
                 begin_coding_info = begin_coding_info.push_next(&mut rate_control_info);
+                if carries_h265_rate_control {
+                    begin_coding_info = begin_coding_info.push_next(&mut h265_rate_control_info);
+                }
             }
 
             let times_on_the_encode_queue =
@@ -449,7 +454,7 @@ impl SimpleEncoder {
             // --- vkCmdControlVideoCodingKHR (reset + rate control) ---
             if resets_the_session {
                 let mut control_flags = vk::VideoCodingControlFlagsKHR::RESET;
-                if config.rate_control_mode != RateControlMode::Default {
+                if config.rate_control.mode != RateControlMode::Default {
                     control_flags |= vk::VideoCodingControlFlagsKHR::ENCODE_RATE_CONTROL;
                 }
                 if self.effective_quality_level > 0 {
@@ -460,6 +465,9 @@ impl SimpleEncoder {
                 let mut control_info = vk::VideoCodingControlInfoKHR::builder()
                     .flags(control_flags)
                     .push_next(&mut rate_control_info);
+                if carries_h265_rate_control {
+                    control_info = control_info.push_next(&mut h265_rate_control_info);
+                }
 
                 if self.effective_quality_level > 0 {
                     quality_level_info = vk::VideoEncodeQualityLevelInfoKHR::builder()
@@ -639,7 +647,7 @@ impl SimpleEncoder {
                     pRefLists: ref_lists_ptr,
                 };
 
-                let qp = if config.rate_control_mode == RateControlMode::Cqp {
+                let qp = if config.rate_control.mode == RateControlMode::Cqp {
                     match frame_type {
                         FrameType::Idr | FrameType::I => config.const_qp_intra,
                         FrameType::P => config.const_qp_inter_p,
@@ -720,6 +728,11 @@ impl SimpleEncoder {
                     0
                 });
                 std_flags.set_pic_output_flag(1);
+                if matches!(frame_type, FrameType::P | FrameType::B) {
+                    std_flags.set_slice_temporal_mvp_enabled_flag(u32::from(
+                        config.h265_coding_tools.temporal_motion_vector_prediction,
+                    ));
+                }
                 // Signal no_output_of_prior_pics on non-first IDR frames (C++ reference behavior).
                 if is_idr && self.frame_count > 0 {
                     std_flags.set_no_output_of_prior_pics_flag(1);
@@ -858,7 +871,7 @@ impl SimpleEncoder {
                     pLongTermRefPics: ptr::null(),
                 };
 
-                let qp = if config.rate_control_mode == RateControlMode::Cqp {
+                let qp = if config.rate_control.mode == RateControlMode::Cqp {
                     match frame_type {
                         FrameType::Idr | FrameType::I => config.const_qp_intra,
                         FrameType::P => config.const_qp_inter_p,

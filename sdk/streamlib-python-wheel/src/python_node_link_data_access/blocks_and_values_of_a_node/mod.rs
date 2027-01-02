@@ -15,6 +15,7 @@ use pyo3::types::{PyDict, PyString};
 use streamlib::sdk::iceoryx2::{BlockUnderWay, HelperProcessLossCountBoardWriter, WhoseBlockItIs};
 
 use super::PythonNodeLinkDataAccess;
+use super::requests_to_the_engine::tell_each_request_to;
 use crate::python_helper_project_clock::{
     HelperProcessProjectClock, this_helpers_project_is_recorded,
 };
@@ -57,7 +58,7 @@ fn asyncio_functions(python: Python<'_>) -> Option<&'static AsyncioFunctions> {
 }
 
 /// The number of the async task this thread is running, if any.
-fn async_task_running(python: Python<'_>) -> Option<u64> {
+pub(super) fn async_task_running(python: Python<'_>) -> Option<u64> {
     let functions = asyncio_functions(python)?;
     let running_loop = functions.running_loop.bind(python).call0().ok()?;
     if running_loop.is_none() {
@@ -194,7 +195,7 @@ pub(crate) struct PythonBlocksAndValuesOfThisHelpersNode {
 
 impl PythonBlocksAndValuesOfThisHelpersNode {
     /// `None` before the helper is set up, and in a process it forked.
-    fn board(&self) -> Option<&HelperProcessLossCountBoardWriter> {
+    pub(super) fn board(&self) -> Option<&HelperProcessLossCountBoardWriter> {
         if self.tells_nobody.load(Ordering::Relaxed) {
             return None;
         }
@@ -250,6 +251,11 @@ impl PythonBlocksAndValuesOfThisHelpersNode {
         if let Some((board, under_way)) = self.board().zip(under_way) {
             board.finish_a_block_of_its_node(under_way, false, &HelperProcessProjectClock);
         }
+    }
+
+    /// Be told of each request this helper makes to the engine from here on too.
+    fn take_each_request_to_the_engine(this: Py<Self>) {
+        tell_each_request_to(this);
     }
 
     /// Report that what `name` names is `value` now.

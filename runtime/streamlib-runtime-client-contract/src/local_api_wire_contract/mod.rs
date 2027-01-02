@@ -33,6 +33,7 @@ mod project_condition_wire_types;
 mod project_wire_types;
 mod recorded_graphics_work_wire_type;
 mod recorded_meshes_wire_types;
+mod recorded_shader_numbers_wire_types;
 mod recording_comparison_wire_types;
 mod recording_stretch_wire_types;
 mod runtime_health_wire_types;
@@ -63,12 +64,12 @@ pub use graph_answer_link_wire_types::{
 };
 pub use graph_answer_node_component_wire_types::{
     ElapsedTimesOnTheWire, FunctionNodeHostOnTheWire, FunctionNodePromotionOnTheWire,
-    GraphNodeComponentsOnTheWire, HelperProcessRestartsOnTheWire, NodeContentsRowOnTheWire,
-    NodeGraphicsPassOnTheWire, NodeGraphicsTimeOnTheWire, NodeInstanceOnTheWire,
-    NodeMetricsOnTheWire, NodeReadyBarrierOnTheWire, NodeShutdownChannelOnTheWire,
-    NodeStateOnTheWire, NodeThreadHandleOnTheWire, NodeTimingOnTheWire,
-    PropertyDescriptionOnTheWire, PropertyKindOnTheWire, ShaderNodeFusedGroupOnTheWire,
-    WiredPropertyOnTheWire,
+    GraphNodeComponentsOnTheWire, HelperProcessRestartsOnTheWire, NodeContentsHeldOnTheWire,
+    NodeContentsRowOnTheWire, NodeGraphicsPassOnTheWire, NodeGraphicsTimeOnTheWire,
+    NodeInstanceOnTheWire, NodeMetricsOnTheWire, NodeReadyBarrierOnTheWire,
+    NodeShutdownChannelOnTheWire, NodeStateOnTheWire, NodeThreadHandleOnTheWire,
+    NodeTimingOnTheWire, PropertyDescriptionOnTheWire, PropertyKindOnTheWire,
+    ReadNodeContentsToolResult, ShaderNodeFusedGroupOnTheWire, WiredPropertyOnTheWire,
 };
 pub use graph_answer_wire_types::{
     BundleMemberValueReadOnTheWire, CompThatDoesNotRead, ConfigNodeReferenceEdgeOnTheWire,
@@ -191,6 +192,9 @@ pub use project_wire_types::{
 };
 pub use recorded_graphics_work_wire_type::WorkOfAGraphicsPass;
 pub use recorded_meshes_wire_types::{TotalOfARecordedMesh, TotalRecordedMeshesToolResult};
+pub use recorded_shader_numbers_wire_types::{
+    TotalOfARecordedShaderNumber, TotalRecordedShaderNumbersToolResult,
+};
 pub use recording_comparison_wire_types::{
     CompareRecordingsToolResult, ComparedInputValues, ComparedPictures,
     ComparedTimesOfRecordedBlocks, InputValueThatDiffers, PackageThatDiffers,

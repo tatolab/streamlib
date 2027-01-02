@@ -11,7 +11,9 @@ use openusd::{pcp, sdf, usd};
 
 use super::kept_geometry::LayerOpinions;
 use super::{SceneStage, a_new_geometry_generation, every_composed_path};
-use crate::scene_drawing::{TRANSFORM_OPERATION_NAMESPACE, XFORM_OP_ORDER, ancestors_and_self};
+use crate::scene_drawing::{
+    TRANSFORM_OPERATION_NAMESPACE, VISIBILITY, XFORM_OP_ORDER, ancestors_and_self,
+};
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{
     AN_EMPTY_OVERRIDE_LAYER, DRIVEN_LAYER_FILE_NAME, REPLACING_OVERRIDE_LAYER_FILE_NAME,
@@ -135,18 +137,21 @@ impl SceneStage {
             return Ok(());
         };
         for (prim, attribute) in &places {
-            // The prims that move are kept with the order of their operations.
-            if attribute == XFORM_OP_ORDER {
-                self.forget_the_moved_prims();
-            } else {
-                self.note_a_value_set(prim, attribute);
+            match attribute.as_str() {
+                // The prims that move are kept with the order of their operations.
+                XFORM_OP_ORDER => self.forget_the_moved_prims(),
+                VISIBILITY => {
+                    self.forget_the_moved_prims();
+                    self.forget_the_drawn_prims();
+                }
+                _ => self.note_a_value_set(prim, attribute),
             }
         }
         Ok(())
     }
 
-    /// Each `(prim, attribute)` that places a prim `overrides_usda` has otherwise than the override
-    /// layer the stage holds, where that is all it changes of the stage; `None` where it changes
+    /// Each `(prim, attribute)` that places, hides or shows a prim, or says how a light shines, `overrides_usda`
+    /// has otherwise than the override layer the stage holds, where that is all it changes of the stage; `None` where it changes
     /// anything else, moves a prim the stage does not define, one that an animation plays or one
     /// that others compose too, or does not open.
     pub fn prims_alone_moved_by_overrides(
@@ -165,7 +170,7 @@ impl SceneStage {
         }
     }
 
-    /// Each `(prim, attribute)` that places a prim an override layer saying `wanted` has otherwise
+    /// Each `(prim, attribute)` that places, hides or shows a prim, or says how a light shines, an override layer saying `wanted` has otherwise
     /// than one saying `other`; `None` where anything else differs, or one of those prims does not
     /// stand alone.
     pub(super) fn places_alone_differing(
@@ -180,7 +185,7 @@ impl SceneStage {
     }
 
     /// Whether the stage defines each prim `places` names, as `(prim, attribute)`, takes opinions of
-    /// it, as it does of none inside an instance, no animation plays where it stands and no other
+    /// it, as it does of none inside an instance, no animation plays where it stands or whether it shows and no other
     /// prim composes it.
     fn stand_alone(&self, places: &[(String, String)]) -> Result<bool, SceneRefusal> {
         let stage = self.stage_but_for_places_waiting()?;
@@ -193,7 +198,7 @@ impl SceneStage {
             };
             let is_in_an_instance = prim.is_instance_proxy().map_err(SceneRefusal::stage)?;
             if is_in_an_instance
-                || has_animated_operations(&prim)?
+                || is_placed_or_hidden_by_an_animation(&prim)?
                 || self.is_shared(prim.path())?
             {
                 return Ok(false);
@@ -232,7 +237,7 @@ impl SceneStage {
     }
 
     /// Whether another prim of the stage composes the one at `path`.
-    fn is_shared(&self, path: &sdf::Path) -> Result<bool, SceneRefusal> {
+    pub(super) fn is_shared(&self, path: &sdf::Path) -> Result<bool, SceneRefusal> {
         self.find_the_shared_prims()?;
         let found = self.shared_prims.borrow();
         Ok(found.as_ref().is_none_or(|shared| shared.holds(path)))
@@ -254,28 +259,28 @@ impl SceneStage {
     }
 }
 
-/// Whether any layer animates a transform operation of `prim`, one an edit hides included.
-fn has_animated_operations(prim: &usd::Prim) -> Result<bool, SceneRefusal> {
+/// Whether any layer animates a transform operation of `prim` or its visibility, one an edit hides
+/// included.
+fn is_placed_or_hidden_by_an_animation(prim: &usd::Prim) -> Result<bool, SceneRefusal> {
     let operations = prim
         .attributes_in_namespace(&format!("{TRANSFORM_OPERATION_NAMESPACE}:"))
         .map_err(SceneRefusal::stage)?;
-    for operation in operations {
-        if operation
-            .might_be_time_varying()
-            .map_err(SceneRefusal::stage)?
-        {
-            return Ok(true);
-        }
-        let holds_time_samples = (operation.property_stack())
-            .map_err(SceneRefusal::stage)?
-            .iter()
-            .any(|spec| {
-                let layer = spec.layer.borrow();
-                layer.data().field(&spec.path, TIME_SAMPLES_FIELD).is_ok()
-            });
-        if holds_time_samples {
+    for attribute in (operations.into_iter()).chain([prim.attribute(VISIBILITY)]) {
+        if is_animated(&attribute)? {
             return Ok(true);
         }
     }
     Ok(false)
+}
+
+/// Whether any layer animates `attribute`, one an edit hides included.
+pub(super) fn is_animated(attribute: &usd::Attribute) -> Result<bool, SceneRefusal> {
+    if (attribute.might_be_time_varying()).map_err(SceneRefusal::stage)? {
+        return Ok(true);
+    }
+    let specs = attribute.property_stack().map_err(SceneRefusal::stage)?;
+    Ok(specs.iter().any(|spec| {
+        let layer = spec.layer.borrow();
+        layer.data().field(&spec.path, TIME_SAMPLES_FIELD).is_ok()
+    }))
 }

@@ -243,6 +243,64 @@ impl PythonFrameProgramFrame {
             Ok(())
         })
     }
+
+    /// Name `frame` for the imported slot `imported` of this frame, as `method`
+    /// was asked to: `may_read_the_one_before` says, of when the message that
+    /// brought it was written, whether the slot's frame before it is read while
+    /// the GPU still writes it.
+    fn name_for_an_import(
+        &self,
+        imported: &Bound<'_, PythonPassListTexture>,
+        frame: &Bound<'_, PyAny>,
+        method: &str,
+        may_read_the_one_before: impl FnOnce(Option<BeatOfTheMessageThatBroughtAFrame>) -> bool,
+    ) -> PyResult<()> {
+        let stand_in = &imported.get().stand_in;
+        let surface_id = bound_surface_id("frame", frame).or_else(|refusal| {
+            if !refusal.is_instance_of::<PyTypeError>(frame.py()) {
+                return Err(refusal);
+            }
+            surface_id_of_a_tensor_attribute(frame)?.ok_or_else(|| {
+                PyTypeError::new_err(format!(
+                    "{method} takes a GpuSurfaceHandle, a PassListTexture, a surface id \
+                     string or a TensorGpuAttribute, not {}",
+                    crate::python_bag_conversion::python_type_name_for_error_message(frame, "this")
+                ))
+            })
+        })?;
+        let program = self.program.get();
+        let exchange_client = program.exchange_client()?;
+        let ready_or_previous =
+            may_read_the_one_before(exchange_client.beat_of_the_message_that_brought(&surface_id));
+        let descriptor = exchange_client
+            .descriptor_for_an_import_of_the_pooled_gpu_frame_named(frame.py(), &surface_id)
+            .ok_or_else(|| {
+                PyValueError::new_err(format!(
+                    "{surface_id} is not a frame of a pool whose claim table covers it, so no \
+                     imported slot can name it"
+                ))
+            })?;
+        self.setting(|declared, pending| {
+            let entry = declared
+                .import_slots
+                .iter()
+                .position(|known| known == stand_in)
+                .and_then(|slot| pending.imported.get_mut(slot))
+                .ok_or_else(|| {
+                    PyValueError::new_err("this program declares no such imported slot")
+                })?;
+            *entry = Some(FrameNamedForAnImport {
+                in_the_delta: FrameProgramDeltaImportedSlot {
+                    pool: descriptor.pool,
+                    slot: descriptor.slot,
+                    ready_or_previous: u32::from(ready_or_previous),
+                    generation: descriptor.generation,
+                },
+                surface_id,
+            });
+            Ok(())
+        })
+    }
 }
 
 #[pymethods]
@@ -543,52 +601,22 @@ impl PythonFrameProgramFrame {
         imported: &Bound<'_, PythonPassListTexture>,
         frame: &Bound<'_, PyAny>,
     ) -> PyResult<()> {
-        let stand_in = &imported.get().stand_in;
-        let surface_id = bound_surface_id("frame", frame).or_else(|refusal| {
-            if !refusal.is_instance_of::<PyTypeError>(frame.py()) {
-                return Err(refusal);
-            }
-            surface_id_of_a_tensor_attribute(frame)?.ok_or_else(|| {
-                PyTypeError::new_err(format!(
-                    "import_frame takes a GpuSurfaceHandle, a PassListTexture, a surface id \
-                     string or a TensorGpuAttribute, not {}",
-                    crate::python_bag_conversion::python_type_name_for_error_message(frame, "this")
-                ))
-            })
-        })?;
-        let program = self.program.get();
-        let exchange_client = program.exchange_client()?;
-        let ready_or_previous = is_of_another_rate(
-            exchange_client.beat_of_the_message_that_brought(&surface_id),
-            tick_of_the_run_in_progress(),
-        );
-        let descriptor = exchange_client
-            .descriptor_for_an_import_of_the_pooled_gpu_frame_named(frame.py(), &surface_id)
-            .ok_or_else(|| {
-                PyValueError::new_err(format!(
-                    "{surface_id} is not a frame of a pool whose claim table covers it, so no \
-                     imported slot can name it"
-                ))
-            })?;
-        self.setting(|declared, pending| {
-            let entry = declared
-                .import_slots
-                .iter()
-                .position(|known| known == stand_in)
-                .and_then(|slot| pending.imported.get_mut(slot))
-                .ok_or_else(|| {
-                    PyValueError::new_err("this program declares no such imported slot")
-                })?;
-            *entry = Some(FrameNamedForAnImport {
-                in_the_delta: FrameProgramDeltaImportedSlot {
-                    pool: descriptor.pool,
-                    slot: descriptor.slot,
-                    ready_or_previous: u32::from(ready_or_previous),
-                    generation: descriptor.generation,
-                },
-                surface_id,
-            });
-            Ok(())
+        self.name_for_an_import(imported, frame, "import_frame", |written| {
+            is_of_another_rate(written, tick_of_the_run_in_progress())
+        })
+    }
+
+    /// Have the imported slot `imported` read this very `frame` this frame, as
+    /// `import_frame` names one, the GPU waiting for it where a node on another
+    /// rate still writes it: for what is drawn from no other, as a picture
+    /// with its own depth.
+    fn import_frame_waiting_for_it(
+        &self,
+        imported: &Bound<'_, PythonPassListTexture>,
+        frame: &Bound<'_, PyAny>,
+    ) -> PyResult<()> {
+        self.name_for_an_import(imported, frame, "import_frame_waiting_for_it", |_written| {
+            false
         })
     }
 

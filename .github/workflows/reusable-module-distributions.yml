@@ -179,6 +179,15 @@ jobs:
       extension_distribution_name: tatolab-virtualcamera
       ref: ${{ inputs.tag_name }}
 
+  build-tatolab-mp4-distribution:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/reusable-extension-wheel.yml
+    with:
+      extension_package_directory: packages/tatolab-mp4
+      extension_distribution_name: tatolab-mp4
+      ref: ${{ inputs.tag_name }}
+
   build-tatolab-opus-distribution:
     permissions:
       contents: read
@@ -256,6 +265,36 @@ jobs:
         with:
           name: module-distribution-tatolab-ai
           path: packages/tatolab-ai/dist/*.whl
+          if-no-files-found: error
+
+  build-tatolab-networkvideo-distribution:
+    name: tatolab-networkvideo wheel
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: tatolab/streamlib
+          ref: ${{ inputs.tag_name }}
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          prune-cache: true
+          version: ${{ env.PINNED_UV_VERSION }}
+
+      - name: Build the tatolab-networkvideo wheel
+        run: uv build --wheel --out-dir packages/tatolab-networkvideo/dist packages/tatolab-networkvideo
+
+      - name: Keep the wheel for the upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: module-distribution-tatolab-networkvideo
+          path: packages/tatolab-networkvideo/dist/*.whl
           if-no-files-found: error
 
   # Every module's Apple Silicon wheel, one after another on one macos-26
@@ -473,6 +512,7 @@ jobs:
       - build-tatolab-webrtc-distribution
       - build-tatolab-microphone-distribution
       - build-tatolab-speaker-distribution
+      - build-tatolab-mp4-distribution
       - build-tatolab-opus-distribution
       - build-tatolab-moq-distribution
       - build-tatolab-scene-distribution
@@ -484,6 +524,7 @@ jobs:
       - build-tatolab-camera-distribution
       - build-tatolab-rive-distribution
       - build-tatolab-ai-distribution
+      - build-tatolab-networkvideo-distribution
       - build-the-apple-silicon-module-wheels
       - build-the-windows-module-wheels
     concurrency:

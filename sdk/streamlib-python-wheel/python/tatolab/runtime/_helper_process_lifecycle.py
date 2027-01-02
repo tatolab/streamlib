@@ -225,9 +225,12 @@ class HelperProcessLifecycle:
         so the graph shows the rows on the node. A report the parent refused or did not answer
         is sent again at the next call."""
         assert self._hosted is not None
-        reports_made, contents_json = contents_report_on_runtime_context(self._hosted.full_access_context)
-        if reports_made == self._contents_reports_the_parent_has_taken:
+        new_report = contents_report_on_runtime_context(
+            self._hosted.full_access_context, self._contents_reports_the_parent_has_taken
+        )
+        if new_report is None:
             return
+        reports_made, contents_json = new_report
         contents = None if contents_json is None else json.loads(contents_json)
         try:
             self._bridge.request_from_parent({"op": "set_node_contents", "contents": contents})

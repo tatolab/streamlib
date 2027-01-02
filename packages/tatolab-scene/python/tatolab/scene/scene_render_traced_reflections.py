@@ -112,6 +112,11 @@ class TracedReflections:
         """The name the program holds each of its textures under."""
         return _Held(0).names()
 
+    @property
+    def surfaces(self) -> "TracedSurfaces | None":
+        """What this frame's rays meet, where they are traced."""
+        return self._surfaces
+
     def follow(self, surfaces: "TracedSurfaces | None") -> None:
         """Find what this frame's march does not on `surfaces`, or where that is `None` nothing."""
         self._surfaces = surfaces
@@ -153,6 +158,13 @@ class ReflectionsOfAFrame:
     constants: Any
     haze: "tuple[float, tuple[float, float, float]]"
     frame: int
+
+    @property
+    def rays_met(self) -> ProgramTexture:
+        """How far each ray went to what it met, in red, 0 where it met nothing or was not needed, one for
+        each of so many pixels."""
+        halvings = halvings_to_reflect(self.extent)
+        return self.kernels._held.setdefault(halvings, _Held(halvings)).met
 
     def fill(self, marched: Any, phase: int) -> "tuple[list[FramePass], Any]":
         """The passes adding to what the march found, `marched`, the ways drawn in `phase`, and the texture

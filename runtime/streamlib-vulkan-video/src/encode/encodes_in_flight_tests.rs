@@ -20,8 +20,8 @@ use crate::hardware_test_codec_device::{
 };
 use crate::rgb_to_nv12::RgbaSourceOfAConversion;
 use crate::{
-    Codec, EncodeFinished, EncodePacket, Preset, RgbaImageOnTheCodecDevice, SimpleDecoder,
-    SimpleDecoderConfig, SimpleEncoder, SimpleEncoderConfig, VulkanVideoCodecDevice,
+    Codec, EncodeFinished, EncodePacket, EncoderUse, Preset, RgbaImageOnTheCodecDevice,
+    SimpleDecoder, SimpleDecoderConfig, SimpleEncoder, SimpleEncoderConfig, VulkanVideoCodecDevice,
 };
 
 use super::{
@@ -244,8 +244,8 @@ pub(super) fn encoder_on(
             height: PICTURE_HEIGHT,
             fps: 30,
             codec,
-            preset: Preset::Medium,
-            streaming: true,
+            preset: Preset::BenchmarkCqp18,
+            encoder_use: EncoderUse::LiveStream,
             idr_interval_secs: 1,
             prepend_header_to_idr: Some(true),
             ..SimpleEncoderConfig::default()

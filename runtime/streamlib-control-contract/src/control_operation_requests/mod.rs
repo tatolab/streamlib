@@ -36,8 +36,8 @@ pub use dependency_requests::{
 pub use discovery_and_subscription_requests::{
     DescribeRuntimeRequest, DiscoverRequest, GRAPH_COMP_ARGUMENT_DESCRIPTION, GraphRequest,
     ListAudioCaptureDevicesRequest, ListOpenProjectsRequest, ListVideoCaptureDevicesRequest,
-    LogsRequest, ReadPastHourRequest, ReadProjectChangesRequest, ReadProjectTickRequest,
-    SubscribeFinishedPicturesRequest, SubscribeGraphChangesRequest,
+    LogsRequest, ReadNodeContentsRequest, ReadPastHourRequest, ReadProjectChangesRequest,
+    ReadProjectTickRequest, SubscribeFinishedPicturesRequest, SubscribeGraphChangesRequest,
     SubscribeInputValueChangesRequest, SubscribeLivePerformanceRequest,
     SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
     SubscribeProjectLogRecordsRequest,
@@ -71,6 +71,7 @@ pub use performance_recording_requests::{
     ReadRecordedBlockRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
     StartRecordingRequest, StopRecordingRequest, SubscribeRecordingChangesRequest,
     TotalRecordedBlocksRequest, TotalRecordedMeshesRequest, TotalRecordedRunsByNodeRequest,
+    TotalRecordedShaderNumbersRequest,
 };
 pub use project_action_requests::{
     OneProjectActionRequest, PROJECT_ACTION_ARGUMENT_DESCRIPTION,

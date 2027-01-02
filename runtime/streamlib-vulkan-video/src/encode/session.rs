@@ -10,6 +10,7 @@ use vulkanalia::vk;
 use vulkanalia::vk::KhrVideoEncodeQueueExtensionDeviceCommands;
 use vulkanalia::vk::KhrVideoQueueExtensionInstanceCommands;
 
+use crate::vk_video_encoder::vk_encoder_config::EncoderConfig;
 use crate::vk_video_encoder::vk_encoder_config_h264::{
     EncoderConfigH264, profile_idc_to_std_video,
 };
@@ -25,6 +26,7 @@ use super::config::{DpbSlot, EncodeConfig};
 use super::encodes_in_flight::{
     ENCODES_IN_FLIGHT, EncodeSlot, EncodesInFlight, create_timeline_at_zero,
 };
+use super::h265_syntax_flags::H265CodingTools;
 
 impl SimpleEncoder {
     /// Configure the encoder: create video session, DPB images, bitstream
@@ -50,49 +52,11 @@ impl SimpleEncoder {
             let device = self.ctx.device();
             let instance = self.ctx.instance();
 
-            // --- Initialize H.264 config (profile/level auto-selection) ---
-            let h264_cfg = if self.codec_flag == vk::VideoCodecOperationFlagsKHR::ENCODE_H264 {
-                let mut cfg = EncoderConfigH264::default();
-                cfg.base.input.width = config.width;
-                cfg.base.input.height = config.height;
-                cfg.base.input.bpp = 8;
-                cfg.base.encode_width = config.width;
-                cfg.base.encode_height = config.height;
-                cfg.base.frame_rate_numerator = config.framerate_numerator;
-                cfg.base.frame_rate_denominator = config.framerate_denominator;
-                cfg.base.average_bitrate = config.average_bitrate;
-                cfg.base.max_bitrate = config.max_bitrate;
-                cfg.base.rate_control_mode = config.rate_control_mode.to_vk_flags();
-                cfg.base
-                    .gop_structure
-                    .set_consecutive_b_frame_count(config.num_b_frames);
-                let _ = cfg.initialize_parameters();
-                Some(cfg)
-            } else {
-                None
-            };
-
-            // --- Initialize H.265 config (profile/level auto-selection) ---
-            let h265_cfg = if self.codec_flag == vk::VideoCodecOperationFlagsKHR::ENCODE_H265 {
-                let mut cfg = EncoderConfigH265::default();
-                cfg.base.input.width = config.width;
-                cfg.base.input.height = config.height;
-                cfg.base.input.bpp = 8;
-                cfg.base.encode_width = config.width;
-                cfg.base.encode_height = config.height;
-                cfg.base.frame_rate_numerator = config.framerate_numerator;
-                cfg.base.frame_rate_denominator = config.framerate_denominator;
-                cfg.base.average_bitrate = config.average_bitrate;
-                cfg.base.max_bitrate = config.max_bitrate;
-                cfg.base.rate_control_mode = config.rate_control_mode.to_vk_flags();
-                cfg.base
-                    .gop_structure
-                    .set_consecutive_b_frame_count(config.num_b_frames);
-                let _ = cfg.initialize_parameters();
-                Some(cfg)
-            } else {
-                None
-            };
+            // --- Codec configs (profile auto-selection) ---
+            let h264_cfg = (self.codec_flag == vk::VideoCodecOperationFlagsKHR::ENCODE_H264)
+                .then(|| h264_config_of(config));
+            let h265_cfg = (self.codec_flag == vk::VideoCodecOperationFlagsKHR::ENCODE_H265)
+                .then(|| h265_config_of(config));
 
             // --- Video profile ---
             let h264_profile_idc = h264_cfg
@@ -109,11 +73,8 @@ impl SimpleEncoder {
             let mut h265_profile =
                 vk::VideoEncodeH265ProfileInfoKHR::builder().std_profile_idc(h265_profile_idc);
 
-            // Hint to the driver that this is a low-latency streaming encoder.
-            // This enables NVIDIA-specific optimizations for real-time encoding
-            // (e.g. psycho-visual tuning, rate-distortion optimization).
             let mut encode_usage = vk::VideoEncodeUsageInfoKHR::builder()
-                .tuning_mode(vk::VideoEncodeTuningModeKHR::LOW_LATENCY);
+                .tuning_mode(self.config.encoder_use.tuning_mode());
 
             let mut profile_info = vk::VideoProfileInfoKHR::builder()
                 .video_codec_operation(self.codec_flag)
@@ -136,8 +97,6 @@ impl SimpleEncoder {
             // Chain: VideoCapabilitiesKHR → VideoEncodeCapabilitiesKHR → codec caps
             let mut h264_encode_caps = vk::VideoEncodeH264CapabilitiesKHR::default();
             let mut h265_encode_caps = vk::VideoEncodeH265CapabilitiesKHR::default();
-            // Save pointer before push_next takes a mutable borrow.
-            let h265_encode_caps_ptr: *const vk::VideoEncodeH265CapabilitiesKHR = &h265_encode_caps;
             let mut encode_caps = vk::VideoEncodeCapabilitiesKHR::default();
             let mut caps = vk::VideoCapabilitiesKHR::default();
             // Chain codec-specific caps into the pNext chain via raw pointers.
@@ -160,9 +119,21 @@ impl SimpleEncoder {
                 &mut caps,
             )?;
 
-            // Clamp quality_level to driver's maximum (max_quality_levels is a COUNT,
-            // so valid levels are 0..max_quality_levels-1). H.265 on RTX 3090 only
-            // supports level 0, while H.264 supports levels 0..3.
+            let config = &EncodeConfig {
+                rate_control: config.rate_control.held_to_what_the_driver_takes(
+                    encode_caps.rate_control_modes,
+                    encode_caps.max_bitrate,
+                ),
+                h265_coding_tools: H265CodingTools::the_driver_writes(
+                    h265_encode_caps.std_syntax_flags,
+                ),
+                ..config.clone()
+            };
+            // The level a stream states covers the bitrate it is encoded at.
+            let h264_cfg = h264_cfg.map(|_| h264_config_of(config));
+            let h265_cfg = h265_cfg.map(|_| h265_config_of(config));
+
+            // max_quality_levels is a count, so valid levels are 0..max_quality_levels.
             let effective_quality_level = if encode_caps.max_quality_levels > 0 {
                 config.quality_level.min(encode_caps.max_quality_levels - 1)
             } else {
@@ -264,7 +235,7 @@ impl SimpleEncoder {
             // With log2_min_luma_coding_block_size_minus3 = 0 (MinCbSizeY = 8),
             // CtbSizeY = 2^(3 + log2_diff), so log2_diff = log2(CtbSizeY) - 3.
             let h265_ctb_log2_size: u32 = {
-                let h265c = &*h265_encode_caps_ptr;
+                let h265c = &h265_encode_caps;
                 if h265c
                     .ctb_sizes
                     .contains(vk::VideoEncodeH265CtbSizeFlagsKHR::_64)
@@ -656,4 +627,34 @@ pub(super) fn encoder_session_creation_refusal(refusal: VideoError) -> VideoErro
         | VideoError::CodedPictureLargerThanTheDeviceTakes { .. } => refusal,
         refusal => VideoError::BitstreamError(format!("encoder session: {refusal}")),
     }
+}
+
+fn h264_config_of(config: &EncodeConfig) -> EncoderConfigH264 {
+    let mut h264_config = EncoderConfigH264::default();
+    describe_the_stream(config, &mut h264_config.base);
+    let _ = h264_config.initialize_parameters();
+    h264_config
+}
+
+pub(crate) fn h265_config_of(config: &EncodeConfig) -> EncoderConfigH265 {
+    let mut h265_config = EncoderConfigH265::default();
+    describe_the_stream(config, &mut h265_config.base);
+    let _ = h265_config.initialize_parameters();
+    h265_config
+}
+
+/// What a codec's profile and level are chosen from.
+fn describe_the_stream(config: &EncodeConfig, base: &mut EncoderConfig) {
+    base.input.width = config.width;
+    base.input.height = config.height;
+    base.input.bpp = 8;
+    base.encode_width = config.width;
+    base.encode_height = config.height;
+    base.frame_rate_numerator = config.framerate_numerator;
+    base.frame_rate_denominator = config.framerate_denominator;
+    base.average_bitrate = config.rate_control.average_bitrate;
+    base.max_bitrate = config.rate_control.max_bitrate;
+    base.rate_control_mode = config.rate_control.mode.to_vk_flags();
+    base.gop_structure
+        .set_consecutive_b_frame_count(config.num_b_frames);
 }

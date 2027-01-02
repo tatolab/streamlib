@@ -6,7 +6,7 @@ use std::sync::Arc;
 use streamlib_runtime_client_contract::local_api_wire_contract::WorkOfAGraphicsPass;
 use uuid::Uuid;
 
-use super::{GraphicsWorkToCount, MeshesCountedSoFar};
+use super::MeshesCountedSoFar;
 use crate::core::media_clock::MediaClock;
 use crate::core::performance_recording::tests::{recordings_saved_in, the_show};
 use crate::core::performance_recording::{
@@ -107,6 +107,7 @@ fn a_recording_of_a_pass_that_ran_twice(
                 started_then_finished_at_ns: vec![began_at_ns, began_at_ns + 1_000_000],
                 clocks_off_by_at_most_ns: 0,
                 work_counted: Vec::new(),
+                numbers_told: Vec::new(),
                 meshes_counted: vec![vec![
                     counted(Some("Road"), 100, 1_000),
                     counted(Some("Sign"), 10, 0),
@@ -171,12 +172,4 @@ fn a_recording_not_asked_to_count_each_mesh_says_so() {
     let saved = recordings.saved().unwrap();
     let refusal = saved.totals_of_meshes(&id, None, None, None).unwrap_err();
     assert!(refusal.to_string().contains("count_each_mesh"), "{refusal}");
-}
-
-#[test]
-fn counting_each_mesh_counts_each_pass_too() {
-    let asked_for = GraphicsWorkToCount::asked_for;
-    assert_eq!(asked_for(false, false), GraphicsWorkToCount::Nothing);
-    assert_eq!(asked_for(true, false), GraphicsWorkToCount::EachPass);
-    assert_eq!(asked_for(false, true), GraphicsWorkToCount::EachPassAndMesh);
 }
