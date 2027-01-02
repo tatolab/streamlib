@@ -9,7 +9,7 @@ use parking_lot::{Condvar, Mutex};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     BackgroundWorkOfOneNode, DiagnosticKindOnTheWire, DiagnosticOnTheWire,
     DiagnosticPlaceOnTheWire, HelperProcessRestartsOnTheWire, NodeBackgroundWorkOnTheWire,
-    NodeContentsRowOnTheWire, NodeHealthOnTheWire,
+    NodeContentsHeldOnTheWire, NodeContentsRowOnTheWire, NodeHealthOnTheWire,
 };
 
 use super::GraphRenders;
@@ -30,6 +30,15 @@ use crate::core::pubsub::{LoadedProjectIdentity, RuntimeEvent};
 /// What a node holds inside it, one row each, cloned cheaply each time the node's lifecycle
 /// loop takes its helper's report.
 pub type NodeContents = Arc<[NodeContentsRowOnTheWire]>;
+
+/// What a node holds inside it, and the report it is of.
+#[derive(Debug, Clone)]
+pub struct NodeContentsOfOneReport {
+    /// The rows reported.
+    pub rows: NodeContents,
+    /// Names this report: no other report of any node is given the same.
+    pub revision: Arc<str>,
+}
 
 pub struct ObservableNodeState {
     current: Mutex<NodeState>,
@@ -53,7 +62,7 @@ pub struct ObservableNodeState {
     not_ready_because: Mutex<Option<String>>,
     /// What the node holds inside it, as it last reported, such as a scene's prims; kept
     /// while the node lives, so a client reads it while the node is not ready too.
-    contents: Mutex<Option<NodeContents>>,
+    contents: Mutex<Option<NodeContentsOfOneReport>>,
     /// The work the node does in the background, as it last reported; what it left unfinished
     /// is forgotten once it stops, fails or restarts.
     background_work: Mutex<BackgroundWorkOfOneNode>,
@@ -527,13 +536,28 @@ impl ObservableNodeState {
         (*current, self.background_work.lock().pieces().to_vec())
     }
 
-    /// Keep what the node holds inside it as it reports it, or forget it for `None`.
+    /// Keep what the node holds inside it as it reports it, or forget it for `None`. The same
+    /// rows handed on again stay the report they were.
     pub fn note_the_contents_of_the_node(&self, contents: Option<NodeContents>) {
-        *self.contents.lock() = contents;
+        let mut kept = self.contents.lock();
+        let Some(rows) = contents else {
+            *kept = None;
+            return;
+        };
+        if kept
+            .as_ref()
+            .is_some_and(|kept| Arc::ptr_eq(&kept.rows, &rows) || kept.rows == rows)
+        {
+            return;
+        }
+        *kept = Some(NodeContentsOfOneReport {
+            rows,
+            revision: cuid2::create_id().into(),
+        });
     }
 
     /// What the node holds inside it, as it last reported.
-    pub fn contents_of_the_node(&self) -> Option<NodeContents> {
+    pub fn contents_of_the_node(&self) -> Option<NodeContentsOfOneReport> {
         self.contents.lock().clone()
     }
 
@@ -679,15 +703,20 @@ impl GraphRenders<GraphNodeComponentsOnTheWire> for NodeNotReadyBecauseComponent
     }
 }
 
-/// What a node holds inside it, rendered as `contents`: its rows as it last reported them.
+/// What a node holds inside it, rendered as `contents`, its rows as it last reported them, and
+/// as `contents_held`, how many they are and the report they are of.
 pub struct NodeContentsComponent(pub Arc<ObservableNodeState>);
 
 impl GraphRenders<GraphNodeComponentsOnTheWire> for NodeContentsComponent {
     fn render_onto(&self, components: &mut GraphNodeComponentsOnTheWire) {
-        components.contents = self
-            .0
-            .contents_of_the_node()
-            .map(|contents| contents.to_vec());
+        let Some(NodeContentsOfOneReport { rows, revision }) = self.0.contents_of_the_node() else {
+            return;
+        };
+        components.contents_held = Some(NodeContentsHeldOnTheWire {
+            rows: rows.len() as u64,
+            revision: revision.to_string(),
+        });
+        components.contents = Some(rows);
     }
 }
 

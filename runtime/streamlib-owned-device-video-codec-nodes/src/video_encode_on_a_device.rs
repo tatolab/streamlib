@@ -26,9 +26,10 @@ use streamlib_surface_client::{
     connect_to_surface_share, pool_slot_key_of_surface_id,
 };
 use streamlib_vulkan_video::{
-    EncodeSubmission, FrameNotHandedToTheEncoder, Preset, RgbaPixelBufferProducedInAnotherProcess,
-    RgbaPixelBufferVideoEncoder, RgbaTextureProducedInAnotherProcess, SimpleEncoder,
-    SimpleEncoderConfig, TEXTURE_FORMATS_THE_ENCODER_READS, VideoError, VulkanVideoCodecDevice,
+    EncodeSubmission, EncoderUse, FrameNotHandedToTheEncoder, Preset,
+    RgbaPixelBufferProducedInAnotherProcess, RgbaPixelBufferVideoEncoder,
+    RgbaTextureProducedInAnotherProcess, SimpleEncoder, SimpleEncoderConfig,
+    TEXTURE_FORMATS_THE_ENCODER_READS, VideoError, VulkanVideoCodecDevice,
     hand_a_teardown_the_gpu_outlasted_to_the_reaper,
 };
 
@@ -744,9 +745,9 @@ impl VideoEncodeOnADevice {
             );
         }
         if self.minted_session.is_none() {
-            let shape =
-                self.settings
-                    .session_shape_for_frame(self.node.node_type_name, width, height);
+            let shape = self
+                .settings
+                .session_shape_for_frame(self.node, width, height);
             match self.mint_session(frame, shape) {
                 Ok(minted) => {
                     let mints_refused = self.session_mint_gate.succeeded();
@@ -793,10 +794,10 @@ impl VideoEncodeOnADevice {
             height: shape.height,
             fps: shape.frames_per_second,
             codec: self.node.vulkan_video_codec(),
-            preset: Preset::Medium,
+            preset: Preset::BenchmarkCqp18,
             qp: None,
-            bitrate_bps: self.settings.bitrate_bps,
-            streaming: true,
+            bitrate_bps: shape.bitrate_bps,
+            encoder_use: EncoderUse::LiveStream,
             idr_interval_secs: shape.keyframe_interval_seconds,
             prepend_header_to_idr: Some(true),
             effort_level: self.settings.effort_level,

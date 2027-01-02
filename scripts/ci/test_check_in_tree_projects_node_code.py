@@ -6,6 +6,7 @@
 fails a project, and so does a declaration in a retired form."""
 
 import json
+import re
 import shutil
 import tempfile
 import unittest
@@ -26,6 +27,7 @@ from check_in_tree_projects_node_code import (
     the_exit_code_of,
     the_report,
     the_venv_sync_command,
+    the_workspace_sources_of,
     this_checkouts_tatolab_sdk_version,
 )
 
@@ -34,6 +36,9 @@ THE_LINES_THE_RUNTIME_WRITES = (
     '[tool.uv]\nfind-links = [".tatolab/first-party-imports", ".tatolab/carried-wheels"]\n\n'
     '[tool.uv.sources]\ntatolab-core-nodes = { path = "imports/core-nodes", package = false }\n'
 )
+
+MODULES_THE_RUNTIME_UNIT_LINKS_INTO_A_PROJECT = {"tatolab-compositor", "tatolab-testpattern"}
+"""The packages of the checkout whose wheels the unit carries, which uv finds in the links folder."""
 
 A_PROJECT = InTreeProject("examples/a", Path("examples/a"), True)
 
@@ -118,12 +123,31 @@ class InTreeProjectsTest(unittest.TestCase):
                 InTreeProject("packages/tatolab-compositor", package, False), scratch_projects
             )
 
-            self.assertEqual(checked, scratch_projects / "tatolab-compositor")
+            self.assertEqual(checked, scratch_projects / "packages/tatolab-compositor")
             self.assertTrue((checked / "python/tatolab/compositor/node.py").is_file())
             self.assertTrue((checked / "comps/s/main.comp.json").is_file())
             self.assertFalse((checked / "tests").exists())
             self.assertEqual(json.loads((checked / "tatolab-project.json").read_text())["name"], "tatolab-compositor")
             self.assertFalse((package / "tatolab-project.json").exists())
+
+    def test_a_module_without_a_project_file_is_built_with_the_workspace_sources_it_names(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            package = Path(scratch) / "packages/tatolab-compositor"
+            write(
+                package / "pyproject.toml",
+                '[project]\nname = "tatolab-compositor"\n\n[tool.tatolab.workspace-sources]\n'
+                'tatolab-scene = { path = "../tatolab-scene" }\n',
+            )
+
+            checked = the_directory_to_check(
+                InTreeProject("packages/tatolab-compositor", package, False), Path(scratch) / "scratch"
+            )
+
+            pyproject = tomllib.loads((checked / "pyproject.toml").read_text(encoding="utf-8"))
+            self.assertEqual(
+                pyproject["tool"]["uv"]["sources"],
+                {"tatolab-scene": {"path": str((package.parent / "tatolab-scene").resolve())}},
+            )
 
     def test_an_example_naming_workspace_sources_is_checked_in_a_copy_that_builds_this_checkouts_packages(
         self,
@@ -215,6 +239,33 @@ class InTreeProjectsTest(unittest.TestCase):
             write(example / "tatolab-project.json", "{}")
 
             self.assertEqual(the_directory_to_check(InTreeProject("examples/plain", example, True), Path(scratch)), example)
+
+
+class SourcesOfThisCheckoutsPackagesTest(unittest.TestCase):
+    def test_every_in_tree_project_names_a_source_for_each_package_of_the_checkout_it_depends_on(self) -> None:
+        repository = Path(__file__).resolve().parents[2]
+        packages_of_the_checkout = {
+            tomllib.loads(pyproject.read_text(encoding="utf-8")).get("project", {}).get("name")
+            for pyproject in repository.glob("packages/*/pyproject.toml")
+        }
+        self.assertIn("tatolab-scene", packages_of_the_checkout)
+        without_a_source: list[str] = []
+        for project in in_tree_projects(repository):
+            pyproject_file = project.directory / "pyproject.toml"
+            if not pyproject_file.is_file():
+                continue
+            pyproject = tomllib.loads(pyproject_file.read_text(encoding="utf-8"))
+            uv_table = pyproject.get("tool", {}).get("uv", {})
+            sourced = the_workspace_sources_of(project.directory).keys() | uv_table.get("sources", {}).keys()
+            if ".tatolab/first-party-imports" in uv_table.get("find-links", []):
+                sourced |= MODULES_THE_RUNTIME_UNIT_LINKS_INTO_A_PROJECT
+            for requirement in pyproject.get("project", {}).get("dependencies", []):
+                distribution = re.split(r"[^\w.-]", requirement, maxsplit=1)[0]
+                if distribution in packages_of_the_checkout and distribution not in sourced:
+                    without_a_source.append(f"{project.name}: {distribution}")
+        self.assertEqual(
+            without_a_source, [], "to fix: name each under [tool.tatolab.workspace-sources] in its pyproject.toml"
+        )
 
 
 class JudgeACheckAnswerTest(unittest.TestCase):
