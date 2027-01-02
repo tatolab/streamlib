@@ -6,6 +6,7 @@ it added."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -112,10 +113,112 @@ def test_the_open_stage_takes_up_added_lights_and_lets_them_go(tmp_path: Path):
     assert opened.state == lit
     moved = SceneState(str(floor), lights=(AddedLight("Key", "sphere"),))
     assert opened.values_alone_changed_by(lit) == []
-    assert opened.values_alone_changed_by(moved) is None, "a light moved is drawn again from the stage"
+    assert opened.values_alone_changed_by(moved) == [("/AddedLights/Key", "xformOp:transform")]
     assert opened.stage.drawing_textures().lights == [("/AddedLights/Key", "sphere")]
     opened.follow(SceneState(str(floor)))
     assert opened.state.lights == ()
+
+
+@pytest.mark.parametrize("kind", ["distant", "sphere", "spot", "rect", "disk"])
+def test_a_light_that_changes_is_drawn_as_a_stage_opened_with_it_without_laying_it_out_again(tmp_path: Path, kind: Any):
+    floor = tmp_path / "floor.usda"
+    floor.write_text(FLOOR)
+    light, other = AddedLight("Key", kind), AddedLight("Fill", "sphere", intensity=0.5)
+    opened = OpenedStage(SceneState(str(floor)))
+    opened.follow(SceneState(str(floor), lights=(light, other)))
+    drawn = opened.stage.drawing_textures()
+
+    for changed in (
+        dict(placement=tuple(MOVED.numbers)), dict(intensity=4.0), dict(color=(1.0, 0.2, 0.0)), dict(width=3.0),
+        dict(height=0.5), dict(angle=20.0), dict(cone_angle=50.0, cone_softness=0.4), dict(shadow_softness=2.0),
+        dict(casts_shadow=False), dict(intensity=0.0), dict(placement=None, intensity=2.0),
+    ):
+        light = replace(light, **changed)
+        state = SceneState(str(floor), lights=(light, other))
+        values = opened.values_alone_changed_by(state)
+        opened.follow(state)
+        drawn = opened.stage.drawing_textures_with_moved_prims(drawn, values)
+        whole = OpenedStage(SceneState(str(floor)))
+        whole.follow(state)
+        assert drawn is not None and drawn.records == whole.stage.drawing_textures().records, changed
+
+
+def test_a_light_turned_off_and_on_is_hidden_where_it_is_laid_out(tmp_path: Path):
+    floor = tmp_path / "floor.usda"
+    floor.write_text(FLOOR)
+    light, other = AddedLight("Key", "rect"), AddedLight("Fill", "sphere")
+    opened = OpenedStage(SceneState(str(floor)))
+
+    def follow(*lights: AddedLight) -> "list[tuple[str, str]] | None":
+        state = SceneState(str(floor), lights=lights)
+        values = opened.values_alone_changed_by(state)
+        opened.follow(state)
+        return values
+
+    follow(light, other)
+    lit = opened.stage.drawing_textures()
+    placed_again = opened.stage.drawing_textures_with_moved_prims
+
+    off = placed_again(lit, follow(replace(light, visible=False), other))
+    assert off.hidden_lights == ["/AddedLights/Key"]
+    still_off = placed_again(off, follow(replace(light, visible=False, intensity=3.0), other))
+    assert still_off.hidden_lights == ["/AddedLights/Key"], "a light turned off stays off as it is dimmed"
+    assert placed_again(still_off, follow(light, other)).records == lit.records
+
+    follow(replace(light, visible=False), other)
+    without_it = opened.stage.drawing_textures()
+    assert placed_again(without_it, follow(light, other)) is None, "a light the drawing has no record of is laid out"
+
+
+@pytest.mark.parametrize("changed", [dict(kind="sphere"), dict(image="/wall.png"), dict(name="Rim")])
+def test_a_light_of_another_kind_image_or_name_is_laid_out_again(tmp_path: Path, changed: "dict[str, Any]"):
+    floor = tmp_path / "floor.usda"
+    floor.write_text(FLOOR)
+    light = AddedLight("Key", "rect")
+    opened = OpenedStage(SceneState(str(floor)))
+    opened.follow(SceneState(str(floor), lights=(light,)))
+
+    assert opened.values_alone_changed_by(SceneState(str(floor), lights=(replace(light, **changed),))) is None
+    assert opened.values_alone_changed_by(SceneState(str(floor))) is None
+
+
+@pytest.mark.parametrize("composed_by", ["references", "inherits"])
+def test_a_wire_dimming_a_light_another_composes_dims_both(tmp_path: Path, composed_by: str):
+    lamps = tmp_path / "lamps.usda"
+    lamps.write_text(
+        FLOOR + f'def SphereLight "One" {{\n float inputs:intensity = 1\n}}\ndef "Two" ({composed_by} = </One>) {{\n}}\n'
+        'def SphereLight "Alone" {\n}\n'
+    )
+
+    def dimming(lamp: str, intensity: float) -> SceneState:
+        part = AddedObject("Lamp", str(lamps), None, part=lamp, drives=(("", "inputs:intensity", intensity),))
+        return SceneState(str(lamps), added=(part,))
+
+    in_place = {}
+    for lamp in ("/One", "/Alone"):
+        opened = OpenedStage(SceneState(str(lamps)))
+        opened.follow(dimming(lamp, 1.0))
+        drawn = opened.stage.drawing_textures()
+        values = opened.values_alone_changed_by(dimming(lamp, 5.0))
+        assert values == [(lamp, "inputs:intensity")]
+        opened.follow(dimming(lamp, 5.0))
+        in_place[lamp] = opened.stage.drawing_textures_with_moved_prims(drawn, values)
+
+    assert in_place["/One"] is None, "the other shines by its value too"
+    assert in_place["/Alone"].records == opened.stage.drawing_textures().records
+
+
+def test_a_dome_that_changes_is_laid_out_again(tmp_path: Path):
+    floor = tmp_path / "floor.usda"
+    floor.write_text(FLOOR)
+    opened = OpenedStage(SceneState(str(floor)))
+    opened.follow(SceneState(str(floor), lights=(AddedLight("Sky", "dome"),)))
+    drawn = opened.stage.drawing_textures()
+    state = SceneState(str(floor), lights=(AddedLight("Sky", "dome", intensity=2.0),))
+    values = opened.values_alone_changed_by(state)
+    opened.follow(state)
+
+    assert opened.stage.drawing_textures_with_moved_prims(drawn, values) is None
 
 
 def test_the_editor_view_reports_each_light_where_the_open_stage_places_it(tmp_path: Path):

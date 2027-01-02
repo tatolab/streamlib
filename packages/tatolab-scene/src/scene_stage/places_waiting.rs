@@ -15,6 +15,7 @@ use openusd::{sdf, tf, usd, vt};
 use super::SceneStage;
 use super::kept_geometry::{LayerOpinions, VALUE_TYPE_FIELD};
 use super::played_animation::MatrixPlayed;
+use crate::scene_drawing::lights_and_camera::says_how_a_light_shines;
 use crate::scene_drawing::{
     INVISIBLE, VISIBILITY, XFORM_OP_ORDER, ancestors_and_self, is_face_anchor, is_invisible,
     local_transform_by, matrix_with_the_value, operation_matrix, order_of, world_transform_by,
@@ -235,8 +236,10 @@ impl SceneStage {
             return Ok(false);
         };
         let attributes = || (places.iter()).map(|(path, attribute)| (&**path, &**attribute));
-        if attributes().any(|(path, _)| is_under_what_nodes_add(path))
-            || self.driven_among(attributes())?.is_some()
+        // How a light shines is read from the stage.
+        if attributes().any(|(path, attribute)| {
+            is_under_what_nodes_add(path) || says_how_a_light_shines(attribute)
+        }) || self.driven_among(attributes())?.is_some()
             || !self.are_declared_as_in(&now, attributes())?
             || self.hides_any_of(attributes())?
         {
