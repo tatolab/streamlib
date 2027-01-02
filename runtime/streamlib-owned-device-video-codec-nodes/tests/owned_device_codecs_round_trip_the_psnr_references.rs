@@ -476,7 +476,7 @@ fn a_live_h265_stream_keeps_to_its_bitrate_through_a_scene_cut_on_every_frame() 
         );
         if encoder_use != EncoderUse::Recording {
             assert!(
-                bitrate_bps < f64::from(SCENE_CUT_BITRATE_BPS) * 1.1,
+                bitrate_bps < f64::from(SCENE_CUT_BITRATE_BPS),
                 "{encoder_use:?}: {bitrate_bps:.0} b/s, over the {SCENE_CUT_BITRATE_BPS} asked for"
             );
         }
