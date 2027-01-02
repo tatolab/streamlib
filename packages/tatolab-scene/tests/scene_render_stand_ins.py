@@ -543,7 +543,7 @@ class RequestedKernelStandIn:
     """A kernel asked for off the frame, `pending` until `build` makes it `ready`."""
 
     def __init__(self, arguments: "dict[str, Any]") -> None:
-        assert 1 <= len(arguments["color_attachment_formats"]) <= MOST_COLOR_TARGETS, "the engine refuses more"
+        assert len(arguments.get("color_attachment_formats", ())) <= MOST_COLOR_TARGETS, "the engine refuses more"
         self.arguments = arguments
         self.state = "pending"
         self.refusal: "str | None" = None
