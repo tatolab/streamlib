@@ -756,10 +756,10 @@ impl DrawingTextures {
             let GridCorners {
                 corners,
                 local_bounds,
-                posed,
                 thickness_within,
                 displacement,
                 second_coordinates_at,
+                ..
             } = grid_corners;
             let heights = heights_moving(drawing, mesh, grid_kind);
             let glows_in = glowing_parts_of(drawing, mesh, grid_kind, mesh_index);
@@ -787,7 +787,7 @@ impl DrawingTextures {
                 .then(|| glow_to_stand_on(drawing, mesh, !glows_in.is_empty()))
                 .flatten(),
             };
-            if let Some(posed) = posed {
+            if let Some(posed) = &grid_corners.posed {
                 let held = PoseHeld::by(mesh);
                 placed.local_bounds = posed.bounds(local_bounds, &held);
                 placed.pose = held.number();

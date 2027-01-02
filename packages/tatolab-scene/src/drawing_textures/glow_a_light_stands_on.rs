@@ -5,6 +5,7 @@
 //! surface, facing the way it does, stands in for the light the surface gives off.
 
 use std::cell::LazyCell;
+use std::sync::OnceLock;
 
 use openusd::gf;
 
@@ -166,56 +167,68 @@ fn may_stand_in_the_box(
     })
 }
 
+/// The middle of each triangle of a grid in its own space, found as a light is first looked for on it
+/// and kept with its corners, whose floats lie far apart: the glows that move are looked at in every
+/// picture.
+#[derive(Debug, Clone, Default)]
+pub(super) struct MiddlesOfTriangles(OnceLock<Vec<[f64; 3]>>);
+
+/// Equal to any other, being found from the corners beside it.
+impl PartialEq for MiddlesOfTriangles {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl MiddlesOfTriangles {
+    /// Those of `triangles`, each its corners' floats, which are the same at every call.
+    fn of(&self, triangles: &[[[f32; FLOATS_PER_CORNER]; 3]]) -> &[[f64; 3]] {
+        self.0.get_or_init(|| {
+            (triangles.iter())
+                .map(|corners| {
+                    let [a, b, c] = corners.map(|corner| position_of(&corner));
+                    ((a + b + c) * (1.0 / 3.0)).into()
+                })
+                .collect()
+        })
+    }
+}
+
+/// Where the corner of these floats is in its mesh's own space.
+fn position_of([x, y, z, ..]: &[f32; FLOATS_PER_CORNER]) -> gf::Vec3d {
+    gf::Vec3d::from([*x, *y, *z].map(f64::from))
+}
+
 /// How far `light` stands off the nearest it stands on of the triangles whose corners' floats are
-/// `corners`, which `world` places, or `None` where it stands on none.
-fn stands_off_the_grid(light: &PlacedLight, corners: &[f32], world: &gf::Mat4d) -> Option<f64> {
+/// `corners` and whose middles `middles` holds, which `world` places, or `None` where it stands on
+/// none.
+fn stands_off_the_grid(
+    light: &PlacedLight,
+    corners: &[f32],
+    middles: &MiddlesOfTriangles,
+    world: &gf::Mat4d,
+) -> Option<f64> {
     let face = FaceOfALight::of(light);
     let beside = face.beside_the_points_of(world);
     let (corners, _) = corners.as_chunks::<FLOATS_PER_CORNER>();
     let (triangles, _) = corners.as_chunks::<3>();
-    triangles
-        .iter()
-        .filter_map(|corners| {
-            let corners = corners.map(|[x, y, z, ..]| gf::Vec3d::from([x, y, z].map(f64::from)));
-            let [a, b, c] = corners;
-            // Most lie elsewhere, which their middles tell alone.
-            let how_far = beside.lies_off(((a + b + c) * (1.0 / 3.0)).into())?;
-            let normal = facing_of(world, corners)?;
-            (normal.dot(face.facing) > 0.5).then_some(how_far)
-        })
-        .min_by(f64::total_cmp)
+    (triangles.iter().zip(middles.of(triangles))).fold(None, |nearest, (corners, middle)| {
+        // Most lie elsewhere, or farther than one found already, which their middles tell alone.
+        let found = beside
+            .lies_off(*middle)
+            .filter(|how_far| nearest.is_none_or(|nearest| *how_far < nearest))
+            .filter(|_| {
+                facing_of(world, corners.map(|corner| position_of(&corner)))
+                    .is_some_and(|normal| normal.dot(face.facing) > 0.5)
+            });
+        found.or(nearest)
+    })
 }
 
 /// A ball that holds a thing, which tells most lights and meshes apart at once.
 struct Ball {
     middle: gf::Vec3d,
     radius: f64,
-}
-
-/// How far a number of where a light lies beside a mesh may be from what it was, as a share of it or
-/// of 1, and lie as it did: what placing both anew rounds them by.
-const AS_BEFORE_WITHIN: f64 = 1e-9;
-
-/// Whether `light` lies beside `mesh` as the two did `before`, such as a lamp of a car that drives on.
-fn lies_beside_it_as_before(
-    before: (&PlacedLight, &PlacedRecord),
-    (light, mesh): (&PlacedLight, &PlacedRecord),
-) -> bool {
-    if before.0.is_hidden || before.1.is_hidden {
-        return false;
-    }
-    let beside = |light: &gf::Mat4d, mesh: &gf::Mat4d| {
-        mesh.inverse_above(0.0)
-            .map(|into_its_space| *light * into_its_space)
-    };
-    let (Some(was), Some(is)) = (
-        beside(&before.0.world, &before.1.world),
-        beside(&light.world, &mesh.world),
-    ) else {
-        return false;
-    };
-    (was.0.iter().zip(&is.0))
-        .all(|(was, is)| (was - is).abs() <= AS_BEFORE_WITHIN * was.abs().max(1.0))
 }
 
 impl Ball {
@@ -304,20 +317,9 @@ impl LightsOnGlows {
                 let corners = || vertices.floats.get(floats).unwrap_or_default();
                 let may_stand_on_it = reached.touches(&held_in)
                     && may_stand_in_the_box(light, &grid.local_bounds, &mesh.world);
-                if !may_stand_on_it {
-                    return None;
-                }
-                let told_before = kept.filter(|(_, lights, placed)| {
-                    lies_beside_it_as_before((&lights[*index], &placed[record]), (light, mesh))
-                });
-                let how_far = if told_before.is_some() {
-                    (before.iter())
-                        .take_while(|stood| stood.record == record)
-                        .find(|stood| stood.light == *index)?
-                        .how_far
-                } else {
-                    stands_off_the_grid(light, corners(), &mesh.world)?
-                };
+                let how_far = may_stand_on_it
+                    .then(|| stands_off_the_grid(light, corners(), &grid.middles, &mesh.world))
+                    .flatten()?;
                 Some(LightOnAGlow {
                     light: *index,
                     record,
