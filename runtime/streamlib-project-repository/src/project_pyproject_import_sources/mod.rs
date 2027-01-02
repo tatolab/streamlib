@@ -183,7 +183,7 @@ pub fn pyproject_without_what_an_earlier_runtime_declared(
     let sources_declared = take_out_the_sources_a_runtime_declared(&mut pyproject);
     let named_the_carried_wheels = take_the_carried_wheels_out_of_the_find_links(&mut pyproject);
     let mut requirements_to_take_out = sources_declared.clone();
-    if !distributions_a_pyproject_sources(&pyproject.to_string())
+    if !distributions_the_manifest_sources(&pyproject)
         .iter()
         .any(|sourced| sourced == CORE_NODES_DISTRIBUTION)
     {
@@ -273,9 +273,13 @@ fn take_out_the_bare_requirements_of(
 /// The normalized name of each distribution the `pyproject.toml` in `pyproject_text` gives a uv
 /// source of its own; none when it does not parse.
 pub fn distributions_a_pyproject_sources(pyproject_text: &str) -> Vec<String> {
-    let Ok(pyproject) = pyproject_text.parse::<DocumentMut>() else {
-        return Vec::new();
-    };
+    pyproject_text
+        .parse::<DocumentMut>()
+        .map(|pyproject| distributions_the_manifest_sources(&pyproject))
+        .unwrap_or_default()
+}
+
+fn distributions_the_manifest_sources(pyproject: &DocumentMut) -> Vec<String> {
     pyproject
         .get("tool")
         .and_then(|tool| tool.get("uv"))
@@ -483,7 +487,7 @@ pub fn module_requirements_an_index_serves(pyproject_text: &str) -> Vec<String> 
     let Ok(pyproject) = pyproject_text.parse::<DocumentMut>() else {
         return Vec::new();
     };
-    let names_given_a_source = distributions_a_pyproject_sources(pyproject_text);
+    let names_given_a_source = distributions_the_manifest_sources(&pyproject);
     let mut module_requirements = Vec::new();
     for requirement in pyproject
         .get("project")

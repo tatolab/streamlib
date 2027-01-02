@@ -221,7 +221,8 @@ fn the_sync_is_started_without_the_variables_that_point_uv_elsewhere() {
     let [(step, command)]: [(String, Command); 1] = the_uv_runs_tried_in_turn(
         Path::new("/opt/tatolab/bin/uv"),
         Path::new("/home/someone/app"),
-        "sync",
+        &["sync"],
+        &[],
         &PackagesTheRuntimeUnitCarries::default(),
     )
     .try_into()

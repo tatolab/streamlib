@@ -7,6 +7,7 @@
 
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
+use streamlib_project_repository::pyproject_without_what_an_earlier_runtime_declared;
 
 use crate::build_runtime::{
     core_nodes_project_directory_beside_the_lend, runtime_unit_lend_directory_in_the_workspace,
@@ -24,10 +25,6 @@ const FOLDERS_THE_CORE_PROJECT_COPY_NEVER_CARRIES: [&str; 3] =
 
 /// Files the unit's copy never carries: a lock written for the project opened on its own.
 const FILES_THE_CORE_PROJECT_COPY_NEVER_CARRIES: [&str; 1] = ["uv.lock"];
-
-/// Where a project holds what a runtime wrote for it, which a `pyproject.toml` the runtime
-/// rewrote names its sources and find-links under.
-const PROJECT_RUNTIME_DIRECTORY_PREFIX: &str = ".tatolab/";
 
 /// The Core Nodes project directory of the runtime unit in `workspace_root`.
 pub fn runtime_unit_core_nodes_project_directory_in_the_workspace(
@@ -88,8 +85,8 @@ pub fn stage_the_core_project_from(core_project: &Path, staged_directory: &Path)
         .with_context(|| format!("reading {}", pyproject_path.display()))?;
     std::fs::write(
         &pyproject_path,
-        pyproject_without_what_a_runtime_wrote_into_it(&pyproject_text)
-            .with_context(|| format!("rewriting {}", pyproject_path.display()))?,
+        pyproject_without_what_an_earlier_runtime_declared(&pyproject_text, staged_directory)
+            .map_err(|refusal| anyhow::anyhow!("{refusal}"))?,
     )
     .with_context(|| format!("writing {}", pyproject_path.display()))?;
     Ok(())
@@ -121,81 +118,6 @@ fn every_file_the_core_project_copy_carries_from(core_project: &Path) -> Result<
     }
     carried.sort();
     Ok(carried)
-}
-
-/// `pyproject_text` without what a runtime that opened the project wrote into it: each uv path
-/// source into the project's `.tatolab/` with the requirement naming it, and each find-links
-/// entry there. A runtime writes those for the project opened on its own, and they name links
-/// the unit's copy does not hold.
-pub fn pyproject_without_what_a_runtime_wrote_into_it(pyproject_text: &str) -> Result<String> {
-    let mut pyproject: toml_edit::DocumentMut =
-        pyproject_text.parse().context("parsing pyproject.toml")?;
-    let mut distributions_sourced_from_the_runtime_directory = Vec::new();
-    let Some(uv) = pyproject
-        .get_mut("tool")
-        .and_then(|tool| tool.get_mut("uv"))
-        .and_then(toml_edit::Item::as_table_like_mut)
-    else {
-        return Ok(pyproject_text.to_owned());
-    };
-    if let Some(sources) = uv
-        .get_mut("sources")
-        .and_then(toml_edit::Item::as_table_like_mut)
-    {
-        distributions_sourced_from_the_runtime_directory = sources
-            .iter()
-            .filter(|(_, source)| {
-                source
-                    .get("path")
-                    .and_then(toml_edit::Item::as_str)
-                    .is_some_and(|path| path.starts_with(PROJECT_RUNTIME_DIRECTORY_PREFIX))
-            })
-            .map(|(distribution_name, _)| distribution_name.to_owned())
-            .collect();
-        for distribution_name in &distributions_sourced_from_the_runtime_directory {
-            sources.remove(distribution_name);
-        }
-        if sources.is_empty() {
-            uv.remove("sources");
-        }
-    }
-    if let Some(find_links) = uv
-        .get_mut("find-links")
-        .and_then(toml_edit::Item::as_array_mut)
-    {
-        find_links.retain(|entry| {
-            !entry
-                .as_str()
-                .is_some_and(|entry| entry.starts_with(PROJECT_RUNTIME_DIRECTORY_PREFIX))
-        });
-        if find_links.is_empty() {
-            uv.remove("find-links");
-        }
-    }
-    if uv.is_empty()
-        && let Some(tool) = pyproject
-            .get_mut("tool")
-            .and_then(toml_edit::Item::as_table_like_mut)
-    {
-        tool.remove("uv");
-        if tool.is_empty() {
-            pyproject.remove("tool");
-        }
-    }
-    if let Some(dependencies) = pyproject
-        .get_mut("project")
-        .and_then(|project| project.get_mut("dependencies"))
-        .and_then(toml_edit::Item::as_array_mut)
-    {
-        dependencies.retain(|requirement| {
-            !requirement.as_str().is_some_and(|requirement| {
-                distributions_sourced_from_the_runtime_directory
-                    .iter()
-                    .any(|distribution_name| distribution_name == requirement.trim())
-            })
-        });
-    }
-    Ok(pyproject.to_string())
 }
 
 #[cfg(test)]
@@ -244,11 +166,21 @@ mod tests {
              tatolab-testpattern = { path = \".tatolab/first-party-imports/tatolab_testpattern-0.68.87-py3-none-any.whl\" }\n\
              tatolab-sdk = { path = \".tatolab/first-party-imports/tatolab_sdk-0.68.87-py3-none-any.whl\" }\n";
 
-        let staged: toml::Table =
-            pyproject_without_what_a_runtime_wrote_into_it(rewritten_by_a_runtime)
-                .unwrap()
-                .parse()
-                .unwrap();
+        let core_project = tempfile::tempdir().unwrap();
+        std::fs::write(core_project.path().join(PROJECT_FILE_NAME), "{}").unwrap();
+        std::fs::write(
+            core_project.path().join("pyproject.toml"),
+            rewritten_by_a_runtime,
+        )
+        .unwrap();
+        let staged_directory = core_project.path().join(".staged");
+
+        stage_the_core_project_from(core_project.path(), &staged_directory).unwrap();
+
+        let staged: toml::Table = std::fs::read_to_string(staged_directory.join("pyproject.toml"))
+            .unwrap()
+            .parse()
+            .unwrap();
 
         assert_eq!(
             staged["project"]["dependencies"],
@@ -256,16 +188,5 @@ mod tests {
         );
         assert!(staged["tool"].get("uv").is_none(), "{staged}");
         assert!(staged["tool"].get("pytest").is_some());
-    }
-
-    #[test]
-    fn a_pyproject_no_runtime_wrote_into_is_carried_as_written() {
-        let as_written = "[project]\nname = \"tatolab-core-nodes\"\n# Numba compiles.\n\
-                          dependencies = [\"numba>=0.61\"]\n";
-
-        assert_eq!(
-            pyproject_without_what_a_runtime_wrote_into_it(as_written).unwrap(),
-            as_written
-        );
     }
 }

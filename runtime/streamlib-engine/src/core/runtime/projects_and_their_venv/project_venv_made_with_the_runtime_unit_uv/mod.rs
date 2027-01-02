@@ -32,7 +32,9 @@ pub(crate) use project_venv_sync_with_the_runtime_unit_uv::the_arguments_that_re
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
-use streamlib_project_repository::{remove_a_directory_link, stands_for_a_directory};
+use streamlib_project_repository::{
+    distribution_names_are_one, remove_a_directory_link, stands_for_a_directory,
+};
 use streamlib_runtime_client_contract::once_no_program_holds_it::{
     remove_a_file_once_no_program_holds_it, remove_a_folder_once_no_program_holds_it,
 };
@@ -58,7 +60,8 @@ use project_venv_sync_stamp::{
     the_distribution_name_of_the_module_wheel, the_venv_sync_stamp_of,
 };
 use project_venv_sync_with_the_runtime_unit_uv::{
-    WhatAFailedSyncLeaves, sync_the_venv_with_the_runtime_unit_uv, the_uv_runs_tried_in_turn,
+    WhatAFailedSyncLeaves, sync_the_venv_with_the_runtime_unit_uv,
+    the_modules_the_runtime_installs_in, the_uv_runs_tried_in_turn,
 };
 use pytorch_build_for_the_machines_gpu::{
     PyTorchBuildForTheMachinesGpu, PyTorchInTheProjectsLock, a_pytorch_distribution_is_pypis_build,
@@ -87,12 +90,12 @@ pub(crate) struct PackagesTheRuntimeUnitCarries {
 }
 
 impl PackagesTheRuntimeUnitCarries {
-    /// The name of each distribution a first-party module wheel installs.
-    pub(crate) fn first_party_distribution_names(&self) -> Vec<String> {
+    /// Whether one of the first-party module wheels installs `distribution_name`.
+    pub(crate) fn carries_the_distribution(&self, distribution_name: &str) -> bool {
         self.first_party_module_wheels
             .iter()
             .filter_map(|module_wheel| the_distribution_name_of_the_module_wheel(module_wheel))
-            .collect()
+            .any(|carried| distribution_names_are_one(&carried, distribution_name))
     }
 
     /// What the unit whose lend is at `lend_directory` carries beside it.
@@ -257,7 +260,6 @@ pub(crate) fn make_the_linked_projects_venv_current_with_the_runtime_unit_uv(
     is_interrupted_by_the_host: &dyn Fn() -> bool,
     report_of_the_venv_sync: Option<ProjectActionVenvSyncReport>,
 ) -> Result<(), ProjectVenvNotMade> {
-    let first_party_module_wheels = &packages_the_runtime_unit_carries.first_party_module_wheels;
     let project = project_directory.display();
     let an_interrupt_refusal = || {
         ProjectVenvNotMade::Refused(Error::Runtime(format!(
@@ -287,7 +289,16 @@ pub(crate) fn make_the_linked_projects_venv_current_with_the_runtime_unit_uv(
             return Ok(());
         };
         let current = synced_with_what_it_holds_now
-            && every_first_party_module_is_installed_in(&venv, first_party_module_wheels)
+            && every_first_party_module_is_installed_in(
+                &venv,
+                &the_modules_the_runtime_installs_in(
+                    project_directory,
+                    packages_the_runtime_unit_carries,
+                )
+                .into_iter()
+                .map(|module| module.wheel)
+                .collect::<Vec<_>>(),
+            )
             && the_venv_holds_the_pytorch_build_the_machines_gpu_runs(
                 project_directory,
                 packages_the_runtime_unit_carries,
@@ -449,7 +460,7 @@ pub(crate) fn lock_the_projects_python_requirements_with_the_runtime_unit_uv(
     let runs = the_uv_runs_tried_in_turn(
         runtime_unit_uv,
         project_directory,
-        "lock",
+        &["lock"],
         &the_arguments_that_resolve_beside_the_carried_packages(
             project_directory,
             packages_the_runtime_unit_carries,

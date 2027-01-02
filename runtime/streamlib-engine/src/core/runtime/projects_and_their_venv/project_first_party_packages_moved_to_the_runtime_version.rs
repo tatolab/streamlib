@@ -232,7 +232,8 @@ pub(crate) fn first_party_packages_locked_below(
 /// project holds. A [`FirstPartyPackageMove::AgainFromScratch`] move is made whatever `history`
 /// holds, recorded under a key of its own, and one that fails leaves `uv.lock` as it was and
 /// fails in uv's own words. A package `packages_the_runtime_unit_carries` holds is not moved: its
-/// `.venv` takes the runtime's own wheel whatever the lock says. Refused when `is_interrupted_by_the_host` cut it short.
+/// `.venv` takes the runtime's own wheel whatever the lock says. Refused when
+/// `is_interrupted_by_the_host` cut it short.
 pub(crate) fn move_the_projects_first_party_packages_to_the_runtime_version(
     project_directory: &Path,
     runtime_unit_uv: &Path,
@@ -248,17 +249,13 @@ pub(crate) fn move_the_projects_first_party_packages_to_the_runtime_version(
     };
     let pyproject = std::fs::read_to_string(project_directory.join(PROJECT_PYPROJECT_FILE_NAME))
         .unwrap_or_default();
-    let distributions_the_runtime_unit_carries =
-        packages_the_runtime_unit_carries.first_party_distribution_names();
     let mut packages_below = first_party_packages_locked_below(
         &String::from_utf8_lossy(&uv_lock_as_it_was),
         &pyproject,
         runtime_version,
     );
     packages_below.retain(|package| {
-        !distributions_the_runtime_unit_carries
-            .iter()
-            .any(|carried| distribution_names_are_one(carried, &package.name))
+        !packages_the_runtime_unit_carries.carries_the_distribution(&package.name)
     });
     if packages_below.is_empty() {
         return Ok(());
