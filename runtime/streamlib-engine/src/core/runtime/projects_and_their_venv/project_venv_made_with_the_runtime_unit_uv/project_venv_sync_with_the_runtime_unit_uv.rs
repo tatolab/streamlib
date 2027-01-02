@@ -7,6 +7,7 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use streamlib_project_repository::{distribution_names_are_one, distributions_a_pyproject_sources};
 use streamlib_runtime_client_contract::once_no_program_holds_it::remove_a_file_once_no_program_holds_it;
 
 use crate::core::compiler::compiler_ops::node_interpreter_spawn_host::{
@@ -19,7 +20,8 @@ use crate::core::runtime::what_interrupted_a_load;
 use streamlib_consumer_rhi::runtime_unit_layout::carried_python_downloads_metadata_file_in;
 
 use super::project_venv_sync_stamp::{
-    ProjectLockFileInTheVenvSyncStamp, the_venv_sync_stamp_with_the_lock_file,
+    ProjectLockFileInTheVenvSyncStamp, the_distribution_name_of_the_module_wheel,
+    the_venv_sync_stamp_with_the_lock_file, the_version_of_the_module_wheel,
 };
 use super::pytorch_build_for_the_machines_gpu::{
     PyTorchBuildForTheMachinesGpu, PyTorchInTheProjectsLock, pytorch_in_the_lock_of,
@@ -41,13 +43,14 @@ pub(super) enum WhatAFailedSyncLeaves {
     TheVenvForTheNextSync,
 }
 
-/// The uv runs a sync or a lock tries in turn, each a step name and its command: offline first,
-/// against the carried wheels and uv's cache, when the unit carries wheels, and then the same
-/// run reaching the project's indexes.
+/// The uv runs a sync or a lock with `arguments` tries in turn, each a step name and its
+/// command: offline first, against the carried wheels and uv's cache, when the unit carries
+/// wheels, and then the same run reaching the project's indexes.
 pub(super) fn the_uv_runs_tried_in_turn(
     runtime_unit_uv: &Path,
     project_directory: &Path,
     uv_subcommand: &str,
+    arguments: &[String],
     packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
 ) -> Vec<(String, Command)> {
     let mut runs = Vec::new();
@@ -56,13 +59,91 @@ pub(super) fn the_uv_runs_tried_in_turn(
         .is_some()
     {
         let mut offline = project_venv_uv_command(runtime_unit_uv, project_directory);
-        offline.args([uv_subcommand, "--offline"]);
+        offline.args([uv_subcommand, "--offline"]).args(arguments);
         runs.push((format!("uv {uv_subcommand} --offline"), offline));
     }
     let mut reaching_the_indexes = project_venv_uv_command(runtime_unit_uv, project_directory);
-    reaching_the_indexes.arg(uv_subcommand);
+    reaching_the_indexes.arg(uv_subcommand).args(arguments);
     runs.push((format!("uv {uv_subcommand}"), reaching_the_indexes));
     runs
+}
+
+/// A first-party module the unit carries that a project takes from it.
+struct CarriedModuleTheProjectTakes {
+    distribution_name: String,
+    version: String,
+}
+
+/// Each first-party module the unit carries that the project's `pyproject.toml` gives no uv
+/// source of its own, as one taken from a checkout has.
+fn each_carried_module_the_project_takes(
+    project_directory: &Path,
+    packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
+) -> Vec<CarriedModuleTheProjectTakes> {
+    let distributions_the_project_sources = distributions_a_pyproject_sources(
+        &std::fs::read_to_string(project_directory.join("pyproject.toml")).unwrap_or_default(),
+    );
+    packages_the_runtime_unit_carries
+        .first_party_module_wheels
+        .iter()
+        .filter_map(|module_wheel| {
+            Some(CarriedModuleTheProjectTakes {
+                distribution_name: the_distribution_name_of_the_module_wheel(module_wheel)?,
+                version: the_version_of_the_module_wheel(module_wheel)?,
+            })
+        })
+        .filter(|module| {
+            !distributions_the_project_sources
+                .iter()
+                .any(|sourced| distribution_names_are_one(sourced, &module.distribution_name))
+        })
+        .collect()
+}
+
+fn the_arguments_holding(modules: &[CarriedModuleTheProjectTakes]) -> Vec<String> {
+    modules
+        .iter()
+        .flat_map(|module| {
+            [
+                "--upgrade-package".to_owned(),
+                format!("{}=={}", module.distribution_name, module.version),
+            ]
+        })
+        .collect()
+}
+
+/// The arguments that have a uv lock or sync take each carried module at the version the unit
+/// carries, whatever an index serves or the project's `uv.lock` holds.
+pub(crate) fn the_arguments_holding_each_carried_module_at_its_version(
+    project_directory: &Path,
+    packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
+) -> Vec<String> {
+    the_arguments_holding(&each_carried_module_the_project_takes(
+        project_directory,
+        packages_the_runtime_unit_carries,
+    ))
+}
+
+/// The `uv sync` runs tried in turn. Each carried module is installed again, since a wheel built
+/// again at one version is another wheel under the same name.
+fn the_sync_runs_tried_in_turn(
+    runtime_unit_uv: &Path,
+    project_directory: &Path,
+    packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
+) -> Vec<(String, Command)> {
+    let modules =
+        each_carried_module_the_project_takes(project_directory, packages_the_runtime_unit_carries);
+    let mut arguments = the_arguments_holding(&modules);
+    for module in modules {
+        arguments.extend(["--reinstall-package".to_owned(), module.distribution_name]);
+    }
+    the_uv_runs_tried_in_turn(
+        runtime_unit_uv,
+        project_directory,
+        "sync",
+        &arguments,
+        packages_the_runtime_unit_carries,
+    )
 }
 
 /// Install the CPython build the unit carries for the project's `.python-version` from the
@@ -224,10 +305,9 @@ fn sync_the_venv_with_the_pytorch_build(
     run_until_one_succeeds: &dyn Fn(Vec<(String, Command)>) -> Result<(), ProjectVenvNotMade>,
 ) -> Result<(), ProjectVenvNotMade> {
     let the_sync_runs = || {
-        the_uv_runs_tried_in_turn(
+        the_sync_runs_tried_in_turn(
             runtime_unit_uv,
             project_directory,
-            "sync",
             packages_the_runtime_unit_carries,
         )
     };
@@ -326,10 +406,9 @@ pub(super) fn sync_the_venv_with_the_runtime_unit_uv(
         )
     };
     let synced = match packages_the_runtime_unit_carries.pytorch_build_for_the_machines_gpu {
-        None => run_until_one_succeeds(the_uv_runs_tried_in_turn(
+        None => run_until_one_succeeds(the_sync_runs_tried_in_turn(
             runtime_unit_uv,
             project_directory,
-            "sync",
             packages_the_runtime_unit_carries,
         )),
         Some(build) => sync_the_venv_with_the_pytorch_build(

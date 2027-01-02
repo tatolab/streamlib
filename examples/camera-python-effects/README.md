@@ -124,6 +124,9 @@ millisecond earlier.
 
 ## Tests
 
+Open the project in Tato Studio or the runtime once before running `uv` in it: its
+`pyproject.toml` names links the runtime makes to the packages it carries.
+
 ```bash
 uv run pytest
 ```

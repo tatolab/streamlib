@@ -127,10 +127,10 @@ FIRST_PARTY_MODULE_LINKS_DIRECTORY = ".tatolab/first-party-imports"
 
 
 def assert_every_first_party_package_came_from_the_runtime_unit(project_directory: Path) -> None:
-    """The project's `tatolab-sdk` and core modules are path sources through links to the
-    wheels the runtime unit carries, installed in its `.venv`."""
+    """The project's `.venv` holds `tatolab-sdk` and the core modules at the versions of the wheels
+    the runtime unit carries, found through its links, and its `pyproject.toml` names no version."""
     pyproject = tomllib.loads((project_directory / "pyproject.toml").read_text(encoding="utf-8"))
-    uv_sources = pyproject["tool"]["uv"]["sources"]
+    assert FIRST_PARTY_MODULE_LINKS_DIRECTORY in pyproject["tool"]["uv"]["find-links"], pyproject
     site_packages = (
         project_directory / ".venv" / "Lib" / "site-packages"
         if RUNS_ON_WINDOWS
@@ -141,14 +141,15 @@ def assert_every_first_party_package_came_from_the_runtime_unit(project_director
         "tatolab_testpattern",
         "tatolab_compositor",
     ):
-        source_path = uv_sources[escaped_distribution_name.replace("_", "-")]["path"]
-        assert source_path.startswith(
-            f"{FIRST_PARTY_MODULE_LINKS_DIRECTORY}/{escaped_distribution_name}-"
-        ), uv_sources
-        assert source_path.endswith(".whl"), uv_sources
-        assert (project_directory / source_path).resolve().is_file(), source_path
-        assert list(site_packages.glob(f"{escaped_distribution_name}-*.dist-info")), (
-            escaped_distribution_name
+        distribution_name = escaped_distribution_name.replace("_", "-")
+        assert distribution_name not in pyproject["tool"]["uv"].get("sources", {}), pyproject
+        [linked_wheel] = (project_directory / FIRST_PARTY_MODULE_LINKS_DIRECTORY).glob(
+            f"{escaped_distribution_name}-*.whl"
+        )
+        assert linked_wheel.resolve().is_file(), linked_wheel
+        carried_version = linked_wheel.name.split("-")[1]
+        assert (site_packages / f"{escaped_distribution_name}-{carried_version}.dist-info").is_dir(), (
+            sorted(path.name for path in site_packages.glob("tatolab*"))
         )
 
 
@@ -285,6 +286,7 @@ def test_create_project_with_no_network_and_empty_uv_caches_runs_the_starter_and
     queued_close = local_api.call_tool("close_project", {"project_directory": str(project_directory)})
     assert local_api.project_action_once_ended(queued_close["action"])["state"] == "done"
     shutil.rmtree(project_directory / ".venv")
+    pyproject_once_opened = (project_directory / "pyproject.toml").read_bytes()
     queued_open = local_api.call_tool("open_project", {"project_directory": str(project_directory)})
     start_once_ended = local_api.project_action_once_ended(queued_open["action"])
 
@@ -293,6 +295,7 @@ def test_create_project_with_no_network_and_empty_uv_caches_runs_the_starter_and
         created["project_id"]: "running"
     }, start_once_ended
     assert_uv_made_a_venv_whose_interpreter_runs(project_directory)
+    assert (project_directory / "pyproject.toml").read_bytes() == pyproject_once_opened
 
 
 def test_create_project_with_no_directory_draws_an_adjective_noun_folder_under_the_projects_root(

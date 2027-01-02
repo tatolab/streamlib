@@ -123,7 +123,7 @@ pub(crate) fn meters_per_unit(stage: &usd::Stage) -> f64 {
 }
 
 /// How many stage units a centimeter is.
-fn units_per_centimeter(stage: &usd::Stage) -> f64 {
+pub(crate) fn units_per_centimeter(stage: &usd::Stage) -> f64 {
     0.01 / meters_per_unit(stage)
 }
 

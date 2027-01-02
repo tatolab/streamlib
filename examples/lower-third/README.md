@@ -41,6 +41,9 @@ it styles together, and send your own `LowerThirdTemplate` records.
 
 ## Check it
 
+Open the project in Tato Studio or the runtime once first: its `pyproject.toml` names links the
+runtime makes to the packages it carries.
+
 ```bash
 uv run --group dev pytest
 ```

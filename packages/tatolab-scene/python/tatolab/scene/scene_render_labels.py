@@ -137,8 +137,8 @@ Seen main(Row row, uint corner : SV_VulkanVertexID) {{
     // Drawn as standing before the copy it is beside, which never hides it.
     float pulled_along = max(along - row.pen_pulled_and_curves.y, view.near * 1.0001);
     seen.nearness = (1.0 / pulled_along - 1.0 / view.far) / (1.0 / view.near - 1.0 / view.far);
-    float4 pulled = float4(at.xyz - view.forward * (along - pulled_along), 1.0);
-    clip.z = (1.0 - dot(pulled, view.clip_columns[2]) / dot(pulled, view.clip_columns[3])) * clip.w;
+    // Not 1 less the clip z over w, which loses what is far off where the near side is close by.
+    clip.z = seen.nearness * clip.w;
     seen.position = clip;
     return seen;
 }}

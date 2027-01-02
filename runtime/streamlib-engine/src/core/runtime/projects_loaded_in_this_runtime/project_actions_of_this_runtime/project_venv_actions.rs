@@ -95,6 +95,7 @@ impl Runner {
                 project_directory,
                 runtime_unit_uv,
                 THIS_RUNTIME_VERSION,
+                &packages_this_runtime_unit_carries,
                 FirstPartyPackageMove::of_a_load_from_scratch(from_scratch.is_some()),
                 history.as_deref(),
                 is_interrupted,

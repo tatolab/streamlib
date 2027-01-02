@@ -162,8 +162,19 @@ impl ProjectAndAStubUv {
     }
 
     fn one_sync_in_the_project(&self) -> Vec<String> {
+        self.one_sync_in_the_project_with("")
+    }
+
+    /// The one sync of a project holding `tatolab-compositor` at the version its wheel has.
+    fn one_sync_installing_the_compositor(&self) -> Vec<String> {
+        self.one_sync_in_the_project_with(
+            " --upgrade-package tatolab-compositor==0.68.51 --reinstall-package tatolab-compositor",
+        )
+    }
+
+    fn one_sync_in_the_project_with(&self, arguments: &str) -> Vec<String> {
         vec![format!(
-            "sync in {}",
+            "sync{arguments} in {}",
             resolve_every_link_in(&self.project_directory)
                 .expect("the project directory resolves")
                 .display()
