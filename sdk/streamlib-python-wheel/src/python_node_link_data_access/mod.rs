@@ -59,8 +59,8 @@ pub(crate) use output_port_writes_and_loans::{
     image_frame_descriptor_of_the_image,
 };
 pub(crate) use requests_to_the_engine::{
-    PythonWaitForTheEngine, WaitForTheEngine, begin_to_wait_for_the_engine,
-    finish_waiting_for_the_engine,
+    PythonWaitForTheEngine, WaitForTheEngine, async_task_running_while_recorded,
+    begin_to_wait_for_the_engine, finish_waiting_for_the_engine,
 };
 
 /// One node's links, as seen from Python.

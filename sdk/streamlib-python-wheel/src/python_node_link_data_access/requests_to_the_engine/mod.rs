@@ -29,6 +29,14 @@ pub(super) fn tell_each_request_to(told_to: Py<PythonBlocksAndValuesOfThisHelper
     let _ = REQUESTS_ARE_TOLD_TO.set(told_to);
 }
 
+/// The number of the async task this thread is running, if any, for [`WaitForTheEngine::to_do`];
+/// `None` while the project is not recorded.
+pub(crate) fn async_task_running_while_recorded(python: Python<'_>) -> Option<u64> {
+    this_helpers_project_is_recorded()
+        .then(|| async_task_running(python))
+        .flatten()
+}
+
 /// A wait for the engine that began.
 pub(crate) struct WaitForTheEngine {
     told_on: &'static HelperProcessLossCountBoardWriter,
@@ -36,9 +44,11 @@ pub(crate) struct WaitForTheEngine {
 }
 
 impl WaitForTheEngine {
-    /// Begin to wait for the engine to do `op` on this thread, or in the async task it runs; `None`
-    /// while the project is not recorded.
-    pub(crate) fn to_do(op: &str) -> Option<Self> {
+    /// Begin to wait for the engine to do `op` on this thread, in `async_task` where it runs one;
+    /// `None` while the project is not recorded.
+    ///
+    /// Touches no Python, so a thread that may not be attached can ask, as native code's do.
+    pub(crate) fn to_do(op: &str, async_task: Option<u64>) -> Option<Self> {
         if !this_helpers_project_is_recorded() {
             return None;
         }
@@ -48,20 +58,22 @@ impl WaitForTheEngine {
             under_way: told_on.begin_a_block_of_its_node(
                 Cow::Owned(format!("request {op}")),
                 WhoseBlockItIs::ARequestToTheEngine,
-                Python::try_attach(async_task_running).flatten(),
+                async_task,
                 &HelperProcessProjectClock,
                 true,
             ),
         })
     }
 
-    /// Finish it, `request` having been answered, or refused or never answered where `raised`.
-    pub(crate) fn finish(self, request: RequestToTheEngine, raised: bool) {
-        self.told_on.finish_a_block_of_its_node(
-            self.under_way.having_waited_on(request),
-            raised,
-            &HelperProcessProjectClock,
-        );
+    /// Finish it, `request` having been answered, or refused or never answered where `raised`;
+    /// `None` for one never sent.
+    pub(crate) fn finish(self, request: Option<RequestToTheEngine>, raised: bool) {
+        let under_way = match request {
+            Some(request) => self.under_way.having_waited_on(request),
+            None => self.under_way,
+        };
+        self.told_on
+            .finish_a_block_of_its_node(under_way, raised, &HelperProcessProjectClock);
     }
 }
 
@@ -75,8 +87,12 @@ pub(crate) struct PythonWaitForTheEngine {
 /// Begin to wait on this thread for the engine to do `op`, for `finish_waiting_for_the_engine`;
 /// `None` while the project is not recorded.
 #[pyfunction]
-pub(crate) fn begin_to_wait_for_the_engine(op: &str) -> Option<PythonWaitForTheEngine> {
-    WaitForTheEngine::to_do(op).map(|wait| PythonWaitForTheEngine {
+pub(crate) fn begin_to_wait_for_the_engine(
+    python: Python<'_>,
+    op: &str,
+) -> Option<PythonWaitForTheEngine> {
+    let async_task = async_task_running_while_recorded(python);
+    WaitForTheEngine::to_do(op, async_task).map(|wait| PythonWaitForTheEngine {
         under_way: Mutex::new(Some(wait)),
     })
 }
@@ -92,6 +108,7 @@ pub(crate) fn finish_waiting_for_the_engine(
 ) {
     let under_way = wait.under_way.lock().take();
     if let Some(under_way) = under_way {
-        under_way.finish(RequestToTheEngine::known_by(request_id, byte_count), raised);
+        let request = RequestToTheEngine::known_by(request_id, byte_count);
+        under_way.finish(Some(request), raised);
     }
 }

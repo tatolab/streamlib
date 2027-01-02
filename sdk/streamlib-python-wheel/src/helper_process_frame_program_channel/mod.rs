@@ -51,9 +51,11 @@ impl HelperProcessFrameProgramChannel {
 
     /// Run one tick: a delta, every field zero until `fill` writes it in the
     /// sample loaned for it, handed to the parent, and its answer, waited on
-    /// for [`HOW_LONG_A_HELPER_WAITS_FOR_A_TICKS_ANSWER`] at most.
+    /// for [`HOW_LONG_A_HELPER_WAITS_FOR_A_TICKS_ANSWER`] at most, in
+    /// `async_task` where this thread runs one.
     pub(crate) fn run_a_tick(
         &self,
+        async_task: Option<u64>,
         fill: impl FnOnce(&mut FrameProgramDelta),
     ) -> Result<FrameProgramTickAnswered, String> {
         let within = HOW_LONG_A_HELPER_WAITS_FOR_A_TICKS_ANSWER;
@@ -63,15 +65,16 @@ impl HelperProcessFrameProgramChannel {
             .lock()
             .take()
             .unwrap_or(within);
-        let Some(wait) = WaitForTheEngine::to_do("frame_program_tick") else {
+        let Some(wait) = WaitForTheEngine::to_do("frame_program_tick", async_task) else {
             return self.run_a_tick_waiting_at_most(fill, within);
         };
-        let mut request = RequestToTheEngine::known_by("", 0);
+        let mut request = None;
         let answered = self.run_a_tick_waiting_at_most(
             |delta| {
                 fill(delta);
-                request = self.as_a_request(delta);
-                delta.number_as_a_request = request.number();
+                let asked = self.as_a_request(delta);
+                delta.number_as_a_request = asked.number();
+                request = Some(asked);
             },
             within,
         );

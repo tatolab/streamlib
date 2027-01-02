@@ -35,7 +35,10 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from rust_function_node_fixture import mark_until_its_node_stops
+from rust_function_node_fixture import (
+    ask_the_engine_with_the_interpreter_released,
+    mark_until_its_node_stops,
+)
 from tatolab.sdk import (
     OutputPin,
     RuntimeContextFullAccess,
@@ -115,7 +118,9 @@ def MarksWithoutEnd(
 def AsksTheEngine(
     *, nothing_to_downstream: OutputPin[Trigger], ctx: RuntimeContextFullAccess
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """Runs a retained frame program and waits for the graphics card in each run."""
+    """Runs a retained frame program, asks for a texture from native code that released the
+    interpreter and waits for the graphics card, in each run."""
+    module_host_table = ctx.open_module_host_table()
     gpu = ctx.gpu_full_access
     usage = ["render_attachment", "copy_dst"]
     target = gpu.acquire_texture(16, 16, "rgba8_unorm", usage)
@@ -145,6 +150,7 @@ def AsksTheEngine(
     def ask(limited: RuntimeContextLimitedAccess) -> None:
         with program.frame() as frame:
             frame.set(color, bytes(16))
+        ask_the_engine_with_the_interpreter_released(module_host_table)
         gpu.wait_device_idle()
 
     return ask
@@ -279,12 +285,12 @@ def test_each_request_a_node_makes_to_the_engine_is_joined_to_what_the_engine_di
     record_a_project_of: "Callable[..., Any]",
 ):
     """Fail-without-fix: a node that waits for the engine shows a long block, and nothing says what it
-    waited for."""
+    waited for; and one whose native code asks with the interpreter released dies as it is recorded."""
     saved, ask = record_a_project_of("AsksTheEngine")
     assert saved["events_lost"] == 0, saved
     [[runs]] = ask("select count(*) from slice where name = 'main-marking'")
     made_of_each = {op: counts for op, *counts in ask(REQUESTS_AND_THEIR_HANDLING)}
-    for op in ("frame_program_tick", "wait_device_idle"):
+    for op in ("acquire_texture", "frame_program_tick", "wait_device_idle"):
         assert made_of_each[op][0] >= runs - 1 > 0, (op, runs, made_of_each)
     for counts in made_of_each.values():
         assert len(set(counts)) == 1, made_of_each

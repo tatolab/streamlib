@@ -85,7 +85,7 @@ impl HelperProcessNativeEscalateChannel {
             ));
         }
         // Begun before the socket is waited for, which another thread's request may have.
-        let wait = WaitForTheEngine::to_do(&op_name);
+        let wait = WaitForTheEngine::to_do(&op_name, None);
         let request_id = format!(
             "native-{}-{}",
             std::process::id(),
@@ -96,7 +96,7 @@ impl HelperProcessNativeEscalateChannel {
         let answer = self.answer_to(op, &op_name, &request_id, &mut bytes_sent);
         if let Some(wait) = wait {
             let request = RequestToTheEngine::known_by(&request_id, bytes_sent);
-            wait.finish(request, answer.is_err());
+            wait.finish(Some(request), answer.is_err());
         }
         answer
     }

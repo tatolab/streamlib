@@ -41,7 +41,9 @@ use crate::iceoryx2::{
     FrameProgramChannelServiceNames, FrameProgramDelta, FrameProgramTickAnswered,
     FrameProgramTickOutcome, FrameProgramTickRefusal,
 };
-use crate::vulkan::rhi::record_the_frames_in_flight_of_this_threads_node;
+use crate::vulkan::rhi::{
+    locked_recording_the_wait, record_the_frames_in_flight_of_this_threads_node,
+};
 
 mod answers_of_the_ticks_that_ran;
 mod gpu_times_an_answer_carries;
@@ -386,6 +388,7 @@ fn invalidate_once_a_registration_was_released(
     });
 }
 
+#[cfg(test)]
 fn locked(program: &Mutex<FrameProgramRetained>) -> MutexGuard<'_, FrameProgramRetained> {
     program.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -758,7 +761,7 @@ fn the_tick_answered(
     programs
         .submits_the_tick_under_way
         .note(turn.what_submits_its_compile());
-    let mut program = locked(&program);
+    let mut program = locked_recording_the_wait(LOCK_OF_A_FRAME_PROGRAM, &program);
     if program
         .pending
         .as_ref()

@@ -170,8 +170,8 @@ fn processor_time_of_the_runs_that_ended_in_it(
 }
 
 /// What ran the longest on `part`, the longest first: each node's runs, each of its passes, waits,
-/// shader compiles and requests the engine handled, and each step its code marks outside of its runs; those inside of them are left
-/// out.
+/// shader compiles and requests the engine handled, and each step its code marks outside of its
+/// runs; those inside of them are left out.
 fn what_ran_the_longest(
     recording: &RecordingInMemory,
     part: PartOfARecording,
