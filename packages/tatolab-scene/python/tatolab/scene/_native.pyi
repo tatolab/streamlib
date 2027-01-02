@@ -32,6 +32,7 @@ __all__ = [
     "shares_of_the_brightest",
     "sound_samples",
     "sounds_of",
+    "steps_simpler_in_tiles",
     "time_and_length_units",
 ]
 
