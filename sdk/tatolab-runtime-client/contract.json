@@ -15857,7 +15857,7 @@
           "block_count",
           "lasted_ns_in_all"
         ],
-        "description": "What ran between a late picture and the one before it: a node's runs, one of its passes on the\ngraphics card, its waits for the card, one of its shader compiles, or a step its code marks outside\nof its runs."
+        "description": "What ran between a late picture and the one before it: a node's runs, one of its passes on the\ngraphics card, its waits for the card, one of its shader compiles, its requests the engine handled,\nits waits for a lock, or a step its code marks outside of its runs."
       },
       "ReadRecordedBlockRequest": {
         "type": "object",

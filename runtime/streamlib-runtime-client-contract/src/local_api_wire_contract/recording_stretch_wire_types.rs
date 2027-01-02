@@ -313,8 +313,8 @@ pub struct TotalRecordedBlocksToolResult {
 }
 
 /// What ran between a late picture and the one before it: a node's runs, one of its passes on the
-/// graphics card, its waits for the card, one of its shader compiles, or a step its code marks outside
-/// of its runs.
+/// graphics card, its waits for the card, one of its shader compiles, its requests the engine handled,
+/// its waits for a lock, or a step its code marks outside of its runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct RanBeforeALatePicture {
