@@ -20,7 +20,11 @@ from typing import Any, Optional, Protocol
 from tatolab.sdk import (
     log,
 )
-from tatolab.runtime._engine import wait_until_readable
+from tatolab.runtime._engine import (
+    begin_to_wait_for_the_engine,
+    finish_waiting_for_the_engine,
+    wait_until_readable,
+)
 from tatolab.runtime._helper_process_environment_variables import ESCALATE_FD_ENV
 
 if sys.platform == "win32":
@@ -249,7 +253,9 @@ class ParentProcessBridge:
         parent drops the bridge as soon as it has the reply it waited for, and
         a child still on its way out may have a record or a `done` in hand.
         """
-        payload = _encode_frame_payload(message)
+        self._write_a_frame_of(_encode_frame_payload(message))
+
+    def _write_a_frame_of(self, payload: bytes) -> None:
         with self._write_lock:
             try:
                 self._parent_channel.write(self._FRAME_LENGTH_PREFIX.pack(len(payload)))
@@ -280,7 +286,31 @@ class ParentProcessBridge:
         one. A broken write surfaces the same way: `send` never raises, but
         the reader sees the socket's EOF and fails every in-flight request.
         """
+        wait = begin_to_wait_for_the_engine(str(op.get("op")))
         request_id = str(uuid.uuid4())
+        payload = b""
+        answered = False
+        try:
+            payload = _encode_frame_payload(
+                {"rpc": "escalate_request", "request_id": request_id, **op}
+            )
+            response = self._answer_to(request_id, op, payload, timeout_seconds)
+            answered = True
+            return response
+        finally:
+            if wait is not None:
+                finish_waiting_for_the_engine(
+                    wait, request_id, self._FRAME_LENGTH_PREFIX.size + len(payload), not answered
+                )
+
+    def _answer_to(
+        self,
+        request_id: str,
+        op: "dict[str, Any]",
+        payload: bytes,
+        timeout_seconds: "Optional[float]",
+    ) -> "dict[str, Any]":
+        """The parent's answer to `op`, sent as `payload`, the request `request_id`."""
         slot = _PendingEscalateResponse()
         with self._pending_lock:
             if self._channel_closed:
@@ -290,7 +320,7 @@ class ParentProcessBridge:
             if builds_a_kernel:
                 self._kernel_builds_unanswered.add(request_id)
         try:
-            self.send({"rpc": "escalate_request", "request_id": request_id, **op})
+            self._write_a_frame_of(payload)
             waiting_since = time.monotonic()
             arrived = slot.arrived.wait(timeout=timeout_seconds)
             while not arrived and builds_a_kernel and timeout_seconds is not None:

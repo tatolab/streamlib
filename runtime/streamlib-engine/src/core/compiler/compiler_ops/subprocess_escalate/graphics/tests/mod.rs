@@ -165,6 +165,7 @@ mod concurrent_helper_draw_batch_tests;
 mod depth_tested_draw_tests;
 mod depth_tested_mesh_draw_tests;
 mod draws_sharing_a_rendering_scope_tests;
+mod first_index_naming_no_vertex_tests;
 #[cfg(target_os = "linux")]
 mod frame_program_ticks_on_and_off_the_beat_measured_tests;
 #[cfg(target_os = "linux")]
@@ -203,6 +204,8 @@ mod what_a_batch_reads_is_let_go_once_its_submission_completes_tests;
 mod what_a_tick_in_flight_reads_rewritten_tests;
 #[cfg(target_os = "linux")]
 mod what_the_card_did_in_each_recorded_pass_tests;
+#[cfg(target_os = "linux")]
+mod what_the_shaders_told_in_each_recorded_pass_tests;
 mod wire_pipeline_state_to_rhi_tests;
 
 /// A fragment stage drawing `frame_number` over the whole picture, in red, as

@@ -7,11 +7,12 @@ use rspirv_reflect::spirv::{
     AddressingModel, Decoration, ExecutionModel, FunctionControl, MemoryModel, Op, StorageClass,
 };
 
-use super::spirv_counting_the_rays_it_traces::{
-    DESCRIPTOR_SET_OF_THE_RAY_COUNT, spirv_counting_the_rays_it_traces,
-};
+use super::spirv_counting_the_rays_it_traces::spirv_counting_the_rays_it_traces;
 use super::spirv_module_rewriting_for_tests::move_binding_to_another_descriptor_set_in_spirv_module;
-use super::{DEFAULT_SHADER_ENTRY_POINT, ShaderCompilationTargetStage, SlangShaderSourceCompiler};
+use super::{
+    DEFAULT_SHADER_ENTRY_POINT, DESCRIPTOR_SET_OF_THE_COUNTS, ShaderCompilationTargetStage,
+    SlangShaderSourceCompiler,
+};
 
 /// Starts a ray query in two places, one of them in a loop.
 const TRACES_IN_TWO_PLACES_SLANG: &str = "\
@@ -134,7 +135,7 @@ fn a_shader_that_traces_none_or_has_something_in_the_count_s_set_is_left_alone()
     let in_the_way = words_of(&move_binding_to_another_descriptor_set_in_spirv_module(
         &compiled(TRACES_IN_TWO_PLACES_SLANG),
         0,
-        DESCRIPTOR_SET_OF_THE_RAY_COUNT,
+        DESCRIPTOR_SET_OF_THE_COUNTS,
     ));
     assert_eq!(spirv_counting_the_rays_it_traces(&in_the_way), None);
 }

@@ -58,8 +58,12 @@ pub struct HelperProcessBlockOrValueOfItsNode {
     pub what_it_is: u32,
     /// One when `thread_processor_time_ns` was measured, zero otherwise.
     pub its_thread_processor_time_was_measured: u32,
-    /// Zero; keeps the entry free of padding.
-    pub reserved: u32,
+    /// How many bytes the request to the engine the block waited on took to send; zero for
+    /// any other.
+    pub bytes_of_its_request: u32,
+    /// The number that joins the block to the engine's handling of the request it waited on;
+    /// zero for any other.
+    pub number_of_its_request: u64,
 }
 
 /// One page of the blocks and values a helper's node finished while its project was recorded,

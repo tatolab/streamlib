@@ -389,6 +389,38 @@ def test_a_request_waited_on_with_no_deadline_takes_an_answer_however_late(stand
     assert answers and answers[0]["handle_id"] == "built-late", answers
 
 
+def test_a_wait_for_an_answer_is_told_with_its_request_and_whether_it_was_refused(
+    stand_in_parent, monkeypatch
+):
+    """Fail-without-fix: a recording shows nothing of what a node waits for the engine to do."""
+    told = []
+    monkeypatch.setattr(parent_process_bridge, "begin_to_wait_for_the_engine", lambda op: op)
+    monkeypatch.setattr(
+        parent_process_bridge, "finish_waiting_for_the_engine", lambda *wait: told.append(wait)
+    )
+    bridge = ParentProcessBridge(stand_in_parent.child_end)
+    bridge.start_reading()
+    for result in ("ok", "err"):
+        asking = ask_on_a_thread(bridge, "wait_device_idle", 5.0)
+        request = stand_in_parent.receive()
+        stand_in_parent.send(
+            {
+                "rpc": "escalate_response",
+                "request_id": request["request_id"],
+                "result": result,
+                "message": "",
+            }
+        )
+        asking[0].join(timeout=5.0)
+        op, request_id, byte_count, raised = told.pop()
+        assert (op, request_id, raised) == (
+            "wait_device_idle",
+            request["request_id"],
+            result == "err",
+        )
+        assert byte_count > len(request_id)
+
+
 def test_a_request_waited_on_with_no_deadline_fails_once_the_channel_closes(stand_in_parent):
     bridge = ParentProcessBridge(stand_in_parent.child_end)
     bridge.start_reading()

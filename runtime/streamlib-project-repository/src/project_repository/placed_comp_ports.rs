@@ -179,33 +179,92 @@ impl ProjectRepository {
         )
     }
 
+    /// The ports placed comps declare now, each file read once however many transactions are
+    /// read with them.
+    pub(super) fn the_ports_placed_comps_declare_now(
+        &self,
+    ) -> Result<PortsPlacedCompsDeclareNow<'_>, ProjectRepositoryRefusal> {
+        Ok(PortsPlacedCompsDeclareNow {
+            repository: self,
+            assets: self.every_asset()?,
+            placing_nodes_of_each_comp: RefCell::default(),
+            ports_of_each_placed_comp: RefCell::default(),
+        })
+    }
+}
+
+/// The ports placed comps declare now, each file holding one read the first time it is asked
+/// for.
+pub(super) struct PortsPlacedCompsDeclareNow<'repository> {
+    repository: &'repository ProjectRepository,
+    assets: BTreeMap<Uuid, ProjectAsset>,
+    placing_nodes_of_each_comp: RefCell<HashMap<Uuid, Vec<(Uuid, Value)>>>,
+    ports_of_each_placed_comp: RefCell<Vec<(Value, Option<PortsAPlacedCompDeclares>)>>,
+}
+
+impl PortsPlacedCompsDeclareNow<'_> {
     /// `applied`, as history records it, with each link onto a placed comp an operation names
     /// naming its port as the placed comp declares it now.
     pub(super) fn the_transaction_as_read_now(
         &self,
         mut applied: AppliedProjectTransaction,
-        assets: &BTreeMap<Uuid, ProjectAsset>,
     ) -> Result<AppliedProjectTransaction, ProjectRepositoryRefusal> {
-        let placing_nodes_of = |the_comp: Uuid| {
-            let mut placing_nodes = Vec::new();
-            if let Some(document) = self.the_document_on_disk(assets, the_comp) {
-                each_placing_node_in(&document.to_value(), &mut placing_nodes);
-            }
-            placing_nodes
-        };
-        applied.transaction = each_operation_of_the_transaction_renamed(
-            &applied.transaction,
+        let transaction = &mut applied.transaction;
+        for operation in transaction
+            .operations
+            .iter_mut()
+            .chain(&mut transaction.inverse_operations)
+        {
+            self.name_each_port_as_declared_now(operation)?;
+        }
+        Ok(applied)
+    }
+
+    /// Name in `operation`, as history records it, each port of a link onto a placed comp as
+    /// the placed comp declares it now.
+    pub(super) fn name_each_port_as_declared_now(
+        &self,
+        operation: &mut ProjectOperation,
+    ) -> Result<(), ProjectRepositoryRefusal> {
+        rename_the_operation(
+            operation,
+            PortsNamedAsOf::TheTransactionsEnd,
             &mut |value, the_comp, _| {
+                let mut placing_nodes_of_each_comp = self.placing_nodes_of_each_comp.borrow_mut();
+                let placing_nodes =
+                    placing_nodes_of_each_comp
+                        .entry(the_comp)
+                        .or_insert_with(|| {
+                            let mut placing_nodes = Vec::new();
+                            if let Some(document) =
+                                self.repository.the_document_on_disk(&self.assets, the_comp)
+                            {
+                                each_placing_node_in(&document.to_value(), &mut placing_nodes);
+                            }
+                            placing_nodes
+                        });
                 each_link_onto_a_placed_comp_named_by_its_port(
                     value,
-                    &placing_nodes_of(the_comp),
-                    &mut |held_project| {
-                        self.the_ports_a_placed_comp_declares(assets, None, held_project)
-                    },
+                    placing_nodes,
+                    &mut |held_project| self.the_ports_of(held_project),
                 )
             },
-        )?;
-        Ok(applied)
+        )
+    }
+
+    fn the_ports_of(&self, held_project: &Value) -> Option<PortsAPlacedCompDeclares> {
+        let mut ports_of_each_placed_comp = self.ports_of_each_placed_comp.borrow_mut();
+        if let Some((_, ports)) = ports_of_each_placed_comp
+            .iter()
+            .find(|(read, _)| read == held_project)
+        {
+            return ports.clone();
+        }
+        let ports =
+            self.repository
+                .the_ports_a_placed_comp_declares(&self.assets, None, held_project);
+        ports_of_each_placed_comp.push((held_project.clone(), ports.clone()));
+        ports
     }
 }
 
@@ -241,30 +300,40 @@ fn each_operation_of_the_transaction_renamed(
                 .map(|operation| (operation, PortsNamedAsOf::TheTransactionsEnd)),
         );
     for (operation, a_carry_names_ports_as_of) in each_operation {
-        let the_comp = match operation {
-            ProjectOperation::CompGraph(GraphOperationOnAComp {
-                comp: the_comp,
-                graph_operation:
-                    CompGraphOperation::CarryTheLinksOntoThePortsOfAPlacedComp {
-                        port_links_taken_out,
-                        ..
-                    },
-            }) => {
-                for taken_out in port_links_taken_out {
-                    rename(&mut taken_out.value, *the_comp, a_carry_names_ports_as_of);
-                }
-                continue;
-            }
-            ProjectOperation::CompGraph(on_a_project) => on_a_project.comp,
-            ProjectOperation::CompDocument(
-                ProjectCompDocumentOperation::CreateCompDocument { comp: the_comp, .. }
-                | ProjectCompDocumentOperation::DeleteCompDocument { comp: the_comp, .. },
-            ) => *the_comp,
-            _ => continue,
-        };
-        let mut value = serde_json::to_value(&*operation)?;
-        rename(&mut value, the_comp, PortsNamedAsOf::TheTransactionsEnd);
-        *operation = serde_json::from_value(value)?;
+        rename_the_operation(operation, a_carry_names_ports_as_of, rename)?;
     }
     Ok(renamed)
+}
+
+/// `rename` made on `operation`, as [`each_operation_of_the_transaction_renamed`] makes it.
+fn rename_the_operation(
+    operation: &mut ProjectOperation,
+    a_carry_names_ports_as_of: PortsNamedAsOf,
+    rename: &mut dyn FnMut(&mut Value, Uuid, PortsNamedAsOf),
+) -> Result<(), ProjectRepositoryRefusal> {
+    let the_comp = match operation {
+        ProjectOperation::CompGraph(GraphOperationOnAComp {
+            comp: the_comp,
+            graph_operation:
+                CompGraphOperation::CarryTheLinksOntoThePortsOfAPlacedComp {
+                    port_links_taken_out,
+                    ..
+                },
+        }) => {
+            for taken_out in port_links_taken_out {
+                rename(&mut taken_out.value, *the_comp, a_carry_names_ports_as_of);
+            }
+            return Ok(());
+        }
+        ProjectOperation::CompGraph(on_a_project) => on_a_project.comp,
+        ProjectOperation::CompDocument(
+            ProjectCompDocumentOperation::CreateCompDocument { comp: the_comp, .. }
+            | ProjectCompDocumentOperation::DeleteCompDocument { comp: the_comp, .. },
+        ) => *the_comp,
+        _ => return Ok(()),
+    };
+    let mut value = serde_json::to_value(&*operation)?;
+    rename(&mut value, the_comp, PortsNamedAsOf::TheTransactionsEnd);
+    *operation = serde_json::from_value(value)?;
+    Ok(())
 }

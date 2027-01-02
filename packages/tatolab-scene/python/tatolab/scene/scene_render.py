@@ -25,7 +25,6 @@ under the names in `SCENE_RENDER_TIMED_PARTS`, beside the GPU's time on each pas
 
 from __future__ import annotations
 
-import time
 from typing import Annotated, Any, Callable
 
 from tatolab.sdk import (
@@ -65,6 +64,7 @@ from .scene_render_images import IMAGE_SAMPLERS, IMAGES_BINDING, ImageKernels, d
 from .scene_render_dome_suns import DomeSuns
 from .scene_render_environment import EnvironmentKernels, EnvironmentLight
 from .scene_render_face_points import FacePoints
+from .scene_render_depth_shown import DEPTH_SHOWN_DESCRIPTION, DepthShown
 from .scene_render_finish import DRAWN_SIZE_DESCRIPTION, PictureFinish
 from .scene_render_card_shadows import CardShadows
 from .scene_render_copies_shadows import CopiesShadows
@@ -90,6 +90,7 @@ from .scene_render_frame_passes import (
     SURFACE_MOTION,
     VIDEO_LIGHT,
     VIDEO_LIGHT_FORMAT,
+    VIDEO_MASK_DESCRIPTION,
     VIDEO_MASK_FORMAT,
     FinishedLight,
     PassTargets,
@@ -101,30 +102,22 @@ from .scene_render_frame_passes import (
 )
 from .scene_render_frame_laid_out import (
     THE_FRAME,
-    FrameInputs,
     FrameKernels,
     FrameParts,
+    SceneOfAFrame,
     editor_view_light_passes,
-    lay_out_the_frame,
 )
-from .scene_render_frame_program import (
-    PerFrame,
-    ProgramDeclarationRefused,
-    ProgramExport,
-    ProgramTextureRefused,
-    SceneFrameProgram,
-)
+from .scene_render_frame_program import ProgramExport
 from .scene_render_opened_stage import OpenedStage
 from .scene_render_description import SCENE_RENDER_DESCRIPTION, SCENE_RENDER_REMOVED_INPUTS
-from .scene_render_uploaded_drawing import UploadedDrawing
+from .scene_render_uploaded_drawing import EDITOR_INDICES, UploadedDrawing
 from .scene_render_motion import (
+    MOTION_DESCRIPTION,
     MOTION_FORMAT,
     SCENE_RENDER_DEPTH_AND_MOTION_FRAGMENT_SLANG,
     SCENE_RENDER_DEPTH_AND_MOTION_VERTEX_SLANG,
-    FrameMeasured,
     SURFACE_MOTION_FORMAT, SceneMotion,
     depth_vertex_input,
-    length_across,
 )
 from .scene_render_occlusion import AMBIENT_OCCLUSION_DESCRIPTION, AmbientOcclusion, occlusion_radius
 from .scene_render_reflections import REFLECTIONS_DESCRIPTION, SceneReflections
@@ -137,7 +130,6 @@ from .scene_render_shading_rates import SHADING_BY_NEED_DESCRIPTION, ShadingRate
 from .scene_render_shadows import SHADOW_ATLAS_FORMAT, Shadows
 from .scene_render_shadow_tiles import TilesInTurns
 from .scene_render_texels_copied_in_on_the_gpu import CopiesSubmittedTogether
-from .scene_render_time_samples import CameraTimeSamplesPlayed
 from .scene_render_what_a_frame_draws import report_what_the_frame_drew
 from .scene_render_timings import report_how_the_frame_was_handed_over, time_the_frame_is_for
 from .scene_render_shaders import (
@@ -149,6 +141,7 @@ from .scene_render_shadow_shaders import SCENE_RENDER_SHADOW_FRAGMENT_SLANG, SCE
 from .scene_render_card_images import CameraCardImages, CardImages, card_slots_of, cards_not_drawn
 from .scene_render_instances import CopiesDrawn
 from .scene_render_cameras import CAMERA_DESCRIPTION, DEPTH_IN_FOCUS_DESCRIPTION, FOCUS_DISTANCE_DESCRIPTION, LENS_BLUR_DESCRIPTION, CamerasOfTheScene
+from .scene_render_cameras_drawn import CameraFrame, CameraNotDrawn, CamerasDrawn, KernelsMadeOnce, PicturedCamera, SceneSeen
 from .scene_render_lights_seen import LightsSeen
 from .scene_render_pick_pass import PickPass
 from .scene_render_picked import PickedInTheView
@@ -164,7 +157,7 @@ from .scene_render_targets import (
     DEPTH_TEXTURE_FORMAT,
     DRAWN_AND_SAMPLED_USAGE,
     RENDER_TEXTURE_FORMAT,
-    SCENE_LINEAR_COLOR,
+    SCENE_LINEAR_DESCRIPTION,
     SCENE_LINEAR_FORMAT,
     SCENE_RENDER_COLOR,
     VERTEX_INPUT,
@@ -359,6 +352,7 @@ def SceneRender(
     ] = Input(1.0),
     cards: PinGroup[CameraCardImages],
     material_pictures: PinGroup[MaterialPicture],
+    more_cameras: PinGroup[PicturedCamera],
     face_points: InputPin[
         Annotated[
             Tensor,
@@ -383,11 +377,7 @@ def SceneRender(
         Annotated[
             Texture,
             TexturePixelFormats(SCENE_LINEAR_FORMAT),
-            Description(
-                "The same picture before it is tone mapped: the light reaching the camera, scaled "
-                "by `exposure`, in 16-bit float, named as Linear Rec.709. Link it to an Output "
-                "transform to take it to a display through an OCIO view"
-            ),
+            Description(SCENE_LINEAR_DESCRIPTION),
             Label("Scene linear"),
         ]
     ],
@@ -395,12 +385,7 @@ def SceneRender(
         Annotated[
             Texture,
             TexturePixelFormats(VIDEO_MASK_FORMAT),
-            Description(
-                "How much of each pixel of `scene_linear` is a camera card's or background's "
-                "video: 1 where only video shows, 0 on the set, in between on soft edges. Link it "
-                "to a node that treats the set's light alone, as a glow that leaves the presenter "
-                "as they are"
-            ),
+            Description(VIDEO_MASK_DESCRIPTION),
             Label("Video mask"),
         ]
     ],
@@ -414,15 +399,14 @@ def SceneRender(
             Label("Depth"),
         ]
     ],
+    depth_shown: OutputPin[
+        Annotated[Texture, TexturePixelFormats(DEPTH_TEXTURE_FORMAT), Description(DEPTH_SHOWN_DESCRIPTION), Label("Depth shown")]
+    ],
     motion: OutputPin[
         Annotated[
             Texture,
             TexturePixelFormats(MOTION_FORMAT),
-            Description(
-                "How far each pixel moved since the last frame, in pixels, red to the right and green "
-                "down, as an Optical flow node hands it on: what moved in the scene and the camera's "
-                "own motion, 0 right after a cut. Link it to a node that blurs or follows what moves"
-            ),
+            Description(MOTION_DESCRIPTION),
             Label("Motion"),
         ]
     ],
@@ -464,6 +448,11 @@ def SceneRender(
     `cards`, and draws each camera card or background an element names from its images once it
     has a video; an element naming neither of the stage is drawn nowhere, warning once. It
     keeps the last points wired into `face_points` until new ones arrive.
+
+    Each of `more_cameras` is drawn after the node's own, into pictures of its own size, from the
+    one scene the node holds and with everything else the node is set to. One the engine refuses, or
+    whose readers hold every picture of its, is left out of that frame alone, the others drawn. A frame
+    the node's own camera cannot draw is drawn for none, as its passes draw what the others read.
     """
     kernel_arguments: "dict[str, Any]" = {
         "vertex_source": SCENE_RENDER_VERTEX_SLANG,
@@ -473,6 +462,8 @@ def SceneRender(
         "cull_mode": "none",
         "samplers": IMAGE_SAMPLERS,
     }
+    # One more camera is drawn through the kernels of the first, asked for as it is added.
+    gpu_kernels, compute_kernels = KernelsMadeOnce(ctx.gpu_full_access), KernelsMadeOnce(ctx.gpu_limited_access)
     color_kernel = ctx.gpu_full_access.create_graphics_kernel(
         color_attachment_formats=COLOR_PASS_OUTPUT_FORMATS,
         color_blend=COLOR_BLEND,
@@ -536,10 +527,10 @@ def SceneRender(
     card_shadows = CardShadows(ctx.gpu_full_access, kernel_arguments)
     materialx = MaterialXMaterials(ctx.gpu_full_access, ctx.project_directory, kernel_arguments)
     area_light_table, lights_at_hand = AreaLightTable(ctx.gpu_full_access), LightsAtHand()
-    scene_motion, occlusion = SceneMotion(ctx.gpu_full_access), AmbientOcclusion(ctx.gpu_full_access, ctx.project_directory)
-    scene_reflections, bounced = SceneReflections(ctx.gpu_full_access), BouncedLight(ctx.gpu_full_access, copies_together)
-    finish = PictureFinish(ctx.gpu_full_access)
-    wrap = LightWrap(ctx.gpu_full_access)
+    scene_motion, occlusion = SceneMotion(gpu_kernels), AmbientOcclusion(gpu_kernels, ctx.project_directory)
+    scene_reflections, bounced = SceneReflections(gpu_kernels), BouncedLight(gpu_kernels, copies_together)
+    finish = PictureFinish(gpu_kernels)
+    wrap = LightWrap(gpu_kernels)
     environment_light = EnvironmentLight(EnvironmentKernels(ctx.gpu_full_access), dome_suns)
     scene_linear_kernel = create_tone_map_kernel(ctx.gpu_full_access, SCENE_LINEAR_FORMAT, scene_linear=True)
     copies_shadows = CopiesShadows(ctx.gpu_full_access, kernel_arguments)
@@ -554,7 +545,7 @@ def SceneRender(
     picked, lights_seen, scene_cameras = PickedInTheView(), LightsSeen(), CamerasOfTheScene()
     # The contents last reported: the `EditorView` row, or `None` for none.
     reported: "list[dict[str, Any]] | None" = None
-    traced_light = TracedLight(ctx.gpu_full_access, ctx.gpu_limited_access)
+    traced_light = TracedLight(gpu_kernels, compute_kernels)
     uploaded = UploadedDrawing(ImageKernels(ctx.gpu_full_access), traced_light.vertex_usage, copies_together)
     opened: "OpenedStage | None" = None
     drawing_textures: Any = None
@@ -564,22 +555,22 @@ def SceneRender(
     pictures, pictures_down_the_wire = MaterialPictures(), PicturesDownTheWire()
     instanced_copies, labels = CopiesDrawn(), SceneLabels(ctx.gpu_full_access)
     ground_grid, outlines = GroundGrid(ctx.gpu_full_access), SceneOutlines(ctx.gpu_full_access)
-    # The stage camera's frame, declared once as a frame program and run each frame from what
-    # that frame changes, which exports its pictures through the rings.
-    frame_program = SceneFrameProgram("scene render")
     frame_kernels = FrameKernels(color_kernel, depth_kernel, tone_map_kernel, scene_linear_kernel)
     frame_parts = FrameParts(
-        scene_shadows, copies_shadows, card_shadows, area_light_table, scene_motion, occlusion, scene_reflections, bounced, traced_light, finish, wrap, ShadingRates(ctx.gpu_limited_access, traced_light.shadows.served), Haze(ctx.gpu_full_access), materialx, instanced_copies, labels, cards_through_the_view,
+        scene_shadows, copies_shadows, card_shadows, area_light_table, scene_motion, occlusion, scene_reflections, bounced, traced_light, finish, wrap, ShadingRates(compute_kernels, traced_light.shadows.served), Haze(gpu_kernels), materialx, instanced_copies, labels, cards_through_the_view,
         environment_light, frame_targets, ProgramExport(render_ring), ProgramExport(scene_linear_ring),
         ProgramExport(video_mask_ring), ProgramExport(depth_ring),
+        DepthShown(NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)), materialx.in_the_picture,
     )
+    # Each camera's frame is declared once as a frame program of its own and run each frame from what
+    # that frame changes, which exports its pictures through the rings.
+    cameras_drawn = CamerasDrawn(frame_parts, frame_kernels, gpu_kernels, compute_kernels, ctx.project_directory)
     # What every draw of this frame takes, and which image slot each card draws from.
     drawn_this_frame: "dict[str, Any]" = {}
     # What the passes drawing the surfaces bind beside them: the light of the scene's lights.
     lit_by: "dict[str, Any]" = {}
     card_slots: "tuple[int, int]" = (0, 0)
     held_face_points = FacePoints()
-    played_camera = CameraTimeSamplesPlayed()
     warned_cards: "set[str]" = set()
     # Whether the GPU refused the frame's targets at its size, or its program's declaration, which
     # the node reported.
@@ -702,7 +693,7 @@ def SceneRender(
             **drawn_this_frame,
             # A pass list binds the points themselves, which the frame program imports.
             "bindings": {**drawn_this_frame["bindings"], "face_points": held_face_points.binding_in_a_pass_list(gpu)},
-            "index_buffer": uploaded.index_buffer_for("editor indices", drawing_textures, view),
+            "index_buffer": uploaded.index_buffer_for(EDITOR_INDICES, drawing_textures, view),
         }
         lights = lights_seen.reported(drawing_textures, placement_of)
         cameras = scene_cameras.reported(
@@ -720,7 +711,7 @@ def SceneRender(
                 *editor_view_light_passes(
                     gpu, frame_kernels.color, frame_parts, editor_targets, view_size, view, drawing_textures,
                     (constants, laid_over_constants), draw_arguments, lit_by,
-                    uploaded.in_view(gpu, "editor indices", materialx.meshes, view),
+                    uploaded.in_view(gpu, EDITOR_INDICES, materialx.meshes, view),
                 ),
                 tone_map_pass(
                     tone_map_kernel,
@@ -824,8 +815,6 @@ def SceneRender(
                 # A frame that drew nothing ran none of the copies its landing planned.
                 card_images.undo_this_landing()
                 pictures.undo_this_landing()
-                return
-            played_camera.the_frame_was_published()
 
     def draw_one_frame(ctx: RuntimeContextLimitedAccess) -> bool:
         """Draw this frame, reporting the time each part of it takes; whether it was published."""
@@ -867,9 +856,12 @@ def SceneRender(
             ctx.report_ready()
         if opened is None or drawing_textures is None:
             return False
-        frame_width, frame_height = picture_extent = (width.get(), height.get())
-        extent = finish.extent_drawn(picture_extent, drawn_size.get() if anti_aliasing.get() else 1.0)
         gpu = ctx.gpu_limited_access
+        pictured = PicturedCamera(
+            render, scene_linear, video_mask, depth, depth_shown, motion, depth_in_focus, lens_blur, camera.get(), width.get(), height.get()
+        )
+        drawn_share = drawn_size.get() if anti_aliasing.get() else 1.0
+        all_drawn = cameras_drawn.take_up(pictured, more_cameras.get(), drawn_share, uploaded)
         occlusion.own_shader.take_up(gpu, ambient_occlusion_shader.get())
         materialx.matte.take_up(gpu, shadow_shader.get(), materialx.own_shadows)
         materialx.surfaces.values_built_in.left_out = surfaces_drawn_without.get()
@@ -894,102 +886,84 @@ def SceneRender(
             wanted |= traced_light.follow(gpu, drawing_textures, drawn_from["vertex_buffers"][0], instanced_copies, shadows.get(), shadows_traced, bounced_light.get(), reflections.get(), any_fall_in_the_open(newest.particles, drawing_textures.z_up))
             # Every draw of the scene reads its instance's row after its corners.
             drawn_this_frame["vertex_buffers"] = [*drawn_from["vertex_buffers"], instanced_copies.instances_buffer]
-            through = scene_cameras.looked_through(drawing_textures, camera.get())
-            camera_world = played_camera.camera_world_for_this_frame(play_camera_time_samples.get(), opened.stage, through)
-            view = drawing_textures.view(frame_width, frame_height, opened.framed, camera_world, through, instanced_copies.box)
-            constants = PerFrame(push_constants(drawing_textures, view, card_slots, held_face_points.count, drawn_share=finish.drawn_share))
-            draw_arguments = {**drawn_this_frame, "index_buffer": uploaded.index_buffer_for("indices", drawing_textures, view)}
             materialx.meshes.take_up(drawing_textures)
-            materialx.meshes.picture_height = frame_height
             scene_shadows.draw_in_turns(gpu, drawing_textures, materialx.meshes, traced_light.finds_every_shadow)
-            in_view = uploaded.in_view(gpu, "indices", materialx.meshes, view)
-            scene_motion.take_up(
-                FrameMeasured(view, extent, (opened.state.source, through), played_camera.time_code),
-                length_across(opened.framed),
+            seen = SceneSeen(
+                opened=opened, uploaded=uploaded, cameras=scene_cameras,
+                scene=SceneOfAFrame(
+                    textures=drawing_textures, draw_arguments=drawn_this_frame, card_slots=card_slots,
+                    face_point_count=held_face_points.count, lit_by=lit_by,
+                    card_landing=card_images.landing().beside(pictures.landing()),
+                    exposure=exposure.get(), light_wrap=light_wrap.get(), display=shown_on_display.get(),
+                    shown_through_view=shown_through_view.get(), occlusion_radius=occlusion_radius(opened.framed),
+                    light_kept=reflections.get() or bounced_light.get(),
+                    face_points_imported=held_face_points.frames_imported(),
+                    glowing_pictures=pictures.glowing(lambda path: materialx.numbers_of(drawing_textures, {path})),
+                    haze=(haze.get(), linear_light_of(haze_color.get())),
+                    particles=ParticlesOfAFrame(newest.particles, time_the_frame_is_for(ctx), drawing_textures.z_up),
+                ),
+                records_before=uploaded.records_before(gpu),
+                materials_shown_anew=materialx.numbers_of(drawing_textures, pictures.materials_shown_anew()),
+                wanted=wanted, drawn_share=drawn_share, plays_time_samples=play_camera_time_samples.get(),
             )
-            frame_before = scene_motion.bindings(*uploaded.records_before(gpu), materialx.numbers_of(drawing_textures, pictures.materials_shown_anew()))
-        frame_inputs = FrameInputs(
-            extent, picture_extent, view, drawing_textures, draw_arguments, frame_before, constants, card_slots, held_face_points.count, lit_by,
-            card_images.landing().beside(pictures.landing()), exposure.get(), light_wrap.get(), shown_on_display.get(), shown_through_view.get(), occlusion_radius(opened.framed),
-            reflections.get() or bounced_light.get(), held_face_points.frames_imported(), in_view, pictures.glowing(lambda path: materialx.numbers_of(drawing_textures, {path})),
-            (haze.get(), linear_light_of(haze_color.get())), ParticlesOfAFrame(newest.particles, time_the_frame_is_for(ctx), drawing_textures.z_up),
-        )
-        passes_began = time.perf_counter()
-        # The passes in the order they draw, one frame of the program, submitted once: the shadows
-        # first, only in the frame after a change was taken up. The color pass clears the depth
-        # attachment, since a surface partly see-through drew there and hides nothing behind it. A
-        # part whose textures the engine cannot hold is drawn without, and a frame whose program's
-        # declaration is refused draws nothing, each warned about once.
-        drawn_without: "set[str]" = set()
+            first = cameras_drawn.first
+            inputs = first.look(gpu, seen, pictured, focus_distance.get(), first=True)
         with performance.timed_block("frame passes"):
-            while True:
-                plan, drawn_with = lay_out_the_frame(gpu, frame_kernels, frame_parts, wanted - drawn_without, frame_inputs)
-                copies_together.submit(gpu)
-                opened_at = time.perf_counter()
-                try:
-                    ran = frame_program.run(gpu, plan)
-                except ProgramDeclarationRefused as refusal:
-                    if refusal.first_for_its_structure:
-                        log.warning(f"Scene Render's frame program was refused: {refusal.reason}")
-                    frame_refused = True
-                    ctx.report_not_ready(f"Scene Render cannot declare its frame: {refusal.reason}")
-                    return False
-                except ProgramTextureRefused as refusal:
-                    if refusal.owner in (None, THE_FRAME):
-                        frame_refused = True
-                        ctx.report_not_ready(f"Scene Render cannot draw at {frame_width}x{frame_height}: {refusal.reason}")
-                        return False
-                    if refusal.owner in drawn_without:
-                        # Each refusal leaves one more part out, so the frame is laid out at
-                        # most once for each part it wants.
-                        raise RuntimeError(
-                            f"Scene Render's frame program refused {refusal.name!r} of "
-                            f"{refusal.owner}, which this frame already draws without"
-                        ) from refusal
-                    drawn_without.add(refusal.owner)
-                    frame_parts.refused(refusal.owner, extent, refusal.reason)
-                    if finish.drawn_share < 1.0 and refusal.owner == PictureFinish.ANTI_ALIASING:
-                        return False  # The next frame is drawn at the picture's size.
-                    continue
-                break
+            try:
+                frame = first.draw(gpu, inputs, wanted, copies_together)
+            except CameraNotDrawn as refusal:
+                frame_refused = True
+                ctx.report_not_ready(f"Scene Render cannot {refusal}")
+                return False
+            if frame is None:
+                return False
         if frame_refused:
             frame_refused = False
             if refused is None:
                 ctx.report_ready()
-        card_images.landed(frame_program.surface_id_read_by)
-        pictures.landed(frame_program.surface_id_read_by)
-        frame_parts.drawn(drawn_with, extent)
-        uploaded.drawn()
-        report_the_wait_on_the_gpu(ctx, ran)
+        card_images.landed(first.program.surface_id_read_by)
+        pictures.landed(first.program.surface_id_read_by)
+        first.hand_on(pictured, time_the_frame_is_for(ctx))
+        time_code = first.played.time_code
+        first.played.the_frame_was_published()
+        others_ran, dropped = list[CameraFrame](), None
+        try:
+            if len(all_drawn) > 1:
+                with performance.timed_block("other cameras"):
+                    others_ran, dropped = cameras_drawn.draw_the_others(
+                        gpu, seen, all_drawn[1:], anti_aliasing.get(), copies_together, time_the_frame_is_for(ctx)
+                    )
+        finally:
+            frame_parts.scene_drawn()
+            uploaded.drawn()
+        report_the_wait_on_the_gpu(ctx, frame.ran)
         report_what_the_frame_drew(
-            plan, drawing_textures.lights, [uploaded.ranges_in_view("indices"), materialx.in_the_picture.ranges_in_view, scene_shadows.in_turns],
+            [each.plan for each in (frame, *others_ran)], drawing_textures.lights,
+            [
+                scene_shadows.in_turns,
+                *(
+                    ranges
+                    for each, _ in all_drawn
+                    for ranges in (uploaded.ranges_in_view(each.indices), each.parts.surfaces.ranges_in_view)
+                    if ranges is not None
+                ),
+            ],
         )
         report_how_the_frame_was_handed_over(
-            ran,
-            (opened_at - passes_began) * 1000.0,
-            declarations=frame_program.epoch,
-            value_bytes=frame_program.value_bytes,
+            frame.ran,
+            frame.laid_out_ms,
+            declarations=first.program.epoch,
+            value_bytes=first.program.value_bytes,
             face_point_count=held_face_points.count,
-            time_code=played_camera.time_code,
+            time_code=time_code,
         )
-        render.write(TextureToWrite.of_texture(frame_program.exported(render_ring), SCENE_RENDER_COLOR), timestamp_ns=time_the_frame_is_for(ctx))
-        scene_linear.write(
-            TextureToWrite.of_texture(frame_program.exported(scene_linear_ring), SCENE_LINEAR_COLOR), timestamp_ns=time_the_frame_is_for(ctx)
-        )
-        video_mask.write(
-            TextureToWrite.of_texture(frame_program.exported(video_mask_ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx)
-        )
-        depth.write(TextureToWrite.of_texture(frame_program.exported(depth_ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx))
-        motion.write(TextureToWrite.of_texture(frame_program.exported(scene_motion.ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx))
-        in_focus, blur = scene_cameras.focus(drawing_textures, picture_extent, through, view, focus_distance.get())
-        depth_in_focus.write(in_focus)
-        lens_blur.write(blur)
-        if seen_from is None:
-            return True
-        with performance.timed_block("editor view"):
-            contents = draw_the_editor_view(ctx, seen_from)
-        if contents is not None:
-            report(ctx, contents)
+        if seen_from is not None:
+            with performance.timed_block("editor view"):
+                contents = draw_the_editor_view(ctx, seen_from)
+            if contents is not None:
+                report(ctx, contents)
+        if dropped is not None:
+            raise dropped  # So that the frames dropped are counted.
         return True
 
     return each_frame

@@ -10,7 +10,7 @@ use crate::core::nodes::NodeTypesOneProjectResolves;
 
 use super::edges::Link;
 use super::nodes::{GraphNode, NodeRunId};
-use super::{GraphEdgeWithComponents, PendingDeletionComponent};
+use super::{GraphEdgeWithComponents, PendingDeletionComponent, PortInfo};
 use petgraph::graph::DiGraph;
 
 use super::traversal::{TraversalSource, TraversalSourceMut};
@@ -309,11 +309,17 @@ impl Graph {
             .filter(|node| node.is_a_graph_input())
     }
 
-    /// The node whose UUID is `node_uuid`.
+    /// The node whose UUID is `node_uuid`: the one that stands, where another under the same UUID
+    /// is on its way out of the graph beside it.
     pub fn node_by_uuid(&self, node_uuid: uuid::Uuid) -> Option<&GraphNode> {
-        self.digraph
-            .node_weights()
-            .find(|node| node.node_uuid == node_uuid)
+        let under_the_uuid = || {
+            self.digraph
+                .node_weights()
+                .filter(|node| node.node_uuid == node_uuid)
+        };
+        under_the_uuid()
+            .find(|node| node.stands())
+            .or_else(|| under_the_uuid().next())
     }
 
     /// Whether `link` stands: neither it nor a node it joins is pending deletion, so an edit
@@ -389,34 +395,81 @@ impl Graph {
     #[must_use]
     pub fn drop_the_node(&mut self, node_run_id: &NodeRunId, why: WhyTheNodeLeaves) -> bool {
         let leaving = self
-            .traversal()
-            .v(node_run_id)
-            .first()
+            .node_of_the_run_id(node_run_id)
             .map(|node| (node.node_uuid, node.ports.inputs.clone()));
-        let dropped = !self.traversal_mut().v(node_run_id).drop().exists();
+        let dropped = self.drop_the_node_keeping_the_values_set_live(node_run_id);
         if dropped && let Some((node_uuid, inputs_of_the_node_leaving)) = leaving {
-            let inputs_its_replacement_declares_alike: HashSet<String> = self
-                .node_by_uuid(node_uuid)
-                .into_iter()
-                .flat_map(|replacement| replacement.ports.inputs.iter())
-                .filter(|input| {
-                    inputs_of_the_node_leaving
-                        .iter()
-                        .any(|leaving| leaving.takes_the_values_it_takes(input))
-                })
-                .map(|input| input.name.clone())
-                .collect();
-            self.live_input_values.forget_the_node_but_the_inputs(
+            self.forget_the_values_a_node_leaving_leaves(
                 node_uuid,
+                &inputs_of_the_node_leaving,
                 why,
-                &inputs_its_replacement_declares_alike,
             );
-            if why == WhyTheNodeLeaves::Removed && self.node_by_uuid(node_uuid).is_none() {
-                self.values_wires_carry_into_settings
-                    .forget_the_node(node_uuid);
-            }
         }
         dropped
+    }
+
+    /// [`Self::drop_the_node`], forgetting no value: for a node whose replacement took its values
+    /// over already, through [`Self::hand_the_values_set_live_to_the_replacement_of`].
+    #[must_use]
+    pub(crate) fn drop_the_node_keeping_the_values_set_live(
+        &mut self,
+        node_run_id: &NodeRunId,
+    ) -> bool {
+        !self.traversal_mut().v(node_run_id).drop().exists()
+    }
+
+    /// Forget now each value set live on the node `node_run_id`, leaving as `why` says, that the
+    /// node standing under its UUID does not take, as [`Self::drop_the_node`] would once it left,
+    /// so its replacement is built with the values it takes alone; whether one stands.
+    pub(crate) fn hand_the_values_set_live_to_the_replacement_of(
+        &self,
+        node_run_id: &NodeRunId,
+        why: WhyTheNodeLeaves,
+    ) -> bool {
+        let Some(leaving) = self.node_of_the_run_id(node_run_id) else {
+            return false;
+        };
+        let is_replaced = self
+            .node_by_uuid(leaving.node_uuid)
+            .is_some_and(|node| node.stands() && node.id != leaving.id);
+        if is_replaced {
+            self.forget_the_values_a_node_leaving_leaves(
+                leaving.node_uuid,
+                &leaving.ports.inputs,
+                why,
+            );
+        }
+        is_replaced
+    }
+
+    /// Forget each value set live under `node_uuid` but on the inputs the node the graph holds
+    /// under it declares as `inputs_of_the_node_leaving` do.
+    fn forget_the_values_a_node_leaving_leaves(
+        &self,
+        node_uuid: uuid::Uuid,
+        inputs_of_the_node_leaving: &[PortInfo],
+        why: WhyTheNodeLeaves,
+    ) {
+        let replacement = self.node_by_uuid(node_uuid);
+        let inputs_its_replacement_declares_alike: HashSet<String> = replacement
+            .into_iter()
+            .flat_map(|replacement| replacement.ports.inputs.iter())
+            .filter(|input| {
+                inputs_of_the_node_leaving
+                    .iter()
+                    .any(|leaving| leaving.takes_the_values_it_takes(input))
+            })
+            .map(|input| input.name.clone())
+            .collect();
+        self.live_input_values.forget_the_node_but_the_inputs(
+            node_uuid,
+            why,
+            &inputs_its_replacement_declares_alike,
+        );
+        if why == WhyTheNodeLeaves::Removed && replacement.is_none() {
+            self.values_wires_carry_into_settings
+                .forget_the_node(node_uuid);
+        }
     }
 
     /// The node types this graph's comp resolves.

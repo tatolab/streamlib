@@ -214,7 +214,7 @@ fn refill_geometry_buffer(
     geometry_buffers.note_a_refill_or_a_release();
     let index_bytes_kept_on_the_host = geometry_buffers.index_bytes_kept_on_the_host();
     let host_copy = index_bytes_kept_on_the_host
-        .host_copy_range_to_refill_forgetting_the_last_check(
+        .host_copy_range_to_refill_forgetting_what_passed_there(
             &req.surface_id,
             byte_offset as usize,
             byte_count as usize,
@@ -255,7 +255,7 @@ fn submit_a_refill_behind_the_draws(
     geometry_buffers.note_a_refill_or_a_release();
     let index_bytes_kept_on_the_host = geometry_buffers.index_bytes_kept_on_the_host();
     let host_copy = index_bytes_kept_on_the_host
-        .host_copy_range_to_refill_forgetting_the_last_check(
+        .host_copy_range_to_refill_forgetting_what_passed_there(
             surface_id,
             byte_offset as usize,
             staged.len(),
@@ -734,7 +734,7 @@ fn check_every_vertex_and_instance_the_draw_reads_is_in_bounds<'list>(
 
 /// Read the draw's indices out of the index buffer's host copy and refuse
 /// the first one that, offset by `vertex_offset`, names a vertex the vertex
-/// buffers do not hold. A range that passed since the buffer last changed,
+/// buffers do not hold. An index that passed since its bytes last changed,
 /// against the same vertices, is not read again. `surface_id` is the one the
 /// helper holds the index buffer under, which names its host copy.
 fn check_every_index_names_a_vertex_the_buffers_hold(
@@ -769,7 +769,7 @@ fn check_every_index_names_a_vertex_the_buffers_hold(
         vertex_offset,
         vertices_readable,
     };
-    index_bytes_kept_on_the_host.check_unless_already_passed(surface_id, range, |index_bytes_read| {
+    index_bytes_kept_on_the_host.check_what_has_not_passed(surface_id, range, |indices_before, index_bytes_read| {
         let first_out_of_bounds = match index_buffer.index_type {
             IndexType::Uint16 => first_index_naming_no_vertex(
                 index_bytes_read,
@@ -789,28 +789,51 @@ fn check_every_index_names_a_vertex_the_buffers_hold(
             Some((position, index, vertex)) => Err(Error::Configuration(format!(
                 "index {} (value {index}, vertex_offset {vertex_offset}) names vertex {vertex}, \
                  and the vertex buffers hold {vertices_readable} vertex(es)",
-                u64::from(first_index) + position as u64
+                u64::from(first_index) + indices_before + position as u64
             ))),
         }
     })
 }
 
+/// How many indices are compared at once with the vertices a draw may name.
+const INDICES_COMPARED_AT_ONCE: usize = 4096;
+
 /// The position, value and vertex of the first index in `index_bytes` that,
 /// offset by `vertex_offset`, names no vertex below `vertices_readable`.
-fn first_index_naming_no_vertex<const N: usize, I: Into<u64>>(
+pub(super) fn first_index_naming_no_vertex<const N: usize, I: Copy + Ord + Into<u64>>(
     index_bytes: &[u8],
-    decode: fn([u8; N]) -> I,
+    decode: impl Fn([u8; N]) -> I,
     vertex_offset: i32,
     vertices_readable: u64,
 ) -> Option<(usize, u64, i64)> {
-    index_bytes
-        .as_chunks::<N>()
-        .0
-        .iter()
-        .enumerate()
-        .find_map(|(position, bytes)| {
-            let index: u64 = decode(*bytes).into();
-            let vertex = index as i64 + i64::from(vertex_offset);
-            (vertex < 0 || vertex as u64 >= vertices_readable).then_some((position, index, vertex))
-        })
+    let vertex_named_by = |index: I| {
+        let index: u64 = index.into();
+        index as i64 + i64::from(vertex_offset)
+    };
+    let holds = |vertex: i64| vertex >= 0 && (vertex as u64) < vertices_readable;
+    let indices = index_bytes.as_chunks::<N>().0;
+    // The smallest and the largest of many are found at once, each on its own only where
+    // one of those names no vertex.
+    let (many_at, many) =
+        indices
+            .chunks(INDICES_COMPARED_AT_ONCE)
+            .enumerate()
+            .find(|(_, many)| {
+                let first = decode(many[0]);
+                let (smallest, largest) =
+                    many.iter().fold((first, first), |(least, most), bytes| {
+                        let index = decode(*bytes);
+                        (least.min(index), most.max(index))
+                    });
+                !(holds(vertex_named_by(smallest)) && holds(vertex_named_by(largest)))
+            })?;
+    many.iter().enumerate().find_map(|(position, bytes)| {
+        let index = decode(*bytes);
+        let vertex = vertex_named_by(index);
+        (!holds(vertex)).then_some((
+            many_at * INDICES_COMPARED_AT_ONCE + position,
+            index.into(),
+            vertex,
+        ))
+    })
 }

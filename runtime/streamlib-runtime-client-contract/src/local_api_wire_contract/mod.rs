@@ -7,6 +7,7 @@
 
 mod audio_capture_device_wire_types;
 mod control_operation_refusal_code;
+mod external_control_wire_types;
 mod finished_picture_wire_types;
 mod graph_answer_link_wire_types;
 mod graph_answer_node_component_wire_types;
@@ -32,6 +33,7 @@ mod project_condition_wire_types;
 mod project_wire_types;
 mod recorded_graphics_work_wire_type;
 mod recorded_meshes_wire_types;
+mod recorded_shader_numbers_wire_types;
 mod recording_comparison_wire_types;
 mod recording_stretch_wire_types;
 mod runtime_health_wire_types;
@@ -42,6 +44,14 @@ pub use audio_capture_device_wire_types::{
     ListAudioCaptureDevicesToolResult,
 };
 pub use control_operation_refusal_code::ControlOperationRefusalCode;
+pub use external_control_wire_types::{
+    DEFAULT_OSC_PORT, DEFAULT_REMOTE_EVENTS_PORT, ExternalControl, ExternalControlBehavior,
+    ExternalControlBinding, ExternalControlBindingListed,
+    ExternalControlBindingTransactionToolResult, ExternalControlTarget,
+    LearnExternalControlToolResult, ListExternalControlsToolResult, MidiControlMessageKind,
+    MidiDeviceOnTheWire, OscListeningOnTheWire, RemoteEventsOnTheWire,
+    ReportExternalControlMoveToolResult, SetOscListeningToolResult, SetRemoteEventsToolResult,
+};
 pub use finished_picture_wire_types::{
     FinishedPicturesOnTheWire, NodeOfOneTickOnTheWire, PicturesFinishedOnTheWire,
     ReadProjectTickToolResult,
@@ -182,6 +192,9 @@ pub use project_wire_types::{
 };
 pub use recorded_graphics_work_wire_type::WorkOfAGraphicsPass;
 pub use recorded_meshes_wire_types::{TotalOfARecordedMesh, TotalRecordedMeshesToolResult};
+pub use recorded_shader_numbers_wire_types::{
+    TotalOfARecordedShaderNumber, TotalRecordedShaderNumbersToolResult,
+};
 pub use recording_comparison_wire_types::{
     CompareRecordingsToolResult, ComparedInputValues, ComparedPictures,
     ComparedTimesOfRecordedBlocks, InputValueThatDiffers, PackageThatDiffers,

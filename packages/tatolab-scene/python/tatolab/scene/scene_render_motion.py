@@ -44,6 +44,11 @@ from .scene_render_instances import WHERE_THE_FRAME_BEFORE_HAD_EACH_COPY
 
 #: The motion's format: across in red and down in green, as Optical flow hands its own on.
 MOTION_FORMAT = "rg16_float"
+MOTION_DESCRIPTION = (
+    "How far each pixel moved since the last frame, in pixels, red to the right and green "
+    "down, as an Optical flow node hands it on: what moved in the scene and the camera's "
+    "own motion, 0 right after a cut. Link it to a node that blurs or follows what moves"
+)
 #: The format the depth and normals pass leaves the surfaces' motion in: that, then in blue 1 where the
 #: surface is drawn with a material a live picture of which changed this frame, and 0 elsewhere.
 SURFACE_MOTION_FORMAT = "rgba16_float"
@@ -307,10 +312,10 @@ class SceneMotion:
     """The frame before each frame's motion is measured from, and the pass that makes the whole
     picture's of the surfaces'."""
 
-    def __init__(self, gpu: Any) -> None:
-        #: The pictures of the whole picture's motion handed on, and the one this frame draws,
-        #: which the anti-aliasing reads.
-        self.ring = NodeOutputTextureRing(MOTION_FORMAT, DRAWN_AND_SAMPLED_USAGE)
+    def __init__(self, gpu: Any, ring: "NodeOutputTextureRing | None" = None) -> None:
+        #: The pictures of the whole picture's motion handed on, through `ring` where there is one
+        #: already, and the one this frame draws, which the anti-aliasing reads.
+        self.ring = NodeOutputTextureRing(MOTION_FORMAT, DRAWN_AND_SAMPLED_USAGE) if ring is None else ring
         self.whole_picture = ProgramExport(self.ring)
         #: The same of a scene drawn smaller than the picture, which is handed on enlarged from it.
         self.drawn_smaller = ProgramTexture("motion drawn smaller", MOTION_FORMAT, tuple(DRAWN_AND_SAMPLED_USAGE))

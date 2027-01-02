@@ -82902,5 +82902,16 @@ def Xform "Street"
         }
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZXY"]
     }
+
+    def Camera "Watch"
+    {
+        float2 clippingRange = (0.05, 260)
+        float focalLength = 0.24
+        float horizontalAperture = 0.36
+        float verticalAperture = 0.2025
+        float3 xformOp:rotateXYZ = (-17, 189, 0)
+        double3 xformOp:translate = (2.6, 5.2, -25.3)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
 }
 

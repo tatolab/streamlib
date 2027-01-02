@@ -192,6 +192,7 @@ impl ProjectWithGraphDocuments {
             ocio: None,
             clock: None,
             graphics_frames_in_flight: None,
+            external_control_bindings: Vec::new(),
         };
         std::fs::write(
             project_directory.join(PROJECT_FILE_NAME),

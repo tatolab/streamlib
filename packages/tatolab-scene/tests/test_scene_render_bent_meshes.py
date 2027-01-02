@@ -209,7 +209,7 @@ def test_a_mesh_its_corners_shader_bends_is_traced_and_one_a_height_map_moves_is
     records[layout.TEXELS_PER_MESH + 9, 3] = records[layout.TEXELS_PER_MESH + 10, 2] = 2 * layout.TEXELS_PER_MESH
     textures: Any = SimpleNamespace(
         meshes_shown=(numpy.array([0, 6], dtype="<u4").tobytes(),), corner_count=9, records=records.tobytes(),
-        card_shadow_casters=(0, 0), first_material_texel=0,
+        card_shadow_casters=(0, 0), first_material_texel=0, instanced=[],
     )
     casters = Casters(textures)
     assert casters.places.tolist() == ([0, 1] if is_in else [0]) and casters.are_every_mesh == is_in

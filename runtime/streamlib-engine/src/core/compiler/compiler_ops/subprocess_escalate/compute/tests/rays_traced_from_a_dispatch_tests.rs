@@ -212,6 +212,7 @@ fn a_pass_counts_the_rays_its_shader_traced_in_the_recordings_that_ask() {
             .count_the_work_of_each_pass(counts.then_some(PassesToCount {
                 passes: passes.len() as u32,
                 parts: passes.len(),
+                adds_up_what_shaders_tell: false,
             }))
             .unwrap();
         recorder.begin().unwrap();
