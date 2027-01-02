@@ -106,6 +106,10 @@ fn an_override_layer_that_only_moves_prims_names_each_attribute_that_moves_one()
             "/World/Bench.xformOpOrder".to_owned(),
         ])
     );
+    assert_eq!(
+        moved_from("", &of("Bench", "token visibility = \"invisible\"")),
+        Some(vec!["/World/Bench.visibility".to_owned()])
+    );
 }
 
 #[test]
@@ -122,7 +126,10 @@ fn an_override_layer_written_otherwise_with_the_same_places_moves_nothing() {
 #[test]
 fn an_override_layer_that_does_more_than_move_prims_names_none() {
     for overrides in [
-        of("Bench", "token visibility = \"invisible\""),
+        of(
+            "Bench",
+            "token visibility.timeSamples = { 0: \"invisible\" }",
+        ),
         of("Bench", &format!("{AT_TWO}\n        token note = \"x\"")),
         of(
             "Bench",
@@ -173,7 +180,14 @@ fn a_drawing_with_what_an_override_layer_moves_placed_again_is_the_one_laid_out_
     };
 
     let mut drawn = laid_out(None);
-    for overrides in [of("Bench", AT_TWO), of("Bench", TURNED), String::new()] {
+    let lamp = |said: &str| of("Bench", &format!("{AT_TWO}\nover \"Lamp\" {{\n{said}\n}}"));
+    for overrides in [
+        of("Bench", AT_TWO),
+        of("Bench", TURNED),
+        lamp("float inputs:intensity = 4"),
+        lamp("float inputs:radius = 2\ncolor3f inputs:color = (1, 0, 0)"),
+        String::new(),
+    ] {
         let moved = (stage.prims_alone_moved_by_overrides(&overrides))
             .unwrap()
             .unwrap();

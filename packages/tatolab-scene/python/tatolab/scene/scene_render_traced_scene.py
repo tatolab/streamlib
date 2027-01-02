@@ -44,9 +44,12 @@ class Casters:
         by_blend_shapes, by_a_skin = meshes[:, 9, 2] > 0.5, meshes[:, 10, 1] > 0.5
         moved_by_heights = meshes[:, 12, 0] > 0.5
         cast = surfaces & solid & ~cut_out & ~moved_by_heights
+        # One hidden since the drawing was laid out is of no object there is. It keeps its place among the
+        # casters, so the structure stays as it was built.
+        hidden = numpy.rint(meshes[:, 10, 3]) > len(textures.instanced)
         #: Whether no other mesh in the drawing casts a shadow, and no other thing does, camera cards
         #: among them.
-        self.are_every_mesh = not bool((surfaces & solid & (cut_out | moved_by_heights)).any())
+        self.are_every_mesh = not bool((surfaces & solid & ~hidden & (cut_out | moved_by_heights)).any())
         self.are_every_caster = self.are_every_mesh and not textures.card_shadow_casters[1]
         self.places = numpy.flatnonzero(cast)
         self.first_corners = first_corners[self.places]

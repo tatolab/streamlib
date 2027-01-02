@@ -666,7 +666,8 @@ class BouncedLight:
         self._smaller: "dict[int, ProgramTargets]" = {}
         self.targets = ProgramTargets({name: (BOUNCE_FORMAT, DRAWN_AND_READ_USAGE) for name in (BOUNCE, SHINE)})
         self.glowing_objects = GlowingObjects(copies)
-        self._nothing_bounced: "dict[str, Any] | None" = None
+        #: The stand-ins, held once they are first bound, which every camera of the node binds.
+        self.nothing_bounced: "dict[str, Any]" = {}
         self._refused_at: "tuple[int, int] | None" = None
 
     def names(self) -> "list[str]":
@@ -766,16 +767,16 @@ class BouncedLight:
         """What the surfaces bind: while the program holds the bounce, found for the nearness
         `found_for`, a choice each frame of the bounce and that nearness, where it is `found`, or
         of the stand-ins that add no light; the stand-ins alone otherwise."""
-        if self._nothing_bounced is None:
-            self._nothing_bounced = {
+        if not self.nothing_bounced:
+            self.nothing_bounced.update({
                 name: gpu.acquire_texture(1, 1, texture_format, DRAWN_AND_READ_USAGE, stays_in_the_node=True)
                 for name, texture_format in (
                     (BOUNCED_LIGHT_BINDING, BOUNCE_FORMAT),
                     (BOUNCED_LIGHT_NEARNESS_BINDING, DEPTH_TEXTURE_FORMAT),
                     (GLOW_SHINE_BINDING, BOUNCE_FORMAT),
                 )
-            }
-        nothing = self._nothing_bounced
+            })
+        nothing = self.nothing_bounced
         if found_for is None:
             return nothing
         chosen = 0 if found else 1

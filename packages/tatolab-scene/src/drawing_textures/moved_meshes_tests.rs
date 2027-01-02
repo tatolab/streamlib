@@ -395,6 +395,16 @@ fn a_moved_light_is_placed_as_it_comes_to_stand_on_a_glow_and_leaves_one() {
     let off = lit_from(at(3.0), Mat4d::IDENTITY);
     let on = lit_from(at(0.3), Mat4d::IDENTITY);
 
+    // A light stands on a hidden screen no more, and again once it shows.
+    let hiding = |is_hidden| PrimsMoved {
+        hidden: HashMap::from([("/World/Screen".to_owned(), is_hidden)]),
+        ..PrimsMoved::default()
+    };
+    let stood_on = laid_out(&on);
+    let hidden = stood_on.with_prims_moved(&hiding(true)).unwrap();
+    assert_ne!(hidden.lights_on_glows, stood_on.lights_on_glows);
+    assert_eq!(hidden.with_prims_moved(&hiding(false)), Some(stood_on));
+
     let glow_stood_on = |drawing: &SceneDrawing| {
         let textures = laid_out(drawing);
         let texel = textures.first_light_texel + light_records::TEXEL_OF_THE_IMAGE_OR_GLOW;
@@ -424,6 +434,59 @@ fn a_moved_light_is_placed_as_it_comes_to_stand_on_a_glow_and_leaves_one() {
         None,
         "its size is what its brightness was worked out from"
     );
+}
+
+/// Mental-revert: with the glows found again only for a light that moves, a screen's light made wider,
+/// brighter or dark leaves the screen as bright as before, or dark with no light of its own.
+#[test]
+fn a_light_that_shines_otherwise_stands_on_a_glow_as_a_layout_has_it() {
+    let glowing = DrawnMaterial {
+        emissive: MaterialInput::Value([2.0; 3]),
+        ..a_material(MaterialInput::Value(1.0), 0.0)
+    };
+    let lit_by = |width: f32, intensity: f32| SceneDrawing {
+        meshes: vec![a_triangle("/World/Screen", Some(0))],
+        materials: vec![glowing.clone()],
+        lights: vec![DrawnLight {
+            path: "/World/Light".to_owned(),
+            kind: DrawnLightKind::Rect { width, height: 1.0 },
+            world: Mat4d::rotation_y(std::f64::consts::PI) * Mat4d::translation([0.9, 0.3, 0.01]),
+            color: [1.0, 0.5, 0.5],
+            intensity,
+            cone_angle_degrees: None,
+            cone_softness: 0.0,
+            casts_shadow: true,
+            shadow_softness: 1.0,
+            mirrored: 1.0,
+            texture: None,
+        }],
+        ..SceneDrawing::default()
+    };
+    let laid_out = |drawing: &SceneDrawing| DrawingTextures::of(drawing, EarlierLayout::default());
+    let mut drawn = laid_out(&lit_by(0.1, 3.0));
+    let mut stood_on = Vec::new();
+    for (width, intensity) in [(2.0, 3.0), (2.0, 6.0), (2.0, 0.0), (2.0, 1.0), (0.1, 1.0)] {
+        let wanted = lit_by(width, intensity);
+        let light = wanted.lights[0].clone();
+        drawn = drawn
+            .with_prims_moved(&PrimsMoved {
+                shining: HashMap::from([(
+                    light.path.clone(),
+                    LightShining {
+                        light,
+                        is_hidden: false,
+                    },
+                )]),
+                ..PrimsMoved::default()
+            })
+            .unwrap();
+        let mut again = laid_out(&wanted);
+        again.vertices = Arc::clone(&drawn.vertices);
+        again.deformations = Arc::clone(&drawn.deformations);
+        assert_eq!(drawn, again, "{width} wide, {intensity} bright");
+        stood_on.push(drawn.lights_on_glows.has_one_on(0));
+    }
+    assert_eq!(stood_on, [true, true, false, true, false]);
 }
 
 /// Mental-revert: told by the first glowing surface the light lies over instead of the nearest, a
@@ -476,4 +539,143 @@ fn a_light_over_two_glows_shines_as_the_one_it_is_nearest_to() {
         [0.0, 0.5, 0.0, 2.0]
     );
     assert_eq!(stood_on(vec![sign, windows]), [0.0, 0.5, 0.0, 2.0]);
+}
+
+/// Mental-revert: without the hidden mesh passed over by each of these, what an edit hides keeps
+/// its light, holds the light standing on it, and has the bounds and shadows reach where it was.
+#[test]
+fn a_hidden_mesh_is_left_out_of_everything_a_layout_without_it_leaves_it_out_of() {
+    let mut glowing = a_material(MaterialInput::Value(1.0), 0.0);
+    glowing.emissive = MaterialInput::Value([2.0; 3]);
+    let mut screen = a_triangle("/World/Screen", Some(0));
+    screen.world = Mat4d::translation([9.0, 0.0, 0.0]);
+    let with_the_screen = SceneDrawing {
+        meshes: vec![a_triangle("/World/Floor", None), screen],
+        materials: vec![glowing],
+        ..SceneDrawing::default()
+    };
+    let mut without = with_the_screen.clone();
+    without.meshes.pop();
+    let first = DrawingTextures::of(&with_the_screen, EarlierLayout::default());
+    let without = DrawingTextures::of(&without, EarlierLayout::default());
+    let hiding = |is_hidden| PrimsMoved {
+        hidden: HashMap::from([("/World/Screen".to_owned(), is_hidden)]),
+        ..PrimsMoved::default()
+    };
+
+    let hidden = first.with_prims_moved(&hiding(true)).unwrap();
+
+    let spheres = |textures: &DrawingTextures| textures.mesh_spheres().collect::<Vec<_>>();
+    assert_eq!(hidden.bounds, without.bounds);
+    assert_eq!(spheres(&hidden), spheres(&without));
+    assert!(!first.floats_of_the_glowing_parts().is_empty());
+    assert!(hidden.floats_of_the_glowing_parts().is_empty());
+    let shown = |textures: &DrawingTextures| -> Vec<_> {
+        textures.grids_shown().map(|(_, shown, ..)| shown).collect()
+    };
+    assert_eq!(shown(&hidden), [ShownWhere::InItsBox, ShownWhere::Nowhere]);
+    let in_a_draw_of_copies = |textures: &DrawingTextures, record: usize| {
+        textures.records.texels[(record * TEXELS_PER_MESH + 10) * 4 + 3]
+            > textures.instanced.len() as f32
+    };
+    assert!(!in_a_draw_of_copies(&hidden, 0) && in_a_draw_of_copies(&hidden, 1));
+    assert!(Arc::ptr_eq(&hidden.vertices, &first.vertices));
+
+    // Moved while it is hidden, it is shown where it was moved to.
+    let there = HashMap::from([("/World/Screen".to_owned(), Mat4d::IDENTITY)]);
+    let moved = hidden.with_prims_moved(&placed_at(&there)).unwrap();
+    assert_eq!(moved.bounds, without.bounds);
+    assert_eq!(
+        moved.with_prims_moved(&hiding(false)),
+        first.with_prims_moved(&placed_at(&there))
+    );
+    assert_eq!(hidden.with_prims_moved(&hiding(false)), Some(first));
+}
+
+#[test]
+fn an_instanced_objects_mesh_is_hidden_only_by_a_layout() {
+    let first = DrawingTextures::of(
+        &a_floor_a_pane_and_a_dot(&HashMap::new()),
+        EarlierLayout::default(),
+    );
+    let hidden = PrimsMoved {
+        hidden: HashMap::from([("/Added/Dot/Mesh".to_owned(), true)]),
+        ..PrimsMoved::default()
+    };
+    assert_eq!(first.with_prims_moved(&hidden), None);
+}
+
+#[test]
+fn a_hidden_light_gives_off_nothing_and_casts_no_shadow_until_it_is_shown() {
+    let light = |path: &str| DrawnLight {
+        path: path.to_owned(),
+        kind: DrawnLightKind::Sphere { radius: 0.5 },
+        world: Mat4d::IDENTITY,
+        color: [1.0; 3],
+        intensity: 3.0,
+        cone_angle_degrees: None,
+        cone_softness: 0.0,
+        casts_shadow: true,
+        shadow_softness: 0.25,
+        mirrored: 1.0,
+        texture: None,
+    };
+    let drawing = SceneDrawing {
+        lights: vec![light("/World/A"), light("/World/B")],
+        ..SceneDrawing::default()
+    };
+    let first = DrawingTextures::of(&drawing, EarlierLayout::default());
+    let hiding = |paths: &[&str], is_hidden| PrimsMoved {
+        hidden: (paths.iter())
+            .map(|path| ((*path).to_owned(), is_hidden))
+            .collect(),
+        ..PrimsMoved::default()
+    };
+
+    let hidden = first
+        .with_prims_moved(&hiding(&["/World/B"], true))
+        .unwrap();
+
+    let told = |textures: &DrawingTextures, light: usize| {
+        let at = (textures.first_light_texel + light * TEXELS_PER_LIGHT) * 4;
+        // Its intensity, and how soft its shadow is, below 0 for none.
+        [at + 1, at + 3 * 4 + 3].map(|float| textures.records.texels[float])
+    };
+    assert_eq!(
+        [told(&hidden, 0), told(&hidden, 1)],
+        [[3.0, 0.25], [0.0, -1.0]]
+    );
+    assert_eq!(hidden.hidden_lights(), ["/World/B"]);
+    let there = HashMap::from([("/World/B".to_owned(), Mat4d::translation([1.0, 0.0, 0.0]))]);
+    let moved = hidden.with_prims_moved(&placed_at(&there)).unwrap();
+    assert_eq!(told(&moved, 1), [0.0, -1.0], "moved while hidden");
+    assert_eq!(
+        hidden.with_prims_moved(&hiding(&["/World/B"], false)),
+        Some(first.clone())
+    );
+    // A scene without a light is lit from the eye, which a layout alone does.
+    assert_eq!(
+        first.with_prims_moved(&hiding(&["/World/A", "/World/B"], true)),
+        None
+    );
+    assert_eq!(hidden.with_prims_moved(&hiding(&["/World/A"], true)), None);
+}
+
+#[test]
+fn a_mesh_or_light_shown_that_was_hidden_as_the_drawing_was_laid_out_takes_a_layout() {
+    let without_faces = "/World/Empty".to_owned();
+    let drawing = SceneDrawing {
+        drawn_as_nothing: [without_faces.clone()].into(),
+        ..a_floor_a_pane_and_a_dot(&HashMap::new())
+    };
+    let first = DrawingTextures::of(&drawing, EarlierLayout::default());
+    let saying = |path: &str, is_hidden| PrimsMoved {
+        hidden: HashMap::from([(path.to_owned(), is_hidden)]),
+        ..PrimsMoved::default()
+    };
+    assert_eq!(first.with_prims_moved(&saying("/World/Lamp", false)), None);
+    for (path, is_hidden) in [(&*without_faces, false), ("/World/Lamp", true)] {
+        let placed = first.with_prims_moved(&saying(path, is_hidden));
+        assert_eq!(placed.as_ref(), Some(&first), "{path}");
+    }
 }

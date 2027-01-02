@@ -52,6 +52,28 @@ fn number(prim: &usd::Prim, name: &str) -> Option<f32> {
     number_of(&prim.attribute(name)).map(|value| value as f32)
 }
 
+/// The attributes of a light that change nothing of a drawing but how the light itself shines.
+const HOW_A_LIGHT_SHINES: [&str; 13] = [
+    "inputs:angle",
+    "inputs:color",
+    "inputs:exposure",
+    "inputs:height",
+    "inputs:intensity",
+    "inputs:normalize",
+    "inputs:radius",
+    "inputs:shadow:enable",
+    "inputs:shadow:softness",
+    "inputs:shaping:cone:angle",
+    "inputs:shaping:cone:softness",
+    "inputs:specular",
+    "inputs:width",
+];
+
+/// Whether `attribute` of a light says how it shines, and nothing else.
+pub(crate) fn says_how_a_light_shines(attribute: &str) -> bool {
+    HOW_A_LIGHT_SHINES.contains(&attribute)
+}
+
 /// How wide a distant light that authors no angle is seen: the sun's, as USD's `DistantLight` is.
 const DISTANT_LIGHT_ANGLE_DEGREES: f32 = 0.53;
 

@@ -17,7 +17,7 @@ where it is, as the camera hears it. Nothing leaves the GPU.
 | `scene` | `Scene` (`tatolab-scene`) | Loads `scenes/neon_street.usda` and plays its people, vehicles and swinging lanterns. |
 | `glass_signs` | `Model` (`tatolab-scene`) | Hangs `scenes/props/made/glass_signs.glb`, three pierced discs of cast glass, over the left pavement. |
 | `rain`, `manhole_steam_1` to `_4` | `Particles` (`tatolab-scene`) | Add the rain with its splashes, and the steam over four manholes. |
-| `scene_render` | `SceneRender` (`tatolab-scene`) | Draws the street at 1920×1080 through `/Street/Shot`. |
+| `scene_render` | `SceneRender` (`tatolab-scene`) | Draws the street at 1920×1080 through `/Street/Shot` and, over the same loaded scene, at 640×360 through `/Street/Watch`, a camera on the footbridge. To see that one, link `more_cameras.0.render` to `preview`. |
 | `depth_of_field` | core nodes | Blurs what the camera's lens has out of focus. |
 | `motion_blur`, `bloom`, `output_transform`, `color_grade`, `rgb_split`, `film_finish` | core nodes | The finish, in this order. |
 | `glitch` | `Action` (core nodes) | How far `rgb_split` tears the colors apart, which a key and an event move. |
@@ -76,6 +76,12 @@ into crates and cones stacked in the other's way, seen from behind the first. Pr
 
 The keys above press the actions by their names, `gas` for the first car and `second_gas` for the second. Map a
 controller to the same names in Perform's Controls to drive with it.
+
+## Record a clip of it
+
+Add an `H264Encoder` (`tatolab-h264`) and wire `film_finish`'s `result` into its `video`. Add an `Mp4TakeWriter`
+(`tatolab-mp4`) and wire the encoder's `encoded_video` into it. Turn its `write_take` on to start a clip, and off to
+end it. The encoder works for as long as it is there, so remove both before you measure the street's speed.
 
 ## The scene
 

@@ -363,7 +363,6 @@ pub(crate) fn defined_prim(stage: &usd::Stage, prim_path: &str) -> Result<usd::P
 
 /// Whether the prim at `path` is one that the layers of what nodes add define, or under one.
 pub(crate) fn is_under_what_nodes_add(path: &str) -> bool {
-    let root = path.trim_start_matches('/').split('/').next();
     [
         ADDED_PRIM_NAME,
         ADDED_LIGHTS_PRIM_NAME,
@@ -371,7 +370,12 @@ pub(crate) fn is_under_what_nodes_add(path: &str) -> bool {
         ADDED_MATERIALS_PRIM_NAME,
     ]
     .iter()
-    .any(|name| root == Some(name))
+    .any(|name| is_under_the_prim_of(path, name))
+}
+
+/// Whether the prim at `path` is the one named `name` at the stage's root, or under it.
+pub(crate) fn is_under_the_prim_of(path: &str, name: &str) -> bool {
+    path.trim_start_matches('/').split('/').next() == Some(name)
 }
 
 /// Write `rows`, a USD `matrix4d`'s rows, as USDA text into `text`.
