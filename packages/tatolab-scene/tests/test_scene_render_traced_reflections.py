@@ -17,7 +17,7 @@ from scene_render_stand_ins import ValueInput, a_scene_render, kernel_labeled
 from tatolab.scene import SceneState, scene_render_traced_light
 from tatolab.scene.scene_render_frame_passes import SURFACE_ALPHA_SLANG
 from tatolab.scene.scene_render_images import IMAGE_SAMPLERS
-from tatolab.scene.scene_render_traced_reflections import halvings_to_reflect, rays_apart
+from tatolab.scene.scene_render_traced_reflections import halvings_to_reflect, squares_traced
 from tatolab.scene.scene_render_traced_reflections_shaders import (
     REFLECTIONS_FILLED_FRAGMENT_SLANG,
     REFLECTIONS_LIGHT_RAYS_SLANG,
@@ -25,6 +25,7 @@ from tatolab.scene.scene_render_traced_reflections_shaders import (
     REFLECTIONS_RAYS_SLANG,
 )
 from tatolab.scene.scene_render_traced_scene import Casters
+from tatolab.scene.scene_render_what_rays_meet import SURFACE_OF_A_PIXEL_SLANG
 from test_scene_render_traced_bounce import drew
 from test_scene_render_traced_shadows import a_room
 
@@ -76,9 +77,10 @@ def test_a_larger_picture_is_traced_at_half_its_size(extent: "tuple[int, int]", 
     assert halvings_to_reflect(extent) == halvings
 
 
-@pytest.mark.parametrize(("extent", "apart"), [((1280, 720), 1), ((1920, 1080), 2), ((2560, 1440), 2), ((3840, 2160), 1)])
-def test_pixels_share_rays_in_a_picture_past_720p_that_is_not_traced_at_half_its_size(extent: "tuple[int, int]", apart: int):
-    assert rays_apart(extent) == apart
+@pytest.mark.parametrize(("extent", "every_other"), [((1280, 720), False), ((1920, 1080), True), ((2560, 1440), True), ((3840, 2160), False)])
+def test_every_other_pixel_has_a_ray_in_a_picture_past_720p_not_traced_at_half_its_size(extent: "tuple[int, int]", every_other: bool):
+    traced = [squares_traced(extent, phase) for phase in range(16)]
+    assert traced == ([1, 2, 1, 2, 1, 2, 1, 2, 2, 1, 2, 1, 2, 1, 2, 1] if every_other else [0] * 16)
 
 
 @pytest.mark.parametrize(
@@ -113,25 +115,38 @@ def test_an_image_repeats_where_a_ray_reads_it(tmp_path: Path, label: str):
     assert kernel_labeled(ctx, label).arguments["samplers"] == IMAGE_SAMPLERS
 
 
-#: A wet floor of roughness 0.17, and the picture's textures as functions of the pixel read.
-SHARED_RAYS_HARNESS = """
-static const float2 picture_size = float2(16.0, 16.0);
-static const float rays_apart = 2.0;
+#: A floor, and the picture's textures as functions of the pixel read: of a checkerboard's squares those
+#: whose numbers add up to an even one have a ray, and it brought back `THE_LIGHT` of the pixel.
+BESIDE_HARNESS = """
+static const float2 picture_size = float2(17.0, 16.0);
+static const float pixels_each_way = 1.0;
+static const float checkered = 2.0;
+static const float near_reciprocal = 1.0;
+static const float far_reciprocal = 0.0;
+static const float4 ray_origin = 0.0, ray_origin_x = 0.0, ray_origin_y = 0.0;
+static const float4 ray_direction = 0.0, ray_direction_x = 0.0, ray_direction_y = 0.0;
+THE_ROUGHNESS
+THE_PIXELS
 struct Nearness { float4 Load(int3 at) { return float4(0.5, 0.0, 0.0, 0.0); } };
-struct Normals { float4 Load(int3 at) { return float4(0.0, 1.0, 0.0, 0.17); } };
+struct Normals { float4 Load(int3 at) { return float4(0.0, 1.0, 0.0, THE_FLOORS); } };
 struct Marched { float4 Load(int3 at) { return float4(0.0, 0.0, 0.0, 0.0); } };
-struct BroughtBack { float4 Load(int3 at) { float light = THE_LIGHT; return float4(light, light, light, 1.0); } };
+struct BroughtBack {
+    float4 Load(int3 traced) {
+        int2 at = stands_for(traced.xy);
+        float light = THE_LIGHT;
+        return float4(light, light, light, 1.0);
+    }
+};
 static Nearness rays_nearness;
 static Normals rays_normals;
 static Marched reflections_marched;
 static BroughtBack rays_brought_back;
-THE_ROUGHNESS
-THE_SHARING
+THE_BESIDE
 RWStructuredBuffer<float4> results;
 [numthreads(1, 1, 1)]
-void evaluate(uint3 id : SV_DispatchThreadID) { results[0] = shared_by(int2(7, 7), float3(0.0, 1.0, 0.0)); }
+void evaluate(uint3 id : SV_DispatchThreadID) { results[0] = brought_beside(int2(8, 7), float3(0.0, 1.0, 0.0), THE_FLOORS); }
 """
-SHARED_RAYS_MAIN = """
+BESIDE_MAIN = """
 #include <cstdio>
 int main() {
     Vector<float, 4> written[1];
@@ -145,30 +160,33 @@ int main() {
 
 
 @pytest.mark.parametrize(
-    ("light", "least", "most"),
+    ("light", "roughness", "brought"),
     [
-        ("0.4", 0.3999, 0.4001),
-        # One ray of them all met a lamp, and then all those on one side of a lamp's edge.
-        ("all(at.xy == int2(8, 8)) ? 100.0 : 0.1", 0.1, 0.2),
-        ("at.x >= 8 ? 100.0 : 0.0", 50.0, 90.0),
+        ("0.4", "0.17", 0.4),
+        ("at.x == 8 ? 20.0 : 0.1", "0.02", 20.0),
+        ("at.y == 7 ? 20.0 : 0.1", "0.02", 20.0),
+        ("at.x >= 8 ? 20.0 : 0.1", "0.02", 20.0),
+        ("at.x == 9 ? 20.0 : 0.1", "0.02", 0.1),
+        ("at.x == 8 ? 20.0 : 0.0", "0.17", 10.0),
     ],
-    ids=["as much as every ray brings", "no speck of one ray alone", "the light of many that meet a lamp"],
+    ids=["what all bring", "a line down a mirror", "a line across a mirror", "an edge in a mirror", "a line beside it", "a rough floor's mean"],
 )
-def test_pixels_that_share_rays_show_what_those_around_them_brought(light: str, least: float, most: float, tmp_path: Path):
+def test_a_pixel_without_a_ray_shows_what_those_beside_it_brought(light: str, roughness: str, brought: float, tmp_path: Path):
     slangc, compiler = shutil.which("slangc"), shutil.which("c++") or shutil.which("clang++")
     if slangc is None or compiler is None:
-        pytest.skip("slangc and a C++ compiler evaluate the sharing on the CPU")
-    sharing = re.search(r"float4 shared_by\(.*?\n\}", REFLECTIONS_FILLED_FRAGMENT_SLANG, re.S)
-    assert sharing is not None
-    source = SHARED_RAYS_HARNESS.replace("THE_LIGHT", light).replace("THE_ROUGHNESS", SURFACE_ALPHA_SLANG)
-    (tmp_path / "shared.slang").write_text(source.replace("THE_SHARING", sharing[0]))
-    translate = [slangc, "shared.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "shared.cpp"]
+        pytest.skip("slangc and a C++ compiler evaluate the filling on the CPU")
+    beside = re.search(r"float4 brought_beside\(.*?\n\}", REFLECTIONS_FILLED_FRAGMENT_SLANG, re.S)
+    assert beside is not None
+    source = BESIDE_HARNESS.replace("THE_ROUGHNESS", SURFACE_ALPHA_SLANG).replace("THE_PIXELS", SURFACE_OF_A_PIXEL_SLANG)
+    source = source.replace("THE_LIGHT", light).replace("THE_FLOORS", roughness).replace("THE_BESIDE", beside[0])
+    (tmp_path / "beside.slang").write_text(source)
+    translate = [slangc, "beside.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "beside.cpp"]
     translated = subprocess.run(translate, cwd=tmp_path, capture_output=True, text=True)
     assert translated.returncode == 0, translated.stderr
-    with (tmp_path / "shared.cpp").open("a") as cpp:
-        cpp.write(SHARED_RAYS_MAIN)
-    subprocess.run([compiler, "-std=c++17", "-w", "-o", "shared", "shared.cpp"], cwd=tmp_path, check=True, capture_output=True)
-    run = subprocess.run([str(tmp_path / "shared")], capture_output=True, text=True, check=True)
-    brought, share = map(float, run.stdout.split())
-    assert least <= brought <= most
+    with (tmp_path / "beside.cpp").open("a") as cpp:
+        cpp.write(BESIDE_MAIN)
+    subprocess.run([compiler, "-std=c++17", "-w", "-o", "beside", "beside.cpp"], cwd=tmp_path, check=True, capture_output=True)
+    run = subprocess.run([str(tmp_path / "beside")], capture_output=True, text=True, check=True)
+    found, share = map(float, run.stdout.split())
+    assert found == pytest.approx(brought, rel=0.02)
     assert share == pytest.approx(1.0)

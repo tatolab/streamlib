@@ -72,17 +72,17 @@ def triangles_told(vertices: bytes) -> "numpy.ndarray":
     return told
 
 
-def rays_view(view: Any, extent: "tuple[int, int]", pixels_each_way: int, frame: int, phase: int = 0, rays_apart: int = 1) -> bytes:
+def rays_view(view: Any, extent: "tuple[int, int]", pixels_each_way: int, frame: int, phase: int = 0, checkered: int = 0) -> bytes:
     """The numbers the rays' passes read, for a picture `extent` pixels drawn through `view` of which
     one traced stands for `pixels_each_way`, in the frame numbered `frame`, the reflections' ways drawn
-    in `phase`, those of all but the smoothest surfaces by rays so many pixels `rays_apart`."""
+    in `phase`, `checkered` being the color of the squares traced, 1 or 2, or 0 for every pixel."""
     origins, directions = rays_of(view)
     _, _, _, near, far, orthographic = view
     firsts = (0.0 if orthographic else 1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
     seen = [float(number) for row, fourth in zip([*origins, *directions], firsts) for number in (*row, fourth)]
     return struct.pack(
         RAYS_VIEW_FORMAT, *seen, float(extent[0]), float(extent[1]), float(pixels_each_way),
-        float(frame % _FRAMES_NUMBERED), 1.0 / near, 1.0 / far, float(phase), float(rays_apart),
+        float(frame % _FRAMES_NUMBERED), 1.0 / near, 1.0 / far, float(phase), float(checkered),
     )
 
 

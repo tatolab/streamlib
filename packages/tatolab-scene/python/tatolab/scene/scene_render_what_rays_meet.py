@@ -56,10 +56,11 @@ LEAST_DOUBLINGS = 8
 
 #: `float4 origin, origin_x, origin_y, direction, direction_x, direction_y; float2 picture_size;
 #: float pixels_each_way; float frame; float near_reciprocal; float far_reciprocal; float
-#: march_offset_phase; float rays_apart;`: each pixel's ray from the eye as the traced shadows' passes
+#: march_offset_phase; float checkered;`: each pixel's ray from the eye as the traced shadows' passes
 #: read it, how many pixels of the picture each way one of those traced stands for, the frame's
-#: number, the reflections' phase, and how many of those traced apart, each way, the rays of the
-#: reflections of all but the smoothest surfaces are.
+#: number, the reflections' phase, and where only every other pixel of the picture is traced, as a
+#: checkerboard's squares of one color, 1 or 2 for which of the colors: those of a row are traced beside
+#: each other, in the left half. Else 0.
 RAYS_VIEW_FORMAT = "<32f"
 #: The same, then the frame before's clip matrix, row by row; this frame's rows for x, y and w; and
 #: the most light a surface sends in its brightest color, and 1 where the lights cast shadows or 0,
@@ -79,14 +80,25 @@ RAYS_VIEW_FIELDS = """
     float near_reciprocal;
     float far_reciprocal;
     float march_offset_phase;
-    float rays_apart;
+    float checkered;
 """
 
 #: The surface each traced pixel stands for, the same in every pass.
 SURFACE_OF_A_PIXEL_SLANG = """
 // The pixel of the picture whose surface a pixel traced stands for, as the averages after take it.
 int2 stands_for(int2 traced) {
+    if (checkered > 0.5) return int2(2 * traced.x + ((traced.y + int(checkered)) & 1), traced.y);
     return min(traced * int(pixels_each_way), int2(picture_size) - 1);
+}
+
+// The pixel traced for the picture's `pixel` where they are `checkered`, or for the one beside it.
+int2 traced_near(int2 pixel) {
+    return int2(pixel.x >> 1, pixel.y);
+}
+
+// Whether `traced` stands for a pixel: where they are `checkered` only the left half do.
+bool is_traced(int2 traced) {
+    return checkered < 0.5 || stands_for(traced).x < int(picture_size.x);
 }
 
 float depth_of(float nearness) {
@@ -110,7 +122,7 @@ float packed_place(float2 place) {
 
 def of_the_push_constants(slang: str) -> str:
     """`slang` reading its numbers from the block `seen` the dispatches are pushed."""
-    for name in ("picture_size", "pixels_each_way", "near_reciprocal", "far_reciprocal", "ray_origin", "ray_direction", "march_offset_phase", "rays_apart"):
+    for name in ("picture_size", "pixels_each_way", "near_reciprocal", "far_reciprocal", "ray_origin", "ray_direction", "march_offset_phase", "checkered"):
         slang = slang.replace(name, f"seen.{name}")
     return slang.replace("frame * float2(", "seen.frame * float2(")
 
@@ -140,6 +152,7 @@ void main(uint3 invocation : SV_DispatchThreadID) {{
     uint width, height;
     {RAYS_MET_BINDING}.GetDimensions(width, height);
     if (any(invocation.xy >= uint2(width, height))) return;
+    if (!is_traced(traced)) return;
     int2 pixel = stands_for(traced);
     float nearness = {RAYS_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
     float4 met = float4(-1.0, 0.0, 0.0, 0.0);

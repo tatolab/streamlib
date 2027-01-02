@@ -650,7 +650,7 @@ class SceneReflections:
         phase = self._frames_traced + 1 if anti_aliased else 0
         surface = {REFLECTIONS_NEARNESS_BINDING: drawn[NEARNESS], REFLECTIONS_NORMALS_BINDING: drawn[NORMALS]}
         marched = self.targets[REFLECTIONS_TRACED]
-        filling, filled = by_rays.fill(marched, phase % DITHER_PHASES) if by_rays is not None else ([], marched)
+        filling, filled = by_rays.fill(marched, phase) if by_rays is not None else ([], marched)
         # Timed together, under one name.
         passes: "list[FramePass]" = []
         trace_kernel, marched_through = self.trace_kernel if how_far is None else how_far.whole, {}

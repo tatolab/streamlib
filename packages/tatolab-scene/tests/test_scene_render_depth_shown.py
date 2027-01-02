@@ -298,9 +298,10 @@ def nearness_shown(tmp_path: Path, nearness: float, way: float, along: "tuple[fl
     )
 
 
-def shown_in_the_middle_of_a_mirror(tmp_path: Path, march_met: str, rays_met: str, rays: int = 4, mirrored: float = 1.0) -> float:
+def shown_in_the_middle_of_a_mirror(tmp_path: Path, march_met: str, rays_met: str, rays: int = 4, mirrored: float = 1.0, every_other: int = 0) -> float:
     """How near the whole pass says what the middle of a mirror of 8 by 8 pixels 2 deep shows is, `mirrored`
-    of its light, where the march and its `rays` each way met things as far off as these say by the place `at`."""
+    of its light, where the march and its `rays` each way met things as far off as these say by the place `at`,
+    the rays for `every_other` pixel where that is 1."""
     held = {
         HANDED_ON_NEARNESS_BINDING: (8, "0.5"),
         SURFACES_NEARNESS_BINDING: (8, "0.5"),
@@ -311,7 +312,7 @@ def shown_in_the_middle_of_a_mirror(tmp_path: Path, march_met: str, rays_met: st
     declared = DEPTH_SHOWN_FRAGMENT_SLANG.replace(" : SV_Position) : SV_Target0", ")").replace("float main(", "float shown(")
     declared = declared.replace("[[vk::push_constant]] ConstantBuffer<Seen> seen;", (
         # Near at 1 and so far that nearness is 1 over the depth, each ray straight on.
-        "static const Seen seen = { float4(0, 0, 1, 1), float4(0, 0, 0, 1e9), float4(0, 0, 0, 0) };"
+        f"static const Seen seen = {{ float4(0, 0, 1, 1), float4(0, 0, 0, 1e9), float4(0, 0, 0, {every_other}) }};"
     ))
     for number, (name, (size, value)) in enumerate(held.items()):
         declared = declared.replace(
@@ -332,6 +333,13 @@ def test_a_mirror_s_pixel_no_ray_looked_from_shows_what_those_beside_it_do(tmp_p
     assert shown_in_the_middle_of_a_mirror(tmp_path, beside, "0.0") == pytest.approx(1 / 8 / 3, rel=1e-4), "the dome"
     assert shown_in_the_middle_of_a_mirror(tmp_path, "0.0", "2.0") == pytest.approx(1 / 4, rel=1e-4)
     assert shown_in_the_middle_of_a_mirror(tmp_path, "0.0", "-1.0") == pytest.approx(1 / 2, rel=1e-4), "its own"
+
+
+def test_rays_for_every_other_pixel_are_read_beside_each_other(tmp_path: Path):
+    """The middle's three pixels of a row are traced at the second and third place, where no ray is past the fourth."""
+    only_the_first_half = "at.x < 4 ? 6.0 : 100.0"
+    shown = shown_in_the_middle_of_a_mirror(tmp_path, "0.0", only_the_first_half, rays=8, every_other=1)
+    assert shown == pytest.approx(1 / 8, rel=1e-4)
 
 
 def test_a_pixel_mostly_mirrored_is_as_near_as_what_it_mirrors_and_one_hardly_so_as_its_surface(tmp_path: Path):
